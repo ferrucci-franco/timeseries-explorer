@@ -242,6 +242,28 @@ async function dashboard(page) {
     await settle(page, 1500);
 }
 
+/**
+ * Live Update, as the animated guide shows it. Live Update belongs to the Full
+ * Desktop edition, which a browser capture cannot run; the guide's demo runs
+ * the app's own Live Update on a file a stand-in logger keeps writing
+ * (src/ui/guide-live-logger.js). The figure is that demo's screen, stopped
+ * while the data arrives: the app, and the logger's window under it.
+ */
+async function liveUpdate(page) {
+    await page.evaluate(() => window.app.openGuide('live-update'));
+    // Stopped at the caption of the event that arrives live: by then the
+    // camera is back on the whole screen, the curves have grown and the
+    // dashboard reads the last values.
+    await page.waitForFunction(
+        caption => (window.app._guide?.cap?.textContent || '').includes(caption),
+        'The pressure falls away', { timeout: 180000 });
+    await pause(page, 1800);
+    await page.locator('.guide-pp').click();
+    await pause(page, 600);
+    await page.mouse.move(5, 5);
+    return { clip: await clipAround(page, ['.guide-screen'], 0) };
+}
+
 /** The Time axis menu of a file. */
 async function timeAxis(page) {
     await openFiles(page, loggerCsv());
@@ -514,6 +536,7 @@ const SCENES = {
     'right-axis': { run: rightAxis, viewport: SMALL },
     'marks-gaps': { run: marksGaps, viewport: SMALL },
     dashboard: { run: dashboard },
+    'live-update': { run: liveUpdate },
     'time-axis': { run: timeAxis, viewport: SMALL },
     histogram: { run: histogram, viewport: SMALL },
     heatmap: { run: heatmap, viewport: SMALL },
