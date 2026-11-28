@@ -120,6 +120,10 @@ export function installCreateDataMethods(TargetClass) {
         this._createData = state;
         this._buildCreateDataPage(state);
         this._createDataSelectCard(card.id, { keepAxis: true });
+        // The app under the page is out of reach while it is open: Tab stays
+        // in the page, and a screen reader does not read what is behind it.
+        state.inert = [...document.body.children].filter(node => !node.inert && node.tagName !== 'SCRIPT');
+        state.inert.forEach((node) => { node.inert = true; });
         document.body.appendChild(state.root);
         document.documentElement.classList.add('create-data-open');
         state.onKey = (event) => {
@@ -149,6 +153,7 @@ export function installCreateDataMethods(TargetClass) {
         state.timePlot?.destroy();
         state.spectrumPlot?.destroy();
         state.root.remove();
+        state.inert?.forEach((node) => { node.inert = false; });
         document.documentElement.classList.remove('create-data-open');
         this._createData = null;
         if (state.opener?.isConnected) state.opener.focus?.({ preventScroll: true });

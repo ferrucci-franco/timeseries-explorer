@@ -1068,8 +1068,12 @@ html.create-data-open body {
     box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.35);
 }
 
+/* A short phone: the preview and the footer leave the controls their room. */
 @media (max-height: 700px) {
-    .create-data-page.is-stacked .create-data-plots { height: 160px; }
+    .create-data-page.is-stacked .create-data-plots { height: 132px; }
+    .create-data-page.is-stacked .create-data-preview { padding: 6px 8px 5px; }
+    .create-data-page.is-stacked .create-data-footer { gap: 5px; padding-top: 7px; }
+    .create-data-page.is-stacked .create-data-header { padding-top: 5px; padding-bottom: 5px; }
 }
 
 /* The spectrum goes under the signal: side by side, each would be a stamp. */

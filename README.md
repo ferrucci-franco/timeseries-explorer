@@ -66,6 +66,9 @@ Laboratory, University of French Polynesia). MIT License.
   values, collapse repeated timestamps, derivative, integral, moving average,
   detrend, digital filter, resample, cross-correlation, edge interval and
   rate; and **derived variables** written as formulas of the signals.
+- **Creates data to practise on**: a sine, a square wave, a chirp, noise, a
+  random walk or your own formula, shaped with sliders and a live preview —
+  reproducible, with seeded noise (`rand()`, `randn()`), and no file needed.
 - **Compares files**: several runs of a simulation side by side, parameters
   that differ between files, time-axis alignment and offset between files.
 - **Gridded climate data on a map**: ERA5, CMIP and other regular

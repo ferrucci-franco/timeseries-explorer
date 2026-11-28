@@ -77,6 +77,18 @@ Start in:
 - `src/app/methods/derived-methods.js`
 - `src/app/methods/compact-derived-methods.js` (the phone layout's editor)
 
+### Create data (generated datasets)
+
+Start in:
+
+- `src/app/methods/create-data-methods.js` (the page) and
+  `src/styles/create-data.css`
+- `src/generator/` (the time axis, the signal cards, the compute function, the
+  limits) and `src/expr/noise.js` (`rand()`, `randn()`)
+- `src/app/methods/generated-dataset-methods.js` (the file entry and its
+  recipe, sessions)
+- `docs/data-generator.md`
+
 ### Data tools
 
 Start in:

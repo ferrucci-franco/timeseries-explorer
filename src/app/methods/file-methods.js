@@ -4348,7 +4348,6 @@ proto._copyDerivedDefinitions = function(sourceId, targetId) {
             name,
             formula: entry.formula,
             ...(Number.isInteger(entry.seed) ? { seed: entry.seed } : {}),
-            ...(entry.description ? { description: entry.description } : {}),
             variable: null,
         });
     }
