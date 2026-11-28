@@ -67,6 +67,7 @@ export const MANUAL_FIGURES = [
     { section: '10', id: 'digital-filter' },
     { section: '10', id: 'derived-editor' },
     { section: '11', id: 'memory-saving' },
+    { section: '12', id: 'live-update' },
     { section: '13', id: 'export-dialog' },
     { section: '16', id: 'phone-plot', device: 'phone' },
     { section: '16', id: 'phone-data', device: 'phone' },
