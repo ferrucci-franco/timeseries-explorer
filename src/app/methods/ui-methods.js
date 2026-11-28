@@ -1967,6 +1967,9 @@ proto._renderExtraMenu = function() {
         },
     );
 
+    // A signal made in the app, for whoever has no file (create-data-methods.js).
+    const createDataItem = makeAction('∿', 'extraCreateData', () => this.openCreateData(), { titleKey: 'extraCreateDataTooltip' });
+
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
     });
@@ -2050,7 +2053,7 @@ proto._renderExtraMenu = function() {
     versionRow.append(versionIcon, versionLabel, versionValue);
     if (buildText) versionRow.append(versionBuild);
 
-    const items = [saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem];
+    const items = [createDataItem, saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem];
     if (phoneLayoutItem) items.push(phoneLayoutItem);
     const zoomRow = this._createZoomRow();
     if (zoomRow) items.push(zoomRow);
@@ -3579,6 +3582,12 @@ proto._syncGuideNewMark = function() {
 // The welcome screen's Animated guide button: shown where the guide is
 // offered (not on the phone layout, nor inside the guide's own frame).
 proto._syncWelcomeGuideButton = function() {
+    // Its neighbour, Create data, is wired here too: once.
+    const create = document.getElementById('welcome-create-btn');
+    if (create && !create.dataset.wired) {
+        create.dataset.wired = '1';
+        create.addEventListener('click', () => this.openCreateData());
+    }
     const btn = document.getElementById('welcome-guide-btn');
     if (!btn) return;
     btn.hidden = !this._guideIsOffered();
