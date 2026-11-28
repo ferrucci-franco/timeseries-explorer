@@ -216,7 +216,10 @@ Recommended smoke tests:
   runs the code against hand-made stubs and needs no browser.
 - `npm run e2e` drives the real app in Chromium through Playwright. It covers
   what the stubs cannot show: Plotly's own behaviour and a browser clock in a
-  time zone other than UTC (the A|B cursors on a date axis, #176). Install the
+  time zone other than UTC (the A|B cursors on a date axis, #176; the time
+  pane an analysis opens on calendar data, `e2e:analysis-timezone` — a number
+  given to a Plotly date axis is shown in the browser's zone, a date string is
+  not, and CI runs in UTC, where the two agree). Install the
   browser once with `npx playwright install chromium`.
   Every one of those scripts imports `scripts/support/e2e-navigation-log.mjs`
   for its effect: it prints nothing while a run goes well, and names any
