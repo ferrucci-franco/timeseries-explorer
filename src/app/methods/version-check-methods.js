@@ -40,6 +40,8 @@ const BUSY_SELECTORS = [
     '.mode-change-warning-overlay',
     '#file-loading-overlay',
     '.example-loading-overlay',
+    // A signal being shaped on the Create data page.
+    '.create-data-page',
 ].join(', ');
 
 function sessionStore() {
