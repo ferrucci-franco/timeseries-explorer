@@ -17,6 +17,12 @@ NumPy and SciPy on the same inputs.
   tolerance stated at each check. With `--report` it prints the largest error
   of every check.
 
+The formula engine's random numbers (`rand()`, `randn()`) are not compared
+with NumPy: two generators that are both correct give different numbers, so
+there is nothing to compare. They have a test of their own,
+`scripts/test-noise.mjs` — pinned first values per seed, the statistics of a
+million samples, and bit-for-bit agreement between JavaScript and SQL.
+
 The test runs with the rest of the suite (`npm test`) and on every pull
 request. It needs no Python: the reference file is committed. Python, NumPy and
 SciPy are needed only to regenerate it.

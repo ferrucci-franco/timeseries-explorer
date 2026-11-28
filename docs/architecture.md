@@ -30,6 +30,11 @@ Owns top-level app orchestration and browser-facing workflows.
   - derived-variable parser, evaluator, autocomplete
 - `methods/tree-methods.js`
   - variable-tree rendering and selection behavior
+- `methods/generated-dataset-methods.js`, `methods/create-data-methods.js`
+  - a dataset made in the app (Create data): a file entry with a recipe — its
+    time axis — whose signals are formula variables; and the page that makes
+    one. The pure parts are in `src/generator/`. See
+    [data-generator.md](data-generator.md)
 - `methods/session-methods.js`
   - saved views (JSON) and projects (ZIP); matching a view's files to the
     open ones, and the dialog (`src/ui/session-file-remap-dialog.js`) that
@@ -181,6 +186,19 @@ Reusable UI building blocks outside the main app class.
     `src/styles/base.css`. The phone layout lists it in its More sheet
     (`_compactSyncFullscreenEntry` in `compact-methods.js`), a row that goes
     both ways
+
+### `src/generator` and `src/expr/noise.js`
+
+Data made in the app, with no DOM and no translations:
+
+- `axis.js` — a time axis as a rule (elapsed seconds or calendar)
+- `signals.js` — the signal cards: controls, presets and the formula they
+  write
+- `generate.js` — the axis and the formulas, computed: the function the page,
+  the compute worker (`generate:signals`) and the tests share
+- `limits.js` — how long a generated signal may be
+- `../expr/noise.js` — `rand()` and `randn()`: a function of (seed, stream,
+  row), in JavaScript and as SQL, the same doubles in both
 
 ### `src/i18n`
 

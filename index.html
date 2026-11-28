@@ -241,6 +241,8 @@
                             <code>sinh(x), cosh(x), tanh(x)</code>
                             <code>sign(x), step(x)</code>
                             <span data-i18n="derivedHelpSign">sign is 1, -1 or 0 — a sample sitting exactly on zero comes out 0. step is 1 from zero upwards and 0 below.</span>
+                            <code>floor(x), mod(x, y)</code>
+                            <span data-i18n="derivedHelpFloorMod">floor is the whole number at or below x. mod(x, y) is what is left of x after whole steps of y: mod(50*time, 1) runs from 0 to 1 in every period of a 50 Hz wave.</span>
                         </div>
                         <div class="derived-help-row">
                             <span class="derived-help-label" data-i18n="derivedHelpMinMax">Min / max</span>
@@ -262,6 +264,16 @@
                         <div class="derived-help-row">
                             <span class="derived-help-label" data-i18n="derivedHelpDiffCumsum">diff / cumsum</span>
                             <span data-i18n-rich="derivedHelpDiffCumsumText"><strong>diff(x)</strong> is the step x[i] − x[i−1]; <strong>cumsum(x)</strong> is the running sum x[0] + … + x[i]. Neither uses Δt, and they undo each other: <strong>diff(cumsum(x))</strong> gives x back from the second sample on.</span>
+                        </div>
+                        <div class="derived-help-row">
+                            <span class="derived-help-label" data-i18n="derivedHelpNoise">Noise</span>
+                            <span data-i18n-rich="derivedHelpNoiseText"><strong>rand()</strong> is uniform between 0 and 1; <strong>randn()</strong> is normal (Gaussian), with mean 0 and standard deviation 1. Each call is a noise of its own, independent of the others.</span>
+                            <div class="derived-help-examples">
+                                <div class="derived-help-example"><code>x + 0.1*randn()</code><span data-i18n="derivedHelpNoiseAdd">adds noise of standard deviation 0.1 to a signal</span></div>
+                                <div class="derived-help-example"><code>cumsum(randn())</code><span data-i18n="derivedHelpNoiseWalk">a random walk</span></div>
+                                <div class="derived-help-example"><code>randn(7)</code><span data-i18n="derivedHelpNoiseSeed">the noise of seed 7: the same series in any formula</span></div>
+                            </div>
+                            <span data-i18n="derivedHelpNoiseSeedText">A noise can be reproduced: the variable keeps a seed, saved with the view, so the same values come back every time, on any computer and in memory-saving mode. Editing the formula keeps the seed.</span>
                         </div>
                         <div class="derived-help-row">
                             <span class="derived-help-label" data-i18n="derivedHelpTimeAxis">Time axis</span>
@@ -1272,6 +1284,7 @@
                     <div class="welcome-actions">
                         <button id="file-select-btn" class="primary-btn welcome-btn" type="button"><span class="welcome-btn-icon" aria-hidden="true">📂</span><span data-i18n="selectFile">Select File</span></button>
                         <button id="welcome-examples-btn" class="welcome-btn welcome-secondary-btn" type="button" data-i18n-title="loadExample" aria-haspopup="true" aria-expanded="false"><span class="welcome-btn-icon" aria-hidden="true">🧪</span><span data-i18n="welcomeExamples">Examples</span><span class="welcome-btn-caret" aria-hidden="true">▾</span></button>
+                        <button id="welcome-create-btn" class="welcome-btn welcome-secondary-btn" type="button" data-i18n-title="createDataTooltip"><span class="welcome-btn-icon welcome-btn-wave" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M2 12c2.5-8 5-8 7.5 0s5 8 7.5 0 3.5-6 5-4"/></svg></span><span data-i18n="createDataTitle">Create data</span></button>
                         <button id="welcome-guide-btn" class="welcome-btn welcome-guide-btn" type="button" data-i18n-title="extraGuideTooltip" hidden><span class="welcome-btn-icon" aria-hidden="true">▶</span><span data-i18n="extraGuide">Animated guide</span></button>
                     </div>
                     <div id="light-version-notice" class="light-version-notice" hidden></div>

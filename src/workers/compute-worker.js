@@ -20,6 +20,7 @@ import { pairCorrelationRows } from '../compute/analysis/correlation.js';
 import { integralMissingDays, integralRows } from '../compute/analysis/integral.js';
 import { buildCalendarHeatmap } from '../utils/calendar-heatmap.js';
 import { buildTemporalProfile } from '../utils/temporal-profile.js';
+import { generateSignals } from '../generator/generate.js';
 
 const HANDLERS = {
     'dataTool:pipeline': ({ values, time, steps }) => {
@@ -85,6 +86,18 @@ const HANDLERS = {
     // Already functions of plain data: the worker runs them as they are.
     'analysis:heatmap': (payload) => ({ result: buildCalendarHeatmap(payload || {}) }),
     'analysis:temporalProfile': (payload) => ({ result: buildTemporalProfile(payload || {}) }),
+    // A generated signal (src/generator/generate.js): the axis from its rule
+    // and the formula over it — the function the page runs itself for a
+    // short signal, so the values are the same bits.
+    'generate:signals': (payload) => {
+        const result = generateSignals(payload || {});
+        const buffers = [result.time];
+        for (const signal of result.signals) {
+            buffers.push(signal.values, signal.envelope?.x, signal.envelope?.y, signal.zoom?.x, signal.zoom?.y,
+                signal.spectrum?.frequencies, signal.spectrum?.amplitudes);
+        }
+        return { result, transfer: collectBuffers(buffers) };
+    },
     'fft:spectrum': (input) => {
         const spectrum = computeAmplitudeSpectrum(input || {});
         return {

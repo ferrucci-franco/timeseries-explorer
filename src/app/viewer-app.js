@@ -16,6 +16,8 @@ import { installLazyDataToolsMethods } from './methods/lazy-data-tools-methods.j
 import { installLazyDatasetMethods } from './methods/lazy-dataset-methods.js';
 import { installResampleMethods } from './methods/resample-methods.js';
 import { installDerivedDatasetMethods } from './methods/derived-dataset-methods.js';
+import { installGeneratedDatasetMethods } from './methods/generated-dataset-methods.js';
+import { installCreateDataMethods } from './methods/create-data-methods.js';
 import { installXcorrMethods } from './methods/xcorr-methods.js';
 import { installCollapseMethods } from './methods/collapse-methods.js';
 import { installFilterMethods } from './methods/filter-methods.js';
@@ -466,6 +468,8 @@ installLazyDataToolsMethods(OpenModelicaViewer);
 installLazyDatasetMethods(OpenModelicaViewer);
 installResampleMethods(OpenModelicaViewer);
 installDerivedDatasetMethods(OpenModelicaViewer);
+installGeneratedDatasetMethods(OpenModelicaViewer);
+installCreateDataMethods(OpenModelicaViewer);
 installXcorrMethods(OpenModelicaViewer);
 installCollapseMethods(OpenModelicaViewer);
 installFilterMethods(OpenModelicaViewer);

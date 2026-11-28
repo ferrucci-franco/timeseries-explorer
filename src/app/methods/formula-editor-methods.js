@@ -50,7 +50,8 @@ const FUNCTION_GROUPS = [
     ['sum', 'mean', 'min', 'max'],
     ['sqrt', 'abs', 'square', 'power', 'root', 'log', 'log10'],
     ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'],
-    ['sign', 'step', 'diff', 'cumsum'],
+    ['sign', 'step', 'floor', 'mod', 'diff', 'cumsum'],
+    ['rand', 'randn'],
 ];
 
 const MINIMIZE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
@@ -67,6 +68,12 @@ const el = (tag, className, text) => {
 // a closing bracket or backtick — after which a new operand needs an operator.
 export function endsWithOperand(text) {
     return /[A-Za-z0-9_.\])`]\s*$/.test(text);
+}
+
+// rand() and randn() take no operand: they are complete as written, and never
+// wrap a selection.
+export function isOperandlessFunction(name) {
+    return DERIVED_FUNCTIONS.some(fn => fn.name === name && fn.arity === 0);
 }
 
 // What a pill or palette button writes into the formula.
@@ -512,12 +519,13 @@ export function installFormulaEditorMethods(TargetClass) {
         const input = state.formulaInput;
         const [start, end] = state.caret || [input.value.length, input.value.length];
         const selected = input.value.slice(start, end);
-        if (selected.trim()) {
+        const takesNothing = isOperandlessFunction(name);
+        if (selected.trim() && !takesNothing) {
             this._formulaEditorInsert(functionCall(name, selected));
         } else {
             const before = input.value.slice(0, start);
             const lead = endsWithOperand(before) ? ' * ' : '';
-            this._formulaEditorInsert(lead + functionCall(name), { caretFromEnd: 1 });
+            this._formulaEditorInsert(lead + functionCall(name), { caretFromEnd: takesNothing ? 0 : 1 });
         }
     };
 
