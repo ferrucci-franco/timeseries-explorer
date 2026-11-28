@@ -64,12 +64,13 @@ const UNARY_MATH = {
     // sitting exactly on zero is neither positive nor negative, so it comes out
     // 0; `step` is the one to reach for when a value there has to pick a side.
     sign: 'Math.sign',
+    floor: 'Math.floor',
 };
 
 const ARITY = {
     sqrt: 1, abs: 1, log: 1, log10: 1, square: 1, diff: 1, cumsum: 1, root: 2, power: 2,
     sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1,
-    sinh: 1, cosh: 1, tanh: 1, sign: 1, step: 1,
+    sinh: 1, cosh: 1, tanh: 1, sign: 1, step: 1, floor: 1, mod: 2,
 };
 
 // min/max take two operands or more instead of a fixed count, which is what lets
@@ -312,6 +313,16 @@ function makeEmitter(classify) {
                     // second column and a whole list all read the same way.
                     // NaN propagates, as it does through + and *.
                     return `Math.${name}(${node.args.map(arg => emit(arg, lines)).join(', ')})`;
+                }
+                if (name === 'mod') {
+                    // x − y·floor(x/y): the sign of y, 0 ≤ mod(x, 1) < 1. The
+                    // same three operations the SQL form writes, so the two
+                    // agree to the bit. mod(x, 0) is NaN.
+                    const x = `v${tempId++}`;
+                    const y = `v${tempId++}`;
+                    lines.push(`const ${x} = ${emit(node.args[0], lines)};`);
+                    lines.push(`const ${y} = ${emit(node.args[1], lines)};`);
+                    return `(${x} - ${y} * Math.floor(${x} / ${y}))`;
                 }
                 if (name === 'power') return `Math.pow(${emit(node.args[0], lines)}, ${emit(node.args[1], lines)})`;
                 if (name === 'root') return `R(${emit(node.args[0], lines)}, ${emit(node.args[1], lines)})`;

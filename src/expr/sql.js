@@ -283,6 +283,12 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
         }
         if (name === 'power') return power(emit(n.args[0]), n.args[1]);
         if (name === 'root') return root(n);
+        if (name === 'mod') {
+            // x − y·floor(x/y), the operations compile.js writes, in its
+            // order; each can make a NaN (∞/∞, 0·∞, ∞ − ∞).
+            return node(shareAll([emit(n.args[0]), emit(n.args[1])], ([x, y]) => (
+                settle(`(${x} - ${settle(`${y} * floor(${settle(`${x} / ${y}`)})`)})`))));
+        }
         if (name === 'sum' || name === 'mean') {
             // The + chain it stands for, NULL (NaN) in, NULL out.
             const terms = n.args.map(arg => emit(arg).sql).join(' + ');
@@ -323,6 +329,9 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
             case 'atan': case 'sinh': case 'cosh': case 'tanh':
                 return node(`${name}(${x.sql})`);
             case 'abs': return node(`abs(${x.sql})`);
+            // The whole number at or below: IEEE fixes it, zeros and
+            // infinities included.
+            case 'floor': return node(`floor(${x.sql})`);
             // log of zero is -Infinity in JavaScript, an error in DuckDB; log
             // of a negative is NaN in one and an error in the other.
             case 'log': case 'log10': {

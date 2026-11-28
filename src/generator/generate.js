@@ -1,0 +1,124 @@
+// A generated signal, computed: the axis from its rule, the formula over it.
+//
+// One function of plain data, so the page, a worker (the compute worker's
+// `generate:signals` op) and the tests all run the same code and get the same
+// doubles. The formula is the formula engine's (src/expr/compile.js): a
+// generated signal is an ordinary derived variable on the dataset's time axis,
+// and this is the same evaluation the app runs when the variable is created.
+
+import { compileFormula } from '../expr/compile.js';
+import { computeAmplitudeSpectrum, downsampleSpectrumForDisplay } from '../utils/fft.js';
+import { axisLength, buildAxis, normalizeAxis } from './axis.js';
+
+export const GENERATED_TIME_NAME = 'time';
+
+/**
+ * @param {object} job
+ * @param {object} job.axis the dataset's axis (src/generator/axis.js)
+ * @param {Array<{ name?: string, formula: string, seed?: number }>} job.signals
+ *   in order; a formula may read `time` and the signals before it, by name
+ * @param {number} [job.envelope] when given, each signal also comes back
+ *   reduced to at most this many min/max pairs, for a drawing
+ * @param {boolean} [job.keepValues] false to return only the envelopes
+ * @param {{ maxSamples?: number }|null} [job.spectrum] the amplitude spectrum
+ *   of each signal, over its first `maxSamples` samples
+ * @returns {{ length, time?, signals: Array<{ values?, usesSeed, envelope?, spectrum?, stats }> }}
+ */
+export function generateSignals(job) {
+    const axis = normalizeAxis(job?.axis);
+    const length = axisLength(axis);
+    const time = buildAxis(axis);
+    const columns = { [GENERATED_TIME_NAME]: time };
+    const variables = { [GENERATED_TIME_NAME]: { data: time } };
+    const keepValues = job?.keepValues !== false;
+    const out = [];
+    for (const signal of job?.signals || []) {
+        const compiled = compileFormula(String(signal.formula || ''), variables, () => 'series');
+        const values = compiled.run(columns, {}, length, { seed: signal.seed });
+        if (signal.name) {
+            columns[signal.name] = values;
+            variables[signal.name] = { data: values };
+        }
+        const item = { usesSeed: compiled.usesSeed, noises: compiled.noises, stats: seriesStats(values) };
+        if (job?.envelope) item.envelope = envelopeOf(time, values, job.envelope);
+        if (job?.zoom) item.zoom = zoomOf(time, values, job.zoom);
+        if (job?.spectrum) item.spectrum = spectrumOf(time, values, axis, job.spectrum);
+        if (keepValues) item.values = values;
+        out.push(item);
+    }
+    return { length, ...(keepValues ? { time } : {}), signals: out };
+}
+
+function seriesStats(values) {
+    let min = Infinity;
+    let max = -Infinity;
+    let finite = 0;
+    for (let i = 0; i < values.length; i++) {
+        const v = values[i];
+        if (v !== v || v === Infinity || v === -Infinity) continue;
+        finite++;
+        if (v < min) min = v;
+        if (v > max) max = v;
+    }
+    return { min: finite ? min : NaN, max: finite ? max : NaN, finite, length: values.length };
+}
+
+// A drawing of n samples in `buckets` columns: each column keeps its lowest
+// and highest sample, so no peak is lost however long the signal is. Up to
+// 2·buckets samples are returned as they are.
+export function envelopeOf(time, values, buckets) {
+    const n = values.length;
+    const limit = Math.max(16, Math.round(buckets));
+    if (n <= limit * 2) return { x: Float64Array.from(time), y: Float64Array.from(values), reduced: false };
+    const x = new Float64Array(limit * 2);
+    const y = new Float64Array(limit * 2);
+    let at = 0;
+    for (let b = 0; b < limit; b++) {
+        const from = Math.floor((b * n) / limit);
+        const to = Math.max(from + 1, Math.floor(((b + 1) * n) / limit));
+        let lo = Infinity; let hi = -Infinity; let loAt = from; let hiAt = from;
+        for (let i = from; i < to; i++) {
+            const v = values[i];
+            if (v !== v) continue;
+            if (v < lo) { lo = v; loAt = i; }
+            if (v > hi) { hi = v; hiAt = i; }
+        }
+        if (lo === Infinity) { lo = NaN; hi = NaN; }
+        const first = loAt <= hiAt ? [loAt, lo] : [hiAt, hi];
+        const second = loAt <= hiAt ? [hiAt, hi] : [loAt, lo];
+        x[at] = time[first[0]]; y[at++] = first[1];
+        x[at] = time[second[0]]; y[at++] = second[1];
+    }
+    return { x, y, reduced: true };
+}
+
+// The first samples as they are: what the shape looks like close up.
+function zoomOf(time, values, zoom) {
+    const count = Math.max(2, Math.min(values.length, Math.round(Number(zoom.samples) || 0)));
+    return { x: time.slice(0, count), y: values.slice(0, count) };
+}
+
+function spectrumOf(time, values, axis, options) {
+    const maxSamples = Math.max(16, Math.round(Number(options.maxSamples) || values.length));
+    const used = Math.min(values.length, maxSamples);
+    let spectrum;
+    try {
+        spectrum = computeAmplitudeSpectrum({
+            times: used === values.length ? time : time.subarray(0, used),
+            values: used === values.length ? values : values.subarray(0, used),
+            timeKind: axis.kind === 'calendar' ? 'datetime' : 'numeric',
+            windowType: 'hann',
+        });
+    } catch (_) {
+        spectrum = null;
+    }
+    if (!spectrum?.ok) return null;
+    const reduced = downsampleSpectrumForDisplay(spectrum.frequencies, spectrum.rawAmplitudes, options.points || 4000);
+    return {
+        frequencies: Float64Array.from(reduced.frequencies),
+        amplitudes: Float64Array.from(reduced.amplitudes),
+        samples: used,
+        capped: used < values.length,
+        nyquist: spectrum.sampleRate / 2,
+    };
+}

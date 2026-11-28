@@ -74,7 +74,7 @@ const ulps = (x, y) => {
     buf.setFloat64(0, x); buf.setFloat64(8, y);
     return Number(buf.getBigInt64(0) - buf.getBigInt64(8) < 0n ? buf.getBigInt64(8) - buf.getBigInt64(0) : buf.getBigInt64(0) - buf.getBigInt64(8));
 };
-const EXACT_ONLY = /^[\sabcpqz0-9.+\-*/(),]*$|^(?:[\sabcpqz0-9.+\-*/(),]|sqrt|abs|sign|step|min|max|square|diff|cumsum)*$/;
+const EXACT_ONLY = /^[\sabcpqz0-9.+\-*/(),]*$|^(?:[\sabcpqz0-9.+\-*/(),]|sqrt|abs|sign|step|min|max|square|diff|cumsum|floor|mod)*$/;
 
 let maxUlps = 0;
 let worst = '';
@@ -139,6 +139,9 @@ const handWritten = [
     'sqrt(a)', 'abs(a)', 'log(a)', 'log10(a)', 'log(a * b)', 'log(0)', 'log10(0)',
     'sin(a)', 'cos(a)', 'tan(a)', 'asin(a)', 'acos(a)', 'atan(a)', 'sinh(a)', 'cosh(a)', 'tanh(a)',
     'sign(a)', 'step(a)', 'step(a - b)', 'sign(a * b)', 'square(a)', 'square(a - b)',
+    // floor and mod: IEEE fixes them, zeros, infinities and a zero step included.
+    'floor(a)', 'floor(a / b)', '1 / floor(a)', 'floor(a * 0.5)', 'mod(a, b)', 'mod(a, 1)', 'mod(a, 0)', 'mod(a, -3)',
+    'mod(b, a)', 'mod(a, p)', '1 / mod(a, b)', 'mod(a * 50, 1)', '2 * step(0.25 - mod(a, 1)) - 1', 'mod(floor(a), 2)',
     'min(a, b)', 'max(a, b)', 'min(a, 0)', 'max([a, b, c])', 'min(a, b, c, p)', 'max(a, q)',
     'sum(a, b)', 'sum([a, b, c])', 'sum(a)', 'sum(a, b, c, p)', 'mean(a, b)', 'mean([a, b, c])', 'mean(a, q)', '1 / sum(a, b)',
     'root(a, 3)', 'root(a, 2)', 'root(a, -3)', 'root(a, 0.5)', 'root(a, 0)', 'root(a * b, 5)', 'root(27, 3)',

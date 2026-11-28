@@ -50,7 +50,7 @@ const FUNCTION_GROUPS = [
     ['sum', 'mean', 'min', 'max'],
     ['sqrt', 'abs', 'square', 'power', 'root', 'log', 'log10'],
     ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'],
-    ['sign', 'step', 'diff', 'cumsum'],
+    ['sign', 'step', 'floor', 'mod', 'diff', 'cumsum'],
     ['rand', 'randn'],
 ];
 

@@ -89,6 +89,13 @@ const DERIVED_FUNCTIONS = [
     // (`x*step(x)`, `step(time - 5)`) on its own.
     { name: 'sign', arity: 1 },
     { name: 'step', arity: 1 },
+    // The pair that writes a periodic shape: floor(x) is the whole number at
+    // or below x, and mod(x, y) = x − y·floor(x/y) is what is left of x after
+    // whole steps of y — the sign of y, as in MATLAB and Python. mod(f*time, 1)
+    // is the position inside the period, from 0 to 1: a sawtooth as it is, a
+    // square wave through step(), a triangle through abs().
+    { name: 'floor', arity: 1 },
+    { name: 'mod', arity: 2 },
     { name: 'min', minArity: 2 },
     { name: 'max', minArity: 2 },
     // Sample by sample over any number of operands: sum(a, b, c) = a + b + c,

@@ -79,7 +79,7 @@ export const FUNCTION_GROUPS = [
     { key: 'compactFnGroupCombine', names: ['sum', 'mean', 'min', 'max'] },
     { key: 'compactFnGroupPowers', names: ['sqrt', 'abs', 'power', 'root', 'log', 'log10'] },
     { key: 'compactFnGroupTrig', names: ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'] },
-    { key: 'compactFnGroupShape', names: ['sign', 'step', 'diff', 'cumsum'] },
+    { key: 'compactFnGroupShape', names: ['sign', 'step', 'floor', 'mod', 'diff', 'cumsum'] },
     { key: 'compactFnGroupNoise', names: ['rand', 'randn'] },
 ];
 

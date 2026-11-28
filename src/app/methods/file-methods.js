@@ -1246,6 +1246,13 @@ proto.reloadActiveFile = async function() {
         if (failures.length) this._reportReloadOutcome([], failures);
         return;
     }
+    // A generated dataset is made again from its recipe and its formulas: the
+    // same values, to the last bit.
+    if (this._generatedRecipe?.(entry)) {
+        this._regenerateGeneratedDataset(id);
+        await this._recomputeDerivedDatasetsOf?.(id, { silent: true });
+        return;
+    }
     if (await this._refuseReloadOfInMemoryFile(entry)) return;
 
     // Re-reading and re-parsing a large file takes seconds, and a silent
@@ -4924,6 +4931,19 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
         }
         derivedBadge.addEventListener('click', () => this.setActiveFile(fileId));
 
+        // A dataset the app created: the badge says so, and what it was made
+        // from — the axis, each signal's formula and its seed.
+        const generatedRecipe = this._generatedRecipe?.(entryData);
+        const generatedBadge = document.createElement('span');
+        generatedBadge.className = 'file-entry-type file-entry-derived file-entry-generated';
+        generatedBadge.textContent = i18n.t('generatedBadge');
+        generatedBadge.hidden = !generatedRecipe;
+        if (generatedRecipe) {
+            generatedBadge.title = this._generatedTooltip(fileId);
+            nameSpan.title = generatedBadge.title;
+        }
+        generatedBadge.addEventListener('click', () => this.setActiveFile(fileId));
+
         const typeLabel = this._fileTypeLabel(entryData, fileId);
         const typeBadge = document.createElement('span');
         typeBadge.className = 'file-entry-type';
@@ -4944,7 +4964,7 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
             : i18n.t('fileInMemoryTooltip');
         // A derived dataset's badge already says it is computed (and its tooltip
         // that it is not on disk); two badges on a narrow row hid the name.
-        memoryBadge.hidden = !inMemory || !!recipe;
+        memoryBadge.hidden = !inMemory || !!recipe || !!generatedRecipe;
         memoryBadge.addEventListener('click', () => this.setActiveFile(fileId));
 
         // Drawn rather than typed: ⤓ as a glyph comes out hairline thin at this
@@ -5071,6 +5091,7 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
         entry.appendChild(nameSpan);
         entry.appendChild(typeBadge);
         entry.appendChild(derivedBadge);
+        entry.appendChild(generatedBadge);
         entry.appendChild(memoryBadge);
         entry.appendChild(lazyIndicator);
         if (entryData.liveUpdate?.enabled) entry.appendChild(liveIndicator);

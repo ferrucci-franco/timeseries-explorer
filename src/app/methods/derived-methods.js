@@ -178,14 +178,11 @@ proto._createFormulaVariableFor = function(fileId, name, formula, options = {}) 
     const nameProblem = variableNameProblem(name);
     if (nameProblem) throw new Error(i18n.t(nameProblem));
     if (data.variables[name]) throw new Error(i18n.t('derivedNameTaken').replace('{name}', name));
-    const result = this._evaluateDerivedFormula(formula, data, { seed: options.seed });
+    const result = this._evaluateDerivedFormula(formula, data, { seed: options.seed, values: options.values });
     const variable = this._formulaDerivedVariable(name, formula, result);
-    if (options.description) variable.description = options.description;
     data.variables[name] = variable;
     if (!this.derivedByFile.has(fileId)) this.derivedByFile.set(fileId, new Map());
-    const entry = this._derivedEntry(name, formula, variable, result);
-    if (options.description) entry.description = options.description;
-    this.derivedByFile.get(fileId).set(name, entry);
+    this.derivedByFile.get(fileId).set(name, this._derivedEntry(name, formula, variable, result));
     if (options.deferUi) return { name, lazyOverviewOnly: !!data._duckdb && !variable._duckdbExpr };
     this._renderFilteredTree();
     this._rebuildPlotsUsingVariable(fileId, name);
@@ -295,11 +292,14 @@ proto._evaluateDerivedFormula = function(formula, data, options = {}) {
 
     const seed = compiled.usesSeed ? (Number.isInteger(options.seed) ? options.seed : newNoiseSeed()) : undefined;
     const sqlInfo = {};
+    // Values the caller computed already with this formula and seed (a long
+    // generated signal, off the main thread): not computed a second time.
+    const given = options.values?.length === n && !data._duckdb ? options.values : null;
     return {
         // On a lazy file these rows are the overview, and a noise over them is
         // not the file's: like diff(), the overview is read again from the
         // file (the SQL carries the row number, a window column).
-        values: compiled.run(columns, scalars, n, { seed }),
+        values: given || compiled.run(columns, scalars, n, { seed }),
         ...(seed !== undefined ? { seed } : {}),
         independentIndex,
         // On a lazy file the values above are the formula over the overview.
@@ -633,7 +633,6 @@ proto._reapplyDerivedVariable = function(fileId, data, name, entry) {
         }
         const result = this._evaluateDerivedFormula(entry.formula, data, { seed: entry.seed });
         const variable = this._formulaDerivedVariable(name, entry.formula, result);
-        if (entry.description) variable.description = entry.description;
         if (result.seed !== undefined) entry.seed = result.seed;
         data.variables[name] = variable;
         entry.variable = variable;
