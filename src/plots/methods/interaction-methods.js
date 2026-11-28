@@ -1543,7 +1543,16 @@ proto._applyPendingAnalysisFocus = function(plot, mode = plot?.mode) {
     // plotly_relayout before the promise settles).
     plot._analysisFocusRelayout = true;
     const clear = () => { plot._analysisFocusRelayout = false; };
-    Promise.resolve(Plotly.relayout(div, { 'xaxis.range': range.slice(), 'xaxis.autorange': false })).then(clear, clear);
+    // The domain and the analysed range are the data's own times: on a calendar
+    // axis, floating milliseconds. Plotly reads a NUMBER on a date axis as an
+    // epoch time and shows it in the browser's local zone, so outside UTC the
+    // pane opened shifted by the UTC offset — off the data on a short record,
+    // and Selection, taken from what is on screen, came out empty. The axis
+    // takes the date strings every other range of the app is written as.
+    const axisRange = div._fullLayout.xaxis?.type === 'date'
+        ? range.map(value => this._plotlyTimeValue(null, value, null, true))
+        : range.slice();
+    Promise.resolve(Plotly.relayout(div, { 'xaxis.range': axisRange, 'xaxis.autorange': false })).then(clear, clear);
     return true;
 };
 
