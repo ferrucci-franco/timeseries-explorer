@@ -4337,7 +4337,13 @@ proto._copyDerivedDefinitions = function(sourceId, targetId) {
 
     const targetDerived = new Map();
     for (const [name, entry] of sourceDerived) {
-        targetDerived.set(name, { name, formula: entry.formula, variable: null });
+        targetDerived.set(name, {
+            name,
+            formula: entry.formula,
+            ...(Number.isInteger(entry.seed) ? { seed: entry.seed } : {}),
+            ...(entry.description ? { description: entry.description } : {}),
+            variable: null,
+        });
     }
     this.derivedByFile.set(targetId, targetDerived);
 };

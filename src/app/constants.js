@@ -99,6 +99,10 @@ const DERIVED_FUNCTIONS = [
     { name: 'root', arity: 2 },
     { name: 'diff', arity: 1 },
     { name: 'cumsum', arity: 1 },
+    // Noise, reproducible: sample i depends only on a seed and on i
+    // (src/expr/noise.js). No operand, or one: a seed written in the formula.
+    { name: 'rand', arity: 0, maxArity: 1 },
+    { name: 'randn', arity: 0, maxArity: 1 },
 ];
 
 const DERIVED_FUNCTION_ALIASES = new Map([
@@ -115,6 +119,10 @@ const DERIVED_FUNCTION_ALIASES = new Map([
     ['heaviside', 'step'],
     ['avg', 'mean'],
     ['average', 'mean'],
+    ['random', 'rand'],
+    ['noise', 'randn'],
+    ['normal', 'randn'],
+    ['gauss', 'randn'],
 ]);
 
 // Named numbers, so a formula can be written the way it is written on paper:

@@ -264,6 +264,16 @@
                             <span data-i18n-rich="derivedHelpDiffCumsumText"><strong>diff(x)</strong> is the step x[i] − x[i−1]; <strong>cumsum(x)</strong> is the running sum x[0] + … + x[i]. Neither uses Δt, and they undo each other: <strong>diff(cumsum(x))</strong> gives x back from the second sample on.</span>
                         </div>
                         <div class="derived-help-row">
+                            <span class="derived-help-label" data-i18n="derivedHelpNoise">Noise</span>
+                            <span data-i18n-rich="derivedHelpNoiseText"><strong>rand()</strong> is uniform between 0 and 1; <strong>randn()</strong> is normal (Gaussian), with mean 0 and standard deviation 1. Each call is a noise of its own, independent of the others.</span>
+                            <div class="derived-help-examples">
+                                <div class="derived-help-example"><code>x + 0.1*randn()</code><span data-i18n="derivedHelpNoiseAdd">adds noise of standard deviation 0.1 to a signal</span></div>
+                                <div class="derived-help-example"><code>cumsum(randn())</code><span data-i18n="derivedHelpNoiseWalk">a random walk</span></div>
+                                <div class="derived-help-example"><code>randn(7)</code><span data-i18n="derivedHelpNoiseSeed">the noise of seed 7: the same series in any formula</span></div>
+                            </div>
+                            <span data-i18n="derivedHelpNoiseSeedText">A noise can be reproduced: the variable keeps a seed, saved with the view, so the same values come back every time, on any computer and in memory-saving mode. Editing the formula keeps the seed.</span>
+                        </div>
+                        <div class="derived-help-row">
                             <span class="derived-help-label" data-i18n="derivedHelpTimeAxis">Time axis</span>
                             <span data-i18n="derivedHelpTimeAxisText">The time vector is an operand like any other — the one tagged "time" in the suggestions. With it you can synthesize a signal instead of only transforming one:</span>
                             <div class="derived-help-examples">

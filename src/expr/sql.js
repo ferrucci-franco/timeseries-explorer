@@ -50,13 +50,20 @@
 //     the sums are the same doubles. SUM() skips NULLs where a NaN poisons
 //     every later sample in JavaScript, so a NULL so far gives NULL.
 //
+// rand() and randn() are functions of the row's position (src/expr/noise.js):
+// integer arithmetic and + − × ÷ √, written in SQL exactly as in JavaScript,
+// so the noise of a lazy file is the same doubles as in memory. They read the
+// row number, a window column like diff()'s, which the caller hands in
+// (`options.row`).
+//
 // What cannot be translated says so and the caller keeps the overview:
 //   · a variable with no SQL form of its own — a formula that itself could not
 //     be translated, a time axis generated from the row number, an
 //     independent-index variable.
 
 import { parse, tokenize } from './parse.js';
-import { flattenLists } from './compile.js';
+import { flattenLists, noiseCallKeys, numberNoises } from './compile.js';
+import { noiseSql } from './noise.js';
 import { quoteIdent, windowColumn } from '../data/lazy-tool-sql.js';
 
 // A formula this long in SQL has nested enough shared subexpressions that it
@@ -138,11 +145,17 @@ function constantValue(n) {
  *   DOUBLE or NULL, with the window columns it reads), or null when it has no
  *   SQL form
  * @param {{ windows?: Array }} [out] receives the window columns the SQL reads
+ * @param {{ seed?: number, row?: () => ({ sql: string, windows?: Array }|null) }} [options]
+ *   the variable's seed, and how the row's position in the file (0, 1, 2…)
+ *   reads — both for rand() and randn()
  * @returns {string} the SQL expression
  * @throws {FormulaNotTranslatable} when the formula has no faithful SQL form
  */
-export function formulaToSql(formula, variables, resolve, out = null) {
-    const ast = flattenLists(parse(tokenize(formula, variables)));
+export function formulaToSql(formula, variables, resolve, out = null, options = {}) {
+    const noises = [];
+    const ast = numberNoises(flattenLists(parse(tokenize(formula, variables))), noises);
+    const noiseKeys = noises.length ? noiseCallKeys(noises, options.seed) : null;
+    let rowSql = null;
     let lambdaId = 0;
 
     // Every window column met so far, by name: those of the variables read,
@@ -170,6 +183,7 @@ export function formulaToSql(formula, variables, resolve, out = null) {
         return quoteIdent(window.column);
     };
     const hasSeries = (n) => {
+        if (n.type === 'noise') return true;
         if (n.type === 'name') return !!resolve(n.value)?.sql;
         if (n.type === 'unary') return hasSeries(n.expr);
         if (n.type === 'binary') return hasSeries(n.left) || hasSeries(n.right);
@@ -205,6 +219,15 @@ export function formulaToSql(formula, variables, resolve, out = null) {
                 if ('scalar' in resolved) return node(literal(Number(resolved.scalar)), true);
                 for (const window of resolved.windows || []) registry.set(window.column, window);
                 return node(settle(resolved.sql), true);
+            }
+            case 'noise': {
+                if (rowSql === null) {
+                    const row = options.row?.();
+                    if (!row?.sql) throw new FormulaNotTranslatable(`${n.name}() needs the row number, which this file does not give`);
+                    for (const window of row.windows || []) registry.set(window.column, window);
+                    rowSql = row.sql;
+                }
+                return node(noiseSql(n.name, noiseKeys[n.index], rowSql, asColumn), true);
             }
             case 'unary': {
                 const inner = emit(n.expr);

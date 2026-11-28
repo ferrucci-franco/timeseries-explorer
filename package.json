@@ -129,6 +129,8 @@
     "test:lazy-csv-export": "node scripts/test-lazy-csv-export.mjs",
     "test:concat-csv-export": "node scripts/test-timeseries-concat-export.mjs",
     "test:formula-sql": "node scripts/test-formula-sql.mjs",
+    "test:noise": "node scripts/test-noise.mjs",
+    "test:lazy-noise": "node scripts/test-lazy-noise.mjs",
     "test:lazy-data-tools": "node scripts/test-lazy-data-tools.mjs",
     "test:lazy-tool-coverage": "node scripts/test-lazy-tool-coverage.mjs",
     "test:lazy-number-format": "node scripts/test-lazy-number-format.mjs",

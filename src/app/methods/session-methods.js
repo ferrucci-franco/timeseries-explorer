@@ -277,7 +277,14 @@ proto._createSessionSnapshot = function(options = {}) {
         const derived = [...(this.derivedByFile.get(fileId) || new Map()).values()]
             .map(item => item.timeAxisIndex
                 ? { name: item.name, timeAxisIndex: true, timeAxisKind: item.timeAxisKind || 'index' }
-                : { name: item.name, formula: item.formula });
+                : {
+                    name: item.name,
+                    formula: item.formula,
+                    // What rand() and randn() draw from: with it the same
+                    // noise comes back (src/expr/noise.js).
+                    ...(Number.isInteger(item.seed) ? { seed: item.seed } : {}),
+                    ...(item.description ? { description: item.description } : {}),
+                });
         const dataTools = typeof this._serializeDataToolDefinitions === 'function'
             ? this._serializeDataToolDefinitions(fileId)
             : [];
@@ -1148,6 +1155,8 @@ proto._applySessionDerivedVariables = function(session, fileMap, options = {}) {
             definitions.set(item.name, {
                 name: item.name,
                 formula: item.formula,
+                ...(Number.isInteger(item.seed) ? { seed: item.seed } : {}),
+                ...(item.description ? { description: item.description } : {}),
                 timeAxisIndex: item.timeAxisIndex,
                 ...(item.timeAxisIndex ? { timeAxisKind: item.timeAxisKind || 'index' } : {}),
                 variable: null,
