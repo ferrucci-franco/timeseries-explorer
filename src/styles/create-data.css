@@ -1,0 +1,2271 @@
+/* ============================================
+   The "Create data" page (create-data-methods.js)
+   ============================================
+   One full page over the app. Wide: the gallery on the left, the preview and
+   its controls beside it. Narrow or on the phone layout (`.is-stacked`): the
+   same blocks in one column, the cards in a row that scrolls sideways, Create
+   fixed at the bottom. Every control is at least 44 px tall where a finger
+   reaches it, and nothing depends on hover. */
+
+.welcome-btn-wave svg {
+    display: block;
+    width: 1.25em;
+    height: 1.25em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+html.compact #welcome-create-btn { display: none; }
+
+/* A generated dataset's row: the way back into the page that made it. */
+.file-entry-generated-edit,
+.file-entry-generated-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 1.6rem;
+    height: 1.45rem;
+    padding: 0 0.2rem;
+    border: 1px solid color-mix(in srgb, var(--primary-color) 55%, var(--border-color));
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
+    color: color-mix(in srgb, var(--primary-color) 78%, var(--text-primary));
+    cursor: pointer;
+}
+
+.file-entry-generated-edit[hidden],
+.file-entry-generated-link[hidden] {
+    display: none;
+}
+
+.file-entry-generated-edit svg,
+.file-entry-generated-link svg {
+    display: block;
+    width: 0.85rem;
+    height: 0.85rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.file-entry.active .file-entry-generated-edit,
+.file-entry.active .file-entry-generated-link {
+    border-color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+
+html.create-data-open,
+html.create-data-open body {
+    overflow: hidden;
+}
+
+.create-data-page {
+    --cd-accent: var(--primary-color);
+    --cd-surface: var(--bg-primary);
+    --cd-ground: var(--bg-secondary);
+    --cd-radius: 12px;
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: var(--cd-ground);
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    line-height: 1.35;
+}
+
+.create-data-page svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.create-data-page button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.create-data-page button:disabled {
+    cursor: default;
+}
+
+.create-data-page :focus-visible {
+    outline: 2px solid var(--cd-accent);
+    outline-offset: 2px;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.create-data-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--cd-surface);
+}
+
+.create-data-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 40px;
+    padding: 0 14px 0 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--cd-surface);
+    font-weight: 500;
+}
+
+.create-data-back svg {
+    width: 20px;
+    height: 20px;
+}
+
+.create-data-back:hover {
+    background: var(--hover-bg);
+}
+
+.create-data-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 14px;
+    min-width: 0;
+}
+
+.create-data-title {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+}
+
+.create-data-lead {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.92rem;
+}
+
+/* ── Body: gallery and main column ──────────────────────────────────────── */
+
+.create-data-body {
+    display: grid;
+    grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+}
+
+.create-data-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 14px 16px 20px 20px;
+    overflow-y: auto;
+    border-right: 1px solid var(--border-color);
+    background: var(--cd-surface);
+}
+
+.create-data-group-title,
+.create-data-section-title {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.create-data-group-title {
+    margin-bottom: 12px;
+}
+
+.create-data-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.create-data-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    padding: 7px 7px 9px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--cd-surface);
+    text-align: left;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.create-data-card-art {
+    display: block;
+    height: 58px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--cd-accent) 7%, var(--cd-ground));
+    transition: background-color 0.14s ease;
+}
+
+.create-data-card-art svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.create-data-card-art .art-axis {
+    stroke: var(--text-secondary);
+    stroke-opacity: 0.3;
+    stroke-width: 1;
+}
+
+.create-data-card-art .art-line {
+    stroke: color-mix(in srgb, var(--cd-accent) 80%, var(--text-primary));
+    stroke-width: 2;
+}
+
+.create-data-card-name {
+    padding: 0 3px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+    .create-data-card:hover {
+        border-color: color-mix(in srgb, var(--cd-accent) 60%, var(--border-color));
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+}
+
+.create-data-card[aria-pressed="true"] {
+    border-color: var(--cd-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-accent) 22%, transparent);
+}
+
+.create-data-card[aria-pressed="true"] .create-data-card-art {
+    background: color-mix(in srgb, var(--cd-accent) 16%, var(--cd-ground));
+}
+
+.create-data-card[aria-pressed="true"] .create-data-card-name {
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+}
+
+.create-data-main {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    padding: 16px 24px 24px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+.create-data-main > * {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 1180px;
+    margin-inline: auto;
+}
+
+/* The quick starts on the left, the preview's switches on the right. */
+.create-data-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+/* ── Presets ────────────────────────────────────────────────────────────── */
+
+.create-data-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.create-data-chip {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid color-mix(in srgb, var(--cd-accent) 45%, var(--border-color));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cd-accent) 8%, var(--cd-surface));
+    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
+    font-size: 0.9rem;
+    font-weight: 550;
+    white-space: nowrap;
+}
+
+.create-data-page .create-data-chip {
+    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
+}
+
+@media (hover: hover) {
+    .create-data-chip:hover {
+        background: color-mix(in srgb, var(--cd-accent) 18%, var(--cd-surface));
+        border-color: var(--cd-accent);
+    }
+}
+
+.create-data-chip:active {
+    background: color-mix(in srgb, var(--cd-accent) 26%, var(--cd-surface));
+}
+
+/* ── Preview ────────────────────────────────────────────────────────────── */
+
+.create-data-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--cd-radius);
+    background: var(--cd-surface);
+}
+
+.create-data-plots {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    height: clamp(200px, 36vh, 420px);
+}
+
+.create-data-plots.has-spectrum {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.create-data-plot {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    --mini-plot-line: var(--cd-accent);
+}
+
+.create-data-plot[hidden] {
+    display: none;
+}
+
+.create-data-plot-spectrum {
+    --mini-plot-line: #e07a1f;
+    padding-left: 14px;
+    border-left: 1px solid var(--border-color);
+}
+
+.mini-plot-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.create-data-plot-spectrum .mini-plot-canvas {
+    left: 14px;
+    width: calc(100% - 14px);
+}
+
+.create-data-plots.is-stale .create-data-plot {
+    opacity: 0.35;
+}
+
+.create-data-pill {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cd-surface) 92%, transparent);
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    pointer-events: none;
+}
+
+.create-data-pill[hidden],
+.create-data-busy[hidden],
+.create-data-preview-message[hidden] {
+    display: none;
+}
+
+.create-data-pill-spinner {
+    width: 13px;
+    height: 13px;
+    border: 2px solid color-mix(in srgb, var(--cd-accent) 30%, transparent);
+    border-top-color: var(--cd-accent);
+    border-radius: 50%;
+    animation: create-data-spin 0.8s linear infinite;
+}
+
+@keyframes create-data-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .create-data-pill-spinner { animation-duration: 2.4s; }
+    .create-data-card { transition: none; }
+}
+
+.create-data-preview-message {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.create-data-preview-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.create-data-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 13px 0 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--cd-surface);
+    font-size: 0.88rem;
+    font-weight: 500;
+}
+
+.create-data-toggle[hidden] {
+    display: none;
+}
+
+.create-data-toggle svg {
+    width: 17px;
+    height: 17px;
+}
+
+@media (hover: hover) {
+    .create-data-toggle:hover {
+        background: var(--hover-bg);
+    }
+}
+
+.create-data-toggle[aria-pressed="true"] {
+    border-color: var(--cd-accent);
+    background: var(--cd-accent);
+    color: #fff;
+}
+
+.create-data-page .create-data-toggle[aria-pressed="true"] {
+    color: #fff;
+}
+
+.create-data-realization {
+    border-color: color-mix(in srgb, var(--cd-accent) 45%, var(--border-color));
+    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
+}
+
+.create-data-page .create-data-realization {
+    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
+}
+
+.create-data-preview-note {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.create-data-preview-note:empty {
+    display: none;
+}
+
+/* ── Controls ───────────────────────────────────────────────────────────── */
+
+.create-data-controls[hidden] {
+    display: none;
+}
+
+.create-data-control-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 10px 14px;
+}
+
+/* The tones come in pairs: frequency and amplitude side by side. */
+.create-data-page[data-card="tones"] .create-data-controls .create-data-control-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.create-data-control {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 8px 14px 6px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--cd-radius);
+    background: var(--cd-surface);
+}
+
+.create-data-control-shared {
+    border-style: dashed;
+    background: color-mix(in srgb, var(--cd-accent) 4%, var(--cd-surface));
+}
+
+.create-data-control-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.create-data-control-label {
+    min-width: 0;
+    font-size: 0.92rem;
+    font-weight: 600;
+}
+
+.create-data-control-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.create-data-number,
+.create-data-text,
+.create-data-formula-input {
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--cd-ground);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.create-data-number {
+    width: 6.2em;
+    min-height: 36px;
+    padding: 0 9px;
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.create-data-number.is-invalid {
+    border-color: var(--danger-color);
+}
+
+.create-data-unit {
+    min-width: 1.5em;
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+}
+
+/* The slider: a thick track that fills up to the thumb, a thumb a finger can
+   hold. Drawn here because the two engines style a range input differently
+   and neither default is large enough. */
+.create-data-slider {
+    --fill: 50%;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 30px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: pan-y;
+}
+
+.create-data-slider::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--cd-accent) var(--fill), var(--bg-tertiary) var(--fill));
+}
+
+.create-data-slider::-moz-range-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+}
+
+.create-data-slider::-moz-range-progress {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--cd-accent);
+}
+
+.create-data-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -8px;
+    border: 3px solid var(--cd-surface);
+    border-radius: 50%;
+    background: var(--cd-accent);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
+}
+
+.create-data-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border: 3px solid var(--cd-surface);
+    border-radius: 50%;
+    background: var(--cd-accent);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
+}
+
+.create-data-slider:disabled {
+    cursor: default;
+}
+
+.create-data-controls.is-detached .create-data-control {
+    opacity: 0.45;
+}
+
+.create-data-segments {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--cd-ground);
+}
+
+.create-data-segment {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    font-weight: 550;
+}
+
+.create-data-segment[aria-checked="true"] {
+    border-color: var(--cd-accent);
+    background: var(--cd-surface);
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.create-data-page .create-data-segment[aria-checked="true"] {
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+}
+
+.create-data-notice,
+.create-data-points-warning {
+    margin: 0;
+    padding: 9px 13px;
+    border: 1px solid color-mix(in srgb, var(--warning-color) 55%, var(--border-color));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--warning-color) 12%, var(--cd-surface));
+    font-size: 0.9rem;
+}
+
+.create-data-notice[hidden],
+.create-data-points-warning[hidden] {
+    display: none;
+}
+
+.create-data-points-warning.is-error {
+    border-color: var(--danger-color);
+    background: color-mix(in srgb, var(--danger-color) 12%, var(--cd-surface));
+}
+
+/* ── The formula ────────────────────────────────────────────────────────── */
+
+.create-data-formula {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.create-data-formula-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px 4px 14px;
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--cd-radius);
+    background: var(--cd-surface);
+}
+
+.create-data-formula-row:focus-within {
+    border-color: var(--cd-accent);
+}
+
+.create-data-formula-name {
+    flex: 0 1 auto;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--derived-color);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.98rem;
+    font-weight: 600;
+}
+
+.create-data-formula-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 8px;
+    border-color: transparent;
+    background: transparent;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 1rem;
+}
+
+.create-data-page .create-data-formula-input:focus-visible {
+    outline: none;
+}
+
+.create-data-formula-input.is-invalid {
+    color: var(--danger-color);
+}
+
+.create-data-formula-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 14px;
+    min-height: 1.4em;
+}
+
+.create-data-formula-status {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.86rem;
+}
+
+.create-data-formula-status.is-error {
+    color: var(--danger-color);
+    font-weight: 550;
+}
+
+.create-data-link {
+    padding: 4px 2px;
+    border: none;
+    background: none;
+    color: var(--cd-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.create-data-page .create-data-link {
+    color: var(--cd-accent);
+}
+
+.create-data-link[hidden] {
+    display: none;
+}
+
+/* ── More options ───────────────────────────────────────────────────────── */
+
+.create-data-more {
+    border: 1px solid var(--border-color);
+    border-radius: var(--cd-radius);
+    background: var(--cd-surface);
+}
+
+.create-data-more-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.create-data-more-summary::-webkit-details-marker {
+    display: none;
+}
+
+.create-data-more-summary::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.14s ease;
+}
+
+.create-data-more[open] > .create-data-more-summary::before {
+    transform: rotate(45deg);
+}
+
+.create-data-more-body {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 12px 14px;
+    padding: 4px 14px 14px;
+}
+
+.create-data-more-body .create-data-control {
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.create-data-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.create-data-field-label {
+    font-size: 0.92rem;
+    font-weight: 600;
+}
+
+.create-data-text {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 1rem;
+}
+
+.create-data-field-hint {
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+}
+
+.create-data-field-error {
+    color: var(--danger-color);
+    font-size: 0.84rem;
+}
+
+.create-data-field-error:empty {
+    display: none;
+}
+
+/* ── Footer ─────────────────────────────────────────────────────────────── */
+
+.create-data-footer {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--border-color);
+    background: var(--cd-surface);
+}
+
+.create-data-summary {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text-secondary);
+}
+
+.create-data-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+}
+
+.create-data-add {
+    display: inline-flex;
+    align-items: center;
+    min-height: 46px;
+    max-width: 46vw;
+    padding: 0 18px;
+    overflow: hidden;
+    border: 1.5px solid color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+    border-radius: 10px;
+    background: transparent;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.create-data-add[hidden] {
+    display: none;
+}
+
+@media (hover: hover) {
+    .create-data-add:hover:not(:disabled) {
+        border-color: var(--cd-accent);
+        background: color-mix(in srgb, var(--cd-accent) 12%, transparent);
+    }
+}
+
+.create-data-add:disabled,
+.create-data-page .create-data-create:disabled {
+    opacity: 0.5;
+}
+
+.create-data-page .create-data-create {
+    min-width: 150px;
+    min-height: 46px;
+    padding: 0 28px;
+    border: none;
+    border-radius: 10px;
+    background: var(--cd-accent);
+    color: #fff;
+    font-size: 1.05rem;
+    font-weight: 650;
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--cd-accent) 35%, transparent);
+}
+
+@media (hover: hover) {
+    .create-data-page .create-data-create:hover:not(:disabled) {
+        background: var(--primary-hover);
+    }
+}
+
+/* ── Narrow, and the phone layout ───────────────────────────────────────── */
+
+.create-data-page.is-stacked {
+    font-size: 1rem;
+}
+
+.create-data-page.is-stacked .create-data-header {
+    gap: 10px;
+    padding: 8px 12px;
+    padding-top: max(8px, env(safe-area-inset-top));
+}
+
+.create-data-page.is-stacked .create-data-back {
+    min-height: 44px;
+    padding: 0 10px 0 6px;
+}
+
+.create-data-page.is-stacked .create-data-back span {
+    display: none;
+}
+
+.create-data-page.is-stacked .create-data-back {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
+}
+
+.create-data-page.is-stacked .create-data-lead {
+    display: none;
+}
+
+.create-data-page.is-stacked .create-data-title {
+    font-size: 1.15rem;
+}
+
+/* Stacked, the switches go under the preview they act on. */
+.create-data-page.is-stacked .create-data-topbar {
+    display: contents;
+}
+
+.create-data-page.is-stacked .create-data-presets { order: 0; }
+.create-data-page.is-stacked .create-data-preview { order: 1; }
+.create-data-page.is-stacked .create-data-preview-tools { order: 2; }
+.create-data-page.is-stacked .create-data-main > * { order: 3; }
+.create-data-page.is-stacked .create-data-main > .create-data-preview { order: 1; }
+
+/* One column that scrolls as a whole: the gallery row first, the rest under it. */
+.create-data-page.is-stacked .create-data-body {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.create-data-page.is-stacked .create-data-side {
+    gap: 10px;
+    padding: 10px 0 8px;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.create-data-page.is-stacked .create-data-gallery .create-data-group-title {
+    margin: 0 14px;
+}
+
+.create-data-page.is-stacked .create-data-cards {
+    display: flex;
+    gap: 9px;
+    padding: 3px 14px 6px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+}
+
+.create-data-page.is-stacked .create-data-cards::-webkit-scrollbar {
+    display: none;
+}
+
+.create-data-page.is-stacked .create-data-card {
+    flex: 0 0 112px;
+    scroll-snap-align: start;
+}
+
+.create-data-page.is-stacked .create-data-card-art {
+    height: 52px;
+}
+
+.create-data-page.is-stacked .create-data-main {
+    gap: 12px;
+    padding: 12px 12px 20px;
+    overflow: visible;
+}
+
+.create-data-page.is-stacked .create-data-presets {
+    flex-wrap: nowrap;
+    margin-inline: -12px;
+    padding-inline: 12px;
+    width: auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.create-data-page.is-stacked .create-data-presets::-webkit-scrollbar {
+    display: none;
+}
+
+.create-data-page.is-stacked .create-data-chip {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 16px;
+}
+
+.create-data-page.is-stacked .create-data-preview {
+    padding: 10px 10px 9px;
+}
+
+.create-data-page.is-stacked .create-data-plots {
+    height: 200px;
+}
+
+/* The preview stays in sight while the page scrolls under it: a slider
+   further down still shows what it does. */
+.create-data-page.is-stacked .create-data-preview {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.35);
+}
+
+/* A short phone: the preview and the footer leave the controls their room. */
+@media (max-height: 700px) {
+    .create-data-page.is-stacked .create-data-plots { height: 132px; }
+    .create-data-page.is-stacked .create-data-preview { padding: 6px 8px 5px; }
+    .create-data-page.is-stacked .create-data-footer { gap: 5px; padding-top: 7px; }
+    .create-data-page.is-stacked .create-data-header { padding-top: 5px; padding-bottom: 5px; }
+}
+
+/* The spectrum goes under the signal: side by side, each would be a stamp. */
+.create-data-page.is-stacked .create-data-plots.has-spectrum {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr 1fr;
+    height: 300px;
+}
+
+.create-data-page.is-stacked .create-data-plot-spectrum {
+    padding-left: 0;
+    padding-top: 12px;
+    border-left: none;
+    border-top: 1px solid var(--border-color);
+}
+
+.create-data-page.is-stacked .create-data-plot-spectrum .mini-plot-canvas {
+    top: 12px;
+    left: 0;
+    width: 100%;
+    height: calc(100% - 12px);
+}
+
+.create-data-page.is-stacked .create-data-toggle {
+    min-height: 44px;
+    padding: 0 15px 0 12px;
+}
+
+.create-data-page.is-stacked .create-data-control-grid,
+.create-data-page.is-stacked[data-card="tones"] .create-data-controls .create-data-control-grid,
+.create-data-page.is-stacked .create-data-more-body {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.create-data-page.is-stacked .create-data-number {
+    min-height: 44px;
+    font-size: 1.05rem;
+}
+
+.create-data-page.is-stacked .create-data-slider {
+    height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-slider::-webkit-slider-thumb {
+    width: 30px;
+    height: 30px;
+    margin-top: -11px;
+}
+
+.create-data-page.is-stacked .create-data-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+}
+
+.create-data-page.is-stacked .create-data-segment,
+.create-data-page.is-stacked .create-data-text {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-formula-row {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding: 6px 8px 4px 12px;
+}
+
+.create-data-page.is-stacked .create-data-formula-name {
+    max-width: none;
+}
+
+.create-data-page.is-stacked .create-data-formula-input {
+    flex: 1 1 0;
+    order: 2;
+    min-height: 44px;
+    padding: 0;
+    /* 16 px and up: a smaller field makes the phone zoom the page on focus. */
+    font-size: 1rem;
+}
+
+.create-data-page.is-stacked .create-data-more-summary {
+    min-height: 50px;
+}
+
+.create-data-page.is-stacked .create-data-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.1);
+}
+
+.create-data-page.is-stacked .create-data-summary {
+    flex: 1 1 100%;
+    font-size: 0.86rem;
+}
+
+.create-data-page.is-stacked .create-data-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+}
+
+.create-data-page.is-stacked .create-data-add,
+.create-data-page.is-stacked .create-data-create {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    min-height: 50px;
+    max-width: none;
+    padding: 0 12px;
+}
+
+/* A laptop screen: eleven cards in six rows without scrolling the gallery. */
+@media (max-height: 860px) {
+    .create-data-page:not(.is-stacked) .create-data-card-art { height: 44px; }
+    .create-data-page:not(.is-stacked) .create-data-cards { gap: 8px; }
+    .create-data-page:not(.is-stacked) .create-data-main { gap: 12px; padding-top: 12px; }
+    .create-data-page:not(.is-stacked) .create-data-plots { height: clamp(180px, 28vh, 300px); }
+}
+
+/* A short landscape window (a phone on its side): the preview gives room
+   back to the controls. */
+@media (max-height: 560px) {
+    .create-data-plots { height: 170px; }
+    .create-data-page.is-stacked .create-data-plots.has-spectrum { height: 260px; }
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   The dataset model: the time axis first, the list of signals, the pair
+   control, the formula locked and unlocked.
+   ════════════════════════════════════════════════════════════════════════ */
+
+.create-data-page [hidden] {
+    display: none !important;
+}
+
+/* ── 1. The time axis: the first block of the page ──────────────────────── */
+
+.create-data-axis {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 20px 12px;
+    border-bottom: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--cd-accent) 5%, var(--cd-surface));
+}
+
+.create-data-axis-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+
+.create-data-axis .create-data-group-title {
+    margin: 0;
+}
+
+.create-data-axis-hint {
+    color: var(--text-secondary);
+    font-size: 0.86rem;
+}
+
+.create-data-axis-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px 22px;
+}
+
+.create-data-axis-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.create-data-axis-label,
+.create-data-axis .create-data-control-label {
+    font-size: 0.8rem;
+    font-weight: 650;
+    color: var(--text-secondary);
+}
+
+.create-data-kinds {
+    padding: 3px;
+    background: var(--cd-surface);
+    border: 1px solid var(--border-color);
+}
+
+.create-data-kinds .create-data-segment {
+    min-height: 36px;
+    padding: 0 16px;
+    font-size: 0.95rem;
+}
+
+.create-data-amount {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.create-data-unit-select {
+    min-height: 36px;
+    max-width: 9.5em;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--cd-ground);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 550;
+    cursor: pointer;
+}
+
+.create-data-axis .create-data-number,
+.create-data-axis .create-data-unit-select,
+.create-data-axis .create-data-date {
+    background: var(--cd-surface);
+}
+
+.create-data-date {
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-twin {
+    color: var(--text-secondary);
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.create-data-twin:empty {
+    display: none;
+}
+
+.create-data-points {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--cd-accent) 14%, var(--cd-surface));
+    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
+    font-size: 1.05rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-points.is-warning {
+    background: color-mix(in srgb, var(--warning-color) 22%, var(--cd-surface));
+    color: color-mix(in srgb, var(--warning-color) 55%, var(--text-primary));
+}
+
+.create-data-points.is-error {
+    background: color-mix(in srgb, var(--danger-color) 18%, var(--cd-surface));
+    color: var(--danger-color);
+}
+
+/* ── The pair control: period | frequency ───────────────────────────────── */
+
+.create-data-pair-modes {
+    flex: 0 0 auto;
+    padding: 3px;
+}
+
+.create-data-pair-modes .create-data-segment {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 0.84rem;
+}
+
+.create-data-pair-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
+}
+
+.create-data-control-hint {
+    min-height: 1.2em;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-control-hint:empty {
+    display: none;
+}
+
+/* In the axis block the pair is a field among fields: no card around it. */
+.create-data-pair.is-compact {
+    gap: 5px;
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.create-data-pair.is-compact .create-data-control-head {
+    justify-content: flex-start;
+    gap: 10px;
+}
+
+.create-data-pair.is-compact .create-data-pair-modes {
+    background: var(--cd-surface);
+    border: 1px solid var(--border-color);
+}
+
+.create-data-pair.is-compact .create-data-pair-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    margin-top: 0;
+}
+
+.create-data-axis-points {
+    margin-left: auto;
+    align-items: flex-end;
+    text-align: right;
+}
+
+.create-data-axis-points .create-data-points {
+    align-self: flex-end;
+}
+
+.create-data-axis .create-data-date {
+    width: 13.2em;
+}
+
+/* Controls keep their own height: a pair is taller than a plain number. */
+.create-data-controls .create-data-control-grid {
+    align-items: start;
+}
+
+.create-data-time .create-data-control-head {
+    flex-wrap: wrap;
+}
+
+/* ── 2. The list of signals ─────────────────────────────────────────────── */
+
+.create-data-list-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.create-data-list-section .create-data-group-title,
+.create-data-gallery .create-data-group-title {
+    margin: 0;
+}
+
+.create-data-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.create-data-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.create-data-list-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--cd-surface);
+}
+
+.create-data-list-item.is-selected {
+    border-color: var(--cd-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-accent) 20%, transparent);
+}
+
+.create-data-list-item.has-error,
+.create-data-list-item.has-name-problem {
+    border-color: var(--danger-color);
+}
+
+.create-data-list-pick {
+    flex: 0 0 auto;
+    width: 62px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--cd-accent) 8%, var(--cd-ground));
+}
+
+.create-data-list-pick svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.create-data-list-pick .art-line {
+    stroke: var(--signal-color, var(--cd-accent));
+    stroke-width: 1.6;
+}
+
+.create-data-list-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+}
+
+.create-data-list-name:hover,
+.create-data-list-name:focus {
+    border-color: var(--border-color);
+    background: var(--cd-ground);
+}
+
+.create-data-list-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.create-data-page .create-data-list-btn {
+    color: var(--text-secondary);
+}
+
+.create-data-list-btn svg {
+    width: 17px;
+    height: 17px;
+}
+
+.create-data-list-btn:disabled {
+    opacity: 0.3;
+}
+
+@media (hover: hover) {
+    .create-data-list-btn:hover:not(:disabled) {
+        background: var(--hover-bg);
+        color: var(--text-primary);
+    }
+    .create-data-list-remove:hover:not(:disabled) {
+        color: var(--danger-color);
+    }
+}
+
+.create-data-list-error {
+    margin: 0;
+    color: var(--danger-color);
+    font-size: 0.86rem;
+    font-weight: 550;
+}
+
+.create-data-list-error:empty {
+    display: none;
+}
+
+.create-data-add-signal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    border: 1.5px dashed color-mix(in srgb, var(--cd-accent) 60%, var(--border-color));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--cd-accent) 6%, var(--cd-surface));
+    font-weight: 650;
+}
+
+.create-data-page .create-data-add-signal {
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+}
+
+.create-data-add-signal svg {
+    width: 18px;
+    height: 18px;
+}
+
+@media (hover: hover) {
+    .create-data-add-signal:hover {
+        border-style: solid;
+        background: color-mix(in srgb, var(--cd-accent) 14%, var(--cd-surface));
+    }
+}
+
+.create-data-list-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.35;
+}
+
+/* ── The preview's switches and legend ──────────────────────────────────── */
+
+.create-data-shape {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--cd-surface);
+}
+
+.create-data-shape .create-data-segment {
+    min-height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 0.86rem;
+}
+
+.create-data-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+}
+
+.create-data-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.create-data-legend-item::before {
+    content: "";
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--signal-color);
+}
+
+.create-data-legend-item.is-selected {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+
+/* ── The formula: locked, unlocked ──────────────────────────────────────── */
+
+.create-data-formula-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.create-data-lock-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px 2px 7px;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.create-data-lock-state svg {
+    width: 13px;
+    height: 13px;
+}
+
+.create-data-lock-state.is-unlocked {
+    background: color-mix(in srgb, var(--warning-color) 22%, var(--cd-surface));
+    color: color-mix(in srgb, var(--warning-color) 55%, var(--text-primary));
+}
+
+.create-data-formula-wrap {
+    position: relative;
+}
+
+/* Locked: a line to read and copy, visibly not a field. */
+.create-data-formula-row.is-locked {
+    border-style: dashed;
+    background: var(--cd-ground);
+}
+
+.create-data-formula-row.is-locked .create-data-formula-input {
+    cursor: default;
+    caret-color: transparent;
+    color: var(--text-primary);
+}
+
+.create-data-page .create-data-copy {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--cd-surface);
+    color: var(--text-secondary);
+}
+
+.create-data-copy svg {
+    width: 17px;
+    height: 17px;
+}
+
+.create-data-page .create-data-copy.copied {
+    border-color: var(--success-color);
+    color: var(--success-color);
+}
+
+.create-data-page .create-data-copy.copy-failed {
+    border-color: var(--danger-color);
+    color: var(--danger-color);
+}
+
+.create-data-formula-foot {
+    align-items: center;
+}
+
+.create-data-formula-status {
+    flex: 1 1 260px;
+}
+
+.create-data-lock-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 14px 0 11px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 9px;
+    background: var(--cd-surface);
+    font-weight: 600;
+}
+
+.create-data-lock-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+@media (hover: hover) {
+    .create-data-lock-btn:hover {
+        border-color: var(--cd-accent);
+        background: color-mix(in srgb, var(--cd-accent) 10%, var(--cd-surface));
+    }
+}
+
+/* Unlocked, the editor is the form: it takes the room the controls left. */
+.create-data-page.is-unlocked .create-data-formula-row {
+    border-color: color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+}
+
+.create-data-page.is-unlocked .create-data-formula-input {
+    min-height: 52px;
+    font-size: 1.08rem;
+}
+
+.create-data-suggestions {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    min-width: min(320px, 100%);
+    max-width: 100%;
+    max-height: 280px;
+    padding: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--cd-surface);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.create-data-page .create-data-suggestion {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.95rem;
+    text-align: left;
+}
+
+.create-data-page .create-data-suggestion.active,
+.create-data-page .create-data-suggestion:hover {
+    background: color-mix(in srgb, var(--cd-accent) 16%, var(--cd-surface));
+}
+
+.create-data-suggestion .derived-suggestion-kind {
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.8rem;
+}
+
+.create-data-summary.is-error {
+    color: var(--danger-color);
+    font-weight: 600;
+}
+
+/* ── A laptop screen: everything the axis needs in two short rows ───────── */
+
+@media (max-height: 860px) {
+    .create-data-page:not(.is-stacked) .create-data-axis { padding-top: 7px; padding-bottom: 9px; gap: 4px; }
+    .create-data-page:not(.is-stacked) .create-data-side { padding-top: 12px; gap: 12px; }
+    .create-data-page:not(.is-stacked) .create-data-header { padding-top: 6px; padding-bottom: 6px; }
+    .create-data-page:not(.is-stacked) .create-data-footer { padding-top: 8px; padding-bottom: 8px; }
+    .create-data-page:not(.is-stacked) .create-data-axis-row { gap: 8px 18px; }
+}
+
+/* ── Stacked: the axis, the list, the shapes, then the signal ───────────── */
+
+.create-data-page.is-stacked .create-data-axis {
+    padding: 10px 12px 12px;
+}
+
+.create-data-page.is-stacked .create-data-axis-points {
+    margin-left: 0;
+    align-items: flex-start;
+    text-align: left;
+}
+
+.create-data-page.is-stacked .create-data-axis-points .create-data-points {
+    align-self: flex-start;
+}
+
+.create-data-page.is-stacked .create-data-axis-hint {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-stacked .create-data-axis-row {
+    gap: 12px 14px;
+}
+
+.create-data-page.is-stacked .create-data-axis-kind,
+.create-data-page.is-stacked .create-data-axis-sampling {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-stacked .create-data-kinds .create-data-segment {
+    min-height: 46px;
+    padding: 0 8px;
+}
+
+/* The pair with a thumb: the switch on its own line, the number and its unit
+   under it, the read-only twin beside or under them. */
+.create-data-page.is-stacked .create-data-pair .create-data-control-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+}
+
+.create-data-page.is-stacked .create-data-pair-modes {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-stacked .create-data-pair.is-compact .create-data-pair-modes {
+    flex: 0 1 auto;
+}
+
+.create-data-page.is-stacked .create-data-pair-modes .create-data-segment {
+    flex: 1 1 0;
+    min-height: 44px;
+    font-size: 0.95rem;
+}
+
+.create-data-page.is-stacked .create-data-unit-select,
+.create-data-page.is-stacked .create-data-date {
+    min-height: 46px;
+    font-size: 1rem;
+}
+
+.create-data-page.is-stacked .create-data-axis .create-data-number {
+    width: 5.6em;
+}
+
+.create-data-page.is-stacked .create-data-points {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-list-section {
+    padding: 0 12px;
+}
+
+.create-data-page.is-stacked .create-data-list-pick {
+    height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-list-name,
+.create-data-page.is-stacked .create-data-list-btn {
+    min-height: 44px;
+    height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-list-btn {
+    width: 44px;
+}
+
+.create-data-page.is-stacked .create-data-add-signal {
+    min-height: 48px;
+}
+
+.create-data-page.is-stacked .create-data-lock-btn {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-copy {
+    width: 44px;
+    height: 44px;
+    order: 3;
+}
+
+/* The name on its own line; under it the formula, and Copy at its end. */
+.create-data-page.is-stacked .create-data-formula-name {
+    order: 1;
+    flex: 1 1 100%;
+    max-width: none;
+}
+
+.create-data-page.is-stacked .create-data-suggestion {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-shape .create-data-segment {
+    min-height: 44px;
+    padding: 0 16px;
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   The energy scenarios
+   ════════════════════════════════════════════════════════════════════════ */
+
+.create-data-group-title-next {
+    margin-top: 18px;
+}
+
+.create-data-card-signals {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.create-data-card-scenario .create-data-card-art .art-line {
+    stroke-width: 1.5;
+}
+
+/* A scenario's signal in the list: nothing to type, where it comes from. */
+.create-data-list-fixed {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    padding: 2px 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    font: inherit;
+}
+
+.create-data-list-fixed-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+}
+
+.create-data-list-fixed-origin {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.create-data-list-item.is-scenario {
+    background: color-mix(in srgb, var(--cd-accent) 5%, var(--cd-surface));
+}
+
+/* The formula and the drawing switches belong to formula signals. */
+.create-data-page.is-scenario .create-data-formula,
+.create-data-page.is-scenario .create-data-shape,
+.create-data-page.is-scenario .create-data-notice {
+    display: none;
+}
+
+.create-data-page.is-scenario .create-data-preview-tools > .create-data-toggle:not(.create-data-realization):not(.create-data-zoom-toggle) {
+    display: none;
+}
+
+/* Presets in named groups: cities, climates, time axes. Wide, the groups are
+   laid out with the preview's switches: the cities on a line of their own. */
+.create-data-page.is-scenario:not(.is-stacked) .create-data-presets {
+    display: contents;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-topbar {
+    justify-content: flex-start;
+    gap: 8px 22px;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-preset-group:first-child {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-preview-tools {
+    margin-left: auto;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-chip {
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: 0.86rem;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-presets {
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 8px;
+    margin-inline: 0;
+    padding-inline: 0;
+    overflow: visible;
+}
+
+.create-data-preset-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+}
+
+.create-data-preset-label {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.create-data-chip.is-active {
+    border-color: var(--cd-accent);
+    background: color-mix(in srgb, var(--cd-accent) 24%, var(--cd-surface));
+    box-shadow: inset 0 0 0 1px var(--cd-accent);
+}
+
+/* One small plot per signal, on one time axis. */
+.create-data-plots.has-multiples {
+    height: clamp(calc(var(--multiples, 3) * 104px), 46vh, 540px);
+}
+
+.create-data-multiples {
+    display: grid;
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 4px;
+    min-width: 0;
+    min-height: 0;
+}
+
+.create-data-multiples[hidden] {
+    display: none;
+}
+
+.create-data-plots.is-stale .create-data-plot-multiple {
+    opacity: 0.45;
+}
+
+.create-data-scenario-more {
+    margin-top: 14px;
+}
+
+.create-data-scenario-about {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+}
+
+.create-data-scenario-line {
+    margin: 0;
+    padding: 8px 12px;
+    border-left: 3px solid color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+    border-radius: 0 8px 8px 0;
+    background: color-mix(in srgb, var(--cd-accent) 6%, var(--cd-surface));
+    font-size: 0.88rem;
+    color: var(--text-primary);
+}
+
+.create-data-scenario-synthetic {
+    border-left-color: color-mix(in srgb, var(--warning-color) 70%, var(--border-color));
+    background: color-mix(in srgb, var(--warning-color) 9%, var(--cd-surface));
+}
+
+/* Stacked (a phone): the groups scroll sideways, one line each. */
+.create-data-page.is-stacked.is-scenario .create-data-preset-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -12px;
+    padding: 0 12px;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group::-webkit-scrollbar {
+    display: none;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-label {
+    min-width: 0;
+}
+
+.create-data-page.is-stacked .create-data-plots.has-multiples {
+    height: calc(var(--multiples, 3) * 84px);
+}
+
+@media (max-height: 700px) {
+    .create-data-page.is-stacked .create-data-plots.has-multiples { height: calc(var(--multiples, 3) * 70px); }
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preview-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group {
+    padding-block: 2px;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group .create-data-chip {
+    height: 44px;
+    box-sizing: border-box;
+}
+
+/* Past the limit: the step that fits, one tap away. */
+.create-data-fit-btn {
+    min-height: 32px;
+    margin-left: 4px;
+    padding: 0 12px;
+    border: 1px solid var(--cd-accent);
+    border-radius: 999px;
+    background: var(--cd-surface);
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+    font: inherit;
+    font-weight: 600;
+}
+
+.create-data-page.is-stacked .create-data-fit-btn {
+    display: block;
+    min-height: 44px;
+    margin: 8px 0 0;
+}
+
+/* A scenario's choices carry words: they take two columns, on one line. */
+.create-data-page.is-scenario:not(.is-stacked) .create-data-controls .create-data-control-choice {
+    grid-column: span 2;
+}
+
+.create-data-page.is-scenario .create-data-controls .create-data-control-choice .create-data-segment {
+    white-space: nowrap;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-controls .create-data-control-choice .create-data-segments {
+    flex-wrap: wrap;
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   The link that recreates the dataset
+   ════════════════════════════════════════════════════════════════════════ */
+
+.create-data-sharing {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.create-data-share {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1.5px solid color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+    border-radius: 10px;
+    background: var(--cd-surface);
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.create-data-share svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.create-data-share:disabled {
+    opacity: 0.5;
+}
+
+@media (hover: hover) {
+    .create-data-share:not(:disabled):hover {
+        background: color-mix(in srgb, var(--cd-accent) 12%, var(--cd-surface));
+    }
+}
+
+.create-data-share-each {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.create-data-share-each input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--cd-accent);
+}
+
+.create-data-actions {
+    gap: 14px;
+}
+
+.create-data-page.is-stacked .create-data-sharing {
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.create-data-page.is-stacked .create-data-share,
+.create-data-page.is-stacked .create-data-share-each {
+    min-height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.create-data-page.is-stacked .create-data-sharing {
+    flex: 1 1 100%;
+}

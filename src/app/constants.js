@@ -67,6 +67,9 @@ const DERIVED_FUNCTIONS = [
     { name: 'abs', arity: 1 },
     { name: 'log', arity: 1 },
     { name: 'log10', arity: 1 },
+    // e to the power x. `e^x` says the same; this is the name every other
+    // tool gives it, and what a damped oscillation is written with.
+    { name: 'exp', arity: 1 },
     // Radians, like every other maths library. The help popover says so, because
     // sin(90) returning 0.894 is the first thing that would otherwise be read as
     // a bug.
@@ -89,6 +92,13 @@ const DERIVED_FUNCTIONS = [
     // (`x*step(x)`, `step(time - 5)`) on its own.
     { name: 'sign', arity: 1 },
     { name: 'step', arity: 1 },
+    // The pair that writes a periodic shape: floor(x) is the whole number at
+    // or below x, and mod(x, y) = x − y·floor(x/y) is what is left of x after
+    // whole steps of y — the sign of y, as in MATLAB and Python. mod(f*time, 1)
+    // is the position inside the period, from 0 to 1: a sawtooth as it is, a
+    // square wave through step(), a triangle through abs().
+    { name: 'floor', arity: 1 },
+    { name: 'mod', arity: 2 },
     { name: 'min', minArity: 2 },
     { name: 'max', minArity: 2 },
     // Sample by sample over any number of operands: sum(a, b, c) = a + b + c,
@@ -99,6 +109,10 @@ const DERIVED_FUNCTIONS = [
     { name: 'root', arity: 2 },
     { name: 'diff', arity: 1 },
     { name: 'cumsum', arity: 1 },
+    // Noise, reproducible: sample i depends only on a seed and on i
+    // (src/expr/noise.js). No operand, or one: a seed written in the formula.
+    { name: 'rand', arity: 0, maxArity: 1 },
+    { name: 'randn', arity: 0, maxArity: 1 },
 ];
 
 const DERIVED_FUNCTION_ALIASES = new Map([
@@ -115,6 +129,10 @@ const DERIVED_FUNCTION_ALIASES = new Map([
     ['heaviside', 'step'],
     ['avg', 'mean'],
     ['average', 'mean'],
+    ['random', 'rand'],
+    ['noise', 'randn'],
+    ['normal', 'randn'],
+    ['gauss', 'randn'],
 ]);
 
 // Named numbers, so a formula can be written the way it is written on paper:

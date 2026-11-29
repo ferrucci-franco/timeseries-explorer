@@ -75,6 +75,7 @@ const FEEDBACK_DOWNLOAD_GAP_MS = 150;
 const GUIDE_SEEN_KEY = 'omv_guide_seen';
 
 const HELP_ICON_PATHS = {
+    wave: '<path d="M2.5 12c2.4-7.5 4.6-7.5 7 0s4.6 7.5 7 0c1.2-3.6 2.6-5.2 5-4.4"/><path d="M2.5 20h19"/>',
     compass: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.1 4.9-4.9 2.1 2.1-4.9 4.9-2.1Z"/>',
     chart: '<path d="M4 19.5V5m0 14.5h16"/><path d="m7 15 3-3 2.5 2 4.5-6 2 1.5"/>',
     spectrum: '<path d="M3 12h3l2-7 3 14 3-9 2 4h5"/><path d="M3 20h18"/>',
@@ -1033,11 +1034,11 @@ proto._showTouchHintIfNeeded = function() {
     Modal.alert(i18n.t('touchHintTitle'), body, { html: true, icon: '\u261d', className: 'modal-dialog-wide' });
 };
 
-proto._showTransientStatus = function(message) {
+proto._showTransientStatus = function(message, duration = 1600) {
     if (!message) return;
     // The phone layout says it where it says everything else of the kind.
     if (this._compactIsActive?.() && this._compactToast) {
-        this._compactToast(message);
+        this._compactToast(message, Math.max(1800, duration));
         return;
     }
     let toast = document.getElementById('transient-status');
@@ -1053,7 +1054,7 @@ proto._showTransientStatus = function(message) {
     requestAnimationFrame(() => toast.classList.add('show'));
     this._transientStatusTimer = setTimeout(() => {
         toast.classList.remove('show');
-    }, 1600);
+    }, duration);
 };
 
 proto.showDisplaySettings = function() {
@@ -1967,6 +1968,9 @@ proto._renderExtraMenu = function() {
         },
     );
 
+    // A signal made in the app, for whoever has no file (create-data-methods.js).
+    const createDataItem = makeAction('∿', 'extraCreateData', () => this.openCreateData(), { titleKey: 'extraCreateDataTooltip' });
+
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
     });
@@ -2050,7 +2054,7 @@ proto._renderExtraMenu = function() {
     versionRow.append(versionIcon, versionLabel, versionValue);
     if (buildText) versionRow.append(versionBuild);
 
-    const items = [saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem];
+    const items = [createDataItem, saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem];
     if (phoneLayoutItem) items.push(phoneLayoutItem);
     const zoomRow = this._createZoomRow();
     if (zoomRow) items.push(zoomRow);
@@ -3579,6 +3583,12 @@ proto._syncGuideNewMark = function() {
 // The welcome screen's Animated guide button: shown where the guide is
 // offered (not on the phone layout, nor inside the guide's own frame).
 proto._syncWelcomeGuideButton = function() {
+    // Its neighbour, Create data, is wired here too: once.
+    const create = document.getElementById('welcome-create-btn');
+    if (create && !create.dataset.wired) {
+        create.dataset.wired = '1';
+        create.addEventListener('click', () => this.openCreateData());
+    }
     const btn = document.getElementById('welcome-guide-btn');
     if (!btn) return;
     btn.hidden = !this._guideIsOffered();

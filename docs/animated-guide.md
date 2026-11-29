@@ -123,6 +123,19 @@ two pinch (side by side: the time axis only), two quick taps fit. The window
 zoom — tap, then touch again and drag — is `d.tap(point)` followed by
 `d.drag(point, to, { pause: 320 })`.
 
+## The demo that needs no data
+
+"Create data: no file needed" (`create-data`) is the one demo with no `setup`:
+it starts on the welcome screen, presses **Create data**, builds a sum of two
+tones with noise from the form, creates it and finds the two tones again with
+the FFT; then, from the ☰ menu, a solar site for a week. The page draws a new
+seed for every noise, so the demo sets it (`app._createDataSetSeed`) right
+after choosing the card and the scenario: every run shows the same curves, as
+the other demos do. It waits on the page's own preview (`_createData.pending`),
+never on a fixed time, and points at the cards, the chips and the sliders by
+`data-card`, `data-scenario`, `data-preset` and `data-param`. It is a desktop
+demo: the phone demo is not lengthened for it.
+
 ## Adding a demo
 
 Add an entry to `GUIDE_CHAPTERS` in `src/ui/guide-chapters.js`:
@@ -305,7 +318,7 @@ live path breaks.
 ## Opening one demo from elsewhere
 
 ```js
-app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'derived-variables', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
+app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'derived-variables', 'create-data', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
 ```
 
 opens the guide on that demo. A "tip of the day", or a "show me" link next to a

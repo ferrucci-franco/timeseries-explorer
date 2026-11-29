@@ -26,6 +26,9 @@
 - [architecture.md](architecture.md): how the app is put together. Start here.
 - [validation.md](validation.md): how the numerical results are verified,
   with the comparison against NumPy and SciPy.
+- [data-generator.md](data-generator.md): Create data — what a generated
+  dataset is, where its recipe lives, how the noise is reproducible, the
+  limits and their measurements, and how the energy scenarios will plug in.
 - [../CONTRIBUTING.md](../CONTRIBUTING.md): where to change things, and the
   checks to run.
 - [desktop-release.md](desktop-release.md): the release procedure for the

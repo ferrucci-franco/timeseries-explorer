@@ -66,6 +66,13 @@ Laboratory, University of French Polynesia). MIT License.
   values, collapse repeated timestamps, derivative, integral, moving average,
   detrend, digital filter, resample, cross-correlation, edge interval and
   rate; and **derived variables** written as formulas of the signals.
+- **Creates data to practise on**: a dataset of signals on one time axis — a
+  sine, a square wave, a chirp, noise, a random walk or your own formula,
+  shaped with sliders and a live preview — or an energy scenario (a solar
+  site, a home, a city or country, a wind site: synthetic data for learning,
+  not for sizing). Reproducible, with seeded noise (`rand()`, `randn()`), no
+  file needed, and handed out as a **link** that recreates the same dataset on
+  any device, with a seed of their own for each student if wanted.
 - **Compares files**: several runs of a simulation side by side, parameters
   that differ between files, time-axis alignment and offset between files.
 - **Gridded climate data on a map**: ERA5, CMIP and other regular
@@ -301,7 +308,7 @@ More detail: [docs/architecture.md](docs/architecture.md)
 ## Animated guide
 
 **Menu → Animated guide** (or the Animated guide button on the welcome screen) plays short demos of features that are easy to miss
-(re-reading a CSV, the seven plot types of a panel, the data tools, derived variables, FFT, temporal profile,
+(re-reading a CSV, the seven plot types of a panel, the data tools, derived variables, Create data, FFT, temporal profile,
 curve fit, trend analysis, cursors and integral, working with OpenModelica/Dymola, PyPSA and ERA5 grids, Live Update, and the app under a finger on a phone and on a tablet). They are not recordings: the real app runs in a frame and a script
 drives it, so the demos follow the app's language and theme. `npm run e2e:guide`
 plays them all and fails when a demo no longer finds the control it clicks.

@@ -131,7 +131,8 @@ derived from this app, but this repo keeps **its own** implementation: `src/ui/p
   `_durationTickValues` and `periodTickValues` do.
   `scripts/test-axis-ticks.mjs` fails for a plot that does neither.
 - Every piece of work ends with a pull request merged to `main`, with CI green
-  (both jobs: tests and build, and the browser checks).
+  (every job: tests and build, and the three groups of browser checks —
+  a new `e2e:*` script goes in a group of `scripts/e2e-groups.mjs`).
 - User-visible text goes in `src/i18n/translations.js`, in every language there
   (en, fr, es, it, zh).
 - Update the docs a change makes stale.

@@ -67,6 +67,8 @@ proto.saveProjectSession = async function() {
 
     try {
         for (const fileMeta of session.files) {
+            // Made again from its recipe when the project is opened.
+            if (fileMeta.generated) continue;
             const entry = this.files.get(fileMeta.id);
             if (!entry || !fileMeta.archivePath) throw new Error(fileMeta.displayName || fileMeta.name || 'file');
             const members = fileMeta.gridded?.files || [];
@@ -265,7 +267,11 @@ proto._createSessionSnapshot = function(options = {}) {
                 ...(includeData ? { archivePath: `data/${this._uniqueArchiveName(file.name || displayName, usedArchiveNames)}` } : {}),
             }))
             : null;
-        const archivePath = includeData
+        // A generated dataset is saved as its recipe (and its formulas, with
+        // the derived variables below) in a view and in a project alike: it
+        // has no bytes, and is made again to the same values.
+        const generated = this._serializeGenerated?.(entry) || null;
+        const archivePath = includeData && !generated
             ? (griddedFiles?.length ? griddedFiles[0].archivePath : `data/${this._uniqueArchiveName(displayName, usedArchiveNames)}`)
             : null;
         const data = this.plotManager.files.get(fileId)?.data;
@@ -277,7 +283,13 @@ proto._createSessionSnapshot = function(options = {}) {
         const derived = [...(this.derivedByFile.get(fileId) || new Map()).values()]
             .map(item => item.timeAxisIndex
                 ? { name: item.name, timeAxisIndex: true, timeAxisKind: item.timeAxisKind || 'index' }
-                : { name: item.name, formula: item.formula });
+                : {
+                    name: item.name,
+                    formula: item.formula,
+                    // What rand() and randn() draw from: with it the same
+                    // noise comes back (src/expr/noise.js).
+                    ...(Number.isInteger(item.seed) ? { seed: item.seed } : {}),
+                });
         const dataTools = typeof this._serializeDataToolDefinitions === 'function'
             ? this._serializeDataToolDefinitions(fileId)
             : [];
@@ -307,6 +319,7 @@ proto._createSessionSnapshot = function(options = {}) {
             gapSettings: gapSettings ? this._cloneSerializable(gapSettings) : null,
             transformPanelExpanded: !!this._expandedFileTransforms?.has(fileId),
             archivePath,
+            ...(generated ? { generated } : {}),
             // The map of a gridded dataset: the files it was opened from, how
             // they were joined, the places extracted on it and what it was
             // showing (gridded-methods.js).
@@ -440,6 +453,7 @@ proto._parseSessionJson = function(text) {
 
 proto._loadProjectDataFromZip = async function(session, entries, options = {}) {
     for (const fileMeta of session.files || []) {
+        if (fileMeta.generated) continue;
         if (!fileMeta.archivePath) throw new Error(i18n.t('sessionMissingProjectData').replace('{file}', fileMeta.displayName || fileMeta.name || 'file'));
         const paths = fileMeta.gridded?.files?.length
             ? fileMeta.gridded.files.map(member => member.archivePath)
@@ -473,6 +487,13 @@ proto._loadProjectDataFromZip = async function(session, entries, options = {}) {
     const fileMap = new Map();
     try {
         for (const fileMeta of session.files || []) {
+            if (fileMeta.generated) {
+                // No bytes in the archive: the dataset is its recipe.
+                const fileId = this._registerGeneratedDataset(fileMeta.generated, fileMeta.name, { deferUi: true });
+                stagedIds.push(fileId);
+                fileMap.set(fileMeta.id, fileId);
+                continue;
+            }
             const displayName = fileMeta.displayName || `${fileMeta.name || 'results'}${fileMeta.extension || '.mat'}`;
             // A gridded dataset comes back from all of its files at once, and
             // joined as it was: `griddedFiles` is what the map was built on.
@@ -571,6 +592,10 @@ proto._rollbackProjectTransaction = async function(transaction) {
 proto._applySessionSnapshot = async function(session, options = {}) {
     const givenMap = options.fileMap instanceof Map;
     const fileMap = givenMap ? options.fileMap : this._matchSessionFiles(session);
+    // A view needs no file for a generated dataset: it is made again from the
+    // recipe the view holds (generated-dataset-methods.js).
+    const regenerated = givenMap ? [] : (this._restoreGeneratedFiles?.(session, fileMap) || []);
+    const dropRegenerated = () => { for (const fileId of regenerated) this._discardGeneratedFile?.(fileId); };
     // The files the user stood in for the ones the view was saved with: their
     // signals are not required to all be there, and the view's own CSV
     // parsing applies to them whatever their content.
@@ -580,7 +605,7 @@ proto._applySessionSnapshot = async function(session, options = {}) {
     const remapCandidates = toConfirm.length ? this._sessionRemapCandidates(session, fileMap, toConfirm) : [];
     if (remapCandidates.length) {
         const picks = await this._promptSessionFileRemap(session, fileMap, remapCandidates, toConfirm);
-        if (!picks) return false;
+        if (!picks) { dropRegenerated(); return false; }
         for (const meta of toConfirm) {
             if (picks.has(meta.id)) {
                 fileMap.set(meta.id, picks.get(meta.id));
@@ -605,6 +630,7 @@ proto._applySessionSnapshot = async function(session, options = {}) {
             html: true,
             className: 'modal-dialog-session-missing',
         });
+        dropRegenerated();
         return false;
     }
 
@@ -677,7 +703,11 @@ proto._matchSessionFiles = function(session) {
     const metas = session.files || [];
 
     for (const meta of metas) {
+        // A generated dataset is matched by its recipe, or made again
+        // (_restoreGeneratedFiles): never by the look of its variables.
+        if (meta.generated) continue;
         const candidates = [...this.files.entries()]
+            .filter(([, entry]) => !this._generatedRecipe?.(entry))
             .filter(([fileId]) => !usedOpenFiles.has(fileId))
             .map(([fileId, entry]) => ({
                 fileId,
@@ -1148,6 +1178,7 @@ proto._applySessionDerivedVariables = function(session, fileMap, options = {}) {
             definitions.set(item.name, {
                 name: item.name,
                 formula: item.formula,
+                ...(Number.isInteger(item.seed) ? { seed: item.seed } : {}),
                 timeAxisIndex: item.timeAxisIndex,
                 ...(item.timeAxisIndex ? { timeAxisKind: item.timeAxisKind || 'index' } : {}),
                 variable: null,

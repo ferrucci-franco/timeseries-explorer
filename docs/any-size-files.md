@@ -2848,6 +2848,43 @@ cálculo y su botón Cancelar mientras trabaja, sin borrar el resultado
 anterior; y con su prueba de paridad sobre DuckDB-WASM real. Lo que no
 pueda ser exacto lo dice en la interfaz y queda anotado aquí.
 
+### Implementado: ruido en las fórmulas (`rand()`, `randn()`), idéntico en lazy
+
+Las fórmulas tienen ahora `rand()` (uniforme en [0, 1)) y `randn()` (normal
+estándar), y dos funciones más, `floor()` y `mod()`. Las cuatro tienen forma
+SQL, así que una variable calculada con ruido sobre un archivo lazy cubre
+**todas las filas**, y da **los mismos doubles** que en memoria.
+
+- El ruido no es una secuencia sino una función de la posición: la muestra *i*
+  depende solo de (semilla, flujo, *i*) — `src/expr/noise.js`. Un hash entero
+  de 32 bits de la fila, luego 53 bits uniformes, y la normal por Box–Muller
+  escrita solo con aritmética entera y las operaciones que IEEE 754 fija
+  (+ − × ÷ √): ni `Math.log` ni `Math.cos`, que difieren en el último bit
+  entre motores, ni sus equivalentes de DuckDB.
+- En SQL (`noiseSql`) es la misma aritmética, operación por operación: enteros
+  `UBIGINT` (el producto de dos números de 32 bits cabe en 64 sin signo; DuckDB
+  da error al desbordar en vez de envolver), y cada paso compartido como una
+  columna del FROM, igual que `diff()`. La posición es el número de fila, una
+  columna de ventana (`rowIndexWindow`), así que una consulta con zoom sobre
+  una fórmula con ruido lee el archivo entero — lo mismo que ya pasa con
+  `diff()`.
+- La semilla vive en la definición de la variable (`derivedByFile`) y se guarda
+  con la vista. `rand(7)` nombra la suya.
+- Medido sobre 2 M filas en DuckDB-WASM (Node): `rand()` 0,3 s, `randn()`
+  0,4 s; en JavaScript, 0,02 s y 0,07 s. `randn()` son unos 3 700 caracteres
+  de SQL; seis ruidos en una fórmula caben bajo el límite de 20 000.
+- Paridad: `scripts/test-noise.mjs` (forma SQL contra la compilada, bit a bit,
+  200 000 filas) y `scripts/test-lazy-noise.mjs` (el mismo CSV lazy y en
+  memoria, por el código de variables calculadas de la app: columnas, fórmula
+  sobre fórmula, `cumsum(randn())`, filas filtradas, eje generado, un rango).
+
+Un **conjunto de datos generado** (Crear datos, `docs/data-generator.md`) vive
+siempre en memoria: no hay archivo que dejar en DuckDB, y su límite (16 M de
+valores, puntos × señales) está por debajo de donde el modo de ahorro de
+memoria empieza a hacer falta. Por eso `t` —los segundos desde el inicio del
+conjunto, el operando de sus fórmulas— no tiene ni necesita forma SQL; `exp()`,
+añadida con él, sí la tiene (y está en `scripts/test-formula-sql.mjs`).
+
 ### Implementado (fase 4b-5): los resultados en disco, conservados entre sesiones, y la continuación en vivo
 
 Lo que la 4b-4 dejó sin hacer, más dos cosas que su sección había apuntado

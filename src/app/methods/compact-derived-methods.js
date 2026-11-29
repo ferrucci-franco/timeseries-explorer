@@ -40,7 +40,7 @@ import { formatNumber } from '../../utils/number-format.js';
 import { button, el, section } from './compact-dom.js';
 import { COMPACT_SIGNAL_LIST_MODES } from './compact-analyses.js';
 import { derivedNameToken, formulaNameLiteral, variableNameProblem } from './derived-methods.js';
-import { endsWithOperand, functionCall, listCall } from './formula-editor-methods.js';
+import { endsWithOperand, functionCall, isOperandlessFunction, listCall } from './formula-editor-methods.js';
 
 const ICON = {
     fx: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4h-1.5A2.5 2.5 0 0 0 9 6.5V20M6 10h6"/><path d="M14 11l6 7M20 11l-6 7"/></svg>',
@@ -77,9 +77,10 @@ const NUMBER_KEYS = [
 // grammar gains later and this table does not list still shows, under Other.
 export const FUNCTION_GROUPS = [
     { key: 'compactFnGroupCombine', names: ['sum', 'mean', 'min', 'max'] },
-    { key: 'compactFnGroupPowers', names: ['sqrt', 'abs', 'power', 'root', 'log', 'log10'] },
+    { key: 'compactFnGroupPowers', names: ['sqrt', 'abs', 'power', 'root', 'exp', 'log', 'log10'] },
     { key: 'compactFnGroupTrig', names: ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'] },
-    { key: 'compactFnGroupShape', names: ['sign', 'step', 'diff', 'cumsum'] },
+    { key: 'compactFnGroupShape', names: ['sign', 'step', 'floor', 'mod', 'diff', 'cumsum'] },
+    { key: 'compactFnGroupNoise', names: ['rand', 'randn'] },
 ];
 
 const LIST_FUNCTIONS = ['sum', 'mean', 'min', 'max'];
@@ -92,6 +93,7 @@ const PREVIEW_MAX_SAMPLES = 2_000_000;
 // How a function is shown on its key: the call with its arguments named.
 export function functionSignature(fn) {
     if (LIST_FUNCTIONS.includes(fn.name)) return `${fn.name}(a, b, …)`;
+    if (fn.arity === 0) return `${fn.name}()`;
     if (fn.name === 'power' || fn.name === 'root') return `${fn.name}(x, n)`;
     if (fn.arity === 2) return `${fn.name}(x, y)`;
     return `${fn.name}(x)`;
@@ -780,13 +782,15 @@ export function installCompactDerivedMethods(ViewerClass) {
         if (!input) return;
         const [start, end] = state.caret || [input.value.length, input.value.length];
         const selected = input.value.slice(start, end);
-        if (selected.trim()) {
+        const takesNothing = isOperandlessFunction(name);
+        if (selected.trim() && !takesNothing) {
             this._compactDerivedInsert(functionCall(name, selected));
             return;
         }
         const before = input.value.slice(0, start);
         const lead = endsWithOperand(before) ? ' * ' : '';
-        this._compactDerivedInsert(lead + functionCall(name), { caretFromEnd: 1 });
+        // rand() is complete as written: the cursor goes after it.
+        this._compactDerivedInsert(lead + functionCall(name), { caretFromEnd: takesNothing ? 0 : 1 });
     };
 
     proto._compactDerivedBackspace = function() {

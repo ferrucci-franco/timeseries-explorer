@@ -1246,6 +1246,13 @@ proto.reloadActiveFile = async function() {
         if (failures.length) this._reportReloadOutcome([], failures);
         return;
     }
+    // A generated dataset is made again from its recipe and its formulas: the
+    // same values, to the last bit.
+    if (this._generatedRecipe?.(entry)) {
+        this._regenerateGeneratedDataset(id);
+        await this._recomputeDerivedDatasetsOf?.(id, { silent: true });
+        return;
+    }
     if (await this._refuseReloadOfInMemoryFile(entry)) return;
 
     // Re-reading and re-parsing a large file takes seconds, and a silent
@@ -4337,7 +4344,12 @@ proto._copyDerivedDefinitions = function(sourceId, targetId) {
 
     const targetDerived = new Map();
     for (const [name, entry] of sourceDerived) {
-        targetDerived.set(name, { name, formula: entry.formula, variable: null });
+        targetDerived.set(name, {
+            name,
+            formula: entry.formula,
+            ...(Number.isInteger(entry.seed) ? { seed: entry.seed } : {}),
+            variable: null,
+        });
     }
     this.derivedByFile.set(targetId, targetDerived);
 };
@@ -4918,6 +4930,45 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
         }
         derivedBadge.addEventListener('click', () => this.setActiveFile(fileId));
 
+        // A dataset the app created: the badge says so, and what it was made
+        // from — the axis, each signal's formula and its seed.
+        const generatedRecipe = this._generatedRecipe?.(entryData);
+        const generatedBadge = document.createElement('span');
+        generatedBadge.className = 'file-entry-type file-entry-derived file-entry-generated';
+        generatedBadge.textContent = i18n.t('generatedBadge');
+        generatedBadge.hidden = !generatedRecipe;
+        if (generatedRecipe) {
+            generatedBadge.title = this._generatedTooltip(fileId);
+            nameSpan.title = generatedBadge.title;
+        }
+        generatedBadge.addEventListener('click', () => this.setActiveFile(fileId));
+        // The dataset opened again in the page that made it: its axis and its
+        // signals, to change or to add to.
+        const generatedEdit = document.createElement('button');
+        generatedEdit.type = 'button';
+        generatedEdit.className = 'file-entry-generated-edit';
+        generatedEdit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4l10.5-10.5-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/></svg>';
+        generatedEdit.title = i18n.t('generatedEdit');
+        generatedEdit.setAttribute('aria-label', i18n.t('generatedEdit'));
+        generatedEdit.hidden = !generatedRecipe || generatedRecipe.family !== 'signals';
+        generatedEdit.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.openCreateData({ fileId });
+        });
+
+        // The dataset as a link: whoever opens it gets these very numbers.
+        const generatedLink = document.createElement('button');
+        generatedLink.type = 'button';
+        generatedLink.className = 'file-entry-generated-link';
+        generatedLink.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+        generatedLink.title = i18n.t('shareLinkCopyTitle');
+        generatedLink.setAttribute('aria-label', i18n.t('shareLinkCopy'));
+        generatedLink.hidden = !generatedRecipe || generatedRecipe.family !== 'signals';
+        generatedLink.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.copyGeneratedDatasetLink(fileId);
+        });
+
         const typeLabel = this._fileTypeLabel(entryData, fileId);
         const typeBadge = document.createElement('span');
         typeBadge.className = 'file-entry-type';
@@ -4938,7 +4989,7 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
             : i18n.t('fileInMemoryTooltip');
         // A derived dataset's badge already says it is computed (and its tooltip
         // that it is not on disk); two badges on a narrow row hid the name.
-        memoryBadge.hidden = !inMemory || !!recipe;
+        memoryBadge.hidden = !inMemory || !!recipe || !!generatedRecipe;
         memoryBadge.addEventListener('click', () => this.setActiveFile(fileId));
 
         // Drawn rather than typed: ⤓ as a glyph comes out hairline thin at this
@@ -5065,6 +5116,9 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
         entry.appendChild(nameSpan);
         entry.appendChild(typeBadge);
         entry.appendChild(derivedBadge);
+        entry.appendChild(generatedBadge);
+        entry.appendChild(generatedEdit);
+        entry.appendChild(generatedLink);
         entry.appendChild(memoryBadge);
         entry.appendChild(lazyIndicator);
         if (entryData.liveUpdate?.enabled) entry.appendChild(liveIndicator);

@@ -59,6 +59,8 @@ const SVG = {
     archive: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3z"/><path d="M5 8v12h14V8"/><path d="M10 12h4"/></svg>',
     folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/><path d="M3 11h18"/></svg>',
     convert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg>',
+    link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+    wave: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.5-8 5-8 7.5 0s5 8 7.5 0 3.5-6 5-4"/></svg>',
     gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
     help: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5v.01"/></svg>',
     chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>',
@@ -81,6 +83,7 @@ const MENU_GROUPS = [
         { action: 'extraLoadSessionProject', icon: 'folder' },
     ] },
     { titleKey: 'compactMenuTools', items: [
+        { action: 'extraCreateData', icon: 'wave' },
         { action: 'extraConvertToParquet', icon: 'convert' },
         { action: 'extraDisplaySettings', icon: 'gear' },
     ] },
@@ -407,7 +410,10 @@ export function installCompactMethods(ViewerClass) {
         // The privacy line is already there, in the web version's notice.
         const extra = el('div', 'compact-empty-extra');
         const example = button('compact-secondary-btn compact-try-example', i18n.t('compactTryExample'), () => this._openCompactSheet('more', { toggle: false, focus: 'examples' }));
-        extra.append(example);
+        // No file at hand: a signal made in the app (create-data-methods.js).
+        const create = button('compact-secondary-btn compact-create-data', i18n.t('createDataTitle'), () => this.openCreateData());
+        extra.append(example, create);
+        this._compactEmptyCreate = create;
         // After the row the Select File button is in (the welcome actions).
         const select = content.querySelector('#file-select-btn');
         const row = select?.closest('.welcome-actions') || select;
@@ -634,6 +640,8 @@ export function installCompactMethods(ViewerClass) {
         this._syncCompactSizeButton();
         const exampleLabel = this._compactEmptyExample?.querySelector('.compact-btn-label');
         if (exampleLabel) exampleLabel.textContent = i18n.t('compactTryExample');
+        const createLabel = this._compactEmptyCreate?.querySelector('.compact-btn-label');
+        if (createLabel) createLabel.textContent = i18n.t('createDataTitle');
         this._compactUpdateAppBar();
         if (this._compact.sheet) this._renderCompactSheetContent();
     };
@@ -1426,7 +1434,7 @@ export function installCompactMethods(ViewerClass) {
     };
 
     // A short line over the plot, then gone.
-    proto._compactToast = function(text) {
+    proto._compactToast = function(text, duration = 1800) {
         if (!text) return;
         let toast = this._compactToastEl;
         if (!toast?.isConnected) {
@@ -1438,7 +1446,7 @@ export function installCompactMethods(ViewerClass) {
         toast.textContent = text;
         toast.classList.add('is-shown');
         clearTimeout(this._compactToastTimer);
-        this._compactToastTimer = setTimeout(() => toast.classList.remove('is-shown'), 1800);
+        this._compactToastTimer = setTimeout(() => toast.classList.remove('is-shown'), duration);
     };
 
     proto._compactSyncTreeMarks = function() {
@@ -1518,6 +1526,10 @@ export function installCompactMethods(ViewerClass) {
             { selector: '.file-entry-mat-arrays', icon: SVG.layers, tone: 'purple', opens: true, keepPage: true },
             // The time axis opens as a page of its own, one level below this one.
             { selector: '.file-entry-transform', icon: SVG.clock, tone: 'orange', opens: true, label: i18n.t('compactTimeAxisPage'), page: () => this._openCompactTimeAxisPage(fileId) },
+            // A generated dataset opened again in the page that made it.
+            { selector: '.file-entry-generated-edit', icon: SVG.wave, tone: 'blue', opens: true },
+            // …and handed on as a link.
+            { selector: '.file-entry-generated-link', icon: SVG.link, tone: 'blue' },
             { selector: '.file-entry-save', icon: SVG.download, tone: 'green' },
             { selector: '.file-entry-close', icon: SVG.close, tone: 'red', danger: true },
         ];

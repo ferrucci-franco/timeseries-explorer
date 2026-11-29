@@ -429,6 +429,56 @@ async function derivedEditor(page) {
     return { clip: await clipAround(page, '.formula-editor', 10) };
 }
 
+// The Create data page has caught up with its controls: its preview is drawn.
+const createDataReady = page => page.waitForFunction(() => {
+    const state = window.app._createData;
+    return state && !state.pending && state.results;
+}, null, { timeout: 60000 });
+
+/** Create data: a dataset of two signals, the second written from the first. */
+async function createData(page) {
+    await page.evaluate(() => window.app.openCreateData({ card: 'tones' }));
+    await page.locator('.create-data-list-name').fill('x');
+    await page.locator('.create-data-add-signal').click();
+    await page.locator('.create-data-card[data-card="custom"]').click();
+    await page.locator('.create-data-list-name').nth(1).fill('y');
+    await page.locator('.create-data-formula-input').fill('0.8*x + 0.3*randn()');
+    // The same noise at every capture.
+    await page.evaluate(() => window.app._createDataSetSeed(20261129));
+    await page.locator('.create-data-toggle', { hasText: t('createDataOverlay') }).click();
+    await createDataReady(page);
+    await page.evaluate(() => document.querySelector('.create-data-side').scrollTo(0, 0));
+    await settle(page, 600);
+}
+
+/** An energy scenario after Create: a week of a solar site, the sun and the PV power. */
+async function createDataScenario(page) {
+    await page.evaluate(() => window.app.openCreateData({ card: 'solar' }));
+    await page.evaluate(() => window.app._createDataSetSeed(7));
+    await page.locator('.create-data-chip[data-preset="createDataCityPapeete"]').click();
+    await page.locator('.create-data-chip[data-preset="createDataAxisWeek1Min"]').click();
+    await createDataReady(page);
+    await page.locator('.create-data-create').click();
+    await page.waitForFunction(() => !window.app._createData && [...document.querySelectorAll('.layout-panel .js-plotly-plot')].some(div => div.data?.some(trace => trace.x?.length > 1)), null, { timeout: 60000 });
+    const [panel] = await panelIds(page);
+    await split(page, panel, 'v');
+    const panels = await panelIds(page);
+    await plot(page, panels[1], ['T_air']);
+    await settle(page, 2500);
+}
+
+/** Create data on the phone: a home, its list of signals and its preview. */
+async function createDataPhone(page) {
+    await page.evaluate(() => window.app.openCreateData({ card: 'home' }));
+    await page.evaluate(() => window.app._createDataSetSeed(7));
+    await page.locator('.create-data-chip[data-preset="createDataAxisWeek1Min"]').scrollIntoViewIfNeeded();
+    await page.locator('.create-data-chip[data-preset="createDataAxisWeek1Min"]').click();
+    await createDataReady(page);
+    await page.locator('.create-data-list').scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.querySelector('.create-data-body').scrollBy(0, 170));
+    await settle(page, 800);
+}
+
 /** A CSV past its size limit: open in memory-saving mode, with the clover by its name. */
 async function memorySaving(page) {
     await page.evaluate(() => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: 2 }));
@@ -549,6 +599,9 @@ const SCENES = {
     'data-tools': { run: dataTools },
     'digital-filter': { run: digitalFilter, viewport: SMALL },
     'derived-editor': { run: derivedEditor },
+    'create-data': { run: createData },
+    'create-data-scenario': { run: createDataScenario },
+    'create-data-phone': { run: createDataPhone },
     'memory-saving': { run: memorySaving, viewport: SMALL },
     'export-dialog': { run: exportDialog },
     'phone-plot': { run: phonePlotScene },

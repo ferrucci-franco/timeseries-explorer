@@ -5,7 +5,8 @@ import { DERIVED_CONSTANTS, DERIVED_FUNCTIONS } from '../constants.js';
 import { getCompiledFormula } from '../../expr/compile.js';
 import { formulaToSql, FormulaNotTranslatable } from '../../expr/sql.js';
 import { quoteIdent, rowIndexWindow, timeAxisDeltaWindows } from '../../data/lazy-tool-sql.js';
-import { normalizeFunctionName, parse as parseExpression, tokenize as tokenizeExpression } from '../../expr/parse.js';
+import { newNoiseSeed } from '../../expr/noise.js';
+import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand, keepHiddenOperands, normalizeFunctionName, parse as parseExpression, tokenize as tokenizeExpression } from '../../expr/parse.js';
 
 // The derived signals the time-axis inspector can materialize (see the
 // "Time-axis derived variables" section below), in dialog order.
@@ -54,7 +55,7 @@ export function renameFormulaReference(formula, variables, oldName, newName) {
     if (!formula || oldName === newName) return formula;
     let tokens;
     try {
-        tokens = tokenizeExpression(formula, { ...variables, [oldName]: variables?.[oldName] || {} });
+        tokens = tokenizeExpression(formula, keepHiddenOperands({ ...variables, [oldName]: variables?.[oldName] || {} }, variables));
     } catch (_) {
         return formula;
     }
@@ -122,7 +123,11 @@ proto.createDerivedVariable = function() {
             return;
         }
 
-        const result = this._evaluateDerivedFormula(formula, data);
+        // A formula with rand() or randn() draws from the variable's seed. An
+        // edit keeps the seed it had, so changing the formula around a noise
+        // does not change the noise; a new variable gets a new one.
+        const previousSeed = editing ? this.derivedByFile.get(fileId).get(editing.name).seed : undefined;
+        const result = this._evaluateDerivedFormula(formula, data, { seed: previousSeed });
         // Renamed only once the new values are in hand, so a formula that throws
         // leaves the variable exactly as it was. Not redrawn here: everything
         // is redrawn from the new values below.
@@ -130,7 +135,7 @@ proto.createDerivedVariable = function() {
         const variable = this._formulaDerivedVariable(name, formula, result);
         data.variables[name] = variable;
         if (!this.derivedByFile.has(fileId)) this.derivedByFile.set(fileId, new Map());
-        this.derivedByFile.get(fileId).set(name, { name, formula, variable });
+        this.derivedByFile.get(fileId).set(name, this._derivedEntry(name, formula, variable, result));
 
         nameInput.value = '';
         formulaInput.value = '';
@@ -167,21 +172,29 @@ proto.createDerivedVariable = function() {
 // It is an ordinary derived variable from then on — listed, editable, saved
 // with the view and recomputed on reload — so the formula is the whole record
 // of where it came from. Returns { name, lazyOverviewOnly } or throws.
-proto._createFormulaVariableFor = function(fileId, name, formula) {
+proto._createFormulaVariableFor = function(fileId, name, formula, options = {}) {
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
     if (!data) throw new Error('Load a result or text file first.');
     const nameProblem = variableNameProblem(name);
     if (nameProblem) throw new Error(i18n.t(nameProblem));
     if (data.variables[name]) throw new Error(i18n.t('derivedNameTaken').replace('{name}', name));
-    const result = this._evaluateDerivedFormula(formula, data);
+    const result = this._evaluateDerivedFormula(formula, data, { seed: options.seed, values: options.values });
     const variable = this._formulaDerivedVariable(name, formula, result);
     data.variables[name] = variable;
     if (!this.derivedByFile.has(fileId)) this.derivedByFile.set(fileId, new Map());
-    this.derivedByFile.get(fileId).set(name, { name, formula, variable });
+    this.derivedByFile.get(fileId).set(name, this._derivedEntry(name, formula, variable, result));
+    if (options.deferUi) return { name, lazyOverviewOnly: !!data._duckdb && !variable._duckdbExpr };
     this._renderFilteredTree();
     this._rebuildPlotsUsingVariable(fileId, name);
     if (variable._duckdbWindows?.length) this._refreshLazyOverviewSoon(fileId, data);
     return { name, lazyOverviewOnly: !!data._duckdb && !variable._duckdbExpr };
+};
+
+// What is kept of a formula variable: its name and formula, and the seed its
+// rand() and randn() draw from when it has any — the three a saved view
+// writes, and all it takes to compute the same values again.
+proto._derivedEntry = function(name, formula, variable, result) {
+    return { name, formula, variable, ...(result?.seed !== undefined ? { seed: result.seed } : {}) };
 };
 
 proto._formulaDerivedVariable = function(name, formula, result) {
@@ -243,7 +256,13 @@ function classifyOperand(variables, name) {
     return (variable.kind === 'parameter' || variable.data.length === 1) ? 'scalar' : 'series';
 }
 
-proto._evaluateDerivedFormula = function(formula, data) {
+// `options.seed`: the seed the variable's rand() and randn() draw from. A
+// formula that needs one and is given none gets a new one, handed back as
+// `seed` for the caller to keep with the variable's definition.
+proto._evaluateDerivedFormula = function(formula, data, options = {}) {
+    // A generated dataset's formulas read `t`, the seconds since its start
+    // (generated-dataset-methods.js); put back if the variable map was rebuilt.
+    if (data?.metadata?.generated?.axis) this._attachElapsedOperand?.(data, data.metadata.generated.axis);
     const timeVar = this._getActiveTimeVar(data);
     if (!timeVar?.data?.length) throw new Error('No time vector found.');
 
@@ -274,13 +293,21 @@ proto._evaluateDerivedFormula = function(formula, data) {
         columns[name] = variable.data;
     }
 
+    const seed = compiled.usesSeed ? (Number.isInteger(options.seed) ? options.seed : newNoiseSeed()) : undefined;
     const sqlInfo = {};
+    // Values the caller computed already with this formula and seed (a long
+    // generated signal, off the main thread): not computed a second time.
+    const given = options.values?.length === n && !data._duckdb ? options.values : null;
     return {
-        values: compiled.run(columns, scalars, n),
+        // On a lazy file these rows are the overview, and a noise over them is
+        // not the file's: like diff(), the overview is read again from the
+        // file (the SQL carries the row number, a window column).
+        values: given || compiled.run(columns, scalars, n, { seed }),
+        ...(seed !== undefined ? { seed } : {}),
         independentIndex,
         // On a lazy file the values above are the formula over the overview.
         // As SQL it is evaluated over the file wherever the file is read.
-        sql: independentIndex ? null : this._derivedFormulaSql(formula, data, sqlInfo),
+        sql: independentIndex ? null : this._derivedFormulaSql(formula, data, sqlInfo, { seed }),
         // Window columns (a lazy derivative) the SQL reads; see _fromSql.
         sqlWindows: sqlInfo.windows || [],
     };
@@ -291,7 +318,7 @@ proto._evaluateDerivedFormula = function(formula, data) {
 // variable degree, a variable that exists only over the overview, …) — see
 // src/expr/sql.js. Null leaves the variable as it was: the formula over the
 // overview. `out.windows` receives the window columns the SQL reads.
-proto._derivedFormulaSql = function(formula, data, out = null) {
+proto._derivedFormulaSql = function(formula, data, out = null, options = {}) {
     const source = data?._duckdb?.source;
     if (!source?.hasSqlValue) return null;
     const timeName = data.metadata?.timeName;
@@ -311,7 +338,14 @@ proto._derivedFormulaSql = function(formula, data, out = null) {
                 sql: source._valueExpressionSql(variable, name, { castDouble: true }),
                 windows: variable._duckdbWindows || [],
             };
-        }, out);
+        }, out, {
+            seed: options.seed,
+            // rand() and randn() are functions of the row's position.
+            row: () => {
+                const rowIndex = rowIndexWindow();
+                return { sql: quoteIdent(rowIndex.column), windows: [rowIndex] };
+            },
+        });
     } catch (err) {
         if (err instanceof FormulaNotTranslatable) return null;
         throw err;
@@ -581,8 +615,13 @@ proto._refreshLazyOverviewSoon = function(fileId, data) {
 
 proto._derivedFormulaReferences = function(formula, variableNames = []) {
     const variables = Object.fromEntries([...variableNames].map(name => [name, {}]));
+    // `t` of a generated dataset is in no list of names (it is a hidden
+    // operand): known here, so a formula over it has its references read, and
+    // left out of them, since it is nothing a formula can wait for.
+    const hidden = !(HIDDEN_TIME_OPERAND in variables);
+    if (hidden) variables[HIDDEN_TIME_OPERAND] = {};
     return this._tokenizeDerivedFormula(formula, variables)
-        .filter(token => token.type === 'name')
+        .filter(token => token.type === 'name' && !(hidden && token.value === HIDDEN_TIME_OPERAND))
         .map(token => token.value);
 };
 
@@ -600,8 +639,9 @@ proto._reapplyDerivedVariable = function(fileId, data, name, entry) {
             entry.variable = variable;
             return true;
         }
-        const result = this._evaluateDerivedFormula(entry.formula, data);
+        const result = this._evaluateDerivedFormula(entry.formula, data, { seed: entry.seed });
         const variable = this._formulaDerivedVariable(name, entry.formula, result);
+        if (result.seed !== undefined) entry.seed = result.seed;
         data.variables[name] = variable;
         entry.variable = variable;
         return true;
@@ -844,6 +884,11 @@ proto._getDerivedSuggestions = function(prefix) {
             name,
             kind: variable.kind === 'parameter' ? 'param' : (variable.kind === 'abscissa' ? 'time' : 'var'),
         }));
+    // The seconds since the start of a generated dataset: an operand no list
+    // of the file's variables holds, offered first among the variables.
+    if (hasHiddenTimeOperand(data.variables) && HIDDEN_TIME_OPERAND.startsWith(needle)) {
+        variableSuggestions.unshift({ type: 'variable', name: HIDDEN_TIME_OPERAND, kind: 'time' });
+    }
     return [...functionSuggestions, ...constantSuggestions, ...variableSuggestions];
 };
 

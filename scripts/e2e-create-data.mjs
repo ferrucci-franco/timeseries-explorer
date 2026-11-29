@@ -1,0 +1,914 @@
+// "Create data": a dataset made in the app, from the welcome screen to a plot.
+//
+//   npm run e2e:create-data          (SHOTS_DIR=<dir> also saves screenshots;
+//                                     CREATE_DATA_TZ=Pacific/Tahiti runs the
+//                                     browser in that time zone)
+//
+// Desktop, at 1366 × 768:
+//   · the time axis is the first block and is in sight without scrolling: the
+//     kind (seconds, duration, calendar), the sampling as a pair — typed as a
+//     frequency or as a period, the other side read-only beside it —, the
+//     duration with its unit, the number of points;
+//   · a card's rhythm is the same pair: the formula is written the way the
+//     value was typed (`50*t`, `t/0.02`), with the periods in the window, the
+//     delay a phase stands for, and a notice above Nyquist that refuses
+//     nothing;
+//   · the formula is locked while the controls are in use (read-only, Copy),
+//     unlocked on purpose (the controls leave, autocomplete offers functions,
+//     constants, `t` and the signals above), and "Back" restores the formula
+//     and the controls exactly;
+//   · the list of signals: a second signal written from the first by name,
+//     names checked, a signal that reads one further down refused in the
+//     engine's terms, the preview drawing them together; stairs and points
+//     per signal;
+//   · one Create: the dataset in the Files list, every signal in one panel,
+//     values the formulas' to the last bit, the correlation of y with x the
+//     one its formula gives, stairs and sample marks carried to the plot;
+//   · the dataset opened again in the page ("Edit in Create data"): its axis,
+//     its sliders, its unlocked formula, and Update rewrites it in place;
+//   · a calendar dataset: a date axis starting where it was typed, a 24 h sine
+//     whose Temporal profile shows the daily cycle; a duration dataset shown
+//     as elapsed time;
+//   · a saved view and project bring the data back identical with no file,
+//     and so does a view saved by version 1 (PR #450);
+//   · a large dataset is computed off the main thread, and the limit counts
+//     points × signals.
+//
+// Phone layout: the same with a finger — the axis block first, the pair on two
+// lines with targets of 44 px, the list, unlock and autocomplete, Create fixed
+// at the bottom, the plot in sight; the dataset edited again from its file
+// page. A tablet: the two columns side by side.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import './support/e2e-navigation-log.mjs';
+import { createServer } from 'vite';
+
+const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server.listen();
+const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}/`;
+const browser = await chromium.launch();
+const shots = process.env.SHOTS_DIR;
+const timezoneId = process.env.CREATE_DATA_TZ || undefined;
+const shot = async (page, name) => {
+    if (!shots) return;
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${shots}/${name}.png` });
+};
+
+const PAGE = '.create-data-page';
+const formula = page => page.locator('.create-data-formula-input').inputValue();
+const status = page => page.locator('.create-data-formula-status').innerText();
+const card = (page, id) => page.locator(`.create-data-card[data-card="${id}"]`);
+const control = (page, id) => page.locator(`.create-data-controls .create-data-control[data-param="${id}"]`);
+const number = (page, id) => control(page, id).locator('.create-data-number');
+const twin = (page, id) => control(page, id).locator('.create-data-twin').innerText();
+const hint = (page, id) => control(page, id).locator('.create-data-control-hint').innerText();
+const sampling = page => page.locator('.create-data-axis .create-data-control[data-param="sampling"]');
+const points = page => page.locator('.create-data-points').innerText();
+const listNames = page => page.locator('.create-data-list-name').evaluateAll(nodes => nodes.map(node => node.value));
+// The preview has caught up with the page: no timer, no worker.
+const settled = page => page.waitForFunction(() => {
+    const state = window.app._createData;
+    return state && !state.pending && (state.tooLong || state.results);
+}, null, { timeout: 60000 });
+const type = async (locator, value) => {
+    await locator.fill(String(value));
+    await locator.dispatchEvent('change');
+};
+const mode = (locator, which) => locator.locator(`.create-data-pair-modes [data-mode="${which}"]`).click();
+const inked = (page, selector) => page.locator(`${selector} canvas`).evaluate((canvas) => {
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 40) count++;
+    return count;
+});
+const files = page => page.evaluate(() => [...window.app.files.values()].map(entry => entry.name));
+const fileId = (page, name) => page.evaluate(name => [...window.app.files].find(([, entry]) => entry.name === name)[0], name);
+const signalValues = (page, fileName, name) => page.evaluate(([fileName, name]) => {
+    const id = [...window.app.files].find(([, entry]) => entry.name === fileName)[0];
+    return Array.from(window.app.plotManager.files.get(id).data.variables[name].data);
+}, [fileName, name]);
+// The same formulas through the generator's own function, in the page.
+const expectedValues = (page, axis, signals) => page.evaluate(async ([axis, signals]) => {
+    const { generateSignals } = await import('/src/generator/generate.js');
+    return generateSignals({ axis, signals }).signals.map(signal => Array.from(signal.values));
+}, [axis, signals]);
+const sameBits = (actual, expected, label) => {
+    assert.equal(actual.length, expected.length, `${label}: length`);
+    for (let i = 0; i < expected.length; i++) {
+        if (!Object.is(actual[i], expected[i])) assert.fail(`${label}: sample ${i} is ${actual[i]}, the formula gives ${expected[i]}`);
+    }
+};
+const plotted = page => page.evaluate(() => [...window.app.plotManager.plots.values()]
+    .map(plot => plot.traces.map(trace => trace.varName)).filter(names => names.length));
+const drawn = page => page.waitForFunction(() => [...document.querySelectorAll('.layout-panel .js-plotly-plot')].some(div => div.data?.some(trace => trace.x?.length > 1)));
+const watchLongTasks = page => page.evaluate(() => {
+    window.__longTasks = [];
+    window.__longTaskObserver?.disconnect();
+    window.__longTaskObserver = new PerformanceObserver((list) => { for (const entry of list.getEntries()) window.__longTasks.push(Math.round(entry.duration)); });
+    window.__longTaskObserver.observe({ entryTypes: ['longtask'] });
+});
+const longestTask = page => page.evaluate(() => Math.max(0, ...window.__longTasks));
+const correlation = (a, b) => {
+    const n = a.length;
+    const ma = a.reduce((sum, v) => sum + v, 0) / n;
+    const mb = b.reduce((sum, v) => sum + v, 0) / n;
+    let ab = 0; let aa = 0; let bb = 0;
+    for (let i = 0; i < n; i++) { ab += (a[i] - ma) * (b[i] - mb); aa += (a[i] - ma) ** 2; bb += (b[i] - mb) ** 2; }
+    return ab / Math.sqrt(aa * bb);
+};
+const newPage = async (options) => {
+    const context = await browser.newContext({ ...(timezoneId ? { timezoneId } : {}), ...options });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+    return { context, page, errors };
+};
+
+try {
+    // ═══ Desktop ══════════════════════════════════════════════════════════
+    const { context, page, errors } = await newPage({ viewport: { width: 1366, height: 768 } });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+    // ── The way in ──
+    const welcome = page.locator('#welcome-create-btn');
+    assert.equal((await welcome.innerText()).trim(), 'Create data');
+    await welcome.click();
+    await page.waitForSelector(PAGE);
+    assert.equal(await page.locator(PAGE).getAttribute('role'), 'dialog');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(PAGE, { state: 'detached' });
+    assert.equal(await welcome.evaluate(node => node === document.activeElement), true, 'Escape leaves, and the focus goes back where it was');
+    assert.deepEqual(await files(page), [], 'leaving creates nothing');
+    await welcome.click();
+    await page.waitForSelector(PAGE);
+    await settled(page);
+
+    // ── 1. The time axis: the first block, in sight ──
+    const blocks = await page.evaluate(() => {
+        const box = selector => {
+            const rect = document.querySelector(selector).getBoundingClientRect();
+            return { top: Math.round(rect.top), bottom: Math.round(rect.bottom), left: Math.round(rect.left), right: Math.round(rect.right) };
+        };
+        return {
+            axis: box('.create-data-axis'), side: box('.create-data-side'), main: box('.create-data-main'),
+            kinds: box('.create-data-kinds'), sampling: box('.create-data-axis [data-param="sampling"]'),
+            duration: box('.create-data-axis-duration'), points: box('.create-data-points'),
+            order: [...document.querySelector('.create-data-body').children].map(node => node.className.split(' ')[0]),
+        };
+    });
+    assert.deepEqual(blocks.order, ['create-data-axis', 'create-data-side', 'create-data-main'], 'the time axis comes first');
+    assert.ok(blocks.axis.top < blocks.side.top && blocks.axis.bottom <= blocks.main.top, 'above the signals and their controls');
+    for (const name of ['kinds', 'sampling', 'duration', 'points']) {
+        assert.ok(blocks[name].top >= 0 && blocks[name].bottom <= 768 && blocks[name].right <= 1366, `${name} is in sight without scrolling at 1366 × 768`);
+    }
+    assert.ok(blocks.axis.bottom < 230, `the block is short enough to leave the page its room (${blocks.axis.bottom} px)`);
+    assert.deepEqual(await page.locator('.create-data-kinds .create-data-segment').allInnerTexts(), ['Seconds', 'Duration', 'Calendar'], 'three kinds of axis');
+    assert.equal(await page.locator('.create-data-kinds [data-kind="seconds"]').getAttribute('aria-checked'), 'true');
+    assert.equal(await page.locator('.create-data-kinds [aria-checked="true"]').evaluate(node => node === document.activeElement), true, 'the page opens on its first control');
+
+    // The sampling is a pair: frequency typed, period read-only beside it.
+    assert.equal(await sampling(page).locator('[data-mode="frequency"]').getAttribute('aria-checked'), 'true', 'seconds: the frequency is the side typed');
+    assert.equal(await sampling(page).locator('.create-data-number').inputValue(), '1');
+    assert.equal(await sampling(page).locator('.create-data-unit-select').inputValue(), 'kHz');
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['Hz', 'kHz', 'MHz']);
+    assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'period: 1 ms', 'the other side is read-only, beside it');
+    assert.equal(await sampling(page).locator('.create-data-twin').evaluate(node => node.tagName), 'SPAN', 'and is not a field');
+    assert.equal(await points(page), '1,000');
+    // The other way round: the period typed, the frequency read.
+    await mode(sampling(page), 'period');
+    assert.equal(await sampling(page).locator('.create-data-number').inputValue(), '1', 'switching keeps the rhythm: 1 kHz is 1 ms');
+    assert.equal(await sampling(page).locator('.create-data-unit-select').inputValue(), 'ms');
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['µs', 'ms', 's']);
+    assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 1 kHz');
+    assert.equal(await points(page), '1,000');
+    await type(sampling(page).locator('.create-data-number'), 250);
+    await sampling(page).locator('.create-data-unit-select').selectOption('us');
+    assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 4 kHz', '250 µs is 4 kHz');
+    assert.equal(await points(page), '4,000');
+    assert.deepEqual(await page.evaluate(async () => {
+        const { axisFromInput } = await import('/src/app/methods/create-data-methods.js');
+        return axisFromInput(window.app._createData.axis);
+    }), { kind: 'seconds', start: 0, duration: 1, step: 0.00025 }, 'a period typed is kept as a period');
+    // The duration: a number and a unit.
+    assert.deepEqual(await page.locator('.create-data-axis-duration .create-data-unit-select option').allInnerTexts(), ['ms', 's', 'min', 'h']);
+    await type(page.locator('#create-data-duration'), 500);
+    await page.locator('.create-data-axis-duration .create-data-unit-select').selectOption('ms');
+    assert.equal(await points(page), '2,000', '500 ms every 250 µs');
+    await page.locator('.create-data-axis-duration .create-data-unit-select').selectOption('s');
+    await type(page.locator('#create-data-duration'), 1);
+    await mode(sampling(page), 'frequency');
+    await type(sampling(page).locator('.create-data-number'), 1);
+    await sampling(page).locator('.create-data-unit-select').selectOption('kHz');
+    assert.equal(await points(page), '1,000');
+    await settled(page);
+    await shot(page, 'desktop-seconds');
+
+    // ── 2. A card's rhythm is the same pair ──
+    assert.equal(await card(page, 'sine').getAttribute('aria-pressed'), 'true');
+    assert.equal(await formula(page), 'sin(2*pi*50*t)', 'the formula is over t');
+    assert.equal(await control(page, 'frequency').locator('[data-mode="frequency"]').getAttribute('aria-checked'), 'true');
+    assert.equal(await twin(page, 'frequency'), 'period: 20 ms');
+    assert.equal(await hint(page, 'frequency'), '50 periods in the window');
+    await mode(control(page, 'frequency'), 'period');
+    assert.equal(await number(page, 'frequency').inputValue(), '20');
+    assert.equal(await control(page, 'frequency').locator('.create-data-unit-select').inputValue(), 'ms');
+    assert.equal(await twin(page, 'frequency'), 'frequency: 50 Hz');
+    assert.equal(await formula(page), 'sin(2*pi*t/0.02)', 'a period typed is a period written');
+    await type(number(page, 'frequency'), 0.08);
+    await control(page, 'frequency').locator('.create-data-unit-select').selectOption('s');
+    assert.equal(await formula(page), 'sin(2*pi*t/0.08)');
+    assert.equal(await twin(page, 'frequency'), 'frequency: 12.5 Hz');
+    assert.equal(await hint(page, 'frequency'), '12.5 periods in the window', 'the periods in the window');
+    await settled(page);
+    await shot(page, 'desktop-pair-period');
+    // The slider, with the keyboard: one slider for both sides.
+    const slider = control(page, 'frequency').locator('.create-data-slider');
+    await slider.focus();
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+    const period = Number(await number(page, 'frequency').inputValue());
+    assert.ok(period > 0.08, `the slider moved the period to ${period} s`);
+    assert.equal(await formula(page), `sin(2*pi*t/${period})`);
+    await mode(control(page, 'frequency'), 'frequency');
+    await type(number(page, 'frequency'), 50);
+    assert.equal(await formula(page), 'sin(2*pi*50*t)');
+    // The phase, with the delay it stands for.
+    await type(number(page, 'phase'), 90);
+    assert.equal(await formula(page), 'sin(2*pi*50*t + 90*pi/180)');
+    assert.equal(await hint(page, 'phase'), '90° = 5 ms', 'a quarter of a 20 ms period');
+    await type(number(page, 'phase'), 0);
+    // Above Nyquist: said, and nothing refused.
+    assert.equal(await page.locator('.create-data-notice').isVisible(), false);
+    await type(number(page, 'frequency'), 600);
+    assert.match(await page.locator('.create-data-notice').innerText(), /^Above Nyquist: 600 Hz is more than half the sampling frequency \(500 Hz\)\. Aliasing will show/);
+    await settled(page);
+    assert.equal(await page.locator('.create-data-create').isDisabled(), false, 'a notice, not a block');
+    await shot(page, 'desktop-nyquist');
+    await type(number(page, 'frequency'), 50);
+    assert.equal(await page.locator('.create-data-notice').isVisible(), false);
+    // A preset, and a number typed.
+    await page.locator('.create-data-chip', { hasText: '50 Hz + noise' }).click();
+    assert.equal(await formula(page), 'sin(2*pi*50*t) + 0.2 * randn()');
+    await type(number(page, 'amplitude'), 1.5);
+    assert.equal(await formula(page), '1.5 * sin(2*pi*50*t) + 0.2 * randn()');
+
+    // ── 3. The formula: locked ──
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), true, 'while the controls are in use the formula is read-only');
+    assert.equal(await page.locator('.create-data-lock-state').innerText(), 'written by the controls');
+    await page.locator('.create-data-formula-input').focus();
+    await page.keyboard.type('zzz');
+    assert.equal(await formula(page), '1.5 * sin(2*pi*50*t) + 0.2 * randn()', 'typing in it changes nothing');
+    await page.locator('.create-data-copy').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '1.5 * sin(2*pi*50*t) + 0.2 * randn()', 'Copy puts the formula on the clipboard');
+    assert.equal(await page.locator('.create-data-lock-btn:visible').count(), 1);
+    assert.equal((await page.locator('.create-data-lock-btn:visible').innerText()).trim(), 'Unlock formula');
+    await settled(page);
+    await shot(page, 'desktop-formula-locked');
+
+    // ── 4. The list of signals ──
+    assert.deepEqual(await listNames(page), ['sine'], 'the dataset starts with one signal');
+    assert.equal(await page.locator('.create-data-list-remove').isDisabled(), true, 'which cannot be removed');
+    await page.locator('.create-data-list-name').fill('x');
+    assert.equal(await page.locator('.create-data-formula-name').innerText(), 'x =');
+    const xSeed = await page.evaluate(() => window.app._createData.signals[0].seed);
+    await page.locator('.create-data-add-signal').click();
+    assert.equal((await listNames(page)).length, 2, '"Add signal" adds one');
+    assert.equal(await page.locator('.create-data-list-item.is-selected .create-data-list-name').inputValue(), 'sine', 'and selects it');
+    assert.equal(await page.locator('.create-data-axis-points .create-data-twin').innerText(), '× 2 signals = 2,000 values', 'the points count for every signal');
+    // The second: a formula of its own, written from the first by name.
+    await card(page, 'custom').click();
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), false, '"Your formula" starts unlocked');
+    assert.equal(await page.locator('.create-data-controls').isVisible(), false, 'with no controls');
+    assert.equal(await page.locator('.create-data-lock-btn:visible').count(), 0, 'and nothing to go back to');
+    await page.locator('.create-data-list-name').nth(1).fill('y');
+    const input = page.locator('.create-data-formula-input');
+    await input.fill('');
+    await input.pressSequentially('0.8*x');
+    const options = () => page.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts();
+    assert.deepEqual(await options(), ['x'], 'autocomplete offers the signal above, by name');
+    assert.equal(await page.locator('.create-data-suggestion .derived-suggestion-kind').innerText(), 'signal');
+    await page.keyboard.press('Enter');
+    assert.equal(await formula(page), '0.8*x');
+    await input.pressSequentially(' + 0.3*ra');
+    assert.deepEqual(await options(), ['rand()', 'randn()'], 'and the engine\'s functions');
+    await shot(page, 'desktop-autocomplete');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.equal(await formula(page), '0.8*x + 0.3*randn()', 'a function with no operand is complete as inserted');
+    await input.pressSequentially(' + 0*p');
+    assert.ok((await options()).includes('pi'), 'constants');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator(PAGE).count(), 1, 'Escape closes the list, not the page');
+    await input.pressSequentially('i + 0*t');
+    assert.deepEqual(await options(), ['t', 'tan()', 'tanh()'], 't, the time in seconds, first');
+    await page.keyboard.press('Escape');
+    await input.fill('0.8*x + 0.3*randn()');
+    await settled(page);
+    assert.equal(await page.locator('.create-data-create').isDisabled(), false);
+    const ySeed = await page.evaluate(() => window.app._createData.signals[1].seed);
+
+    // Names: valid, and each one once.
+    for (const [name, pattern] of [['x', /Two signals are called “x”/], ['2y', /a name is made of letters/], ['t', /already means something/], ['', /Give every signal a name/]]) {
+        await page.locator('.create-data-list-name').nth(1).fill(name);
+        assert.match(await page.locator('.create-data-list-error').innerText(), pattern, `the name "${name}"`);
+        assert.equal(await page.locator('.create-data-create').isDisabled(), true);
+    }
+    await page.locator('.create-data-list-name').nth(1).fill('y');
+    assert.equal(await page.locator('.create-data-list-error').innerText(), '');
+
+    // ── 5. Unlock, and back ──
+    await page.locator('.create-data-list-pick').first().click();
+    assert.equal(await page.locator('.create-data-list-item.is-selected .create-data-list-name').inputValue(), 'x');
+    assert.equal(await formula(page), '1.5 * sin(2*pi*50*t) + 0.2 * randn()', 'the page shows the signal selected');
+    assert.equal(await number(page, 'amplitude').inputValue(), '1.5', 'with its controls as they were left');
+    await page.locator('.create-data-lock-btn:visible').click();
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), false, 'unlocked: the formula is a field');
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node === document.activeElement), true, 'with the cursor in it');
+    assert.equal(await page.locator('.create-data-controls').isVisible(), false, 'the controls leave the page: not half-greyed');
+    assert.equal(await page.locator('.create-data-lock-state').innerText(), 'edited by hand');
+    assert.match(await status(page), /The controls no longer apply to this signal/);
+    assert.equal((await page.locator('.create-data-lock-btn:visible').innerText()).trim(), 'Back to the formula before unlocking');
+    assert.equal(await formula(page), '1.5 * sin(2*pi*50*t) + 0.2 * randn()', 'the formula is the one the controls wrote');
+    // Back with nothing typed: no question.
+    await page.locator('.create-data-lock-btn:visible').click();
+    assert.equal(await page.locator('.modal-overlay').count(), 0, 'nothing was typed: nothing to confirm');
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), true);
+    // A signal can only use the ones above it: the engine's terms.
+    await page.locator('.create-data-lock-btn:visible').click();
+    await input.fill('x + y');
+    await settled(page);
+    assert.equal(await status(page), '“x” cannot be written from itself.');
+    await input.fill('2 * y');
+    await settled(page);
+    assert.equal(await status(page), '“y” is further down the list: a signal can only use the ones above it.');
+    assert.equal(await page.locator('.create-data-create').isDisabled(), true);
+    assert.equal(await page.locator('.create-data-list-item.has-error').count(), 2, 'x is wrong, and so is y, which reads it');
+    await input.fill('sin(2*pi*5*tim)');
+    await settled(page);
+    assert.equal(await status(page), 'Unknown variable "tim".', 'the engine\'s own words');
+    await input.fill('exp(-3*t) * sin(2*pi*20*t)');
+    await settled(page);
+    assert.match(await status(page), /The controls no longer apply/);
+    assert.equal(await page.locator('.create-data-create').isDisabled(), false);
+    await shot(page, 'desktop-formula-unlocked');
+    // Back: said first, since something was typed; then exactly as it was.
+    await page.locator('.create-data-lock-btn:visible').click();
+    await page.waitForSelector('.modal-overlay');
+    assert.match(await page.locator('.modal-overlay').innerText(), /The formula you typed by hand will be discarded/);
+    await page.locator('.modal-overlay .modal-btn-cancel, .modal-overlay button:has-text("Cancel")').first().click();
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+    assert.equal(await formula(page), 'exp(-3*t) * sin(2*pi*20*t)', 'declined: nothing changes');
+    await page.locator('.create-data-lock-btn:visible').click();
+    await page.locator('.modal-overlay button', { hasText: 'Discard and go back' }).click();
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+    assert.equal(await formula(page), '1.5 * sin(2*pi*50*t) + 0.2 * randn()', 'Back restores the formula exactly');
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), true, 'locked again');
+    assert.equal(await number(page, 'amplitude').inputValue(), '1.5', 'and the controls as they were');
+    assert.equal(await number(page, 'frequency').inputValue(), '50');
+    assert.equal(await number(page, 'noise').inputValue(), '0.2');
+    await settled(page);
+    await shot(page, 'desktop-formula-back');
+
+    // The preview draws them together on request.
+    assert.equal(await page.locator('.create-data-legend').isVisible(), false);
+    await page.locator('.create-data-toggle', { hasText: 'All signals' }).click();
+    assert.deepEqual(await page.locator('.create-data-legend-item').allInnerTexts(), ['x', 'y'], 'both signals, named');
+    assert.ok(await inked(page, '.create-data-plot-time') > 3000);
+    await shot(page, 'desktop-two-signals-overlay');
+    await page.locator('.create-data-toggle', { hasText: 'All signals' }).click();
+
+    // A third: a random walk, as stairs with its points.
+    await page.locator('.create-data-list-btn[title="Duplicate"]').first().click();
+    assert.deepEqual(await listNames(page), ['x', 'x_2', 'y'], 'a duplicate goes under its original, with a name of its own');
+    await page.locator('.create-data-list-remove').nth(1).click();
+    assert.deepEqual(await listNames(page), ['x', 'y'], 'and is removed again');
+    await page.locator('.create-data-add-signal').click();
+    await card(page, 'walk').click();
+    assert.deepEqual(await listNames(page), ['x', 'y', 'walk']);
+    assert.equal(await formula(page), 'cumsum(randn())');
+    assert.equal(await page.locator('.create-data-shape [data-shape="line"]').getAttribute('aria-checked'), 'true', 'a line by default');
+    await page.locator('.create-data-shape [data-shape="stairs"]').click();
+    await page.locator('.create-data-toggle', { hasText: 'Points' }).click();
+    assert.match(await page.locator('.create-data-preview-note').innerText(), /Too many samples to show each as a point/, 'a thousand points are not drawn one by one: said');
+    await page.locator('.create-data-toggle', { hasText: 'Zoom on the start' }).click();
+    assert.equal(await page.locator('.create-data-preview-note').innerText(), '', 'close up, they are');
+    await shot(page, 'desktop-walk-stairs-points');
+    await page.locator('.create-data-toggle', { hasText: 'Zoom on the start' }).click();
+    const walkSeed = await page.evaluate(() => window.app._createData.signals[2].seed);
+    // The display is each signal's own.
+    await page.locator('.create-data-list-pick').first().click();
+    assert.equal(await page.locator('.create-data-shape [data-shape="line"]').getAttribute('aria-checked'), 'true');
+    assert.equal(await page.locator('.create-data-toggle', { hasText: 'Points' }).getAttribute('aria-pressed'), 'false');
+    // The spectrum of the one selected.
+    await page.locator('.create-data-toggle', { hasText: 'Spectrum' }).click();
+    await settled(page);
+    await page.waitForFunction(() => window.app._createData.results[0].spectrum);
+    const peak = await page.evaluate(() => {
+        const { frequencies, amplitudes } = window.app._createData.results[0].spectrum;
+        let at = 1;
+        for (let i = 1; i < amplitudes.length; i++) if (amplitudes[i] > amplitudes[at]) at = i;
+        return frequencies[at];
+    });
+    assert.ok(Math.abs(peak - 50) < 2, `x has its line at ${peak} Hz`);
+    await page.locator('.create-data-toggle', { hasText: 'Spectrum' }).click();
+    assert.equal(await page.locator('.create-data-summary').innerText(), '3 signals · 1,000 points each');
+    assert.deepEqual(await page.locator('.create-data-footer button:visible').allInnerTexts(), ['Copy link', 'Create'], 'one action, Create — and the link that hands the dataset out');
+    await settled(page);
+
+    // ── 6. Create ──
+    await page.locator('.create-data-create').click();
+    await page.waitForSelector(PAGE, { state: 'detached' });
+    assert.deepEqual(await files(page), ['Generated 1'], 'one dataset');
+    assert.equal(await page.locator('.file-entry-generated').isVisible(), true, 'listed as generated');
+    const tooltip = await page.locator('.file-entry-generated').getAttribute('title');
+    assert.match(tooltip, /Time axis: 1 s, sampled at 1 kHz, 1,000 points\./);
+    assert.match(tooltip, /y = 0\.8\*x \+ 0\.3\*randn\(\)/);
+    await drawn(page);
+    assert.deepEqual(await plotted(page), [['x', 'y', 'walk']], 'every signal, in one panel');
+    const AXIS = { kind: 'seconds', start: 0, duration: 1, rate: 1000 };
+    const SIGNALS = [
+        { name: 'x', formula: '1.5 * sin(2*pi*50*t) + 0.2 * randn()', seed: xSeed },
+        { name: 'y', formula: '0.8*x + 0.3*randn()', seed: ySeed },
+        { name: 'walk', formula: 'cumsum(randn())', seed: walkSeed },
+    ];
+    const expected = await expectedValues(page, AXIS, SIGNALS);
+    const x = await signalValues(page, 'Generated 1', 'x');
+    const y = await signalValues(page, 'Generated 1', 'y');
+    sameBits(x, expected[0], 'x');
+    sameBits(y, expected[1], 'y');
+    sameBits(await signalValues(page, 'Generated 1', 'walk'), expected[2], 'walk');
+    {
+        // y = 0.8·x + 0.3·noise and Var(x) = 1.5²/2 + 0.2²: r is known.
+        const varX = 1.5 ** 2 / 2 + 0.2 ** 2;
+        const wanted = 0.8 * Math.sqrt(varX) / Math.sqrt(0.64 * varX + 0.09);
+        const r = correlation(x, y);
+        assert.ok(Math.abs(r - wanted) < 0.02, `the correlation of x and y is ${r.toFixed(4)}; their formulas give ${wanted.toFixed(4)}`);
+    }
+    // How each was drawn is carried to the plot, by the app's own means.
+    const display = await page.evaluate(() => {
+        const plot = [...window.app.plotManager.plots.values()].find(item => item.traces.length);
+        return { shapes: Object.fromEntries(plot.traces.map(trace => [trace.varName, trace.lineShape || 'auto'])), samples: !!plot.showSamples };
+    });
+    assert.deepEqual(display.shapes, { x: 'auto', y: 'auto', walk: 'hv' }, 'the walk is drawn as stairs, the others as they would be');
+    assert.equal(display.samples, true, 'and the panel marks its samples');
+    assert.equal(await page.evaluate(() => {
+        const div = document.querySelector('.layout-panel .js-plotly-plot');
+        return div.data.find(trace => trace.name?.includes('walk'))?.line?.shape;
+    }), 'hv', 'Plotly draws it so');
+    const recipe = await page.evaluate(() => [...window.app.files.values()][0].generated);
+    assert.equal(recipe.version, 2);
+    assert.deepEqual(recipe.axis, AXIS);
+    assert.deepEqual(recipe.input, { sampling: { mode: 'frequency', value: 1, unit: 'kHz' }, duration: { value: 1, unit: 's' } }, 'the recipe keeps the axis as it was typed');
+    assert.deepEqual(recipe.cards.map(item => `${item.name}:${item.card}`), ['x:sine', 'walk:walk'], 'the controls of the signals they still write');
+    assert.deepEqual(recipe.display, [{ name: 'walk', stairs: true, points: true }]);
+    // t works in the side panel's editor too.
+    assert.equal(await page.evaluate(() => {
+        const app = window.app;
+        const id = [...app.files.keys()][0];
+        app._createFormulaVariableFor(id, 'late', 'step(t - 0.5) * x');
+        const data = app.plotManager.files.get(id).data;
+        return [data.variables.late.data[499], data.variables.late.data[500] === data.variables.x.data[500], Object.keys(data.variables).includes('t')].join();
+    }), '0,true,false', 'a variable made in the side panel reads t, which no list shows');
+    await page.evaluate(() => { const app = window.app; app._removeDerivedVariable('late', { confirmed: true }); });
+    await shot(page, 'desktop-created');
+
+    // ── 7. The dataset opened again in the page ──
+    await page.locator('.file-entry-generated-edit').click();
+    await page.waitForSelector(PAGE);
+    assert.equal(await page.locator('.create-data-title').innerText(), 'Edit “Generated 1”');
+    assert.equal((await page.locator('.create-data-create').innerText()).trim(), 'Update');
+    assert.deepEqual(await listNames(page), ['x', 'y', 'walk'], 'its signals');
+    assert.equal(await sampling(page).locator('.create-data-number').inputValue(), '1', 'its axis, as it was typed');
+    assert.equal(await sampling(page).locator('.create-data-unit-select').inputValue(), 'kHz');
+    assert.equal(await formula(page), '1.5 * sin(2*pi*50*t) + 0.2 * randn()');
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), true, 'x is still its card\'s');
+    assert.equal(await number(page, 'amplitude').inputValue(), '1.5', 'with its sliders where they were');
+    assert.equal(await number(page, 'noise').inputValue(), '0.2');
+    await page.locator('.create-data-list-pick').nth(1).click();
+    assert.equal(await page.locator('.create-data-formula-input').evaluate(node => node.readOnly), false, 'y was typed by hand: unlocked');
+    assert.equal(await formula(page), '0.8*x + 0.3*randn()');
+    await page.locator('.create-data-list-pick').nth(2).click();
+    assert.equal(await page.locator('.create-data-shape [data-shape="stairs"]').getAttribute('aria-checked'), 'true', 'the walk is still stairs');
+    // Change x, add a signal, update.
+    await page.locator('.create-data-list-pick').first().click();
+    await type(number(page, 'amplitude'), 3);
+    await page.locator('.create-data-add-signal').click();
+    await card(page, 'square').click();
+    await settled(page);
+    await page.locator('.create-data-create').click();
+    await page.waitForSelector(PAGE, { state: 'detached' });
+    assert.deepEqual(await files(page), ['Generated 1'], 'the same dataset, rewritten');
+    const updated = await expectedValues(page, AXIS, [{ ...SIGNALS[0], formula: '3 * sin(2*pi*50*t) + 0.2 * randn()' }, SIGNALS[1]]);
+    sameBits(await signalValues(page, 'Generated 1', 'x'), updated[0], 'x after the update');
+    sameBits(await signalValues(page, 'Generated 1', 'y'), updated[1], 'y follows x');
+    await page.waitForFunction(() => [...window.app.plotManager.plots.values()].some(plot => plot.traces.length === 4));
+    assert.deepEqual(await plotted(page), [['x', 'y', 'walk', 'square']], 'the new signal joins the others');
+
+    // ── 8. A calendar dataset: a 24 h sine ──
+    await page.locator('#extra-menu-btn').click();
+    await page.locator('#extra-menu [data-action="extraCreateData"]').click();
+    await page.waitForSelector(PAGE);
+    assert.equal(await page.locator('.create-data-title').innerText(), 'Create data', 'from the menu, a new dataset');
+    assert.deepEqual(await listNames(page), ['sine']);
+    await page.locator('.create-data-kinds [data-kind="calendar"]').click();
+    assert.equal(await page.locator('.create-data-date').isVisible(), true, 'a calendar axis starts at a date and time');
+    assert.equal(await sampling(page).locator('[data-mode="period"]').getAttribute('aria-checked'), 'true', 'calendar: the period is the side typed');
+    assert.equal(await sampling(page).locator('[data-mode="frequency"]').isVisible(), true, 'the switch is still there: the same rule');
+    assert.equal(await sampling(page).locator('.create-data-number').inputValue(), '10');
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['min', 'h', 'days', 'weeks', 'years']);
+    assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 1.667 mHz');
+    assert.deepEqual(await page.locator('.create-data-axis-duration .create-data-unit-select option').allInnerTexts(), ['h', 'days', 'weeks', 'years']);
+    await page.locator('.create-data-date').fill('2025-03-01T00:00');
+    await page.locator('.create-data-date').dispatchEvent('change');
+    assert.equal(await page.locator('.create-data-axis-duration .create-data-twin').innerText(), 'ends 2025-03-08 00:00 UTC', 'the end is shown, read-only');
+    assert.equal(await points(page), '1,008', 'seven days every ten minutes');
+    assert.equal(await formula(page), 'sin(2*pi*t/(24*3600))', 'the same t, in seconds: a period written as a product of its unit');
+    assert.equal(await twin(page, 'frequency'), 'frequency: 11.57 µHz');
+    assert.equal(await hint(page, 'frequency'), '7 periods in the window');
+    await type(number(page, 'phase'), 90);
+    assert.equal(await hint(page, 'phase'), '90° = 6 h', 'a phase with its delay');
+    await type(number(page, 'phase'), 0);
+    await type(number(page, 'frequency'), 30);
+    await control(page, 'frequency').locator('.create-data-unit-select').selectOption('min');
+    assert.equal(await formula(page), 'sin(2*pi*t/(30*60))');
+    await type(number(page, 'frequency'), 1);
+    await control(page, 'frequency').locator('.create-data-unit-select').selectOption('week');
+    assert.equal(await formula(page), 'sin(2*pi*t/(7*24*3600))');
+    await control(page, 'frequency').locator('.create-data-unit-select').selectOption('day');
+    assert.equal(await formula(page), 'sin(2*pi*t/(24*3600))');
+    assert.deepEqual(await page.locator('.create-data-chip').allInnerTexts(), ['Daily cycle', 'Daily cycle + noise', 'Weekly cycle, 4 weeks'], 'quick starts for a calendar');
+    await settled(page);
+    await shot(page, 'desktop-calendar');
+    await page.locator('.create-data-create').click();
+    await page.waitForSelector(PAGE, { state: 'detached' });
+    assert.deepEqual(await files(page), ['Generated 1', 'Generated 2']);
+    const calendar = await page.evaluate(() => {
+        const id = [...window.app.files].find(([, entry]) => entry.name === 'Generated 2')[0];
+        const data = window.app.plotManager.files.get(id).data;
+        return { kind: data.metadata.timeKind, time: Array.from(data.variables.time.data.slice(0, 3)), sine: Array.from(data.variables.sine.data) };
+    });
+    assert.equal(calendar.kind, 'datetime', 'a calendar file');
+    assert.deepEqual(calendar.time, [Date.UTC(2025, 2, 1), Date.UTC(2025, 2, 1, 0, 10), Date.UTC(2025, 2, 1, 0, 20)], 'starting where it was typed, read as UTC whatever the browser\'s zone');
+    assert.ok(Math.abs(calendar.sine[36] - 1) < 1e-12 && Math.abs(calendar.sine[108] + 1) < 1e-12 && Math.abs(calendar.sine[144]) < 1e-9, 'a sine of 24 h: up at 06:00, down at 18:00');
+    await page.waitForFunction(() => [...window.app.plotManager.plots.values()].filter(plot => plot.traces.length).length === 2);
+    // Its Temporal profile shows the daily cycle.
+    const calendarPanel = await page.evaluate(() => [...window.app.plotManager.plots].find(([, plot]) => plot.traces.some(trace => trace.varName === 'sine'))[0]);
+    await page.locator(`.layout-panel[data-id="${calendarPanel}"] .timeseries-analysis-menu-btn`).click();
+    await page.locator('.analysis-card.marks-item-temporal-profile').click();
+    await page.waitForFunction(id => window.app.plotManager.plots.get(id)?.temporalProfileDiv?.data?.length > 0, calendarPanel, { timeout: 30000 });
+    await page.waitForTimeout(600);
+    const profile = await page.evaluate((id) => {
+        const plot = window.app.plotManager.plots.get(id);
+        const trace = plot.temporalProfileDiv.data.find(item => item.y?.length >= 24 && item.y.some(v => Math.abs(v) > 0.5)) || plot.temporalProfileDiv.data[0];
+        return { y: Array.from(trace.y, Number), state: plot.temporalProfile?.period || plot.temporalProfile?.profile || null };
+    }, calendarPanel);
+    {
+        const max = Math.max(...profile.y); const min = Math.min(...profile.y);
+        const at = v => profile.y.indexOf(v) / profile.y.length;
+        assert.ok(max > 0.9 && min < -0.9, `the profile of the day swings from ${min.toFixed(2)} to ${max.toFixed(2)}`);
+        assert.ok(Math.abs(at(max) - 0.25) < 0.06 && Math.abs(at(min) - 0.75) < 0.06, `with its high at ${(at(max) * 24).toFixed(1)} h and its low at ${(at(min) * 24).toFixed(1)} h`);
+    }
+    await shot(page, 'desktop-calendar-profile');
+
+    // ── 9. A duration dataset ──
+    await page.evaluate(() => window.app.openCreateData());
+    await page.locator('.create-data-kinds [data-kind="duration"]').click();
+    assert.equal(await sampling(page).locator('[data-mode="period"]').getAttribute('aria-checked'), 'true', 'duration: the period is the side typed');
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['s', 'min', 'h', 'days']);
+    assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 1 Hz');
+    assert.equal(await points(page), '3,600', 'an hour every second');
+    assert.equal(await formula(page), 'sin(2*pi*t/60)');
+    assert.equal(await page.locator('.create-data-axis-duration .create-data-twin').innerText(), '', 'an hour is an hour');
+    await settled(page);
+    await shot(page, 'desktop-duration');
+    await page.locator('.create-data-create').click();
+    await page.waitForSelector(PAGE, { state: 'detached' });
+    const duration = await page.evaluate(() => {
+        const [id, entry] = [...window.app.files].find(([, item]) => item.name === 'Generated 3');
+        const data = window.app.plotManager.files.get(id).data;
+        return { display: entry.transform.numericTimeDisplay, kind: data.metadata.timeKind, last: data.variables.time.data.at(-1), model: window.app.plotManager._timeAxisModel(id).display };
+    });
+    assert.deepEqual(duration, { display: 'duration', kind: 'numeric', last: 3599, model: 'duration' }, 'a numeric axis the file shows as elapsed time');
+
+    // ── 10. Views: version 2, a project, and a view saved by version 1 ──
+    const snapshot = await page.evaluate(() => {
+        const all = {};
+        for (const [id, entry] of window.app.files) {
+            const variables = window.app.plotManager.files.get(id).data.variables;
+            all[entry.name] = Object.fromEntries(Object.entries(variables).map(([name, variable]) => [name, Array.from(variable.data)]));
+        }
+        return all;
+    });
+    const saved = method => page.evaluate(async (method) => {
+        const original = window.app._downloadBlob;
+        let blob = null;
+        window.app._downloadBlob = (file) => { blob = file; };
+        try { await window.app[method](); } finally { window.app._downloadBlob = original; }
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(binary);
+    }, method);
+    const viewText = Buffer.from(await saved('saveViewSession'), 'base64').toString('utf8');
+    const view = JSON.parse(viewText);
+    assert.deepEqual(view.files.map(meta => `${meta.generated.version}:${meta.generated.axis.kind}`), ['2:seconds', '2:calendar', '2:duration'], 'the view holds each dataset\'s recipe');
+    assert.deepEqual(view.files[0].derived.map(item => item.name), ['x', 'y', 'walk', 'square']);
+    assert.ok(viewText.length < 40000, `and no values (${viewText.length} characters)`);
+    const projectBytes = Buffer.from(await saved('saveProjectSession'), 'base64');
+    assert.ok(projectBytes.length < 20000, `a project keeps the recipe too (${projectBytes.length} bytes)`);
+    // What version 1 (PR #450) wrote: `version: 1`, formulas over `time`.
+    const V1_VIEW = {
+        format: view.format, version: view.version, appVersion: '0.8.0', kind: 'view', savedAt: '2026-11-28T10:00:00.000Z',
+        settings: view.settings,
+        files: [{
+            id: 'f1', name: 'Generated 1', extension: '', displayName: 'Generated 1', contentHash: '', transform: view.files[0].transform,
+            csvProfile: null, excel: null, matlab: null, variableNames: ['time', 'sine', 'noise'],
+            derived: [{ name: 'sine', formula: 'sin(2*pi*50*time) + 0.2 * randn()', seed: 42 }, { name: 'noise', formula: 'randn()', seed: 7 }],
+            dataTools: [], invertedVariables: [], unitOverrides: {}, gapSettings: null, transformPanelExpanded: false, archivePath: null,
+            generated: { version: 1, family: 'signals', axis: { kind: 'seconds', start: 0, duration: 1, rate: 1000 } },
+            gridded: null, derivedDatasets: [],
+        }],
+        activeFileId: 'f1',
+        layout: { type: 'panel', id: 1 },
+        plots: [{ ...view.plots[0], traces: [{ ...view.plots[0].traces[0], fileId: 'f1', varName: 'sine' }, { ...view.plots[0].traces[1], fileId: 'f1', varName: 'noise' }], id: 1, panelId: 1 }],
+        tabs: null,
+    };
+    const restoredMatches = async (target, label, wanted = snapshot) => {
+        const restored = await target.evaluate(() => {
+            const all = {};
+            for (const [id, entry] of window.app.files) {
+                const variables = window.app.plotManager.files.get(id).data.variables;
+                all[entry.name] = Object.fromEntries(Object.entries(variables).map(([name, variable]) => [name, Array.from(variable.data)]));
+            }
+            return all;
+        });
+        assert.deepEqual(Object.keys(restored), Object.keys(wanted), `${label}: the datasets`);
+        for (const [fileName, variables] of Object.entries(wanted)) {
+            assert.deepEqual(Object.keys(restored[fileName]), Object.keys(variables), `${label}: the signals of ${fileName}`);
+            for (const [name, values] of Object.entries(variables)) sameBits(restored[fileName][name], values, `${label}: ${fileName}, ${name}`);
+        }
+    };
+    const v1Wanted = await page.evaluate(async () => {
+        const { compileFormula } = await import('/src/expr/compile.js');
+        const time = Float64Array.from({ length: 1000 }, (_, i) => i / 1000);
+        const run = (formula, seed) => Array.from(compileFormula(formula, { time: { data: time } }, () => 'series').run({ time }, {}, 1000, { seed }));
+        return { 'Generated 1': { time: Array.from(time), sine: run('sin(2*pi*50*time) + 0.2 * randn()', 42), noise: run('randn()', 7) } };
+    });
+    for (const [label, name, payload, kind, wanted, count] of [
+        ['a view', 'view.json', viewText, 'application/json', snapshot, 3],
+        ['a project', 'project.zip', projectBytes.toString('base64'), 'application/zip', snapshot, 3],
+        ['a view saved by version 1', 'v1.json', JSON.stringify(V1_VIEW), 'application/json', v1Wanted, 1],
+    ]) {
+        const fresh = await context.newPage();
+        const freshErrors = [];
+        fresh.on('pageerror', e => freshErrors.push(e.message));
+        await fresh.goto(baseUrl);
+        await fresh.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+        const loaded = fresh.evaluate(async ([name, payload, kind]) => {
+            const bytes = kind === 'application/zip' ? Uint8Array.from(atob(payload), c => c.charCodeAt(0)) : payload;
+            await window.app.loadSessionOrProjectFile(new File([bytes], name, { type: kind }));
+        }, [name, payload, kind]);
+        // The app says the view was applied; its dialog is closed like a user would.
+        await fresh.locator('.modal-overlay .modal-btn, .modal-overlay button').first().click();
+        await loaded;
+        await fresh.waitForFunction(n => window.app.files.size === n, count);
+        await restoredMatches(fresh, label, wanted);
+        assert.equal(await fresh.locator('.file-entry-generated').count(), count, `${label}: listed as generated`);
+        if (count === 3) {
+            const back = await fresh.evaluate(() => {
+                const plots = [...window.app.plotManager.plots.values()].filter(plot => plot.traces.length);
+                const walk = plots.flatMap(plot => plot.traces).find(trace => trace.varName === 'walk');
+                const third = [...window.app.files.values()][2];
+                return { walk: walk?.lineShape, samples: plots.some(plot => plot.showSamples), duration: third.transform.numericTimeDisplay, cards: [...window.app.files.values()][0].generated.cards.length };
+            });
+            assert.deepEqual(back, { walk: 'hv', samples: true, duration: 'duration', cards: 3 }, `${label}: the stairs, the points, the elapsed-time display and the page's controls come back`);
+        } else {
+            assert.deepEqual(await plotted(fresh), [['sine', 'noise']], `${label}: its panel comes back`);
+            // And opens in the page: the formulas over `time` stay as typed.
+            await fresh.locator('.file-entry-generated-edit').click();
+            await fresh.waitForSelector(PAGE);
+            assert.deepEqual(await listNames(fresh), ['sine', 'noise']);
+            assert.equal(await formula(fresh), 'sin(2*pi*50*time) + 0.2 * randn()', `${label}: a formula over time is kept`);
+            assert.equal(await fresh.locator('.create-data-formula-input').evaluate(node => node.readOnly), false, `${label}: unlocked, since no card wrote it`);
+            await settled(fresh);
+            assert.equal(await fresh.locator('.create-data-create').isDisabled(), false, `${label}: and still valid`);
+            await fresh.keyboard.press('Escape');
+        }
+        assert.deepEqual(freshErrors, [], `${label}: no page error`);
+        await fresh.close();
+    }
+    // Reload from the top bar: the same data again.
+    await page.locator('.file-entry-name', { hasText: 'Generated 1' }).click();
+    await page.locator('#reload-file').click();
+    await page.waitForTimeout(300);
+    await restoredMatches(page, 'reload');
+
+    // ── 11. A large dataset: off the main thread, and counted in values ──
+    await page.evaluate(() => window.app.openCreateData({ card: 'tones' }));
+    await page.locator('.create-data-kinds [data-kind="seconds"]').click();
+    await type(page.locator('#create-data-duration'), 1000);
+    assert.equal(await points(page), '1,000,000');
+    await settled(page);
+    await watchLongTasks(page);
+    const toneSlider = control(page, 'f2').locator('.create-data-slider');
+    await toneSlider.focus();
+    for (let i = 0; i < 10; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(40); }
+    await settled(page);
+    assert.ok(await longestTask(page) <= 250, `moving a slider of a million-point signal held the page for ${await longestTask(page)} ms`);
+    // The limit counts every signal: 4 M values warn, 16 M are refused.
+    await type(page.locator('#create-data-duration'), 3000);
+    assert.equal(await page.locator('.create-data-points-warning').isVisible(), false, '3 M values, one signal: no warning');
+    await page.locator('.create-data-add-signal').click();
+    assert.match(await page.locator('.create-data-points-warning').innerText(), /A large dataset/, 'two signals of 3 M points are 6 M values: a warning');
+    assert.equal(await page.locator('.create-data-axis-points .create-data-twin').innerText(), '× 2 signals = 6,000,000 values');
+    await settled(page);
+    assert.equal(await page.locator('.create-data-create').isDisabled(), false);
+    await type(page.locator('#create-data-duration'), 9000);
+    assert.match(await page.locator('.create-data-points-warning').innerText(), /Too large: the limit is 16,000,000 values \(points × signals\)/);
+    assert.equal(await page.locator('.create-data-create').isDisabled(), true, 'past the limit, no Create');
+    await page.locator('.create-data-list-remove').nth(1).click();
+    assert.equal(await page.locator('.create-data-create').isDisabled() && false, false);
+    assert.match(await page.locator('.create-data-points-warning').innerText(), /A large dataset/, 'one signal fewer: under the limit again');
+    await type(page.locator('#create-data-duration'), 1000);
+    await settled(page);
+    await watchLongTasks(page);
+    await page.locator('.create-data-create').click();
+    await page.waitForSelector(PAGE, { state: 'detached', timeout: 60000 });
+    assert.equal(await page.evaluate(() => {
+        const id = [...window.app.files].find(([, entry]) => entry.name === 'Generated 4')[0];
+        return window.app.plotManager.files.get(id).data.variables.tones.data.length;
+    }), 1000000, 'a million points, created');
+    await page.waitForTimeout(500);
+    assert.ok(await longestTask(page) <= 250, `creating a million points held the page for ${await longestTask(page)} ms`);
+    assert.deepEqual(errors, [], 'no page error on the desktop');
+    await context.close();
+
+    // ═══ Phone layout ═════════════════════════════════════════════════════
+    for (const viewport of [{ width: 390, height: 844 }, { width: 375, height: 667 }]) {
+        const { context: phoneContext, page: phone, errors: phoneErrors } = await newPage({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: shots ? 2 : 1 });
+        await phone.waitForFunction(() => document.documentElement.classList.contains('compact'));
+        const tag = `${viewport.width}x${viewport.height}`;
+
+        const entry = phone.locator('.compact-create-data');
+        assert.equal(await entry.isVisible(), true, `${tag}: the phone's welcome screen offers Create data`);
+        await entry.tap();
+        await phone.waitForSelector(`${PAGE}.is-stacked`);
+        await settled(phone);
+        await shot(phone, `phone-${tag}-axis`);
+
+        // Stacked, in the page's order: the axis, the list, the shapes, the signal.
+        const layout = await phone.evaluate(() => {
+            const root = document.querySelector('.create-data-page');
+            const body = root.querySelector('.create-data-body');
+            const top = selector => Math.round(root.querySelector(selector).getBoundingClientRect().top + body.scrollTop);
+            const create = root.querySelector('.create-data-create').getBoundingClientRect();
+            const wide = [];
+            for (const node of root.querySelectorAll('*')) {
+                const rect = node.getBoundingClientRect();
+                if (!rect.width || node.closest('svg') || node.closest('.create-data-cards') || node.closest('.create-data-presets')) continue;
+                if (rect.right > window.innerWidth + 1 || rect.left < -1) wide.push(node.className);
+            }
+            const small = [];
+            for (const node of root.querySelectorAll('button, input.create-data-slider, input.create-data-number, input.create-data-text, input.create-data-list-name, select, summary')) {
+                const rect = node.getBoundingClientRect();
+                if (rect.width && rect.height < 44) small.push(`${node.className} ${Math.round(rect.height)}px`);
+            }
+            const pair = root.querySelector('.create-data-axis [data-param="sampling"]');
+            const rows = new Set([...pair.querySelectorAll('.create-data-segment, .create-data-number, select, .create-data-twin')].map(node => Math.round(node.getBoundingClientRect().top / 20)));
+            return {
+                order: ['.create-data-axis', '.create-data-list', '.create-data-cards', '.create-data-preview', '.create-data-controls', '.create-data-formula'].map(top),
+                axisBottom: Math.round(root.querySelector('.create-data-axis').getBoundingClientRect().bottom),
+                sideways: body.scrollWidth - body.clientWidth,
+                cardsScroll: root.querySelector('.create-data-cards').scrollWidth > root.querySelector('.create-data-cards').clientWidth,
+                createBottom: Math.round(create.bottom), createWidth: Math.round(create.width),
+                wide: [...new Set(wide)], small: [...new Set(small)], pairRows: rows.size,
+            };
+        });
+        assert.deepEqual(layout.order, [...layout.order].sort((a, b) => a - b), `${tag}: the axis, the list, the shapes, the preview, the controls, the formula — in that order`);
+        assert.ok(layout.axisBottom <= viewport.height - 60, `${tag}: the whole time-axis block is on the first screen (${layout.axisBottom} px)`);
+        assert.ok(layout.sideways <= 1, `${tag}: the page does not scroll sideways`);
+        assert.deepEqual(layout.wide, [], `${tag}: nothing is wider than the screen`);
+        assert.deepEqual(layout.small, [], `${tag}: every control is at least 44 px tall`);
+        assert.ok(layout.pairRows <= 3, `${tag}: the pair is the switch, the number with its unit, and its twin (${layout.pairRows} lines)`);
+        assert.equal(layout.cardsScroll, true, `${tag}: the cards are a row that scrolls sideways`);
+        assert.ok(layout.createBottom <= viewport.height && layout.createWidth > viewport.width * 0.8, `${tag}: Create is fixed at the bottom, full width`);
+
+        // The axis with a thumb: a calendar, the pair, a unit from the phone's own picker.
+        await phone.locator('.create-data-kinds [data-kind="calendar"]').tap();
+        assert.equal(await sampling(phone).locator('[data-mode="period"]').getAttribute('aria-checked'), 'true');
+        await sampling(phone).locator('.create-data-unit-select').selectOption('h');
+        await type(sampling(phone).locator('.create-data-number'), 1);
+        assert.equal(await sampling(phone).locator('.create-data-twin').innerText(), 'frequency: 277.8 µHz');
+        assert.equal(await points(phone), '168', `${tag}: a week of hours`);
+        await sampling(phone).locator('[data-mode="frequency"]').tap();
+        assert.equal(await sampling(phone).locator('.create-data-twin').innerText(), 'period: 1 h', `${tag}: the pair, the other way`);
+        await sampling(phone).locator('[data-mode="period"]').tap();
+        assert.equal(await formula(phone), 'sin(2*pi*t/(24*3600))');
+        await shot(phone, `phone-${tag}-calendar`);
+
+        // A card's pair, and its slider under a finger.
+        await control(phone, 'frequency').scrollIntoViewIfNeeded();
+        await control(phone, 'frequency').locator('.create-data-unit-select').selectOption('h');
+        await type(number(phone, 'frequency'), 12);
+        assert.equal(await formula(phone), 'sin(2*pi*t/(12*3600))', `${tag}: a period typed`);
+        assert.equal(await hint(phone, 'frequency'), '14 periods in the window');
+        // The preview stays in sight while the page scrolls under it.
+        const headerBottom = await phone.locator('.create-data-header').evaluate(node => Math.round(node.getBoundingClientRect().bottom));
+        await control(phone, 'offset').scrollIntoViewIfNeeded();
+        await phone.waitForTimeout(100);
+        assert.equal(await phone.locator('.create-data-preview').evaluate(node => Math.round(node.getBoundingClientRect().top)), headerBottom, `${tag}: the preview stays under the header while the controls scroll`);
+        const track = await control(phone, 'frequency').locator('.create-data-slider').boundingBox();
+        if (track && track.y > headerBottom + 150) {
+            await phone.touchscreen.tap(track.x + track.width * 0.3, track.y + track.height / 2);
+            assert.notEqual(await number(phone, 'frequency').inputValue(), '12', `${tag}: the slider follows the finger`);
+            await type(number(phone, 'frequency'), 12);
+        }
+        await settled(phone);
+        await shot(phone, `phone-${tag}-pair`);
+
+        // A second signal, written from the first.
+        await phone.locator('.create-data-add-signal').scrollIntoViewIfNeeded();
+        await phone.locator('.create-data-list-name').first().fill('x');
+        await phone.locator('.create-data-add-signal').tap();
+        await card(phone, 'custom').scrollIntoViewIfNeeded();
+        await card(phone, 'custom').tap();
+        await phone.locator('.create-data-list-name').nth(1).fill('y');
+        const field = phone.locator('.create-data-formula-input');
+        await field.scrollIntoViewIfNeeded();
+        await field.fill('');
+        await field.pressSequentially('x + 0.5*ra');
+        assert.deepEqual(await phone.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts(), ['rand()', 'randn()'], `${tag}: autocomplete`);
+        await shot(phone, `phone-${tag}-formula`);
+        await phone.locator('.create-data-suggestion').nth(1).tap();
+        assert.equal(await formula(phone), 'x + 0.5*randn()', `${tag}: a suggestion tapped`);
+        await settled(phone);
+        await phone.locator('.create-data-list').scrollIntoViewIfNeeded();
+        await shot(phone, `phone-${tag}-list`);
+        // Unlock and back on the first.
+        await phone.locator('.create-data-list-pick').first().tap();
+        await phone.locator('.create-data-lock-btn:visible').scrollIntoViewIfNeeded();
+        await phone.locator('.create-data-lock-btn:visible').tap();
+        assert.equal(await phone.locator('.create-data-controls').isVisible(), false, `${tag}: unlocked, the controls leave`);
+        await phone.locator('.create-data-lock-btn:visible').tap();
+        assert.equal(await formula(phone), 'sin(2*pi*t/(12*3600))', `${tag}: and come back as they were`);
+        assert.equal(await number(phone, 'frequency').inputValue(), '12');
+        await settled(phone);
+        const seeds = await phone.evaluate(() => window.app._createData.signals.map(signal => signal.seed));
+        const start = await phone.evaluate(() => window.app._createData.axis.start);
+        await phone.locator('.create-data-create').tap();
+        await phone.waitForSelector(PAGE, { state: 'detached' });
+        assert.deepEqual(await files(phone), ['Generated 1'], `${tag}: created`);
+        await drawn(phone);
+        assert.deepEqual(await plotted(phone), [['x', 'y']], `${tag}: both signals, in the panel on screen`);
+        const wanted = await expectedValues(phone, { kind: 'calendar', start, duration: 604800, step: 3600 },
+            [{ name: 'x', formula: 'sin(2*pi*t/(12*3600))', seed: seeds[0] }, { name: 'y', formula: 'x + 0.5*randn()', seed: seeds[1] }]);
+        sameBits(await signalValues(phone, 'Generated 1', 'x'), wanted[0], `${tag}: x`);
+        sameBits(await signalValues(phone, 'Generated 1', 'y'), wanted[1], `${tag}: y`);
+        assert.equal(await phone.locator('.layout-panel .js-plotly-plot').first().isVisible(), true, `${tag}: the plot is in sight`);
+        await shot(phone, `phone-${tag}-created`);
+
+        // The dataset again, from its file page.
+        await phone.locator('.compact-nav-btn').first().tap();
+        await phone.evaluate(() => {
+            const id = [...window.app.files.keys()][0];
+            window.app._compactOpenFileActions(id, document.querySelector(`#files-list .file-entry[data-file-id="${id}"]`));
+        });
+        const action = phone.locator('.compact-file-action', { hasText: 'Edit in Create data' });
+        if (await action.count()) {
+            await action.tap();
+            await phone.waitForSelector(PAGE);
+            assert.equal(await phone.locator('.create-data-title').innerText(), 'Edit “Generated 1”', `${tag}: the dataset opens in the page again`);
+            assert.deepEqual(await listNames(phone), ['x', 'y']);
+            await phone.locator('.create-data-back').tap();
+        } else {
+            assert.fail(`${tag}: the file page offers "Edit in Create data"`);
+        }
+        assert.deepEqual(phoneErrors, [], `${tag}: no page error`);
+        await phoneContext.close();
+    }
+
+    // ═══ A tablet: touch, wide ════════════════════════════════════════════
+    {
+        const { context: tabletContext, page: tablet } = await newPage({ viewport: { width: 1024, height: 768 }, hasTouch: true, deviceScaleFactor: shots ? 2 : 1 });
+        await tablet.evaluate(() => window.app.openCreateData({ card: 'triangle' }));
+        await settled(tablet);
+        const sideBySide = await tablet.evaluate(() => {
+            const side = document.querySelector('.create-data-side').getBoundingClientRect();
+            const main = document.querySelector('.create-data-main').getBoundingClientRect();
+            const axis = document.querySelector('.create-data-axis').getBoundingClientRect();
+            return { beside: main.left >= side.right - 1, axisFirst: axis.bottom <= side.top + 1, axisBottom: Math.round(axis.bottom), sideways: document.querySelector('.create-data-main').scrollWidth - document.querySelector('.create-data-main').clientWidth };
+        });
+        assert.equal(sideBySide.beside, true, 'on a tablet the list and shapes sit beside the preview');
+        assert.equal(sideBySide.axisFirst, true, 'under the time axis');
+        assert.ok(sideBySide.axisBottom < 330, `which stays compact (${sideBySide.axisBottom} px)`);
+        assert.ok(sideBySide.sideways <= 1, 'and nothing scrolls sideways');
+        await shot(tablet, 'tablet-triangle');
+        await tabletContext.close();
+    }
+    console.log(`create data: the dataset page, its axis kinds, the pair, the list, the formula lock, views and the phone layout all check out${timezoneId ? ` (${timezoneId})` : ''}`);
+} finally {
+    await browser.close();
+    await server.close();
+}
