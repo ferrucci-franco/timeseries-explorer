@@ -2440,10 +2440,16 @@ class PlotManager {
         const y = Math.min(point.y, window.innerHeight - menu.offsetHeight - 8);
         menu.style.left = `${Math.max(8, x)}px`;
         menu.style.top = `${Math.max(8, y)}px`;
+        // Escape works from the moment the menu is up: with the key listener
+        // on the same timer as the pointer one, there were a few milliseconds
+        // in which the menu was open and Escape did nothing (the Marks, View
+        // and Analysis menus had the same gap, closed in marks-methods.js).
+        // The pointer listener still waits a tick, or the press that opened
+        // the menu would close it.
+        document.addEventListener('keydown', close, true);
         setTimeout(() => {
             if (!menu.isConnected) return;
             document.addEventListener('pointerdown', close, true);
-            document.addEventListener('keydown', close, true);
         }, 0);
         return menu;
     }
