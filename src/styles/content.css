@@ -134,6 +134,11 @@
     line-height: 1.2;
     cursor: pointer;
     transition: all 0.2s;
+    /* One box for the four buttons, whatever their border and their icon. */
+    box-sizing: border-box;
+    min-height: 3rem;
+    border: 1.5px solid transparent;
+    background-origin: border-box;
 }
 
 .welcome-btn[hidden] { display: none; }
@@ -170,7 +175,6 @@
 /* The guide stands out: a first visit should see it. The same gradient
    marks its entry in the ☰ menu (guide.css). */
 .welcome-guide-btn {
-    border: none;
     color: #fff;
     background: linear-gradient(135deg, #8b5cf6, #ec4899);
     box-shadow: 0 4px 14px rgba(139, 92, 246, 0.35);
@@ -179,6 +183,18 @@
 .welcome-guide-btn:hover {
     transform: translateY(-2px);
     box-shadow: 0 6px 18px rgba(139, 92, 246, 0.5);
+}
+
+/* Create data: the same shape, in its own colours. */
+.welcome-create-btn {
+    color: #fff;
+    background: linear-gradient(135deg, #0ea5e9, #10b981);
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.35);
+}
+
+.welcome-create-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgba(14, 165, 233, 0.5);
 }
 
 .welcome-btn:active {

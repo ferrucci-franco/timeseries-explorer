@@ -21,7 +21,7 @@
 import assert from 'node:assert/strict';
 import { CITY_CLIMATES, airTemperature, climateRule } from '../src/generator/energy/climate.js';
 import { COOL_ABOVE, DAY_LEVEL, HEAT_BELOW, SENSITIVITIES, cityDemand, dayShape, isHoliday, referenceFactor } from '../src/generator/energy/city.js';
-import { APPLIANCES, eventsOfDay, expectedDegreeHours, hinge, homeLoad, isWeekend, weekdayOf } from '../src/generator/energy/home.js';
+import { APPLIANCES, eventScaleFor, eventsOfDay, expectedDegreeHours, expectedEventEnergy, hinge, homeLoad, isWeekend, weekdayOf } from '../src/generator/energy/home.js';
 import { dayTypes, solarSite } from '../src/generator/energy/solar.js';
 import { SCENARIOS, blockSignals, firstPlot, generateScenarios, scenario, scenarioContext, scenarioValues } from '../src/generator/energy/scenarios.js';
 import { generateSignals } from '../src/generator/generate.js';
@@ -127,6 +127,32 @@ const kwh = (load, step) => sum(load) * step / 3600;
         for (let i = 1; i < minute.length; i++) if (Math.abs(minute[i] - minute[i - 1]) > 1.2) jumps++;
         ok(jumps > 2000 && jumps < 20000, `${jumps} switchings of more than 1.2 kW in a year of minutes`);
         report.homePeaks = { ratioMinute, ratioHour, jumps };
+        // The peak of the hourly means, for the default household: three to
+        // six times the mean of the year, whatever the seed and the city —
+        // what a smart meter read every hour shows. (A minute sees far more.)
+        const ratios = [];
+        for (const [name, latitude] of [['paris', 49], ['papeete', -17.5], ['montreal', 45.5]]) {
+            for (const seed of [5, 6, 7, 8]) {
+                const hourly = home({}, name, latitude, 3600, seed).load;
+                const ratio = maxOf(hourly) / mean(hourly);
+                ok(ratio >= 3 && ratio <= 6, `${name}, seed ${seed}: the peak of the hourly means is ${ratio.toFixed(1)} times the mean`);
+                ratios.push(ratio);
+            }
+        }
+        const perMinute = home({}, 'paris', 49, 60, 6).load;
+        ok(maxOf(perMinute) / mean(perMinute) > 10, 'while a minute still sees the appliances: more than ten times the mean');
+        report.hourlyRatios = ratios;
+        // A big appliance runs so many times a day at the most; a large
+        // household runs it on more days, and the energy asked for is still there.
+        for (let d = 0; d < 400; d++) {
+            const starts = {};
+            for (const [, , kw] of eventsOfDay(FIRST_DAY + d, 3, 4)) starts[kw] = (starts[kw] || 0) + 1;
+            if ((starts[1.8] || 0) > 1 || (starts[1] || 0) > 1) assert.fail(`day ${d}: the dishwasher or the iron ran more than once`);
+        }
+        checks++;
+        ok(eventScaleFor(0) === 0 && eventScaleFor(1e6) === 3 && Math.abs(expectedEventEnergy(eventScaleFor(2)) - 2) < 1e-6, 'the rates are scaled to the appliances\' share, as far as a household can use them');
+        const large = home({ annual: 20000 }, 'paris', 49, 3600).load;
+        near(kwh(large, 3600) / 20000, 1, 0.03, 'a household of 20 000 kWh: the appliances are capped, the year is still the year asked for');
 
         // Working days against weekends: the mean profile of each.
         const profile = (weekend) => {
@@ -159,7 +185,7 @@ const kwh = (load, step) => sum(load) * step / 3600;
                 if (!(powers.has(kw) && end - start >= 179.999 && end - start <= 3600.001 && start >= 0 && start < 2 * DAY)) assert.fail(`an event of ${kw} kW for ${end - start} s at ${start}`);
             }
         }
-        const expected = APPLIANCES.reduce((total, appliance) => total + appliance.segments.reduce((e, [kw, minutes]) => e + kw * minutes / 60, 0) * (5 * appliance.perDay[0] + 2 * appliance.perDay[1]) / 7, 0);
+        const expected = expectedEventEnergy(1);
         near(energy / 2000 / expected, 1, 0.03, 'the events carry the energy their rates say');
         ok(count / 2000 > 6 && count / 2000 < 12, `${(count / 2000).toFixed(1)} switchings a day for the reference household`);
         ok(starts[19] + starts[20] > 3 * (starts[0] + starts[1]) && starts[3] > starts[5], 'more of them in the evening; the water heater in the night');
