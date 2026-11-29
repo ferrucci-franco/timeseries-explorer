@@ -748,4 +748,21 @@ ok(h._generatedTooltip(fileId).includes('2 s, sampled at 500 Hz, 1,000 points') 
     checks += 2;
 }
 
+// ── Past the limit: the nearest round step that fits ───────────────────────
+{
+    const { fittingStep } = await import('../src/generator/rhythm.js');
+    const YEAR = 31536000;
+    // A solar site (three signals) over five years of minutes on a phone.
+    assert.deepEqual(fittingStep('calendar', 5 * YEAR, 3, GENERATED_LIMITS.compact.max), { value: 2, unit: 'min', seconds: 120 });
+    assert.deepEqual(fittingStep('calendar', 50 * YEAR, 5, GENERATED_LIMITS.compact.max), { value: 30, unit: 'min', seconds: 1800 });
+    assert.deepEqual(fittingStep('seconds', 9000, 2, GENERATED_LIMITS.full.max), { value: 2, unit: 'ms', seconds: 0.002 });
+    assert.deepEqual(fittingStep('duration', 400 * 86400, 1, 6e6), { value: 6, unit: 's', seconds: 6 });
+    checks += 4;
+    for (const [kind, duration, signals, max] of [['calendar', 5 * YEAR, 3, 6e6], ['calendar', 20 * YEAR, 5, 16e6], ['seconds', 3600, 4, 6e6], ['duration', 30 * 86400, 2, 16e6]]) {
+        const fit = fittingStep(kind, duration, signals, max);
+        ok(Math.round(duration / fit.seconds) * signals <= max, `${kind}: at ${fit.value} ${fit.unit} the dataset fits`);
+        ok(Math.round(duration / (fit.seconds / 2)) * signals > max * 0.5, `${kind}: and it is the nearest round step, not a far one`);
+    }
+}
+
 console.log(`generator: ${checks} checks passed`);

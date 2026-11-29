@@ -2071,13 +2071,30 @@ class PlotManager {
             layout.xaxis.range = linkedWindow;
             layout.xaxis.autorange = false;
         }
+        // A long calendar dataset made in the app (Create data) opens on its
+        // first days — a readable week rather than a year of ink; the data are
+        // all there, and Fit X shows them. One shot, asked for by whoever adds
+        // the first curve (`_openingTimeSpanMs`); a restored view or a window
+        // shared with linked panels wins.
+        const openingSpan = plot._openingTimeSpanMs;
+        delete plot._openingTimeSpanMs;
+        let openingWindow = null;
+        if (openingSpan > 0 && !restoreView && !linkedWindow && layout.xaxis?.type === 'date' && typeof ownRange?.[0] === 'string') {
+            const first = Date.parse(ownRange[0]);
+            const last = Date.parse(ownRange[1]);
+            if (Number.isFinite(first) && Number.isFinite(last) && last - first > openingSpan) {
+                openingWindow = [ownRange[0], new Date(first + openingSpan).toISOString()];
+                layout.xaxis.range = openingWindow;
+                layout.xaxis.autorange = false;
+            }
+        }
         const config = this._getPlotlyConfig();
 
         Plotly.newPlot(div, traces, layout, config).then(() => {
             // The duration and generated-calendar axes carry tick values worked
             // out for a span — the panel's own, here — so the adopted window
             // needs its own ticks. A real date axis has Plotly's, for any range.
-            if (linkedWindow) this._refreshElapsedDateTimeAxisTicks(plot, linkedWindow);
+            if (linkedWindow || openingWindow) this._refreshElapsedDateTimeAxisTicks(plot, linkedWindow || openingWindow);
             // A widened window is a new window for the whole link, carried the
             // way a pan carries one.
             if (widen && linkedWindow) {

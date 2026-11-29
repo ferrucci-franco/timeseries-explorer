@@ -148,3 +148,31 @@ export function sinceExpression(amount, t = 't') {
     const product = timeProduct(amount);
     return `${t} - ${product}`;
 }
+
+// Round sampling periods a person would type: 1, 2, 5, 10, 15, 20, 30 of a
+// unit (and 3, 6, 12 hours), up to the next unit.
+const ROUND_STEPS = [1, 2, 3, 5, 6, 10, 12, 15, 20, 30, 50, 100, 200, 500];
+
+/**
+ * The shortest round sampling period, in the units of this kind of axis, at
+ * which `duration` seconds of `signals` signals hold at most `maxValues`
+ * values — what the page offers when a dataset is past its limit.
+ * @returns {{ value: number, unit: string, seconds: number }|null}
+ */
+export function fittingStep(kind, duration, signals, maxValues) {
+    const needed = (duration * Math.max(1, signals)) / maxValues;
+    const units = rhythmFor(kind).period;
+    let best = null;
+    units.forEach((unit, index) => {
+        const next = units[index + 1] ? TIME_UNITS[units[index + 1]] : Infinity;
+        for (const value of ROUND_STEPS) {
+            const seconds = value * TIME_UNITS[unit];
+            if (seconds >= next || seconds >= duration) break;
+            // As the page counts them: round(duration / step) points.
+            if (Math.round(duration / seconds) * Math.max(1, signals) > maxValues || seconds < needed * 0.999) continue;
+            if (!best || seconds < best.seconds) best = { value, unit, seconds };
+            break;
+        }
+    });
+    return best;
+}

@@ -141,7 +141,10 @@ try {
         ['Latitude', 'Cloudiness', 'Installed power'], 'three controls in sight');
     assert.equal(await page.locator('.create-data-scenario-more').evaluate(node => node.open), false, 'the rest under More options');
     assert.deepEqual(await page.locator('.create-data-scenario-more .create-data-control-label').evaluateAll(nodes => nodes.map(node => node.textContent)),
-        ['Inverter rating, share of the installed power', 'System losses', 'Power temperature coefficient', 'Nominal cell temperature (NOCT)']);
+        ['Tilt of the array', 'Inverter rating, share of the installed power', 'System losses', 'Power temperature coefficient', 'Nominal cell temperature (NOCT)',
+            'Mean temperature of the year', 'Seasons: warmest month above the mean', 'Daily range, night to afternoon']);
+    const moreValue = (page, id) => page.locator(`.create-data-scenario-more [data-param="${id}"] .create-data-number`).inputValue();
+    assert.deepEqual([await moreValue(page, 'tilt'), await moreValue(page, 'tMean'), await moreValue(page, 'tSwing'), await moreValue(page, 'tRange')], ['49', '12', '7.5', '8'], 'a solar site opens in Paris: its tilt and its climate');
     assert.match(await page.locator('.create-data-scenario-line').first().innerText(), /local solar time: the sun is highest at 12:00/);
     assert.match(await page.locator('.create-data-scenario-synthetic').innerText(), /^Synthetic data for learning .* Not for sizing an installation\.$/);
     assert.equal(await page.locator('.create-data-formula').isVisible(), false, 'a scenario has no formula to show');
@@ -159,12 +162,22 @@ try {
     assert.equal(await number(page, 'latitude').inputValue(), '-17.5');
     assert.equal(await number(page, 'cloudiness').inputValue(), '35', 'a city sets its latitude and its climate');
     assert.equal(await control(page, 'latitude').locator('.create-data-control-hint').innerText(), '17.5° S · days from 11 h to 13 h');
+    assert.deepEqual([await moreValue(page, 'tilt'), await moreValue(page, 'tMean'), await moreValue(page, 'tSwing'), await moreValue(page, 'tRange')], ['18', '26.5', '1.5', '6'], 'Papeete brings its climate, and an array tilted at its latitude');
+    {
+        // Papeete as its people know it: between 21 and 32 °C, all year.
+        const t = await page.evaluate(() => { const y = window.app._createData.results[1].envelope.y; return [Math.min(...y), Math.max(...y)]; });
+        assert.ok(t[0] > 19.5 && t[1] < 34.5, `Papeete's year runs from ${t[0].toFixed(1)} to ${t[1].toFixed(1)} °C`);
+    }
     assert.equal(await chip(page, 'Papeete').evaluate(node => node.classList.contains('is-active')), true);
     await chip(page, 'Cloudy').click();
     assert.equal(await number(page, 'cloudiness').inputValue(), '80');
     assert.equal(await chip(page, 'Papeete').evaluate(node => node.classList.contains('is-active')), false, 'no longer the city\'s climate');
     await type(number(page, 'latitude'), 80);
     assert.equal(await number(page, 'latitude').inputValue(), '66', 'the latitude stops at 66°: no polar night to explain');
+    assert.deepEqual([await moreValue(page, 'tilt'), await moreValue(page, 'tMean'), await moreValue(page, 'tSwing')], ['60', '2', '12.5'], 'a latitude set by hand: the tilt and the climate follow their rule');
+    await page.locator('.create-data-scenario-more > summary').click();
+    assert.equal(await page.locator('.create-data-scenario-more [data-param="tilt"] .create-data-control-hint').innerText(), 'Facing the equator · 60° by default at this latitude');
+    await page.locator('.create-data-scenario-more > summary').click();
     await chip(page, 'Paris').click();
     const seed = await page.evaluate(() => window.app._createData.blocks[0].seed);
     const before = await page.evaluate(() => Array.from(window.app._createData.results[0].envelope.y.slice(0, 400)));
@@ -210,15 +223,15 @@ try {
     await page.locator('.create-data-list-remove').first().click();
     assert.deepEqual(await rows(page), ['wind', 'P_wind'], 'a scenario leaves with all its signals');
     await scenarioCard(page, 'solar').click();
-    assert.deepEqual(await rows(page), ['wind', 'P_wind', 'GHI', 'T_air', 'P_pv'], 'and comes back after the scenarios there');
+    assert.deepEqual(await rows(page), ['GHI', 'T_air', 'P_pv', 'wind', 'P_wind'], 'and comes back in the scenarios\' own order: the solar site first');
     await chip(page, 'Paris').click();
     await page.locator('.create-data-card[data-card="custom"]').click();
-    assert.deepEqual(await rows(page), ['wind', 'P_wind', 'GHI', 'T_air', 'P_pv', 'signal'], 'a shape card starts a formula signal under them');
+    assert.deepEqual(await rows(page), ['GHI', 'T_air', 'P_pv', 'wind', 'P_wind', 'signal'], 'a shape card starts a formula signal under them');
     await page.locator('.create-data-list-name').fill('energy');
     const field = page.locator('.create-data-formula-input');
     await field.fill('');
     await field.pressSequentially('cumsum(P_');
-    assert.deepEqual(await page.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts(), ['P_wind', 'P_pv'], 'the scenarios\' signals are offered');
+    assert.deepEqual(await page.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts(), ['P_pv', 'P_wind'], 'the scenarios\' signals are offered');
     await page.keyboard.press('Escape');
     await field.fill('cumsum(P_pv + P_wind) / 6');
     await settled(page);
@@ -231,20 +244,34 @@ try {
     // ── 4. The dataset ──
     const made = await variables(page, 'Generated 1');
     assert.deepEqual(made.slice(0, 6).map(item => `${item.name}: ${item.description}`), [
-        'time: [datetime]', 'wind: Wind speed [m/s]', 'P_wind: Turbine power [kW]', 'GHI: Global horizontal irradiance [W/m²]',
-        'T_air: Air temperature [°C]', 'P_pv: PV power [kW]',
+        'time: [datetime]', 'GHI: Global horizontal irradiance [W/m²]', 'T_air: Air temperature [°C]', 'P_pv: PV power [kW]',
+        'wind: Wind speed [m/s]', 'P_wind: Turbine power [kW]',
     ], 'the signals are variables, each with its unit');
     assert.equal(made[6].name, 'energy');
     assert.ok(made.every(item => item.length === 52560));
     const wanted = await expected(page, { axis: YEAR, ...job });
-    for (const [index, name] of ['wind', 'P_wind', 'GHI', 'T_air', 'P_pv', 'energy'].entries()) {
+    for (const [index, name] of ['GHI', 'T_air', 'P_pv', 'wind', 'P_wind', 'energy'].entries()) {
         sameBits(await values(page, 'Generated 1', name), wanted[index], name);
     }
     const tree = await page.locator('#variables-tree').innerText();
     for (const unit of ['[W/m²]', '[°C]', '[kW]', '[m/s]']) assert.ok(tree.includes(unit), `the variables list shows ${unit}`);
-    assert.deepEqual(await plotted(page), [['wind', 'P_wind→right', 'energy']], 'the first scenario\'s two signals, each on its own axis, and the formula');
+    assert.deepEqual(await plotted(page), [['GHI', 'P_pv→right', 'energy']], 'the first scenario\'s two signals, each on its own axis, and the formula');
+    // A year at 10 min opens on its first week; the data are all there.
+    const opened = await page.evaluate(() => {
+        const plot = [...window.app.plotManager.plots.values()].find(item => item.traces.length);
+        const range = plot.div.layout.xaxis.range.map(value => Date.parse(value));
+        return { days: (range[1] - range[0]) / 86400000, from: range[0], points: plot.div.data[0].x.length, said: document.getElementById('transient-status')?.textContent || '' };
+    });
+    assert.deepEqual([opened.days, opened.from], [7, Date.UTC(2025, 0, 1)], 'the first plot opens on the first week');
+    assert.equal(opened.said, 'The plot opens on the first week. “Fit X axis to all data” shows the whole dataset.', 'and says so, where the app says such things');
+    await page.locator('.panel-autoscale-axis-btn[aria-label="Fit X axis to all data"]').first().click();
+    await page.waitForFunction(() => {
+        const plot = [...window.app.plotManager.plots.values()].find(item => item.traces.length);
+        const range = plot.div.layout.xaxis.range.map(value => Date.parse(value));
+        return range[1] - range[0] > 360 * 86400000;
+    }, null, { timeout: 15000 });
     const saved = await recipe(page, 'Generated 1');
-    assert.deepEqual(saved.scenarios.map(block => [block.id, block.values.latitude ?? block.values.meanSpeed, Number.isInteger(block.seed)]), [['wind', 7.5, true], ['solar', 49, true]], 'the recipe keeps the scenarios: id, values, seed');
+    assert.deepEqual(saved.scenarios.map(block => [block.id, block.values.latitude ?? block.values.meanSpeed, Number.isInteger(block.seed)]), [['solar', 49, true], ['wind', 7.5, true]], 'the recipe keeps the scenarios: id, values, seed');
     assert.match(await page.evaluate(() => window.app._generatedTooltip(window.app.activeFileId)), /GHI, T_air, P_pv: generated by Solar site {2}\(seed \d+\)/);
     assert.deepEqual(errors, [], 'no page error so far');
 
@@ -333,7 +360,7 @@ try {
         return blob.text();
     });
     const view = JSON.parse(viewText);
-    assert.deepEqual(view.files[0].generated.scenarios.map(block => block.id), ['wind', 'solar'], 'a view holds the scenarios');
+    assert.deepEqual(view.files[0].generated.scenarios.map(block => block.id), ['solar', 'wind'], 'a view holds the scenarios');
     assert.deepEqual(view.files[0].derived.map(item => item.name), ['energy']);
     assert.ok(viewText.length < 60000, `and no values (${viewText.length} characters)`);
     {
@@ -357,7 +384,7 @@ try {
     await page.locator('.file-entry-generated-edit').click();
     await page.waitForSelector(PAGE);
     assert.equal(await page.locator('.create-data-title').innerText(), 'Edit “Generated 1”');
-    assert.deepEqual(await rows(page), ['wind', 'P_wind', 'GHI', 'T_air', 'P_pv', 'energy']);
+    assert.deepEqual(await rows(page), ['GHI', 'T_air', 'P_pv', 'wind', 'P_wind', 'energy']);
     await page.locator('.create-data-list-item', { hasText: 'GHI' }).locator('.create-data-list-pick').click();
     assert.equal(await number(page, 'latitude').inputValue(), '49', 'the scenario\'s values are back');
     assert.equal(await chip(page, 'Paris').evaluate(node => node.classList.contains('is-active')), true);
@@ -369,7 +396,7 @@ try {
     const stockholm = await values(page, 'Generated 1', 'GHI');
     assert.ok(stockholm.reduce((sum, v) => sum + v, 0) < 0.92 * snapshot.GHI.reduce((sum, v) => sum + v, 0), 'Stockholm gets less sun than Paris');
     sameBits(await values(page, 'Generated 1', 'wind'), snapshot.wind, 'the wind is as it was');
-    assert.equal((await recipe(page, 'Generated 1')).scenarios[1].values.latitude, 59.5);
+    assert.equal((await recipe(page, 'Generated 1')).scenarios[0].values.latitude, 59.5);
     assert.ok((await plotted(page)).some(names => names.includes('GHI')), 'the panels that drew the dataset still do');
     assert.deepEqual(errors, [], 'no page error after the update');
 
@@ -459,6 +486,31 @@ try {
         assert.deepEqual(layout.small, [], `phone, ${id}: every control is at least 44 px tall`);
         assert.equal(layout.plots, id === 'solar' ? 3 : 2, `phone, ${id}: one small plot per signal`);
         assert.ok(layout.createBottom <= 844 && layout.createWidth > 300, `phone, ${id}: Create is fixed at the bottom`);
+        if (id === 'solar') {
+            // Five years of minutes are past the phone's limit: the page
+            // offers the nearest step that fits, one tap away.
+            const sampling = phone.locator('.create-data-axis [data-param="sampling"] .create-data-number');
+            await sampling.scrollIntoViewIfNeeded();
+            await type(sampling, 1);
+            await type(phone.locator('#create-data-duration'), 5);
+            assert.equal(await points(phone), '2,628,000');
+            assert.equal(await phone.locator('.create-data-create').isDisabled(), true, 'phone: 7.9 M values are refused');
+            assert.match(await phone.locator('.create-data-points-warning').innerText(), /Too large: the limit is 6,000,000 values .* 5 years fit at a step of 2 min\./s);
+            await shot(phone, 'phone-solar-nearest-step');
+            const use = phone.locator('.create-data-fit-btn');
+            assert.equal(await use.innerText(), 'Use 2 min');
+            assert.ok((await use.boundingBox()).height >= 44, 'phone: a target of 44 px');
+            await use.tap();
+            assert.equal(await points(phone), '1,314,000', 'phone: one tap, and the five years fit');
+            assert.equal(await sampling.inputValue(), '2');
+            assert.equal(await phone.locator('.create-data-fit-btn').count(), 0);
+            await settled(phone);
+            assert.equal(await phone.locator('.create-data-create').isDisabled(), false);
+            // Back to a year at 10 min for the rest.
+            await chip(phone, 'One year at 10 min').scrollIntoViewIfNeeded();
+            await chip(phone, 'One year at 10 min').tap();
+            await settled(phone);
+        }
         await phone.locator('.create-data-preview').scrollIntoViewIfNeeded();
         await shot(phone, `phone-${id}`);
         await phone.locator('.create-data-create').tap();

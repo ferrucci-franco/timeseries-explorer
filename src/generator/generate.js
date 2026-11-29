@@ -49,14 +49,18 @@ export function generateSignals(job) {
     const keepValues = job?.keepValues !== false;
     const tolerant = !!job?.tolerant;
     const scenarioCache = [];
+    const scenarioShared = {};
     const out = [];
     for (const signal of job?.signals || []) {
         let compiled;
         let values;
         try {
             if (signal.scenario != null) {
-                // A scenario is computed once, for all of its signals.
-                scenarioCache[signal.scenario] ||= generateScenario(job.scenarios?.[signal.scenario], axis, elapsed);
+                // A scenario is computed once, for all of its signals — after
+                // the ones before it, whose weather it may read.
+                for (let k = scenarioCache.length; k <= signal.scenario; k++) {
+                    scenarioCache[k] = generateScenario(job.scenarios?.[k], axis, elapsed, scenarioShared);
+                }
                 values = scenarioCache[signal.scenario][signal.key];
                 if (!values) throw new Error(`Unknown signal "${signal.key}".`);
                 compiled = { usesSeed: true, noises: 1 };
