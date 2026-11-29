@@ -71,6 +71,7 @@ const GROUPS = [
         ['e2e:calendar-periods', 13],
         ['e2e:guide', 240],
         ['e2e:view-undo-modes', 48],
+        ['e2e:create-data-share', 75],
     ],
     [
         ['e2e:version-check', 39],

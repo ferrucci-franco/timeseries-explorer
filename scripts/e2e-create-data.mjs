@@ -414,7 +414,7 @@ try {
     assert.ok(Math.abs(peak - 50) < 2, `x has its line at ${peak} Hz`);
     await page.locator('.create-data-toggle', { hasText: 'Spectrum' }).click();
     assert.equal(await page.locator('.create-data-summary').innerText(), '3 signals · 1,000 points each');
-    assert.equal(await page.locator('.create-data-footer button:visible').count(), 1, 'one action: Create');
+    assert.deepEqual(await page.locator('.create-data-footer button:visible').allInnerTexts(), ['Copy link', 'Create'], 'one action, Create — and the link that hands the dataset out');
     await settled(page);
 
     // ── 6. Create ──

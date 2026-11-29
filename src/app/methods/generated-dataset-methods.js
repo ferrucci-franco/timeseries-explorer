@@ -81,6 +81,9 @@ export function normalizeGeneratedRecipe(recipe) {
         ...(cards.length ? { cards } : {}),
         ...(display.length ? { display } : {}),
         ...(scenarios.length ? { scenarios } : {}),
+        // The seed a student's copy was made with, when the dataset came from
+        // a link that gives each opening its own (share-link-methods.js).
+        ...(Number.isInteger(recipe?.shareSeed) && recipe.shareSeed >= 0 ? { shareSeed: recipe.shareSeed } : {}),
         ...(recipe?.generator ? { generator: clone(recipe.generator) } : {}),
     };
 }
@@ -345,6 +348,7 @@ proto._generatedTooltip = function(fileId) {
     const recipe = this._generatedRecipe(fileId);
     if (!recipe) return '';
     const lines = [i18n.t('generatedTooltip'), this._generatedAxisText(recipe)];
+    if (Number.isInteger(recipe.shareSeed)) lines.push(i18n.t('shareLinkSeedLine').replace('{seed}', String(recipe.shareSeed)));
     for (const [index, block] of (recipe.scenarios || []).entries()) {
         const item = scenario(block.id);
         const names = blockSignals(recipe.scenarios, index).map(signal => signal.name).join(', ');

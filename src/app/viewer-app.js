@@ -18,6 +18,7 @@ import { installResampleMethods } from './methods/resample-methods.js';
 import { installDerivedDatasetMethods } from './methods/derived-dataset-methods.js';
 import { installGeneratedDatasetMethods } from './methods/generated-dataset-methods.js';
 import { installCreateDataMethods } from './methods/create-data-methods.js';
+import { installShareLinkMethods } from './methods/share-link-methods.js';
 import { installXcorrMethods } from './methods/xcorr-methods.js';
 import { installCollapseMethods } from './methods/collapse-methods.js';
 import { installFilterMethods } from './methods/filter-methods.js';
@@ -130,6 +131,9 @@ class OpenModelicaViewer {
         // requested in the query (src/app/feedback-transport.js): that edition
         // transmits nothing itself, so the browser files the report for it.
         if (!DEMO_MODE) this.openFeedbackFromUrl?.();
+        // An address that carries a generated dataset ("Copy link" in Create
+        // data) makes it: methods/share-link-methods.js.
+        if (!DEMO_MODE) this._shareLinkOpening = this.openShareLinkFromUrl?.();
         this._syncGuideNewMark?.();
         // A newer build deployed since this page was cached: switch to it, or
         // offer to when files are open (methods/version-check-methods.js).
@@ -470,6 +474,7 @@ installResampleMethods(OpenModelicaViewer);
 installDerivedDatasetMethods(OpenModelicaViewer);
 installGeneratedDatasetMethods(OpenModelicaViewer);
 installCreateDataMethods(OpenModelicaViewer);
+installShareLinkMethods(OpenModelicaViewer);
 installXcorrMethods(OpenModelicaViewer);
 installCollapseMethods(OpenModelicaViewer);
 installFilterMethods(OpenModelicaViewer);
