@@ -459,7 +459,8 @@ whose statistics would change with the step.
   `T = mean + swing·cos(2π(n − n_warm)/365) + (range/2)·a·cos(2π(hour − 14.5)/24)
   + weather + 0.5 K on a clear day (−0.5 K under an overcast)`. The warmest day
   is a month after the summer solstice; the day swings more when it is clear
-  (a = 1.15, 1, 0.7). The weather is a field of three days of standard
+  (a = 1.15, 1, 0.7), and a day takes over from the one before smoothly,
+  around 04:00, so the temperature has no step at midnight. The weather is a field of three days of standard
   deviation `0.5 + 0.2·swing` K passed through `2·tanh(z/2)`, so it never moves
   the temperature by more than twice that: extremes stay plausible however
   long the dataset.

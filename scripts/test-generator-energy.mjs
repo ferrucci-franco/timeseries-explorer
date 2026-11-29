@@ -225,6 +225,14 @@ const kwh = series => sum(series) * 600 / 3.6e6;
         ok(inside / five.length > 0.97, `${(100 * inside / five.length).toFixed(1)} % of the time between 21 and 32 °C`);
         report.push({ papeete: { lo, hi, inside: inside / five.length } });
     }
+    {
+        // No step at midnight when a clear day follows an overcast one.
+        const minute = samples(60 * DAY, 60);
+        const series = airTemperature(CITY_CLIMATES.buenosAires, true, START, minute, 4, dayTypes(61, 0.5, 4));
+        let jump = 0;
+        for (let i = 1; i < series.length; i++) jump = Math.max(jump, Math.abs(series[i] - series[i - 1]));
+        ok(jump < 0.15, `the temperature moves by at most ${jump.toFixed(3)} K from one minute to the next`);
+    }
     // A latitude with no city: a smooth rule, between a maritime and a continental curve.
     {
         let previous = climateRule(0);
