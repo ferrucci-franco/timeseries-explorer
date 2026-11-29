@@ -75,6 +75,7 @@ const FEEDBACK_DOWNLOAD_GAP_MS = 150;
 const GUIDE_SEEN_KEY = 'omv_guide_seen';
 
 const HELP_ICON_PATHS = {
+    wave: '<path d="M2.5 12c2.4-7.5 4.6-7.5 7 0s4.6 7.5 7 0c1.2-3.6 2.6-5.2 5-4.4"/><path d="M2.5 20h19"/>',
     compass: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.1 4.9-4.9 2.1 2.1-4.9 4.9-2.1Z"/>',
     chart: '<path d="M4 19.5V5m0 14.5h16"/><path d="m7 15 3-3 2.5 2 4.5-6 2 1.5"/>',
     spectrum: '<path d="M3 12h3l2-7 3 14 3-9 2 4h5"/><path d="M3 20h18"/>',

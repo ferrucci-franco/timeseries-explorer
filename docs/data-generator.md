@@ -7,7 +7,7 @@ what a generated dataset is, where its recipe lives, what `t` is, why the same
 recipe always gives the same numbers, the limits and how they were measured,
 and the energy scenarios: their models, their references and what they are not.
 
-The user's description is in the Help, topic "Create and process signals".
+The user's description is the Help topic "Create data" (`helpSec17…`, with three figures in the manual: the page with a list of signals, a scenario after Create, the page on a phone); the animated guide has a demo of it (`create-data`).
 
 ## What a generated dataset is
 
