@@ -2165,3 +2165,16 @@ html.create-data-open body {
     min-height: 44px;
     margin: 8px 0 0;
 }
+
+/* A scenario's choices carry words: they take two columns, on one line. */
+.create-data-page.is-scenario:not(.is-stacked) .create-data-controls .create-data-control-choice {
+    grid-column: span 2;
+}
+
+.create-data-page.is-scenario .create-data-controls .create-data-control-choice .create-data-segment {
+    white-space: nowrap;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-controls .create-data-control-choice .create-data-segments {
+    flex-wrap: wrap;
+}
