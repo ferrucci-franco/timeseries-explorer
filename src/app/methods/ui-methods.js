@@ -1033,11 +1033,11 @@ proto._showTouchHintIfNeeded = function() {
     Modal.alert(i18n.t('touchHintTitle'), body, { html: true, icon: '\u261d', className: 'modal-dialog-wide' });
 };
 
-proto._showTransientStatus = function(message) {
+proto._showTransientStatus = function(message, duration = 1600) {
     if (!message) return;
     // The phone layout says it where it says everything else of the kind.
     if (this._compactIsActive?.() && this._compactToast) {
-        this._compactToast(message);
+        this._compactToast(message, Math.max(1800, duration));
         return;
     }
     let toast = document.getElementById('transient-status');
@@ -1053,7 +1053,7 @@ proto._showTransientStatus = function(message) {
     requestAnimationFrame(() => toast.classList.add('show'));
     this._transientStatusTimer = setTimeout(() => {
         toast.classList.remove('show');
-    }, 1600);
+    }, duration);
 };
 
 proto.showDisplaySettings = function() {

@@ -59,7 +59,7 @@ import { SCENARIOS, SCENARIO_AXES, SCENARIO_AXIS, generateScenario, SCENARIO_ORD
 import { dayLength, defaultTilt } from '../../generator/energy/solar.js';
 import { createCopyButton } from '../../ui/copy-button.js';
 import { createMiniPlot } from '../../ui/mini-plot.js';
-import { amountText, unitText } from './generated-dataset-methods.js';
+import { amountText, normalizeGeneratedRecipe, unitText } from './generated-dataset-methods.js';
 import { derivedNameToken } from './derived-methods.js';
 
 // How many columns the preview draws a long signal in, and how many samples
@@ -105,6 +105,7 @@ const ICON = {
     unlock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>',
     undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></svg>',
+    link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
     trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
 };
 
@@ -667,7 +668,20 @@ export function installCreateDataMethods(TargetClass) {
         els.create.type = 'button';
         els.create.title = i18n.t(state.editFileId ? 'createDataUpdateTitle' : 'createDataCreateTitle');
         els.create.addEventListener('click', () => this._createDataCommit());
-        actions.append(els.create);
+        // The dataset as a link: whoever opens it gets these very numbers.
+        els.share = el('button', 'create-data-share');
+        els.share.type = 'button';
+        els.share.innerHTML = `${ICON.link}<span>${i18n.t('shareLinkCopy')}</span>`;
+        els.share.title = i18n.t('shareLinkCopyTitle');
+        els.share.addEventListener('click', () => this._createDataCopyLink());
+        const each = el('label', 'create-data-share-each');
+        els.shareEach = el('input', '');
+        els.shareEach.type = 'checkbox';
+        each.title = i18n.t('shareLinkEachTitle');
+        each.append(els.shareEach, el('span', '', i18n.t('shareLinkEach')));
+        const sharing = el('div', 'create-data-sharing');
+        sharing.append(els.share, each);
+        actions.append(sharing, els.create);
         footer.append(els.summary, els.busy, actions);
 
         const body = el('div', 'create-data-body');
@@ -2109,6 +2123,7 @@ export function installCreateDataMethods(TargetClass) {
         // Not disabled while a preview is on its way: a press then waits for it
         // (_createDataCommit), where a disabled button would swallow the press.
         els.create.disabled = !!broken || !!state.tooLong || !!state.nameProblem || state.busy;
+        els.share.disabled = els.create.disabled;
     };
 
     // ── The preview ─────────────────────────────────────────────────────────
@@ -2323,6 +2338,43 @@ export function installCreateDataMethods(TargetClass) {
             }
         }
         state.els.previewNote.textContent = notes.join(' ');
+    };
+
+    // ── The link ────────────────────────────────────────────────────────────
+
+    // What the page would create, as a link carries it: the recipe, the
+    // formulas and the seeds (src/generator/share-link.js).
+    proto._createDataShareDataset = function() {
+        const state = this._createData;
+        const axis = axisFromInput(state.axis);
+        const formulas = state.signals.filter(signal => !signal.block);
+        return {
+            name: state.editFileId ? this.files.get(state.editFileId)?.name || '' : '',
+            recipe: normalizeGeneratedRecipe({
+                family: 'signals',
+                axis,
+                input: { sampling: normalizePair(state.axis.sampling), duration: clone(state.axis.duration) },
+                scenarios: state.blocks.map(block => ({ id: block.id, values: clone(block.values), seed: block.seed })),
+                cards: formulas.filter(signal => signal.locked)
+                    .map(signal => ({ name: signal.name.trim(), card: signal.card, values: completeValues(signalCard(signal.card), signal.values, axis) })),
+                display: formulas.filter(signal => signal.stairs || signal.points)
+                    .map(signal => ({ name: signal.name.trim(), stairs: signal.stairs, points: signal.points })),
+            }),
+            signals: formulas.map(signal => ({ name: signal.name.trim(), formula: signal.formula.trim(), ...(signal.usesSeed ? { seed: signal.seed } : {}) })),
+            each: !!state.els.shareEach.checked,
+        };
+    };
+
+    // "Copy link": the dataset as it is on the page, whether created or not.
+    proto._createDataCopyLink = async function() {
+        const state = this._createData;
+        if (!state || state.busy || state.tooLong || state.nameProblem) return;
+        // The preview says which signals have a noise, and that the formulas
+        // are right: wait for it.
+        for (let i = 0; i < 100 && state.pending && this._createData === state; i++) await new Promise(resolve => setTimeout(resolve, 50));
+        if (this._createData !== state || state.pending) return;
+        if (state.signals.some(signal => signal.error || (!signal.block && !signal.formula.trim()))) return;
+        await this._copyShareLink(this._createDataShareDataset());
     };
 
     // ── Create ──────────────────────────────────────────────────────────────

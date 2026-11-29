@@ -21,7 +21,8 @@
 html.compact #welcome-create-btn { display: none; }
 
 /* A generated dataset's row: the way back into the page that made it. */
-.file-entry-generated-edit {
+.file-entry-generated-edit,
+.file-entry-generated-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -36,11 +37,13 @@ html.compact #welcome-create-btn { display: none; }
     cursor: pointer;
 }
 
-.file-entry-generated-edit[hidden] {
+.file-entry-generated-edit[hidden],
+.file-entry-generated-link[hidden] {
     display: none;
 }
 
-.file-entry-generated-edit svg {
+.file-entry-generated-edit svg,
+.file-entry-generated-link svg {
     display: block;
     width: 0.85rem;
     height: 0.85rem;
@@ -51,7 +54,8 @@ html.compact #welcome-create-btn { display: none; }
     stroke-linejoin: round;
 }
 
-.file-entry.active .file-entry-generated-edit {
+.file-entry.active .file-entry-generated-edit,
+.file-entry.active .file-entry-generated-link {
     border-color: rgba(255, 255, 255, 0.7);
     background: rgba(255, 255, 255, 0.16);
     color: #fff;
@@ -2177,4 +2181,91 @@ html.create-data-open body {
 
 .create-data-page.is-stacked.is-scenario .create-data-controls .create-data-control-choice .create-data-segments {
     flex-wrap: wrap;
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   The link that recreates the dataset
+   ════════════════════════════════════════════════════════════════════════ */
+
+.create-data-sharing {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.create-data-share {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1.5px solid color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+    border-radius: 10px;
+    background: var(--cd-surface);
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.create-data-share svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.create-data-share:disabled {
+    opacity: 0.5;
+}
+
+@media (hover: hover) {
+    .create-data-share:not(:disabled):hover {
+        background: color-mix(in srgb, var(--cd-accent) 12%, var(--cd-surface));
+    }
+}
+
+.create-data-share-each {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.create-data-share-each input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--cd-accent);
+}
+
+.create-data-actions {
+    gap: 14px;
+}
+
+.create-data-page.is-stacked .create-data-sharing {
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.create-data-page.is-stacked .create-data-share,
+.create-data-page.is-stacked .create-data-share-each {
+    min-height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.create-data-page.is-stacked .create-data-sharing {
+    flex: 1 1 100%;
 }

@@ -4956,6 +4956,19 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
             this.openCreateData({ fileId });
         });
 
+        // The dataset as a link: whoever opens it gets these very numbers.
+        const generatedLink = document.createElement('button');
+        generatedLink.type = 'button';
+        generatedLink.className = 'file-entry-generated-link';
+        generatedLink.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+        generatedLink.title = i18n.t('shareLinkCopyTitle');
+        generatedLink.setAttribute('aria-label', i18n.t('shareLinkCopy'));
+        generatedLink.hidden = !generatedRecipe || generatedRecipe.family !== 'signals';
+        generatedLink.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.copyGeneratedDatasetLink(fileId);
+        });
+
         const typeLabel = this._fileTypeLabel(entryData, fileId);
         const typeBadge = document.createElement('span');
         typeBadge.className = 'file-entry-type';
@@ -5105,6 +5118,7 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
         entry.appendChild(derivedBadge);
         entry.appendChild(generatedBadge);
         entry.appendChild(generatedEdit);
+        entry.appendChild(generatedLink);
         entry.appendChild(memoryBadge);
         entry.appendChild(lazyIndicator);
         if (entryData.liveUpdate?.enabled) entry.appendChild(liveIndicator);

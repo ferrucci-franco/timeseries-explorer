@@ -734,6 +734,56 @@ Known gaps: Reload and a restored view compute a scenario on the main thread
 (about a second for five years of minutes); a generated dataset is held in
 memory, never in memory-saving mode.
 
+## The link that recreates a dataset
+
+A teacher with many students wants one thing to hand out. **Copy link** — on
+the Create data page beside Create, and on a generated dataset's row beside
+the pencil (on a phone: in the file's page, and through the share sheet) —
+gives an address that opens the app with that dataset made: the same numbers
+on every device, since the recipe and its seeds are all it takes.
+
+    https://www.unditas.com/#data=1.<payload>[&seed=<n>]
+
+- **In the fragment**, which a browser never sends to a server: the static
+  site needs nothing new, and nobody is told what a link holds.
+- **Versioned and compact** (`src/generator/share-link.js`): `1`, then the
+  JSON of the recipe with short keys in base64url — the axis, how it was
+  typed, the formula signals `[name, formula, seed?]`, the page's controls,
+  how the signals are drawn, the scenarios `{ id, values, seed }`. A dataset of
+  two formulas is about 600 characters, three scenarios about 1 300.
+- **Too long is said, not cut.** Past 6 000 characters the page's controls are
+  left out (the data are the same without them: the signals then open
+  unlocked in Create data); if that is not enough the app says the dataset
+  does not fit in a link and suggests a saved view.
+- **Untrusted input.** `readShareLink` parses the JSON and checks every field
+  for its type and range; an unknown field, a name that is not a name, a
+  formula over 2 000 characters, more than 64 signals, an unknown scenario or
+  scenario value, anything after the payload other than `&seed=<n>`: refused.
+  The size limit of the device applies before anything is allocated
+  (`src/generator/limits.js`). The formulas are then compiled by the same
+  parser as formulas typed by hand — nothing is ever evaluated as code — and
+  a formula the engine refuses refuses the link. A refusal is one sentence in
+  a dialog (unreadable, made by a newer version, not valid, too large for
+  this device); nothing is created, and the address is cleared.
+- **Opening** goes through the functions Create uses (the worker above
+  100 000 values), plots what Create plots, and leaves the link in the address
+  bar: a reload gives the same dataset again.
+- **A different seed for each student** (one checkbox beside Copy link). The
+  link carries a marker; each opening draws a seed S and every seed of the
+  recipe is mixed with it (`studentSeed`), so each student gets the same
+  signals with their own noise and their own weather. The page shows S for
+  twelve seconds, keeps it in what hovering the dataset's badge says, and
+  rewrites the address to `…&seed=S` — so a reload keeps the student's data,
+  and the teacher opens the class link with `&seed=S` to see exactly what
+  that student has. A student's own Copy link is a plain link to their copy.
+- **Where it points.** Always the published site, from the desktop edition
+  too: a link is something to send, and what it opens is the web app (the
+  desktop edition registers no address of its own). Served from another host
+  — a local build, a test — the link is that host's.
+- **Not carried**: the name of the file is; the Data Tools' outputs, the
+  panels, the analyses and the file's time-axis changes are not — that is
+  what a saved view is for.
+
 ## Tests
 
 | | |
@@ -743,6 +793,8 @@ memory, never in memory-saving mode.
 | `npm run test:generator` | the axis kinds, the pair, every card and preset on the three kinds, `t`, the dataset, the view round trip, a version-1 view, the in-place update |
 | `npm run test:formula-sql` | `floor`, `mod`, `exp` among the engine's functions |
 | `npm run test:generator-energy` | the sun's geometry against closed forms, the clear sky, GHI's bounds, the climates, the temperatures, the PV yield per city, the Weibull fit, the step-independent memory, the power curve, whole = in parts = thinned, the scenarios as the page uses them (`--report` prints the tables above; run it with `TZ=Pacific/Tahiti` too) |
+| `npm run test:share-link` | the link written and read back to the same doubles, the limits, some sixty hostile inputs each refused with its reason, nothing evaluated, a student's seed |
+| `npm run e2e:create-data-share` | copy the link, open it in a fresh page with the same values, the row's link, two students with two seeds and the teacher's check, refusals, the phone's share sheet |
 | `npm run test:generator-loads` | the home (the annual energy at three steps, the same energy every day, appliance events, working days and weekends, peaks, heating and cooling) and the city (load factor, weekends, seasons, the two slopes against temperature, growth, holidays), one weather for a dataset, reproducibility (`--report` prints the figures above; run it with `TZ=Pacific/Tahiti` too) |
 | `npm run e2e:create-data` | the page on a desktop, two phones and a tablet, then the energy scenarios: presets, Create, units, the Temporal profile of GHI, the Integral in kW·h, the wind's histogram, the power curve, views, Edit, a long dataset with Cancel, the phone (`CREATE_DATA_TZ=Pacific/Tahiti` for another time zone) |
 | `npm run bench:create-data` | the measurements above |
