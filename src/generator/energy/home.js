@@ -10,8 +10,11 @@
 //              later, flatter shape at weekends; a little more in the dark
 //              season; a little more or less from one day to the next
 //   appliances kettle, hob and oven, washing machine, dishwasher, water
-//              heater, iron: rectangular events of a realistic power and
-//              duration, placed by a seeded point process whose rate follows
+//              heater, iron: events of a realistic power and duration — full
+//              power while they heat up, a fraction of it afterwards — once
+//              or twice a day at the most for the big ones, so that the peak
+//              of the hourly means stays at three to six times the mean of
+//              the year; placed by a seeded point process whose rate follows
 //              the occupancy curve (a Poisson number per day and appliance,
 //              each start drawn from the curve)
 //   thermal    electric heating below a base temperature, or air conditioning
@@ -51,26 +54,63 @@ const DAY_WEIGHT = { weekday: 0.96, weekend: 1.1 };
 
 // The appliances: segments of [kW, minutes], events per day on a working day
 // and at the weekend (for the reference household), and when they start — the
-// occupancy curve, or bumps of their own.
+// occupancy curve, or bumps of their own. `most`: how many times a day at the
+// most (nobody runs the dishwasher three times): a larger household runs the
+// big appliances on more days, not ten times on the same one.
 export const APPLIANCES = [
     { id: 'kettle', segments: [[2, 3]], perDay: [4, 5] },
-    { id: 'cooking', segments: [[2.2, 35]], perDay: [0.8, 1.1], bumps: [[12.6, 0.7, 0.3], [19.2, 0.9, 0.7]] },
-    { id: 'washing', segments: [[2, 20], [0.25, 60]], perDay: [0.45, 0.8], bumps: [[9.5, 1.5, 0.6], [15, 2, 0.4]] },
-    { id: 'dishwasher', segments: [[1.8, 30]], perDay: [0.6, 0.7], bumps: [[21, 1, 1]] },
-    { id: 'waterHeater', segments: [[2, 45]], perDay: [0.5, 0.5], bumps: [[3, 1.2, 1]] },
-    { id: 'iron', segments: [[1.5, 20]], perDay: [0.3, 0.4], bumps: [[16, 3, 1]] },
+    // A hob or an oven heats up at full power, then its thermostat cycles.
+    { id: 'cooking', segments: [[2, 6], [0.9, 24]], perDay: [0.8, 1.1], most: 2, bumps: [[12.6, 0.7, 0.3], [19.2, 0.9, 0.7]] },
+    // A washing machine and a dishwasher heat their water, then turn or wait.
+    { id: 'washing', segments: [[2, 12], [0.25, 60]], perDay: [0.45, 0.8], most: 2, bumps: [[9.5, 1.5, 0.6], [15, 2, 0.4]] },
+    { id: 'dishwasher', segments: [[1.8, 15], [0.15, 45]], perDay: [0.6, 0.7], most: 1, bumps: [[21.5, 1, 1]] },
+    { id: 'waterHeater', segments: [[2, 30]], perDay: [0.5, 0.5], most: 1, bumps: [[3, 1.2, 1]] },
+    { id: 'iron', segments: [[1, 20]], perDay: [0.3, 0.4], most: 1, bumps: [[16, 3, 1]] },
 ];
 const applianceEnergy = appliance => appliance.segments.reduce((sum, [kw, minutes]) => sum + (kw * minutes) / 60, 0);
-// kWh a day of the reference household's appliances, averaged over the week.
-const REFERENCE_EVENTS = APPLIANCES.reduce((sum, appliance) => sum + applianceEnergy(appliance) * (5 * appliance.perDay[0] + 2 * appliance.perDay[1]) / 7, 0);
+// The number of events a day that is expected of a Poisson number of mean
+// `lambda` kept at `most` at the most.
+function expectedCount(lambda, most) {
+    if (!Number.isFinite(most)) return lambda;
+    let p = Math.exp(-lambda);
+    let expected = 0;
+    let below = 0;
+    for (let k = 0; k < most; k++) { expected += k * p; below += p; p *= lambda / (k + 1); }
+    return expected + most * (1 - below);
+}
+
+/** kWh a day the appliances are expected to take with their rates multiplied by `scale`, over the week. */
+export function expectedEventEnergy(scale) {
+    return APPLIANCES.reduce((sum, appliance) => {
+        const most = appliance.most || Infinity;
+        return sum + applianceEnergy(appliance) * (5 * expectedCount(appliance.perDay[0] * scale, most) + 2 * expectedCount(appliance.perDay[1] * scale, most)) / 7;
+    }, 0);
+}
+
+// A household is at most this many times the reference one in its use of
+// appliances: past it, the rest of the energy asked for is activity.
+const MAX_EVENT_SCALE = 3;
+
+/** The multiple of the reference rates that gives `energy` kWh a day of appliance events. */
+export function eventScaleFor(energy) {
+    if (!(energy > 0)) return 0;
+    if (expectedEventEnergy(MAX_EVENT_SCALE) <= energy) return MAX_EVENT_SCALE;
+    let lo = 0;
+    let hi = MAX_EVENT_SCALE;
+    for (let i = 0; i < 50; i++) {
+        const mid = (lo + hi) / 2;
+        if (expectedEventEnergy(mid) < energy) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
 
 export const HOME_DEFAULTS = {
     annual: 3500,        // kWh a year
     thermal: 'none',     // 'none' | 'heating' | 'cooling'
     // Under More options.
     thermalShare: 45,    // % of the annual energy that is heating or cooling
-    baseShare: 30,       // % of the rest that is base load
-    eventShare: 35,      // % of the rest that is appliance events
+    baseShare: 35,       // % of the rest that is base load
+    eventShare: 25,      // % of the rest that is appliance events
     heatingBase: 16,     // °C: heating below it
     coolingBase: 24,     // °C: cooling above it
 };
@@ -161,7 +201,7 @@ export function eventsOfDay(epochDay, scale, seed) {
     APPLIANCES.forEach((appliance, j) => {
         const bumps = appliance.bumps || OCCUPANCY[weekend ? 'weekend' : 'weekday'];
         const key = epochDay * 8 + j;
-        const count = poisson(appliance.perDay[weekend ? 1 : 0] * scale, uniformAt(key, seed, 31));
+        const count = Math.min(appliance.most || Infinity, poisson(appliance.perDay[weekend ? 1 : 0] * scale, uniformAt(key, seed, 31)));
         for (let e = 0; e < count; e++) {
             const at = key * 64 + e;
             // Which bump, then where in it (Box–Muller).
@@ -203,11 +243,12 @@ export function homeLoad(paramsIn, startMs, t, seed, temperature, climate, latit
     const thermalEnergy = p.thermal === 'none' ? 0 : (p.annual * p.thermalShare / 100) * Math.min(1, degreeHours / FULL_THERMAL_DEGREE_HOURS);
     const rest = p.annual - thermalEnergy;
     const baseEnergy = rest * p.baseShare / 100;
-    const eventEnergy = rest * Math.min(p.eventShare, 100 - p.baseShare) / 100;
+    // The appliances take their share as far as a household can use them.
+    const eventScale = eventScaleFor(rest * Math.min(p.eventShare, 100 - p.baseShare) / 100 / 365);
+    const eventEnergy = expectedEventEnergy(eventScale) * 365;
     const activityEnergy = rest - baseEnergy - eventEnergy;
     const basePower = baseEnergy / 8760;
     const activityPerDay = activityEnergy / 365;
-    const eventScale = eventEnergy / 365 / REFERENCE_EVENTS;
     const thermalGain = degreeHours > 1 ? thermalEnergy / degreeHours : 0;
     const dark = 0.15 * Math.min(1, Math.abs(latitude) / 45);
 

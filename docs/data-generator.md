@@ -525,12 +525,18 @@ that are shares of the annual energy asked for:
   day at weekends (which carry 10 % more) — a little more in the dark season
   (±15 % at 45° of latitude and beyond), a little more or less from one day to
   the next;
-- appliances: kettle (2 kW, 3 min), hob and oven (2.2 kW, 35 min), washing
-  machine (2 kW for 20 min, then 0.25 kW for an hour), dishwasher (1.8 kW,
-  30 min), water heater (2 kW, 45 min, in the night), iron (1.5 kW, 20 min) —
-  rectangular events placed by a seeded point process: a Poisson number per
-  day and appliance, each start drawn from the occupancy curve (or from the
-  appliance's own hours). The rates scale with the household's energy;
+- appliances: kettle (2 kW, 3 min), hob and oven (2 kW for 6 min, then 0.9 kW
+  for 24 while the thermostat cycles), washing machine (2 kW for 12 min, then
+  0.25 kW for an hour), dishwasher (1.8 kW for 15 min, then 0.15 kW for 45),
+  water heater (2 kW, 30 min, in the night), iron (1 kW, 20 min) — events
+  placed by a seeded point process: a Poisson number per day and appliance,
+  each start drawn from the occupancy curve (or from the appliance's own
+  hours). A big appliance runs once or twice a day at the most; the rates
+  scale with the household's energy up to three times the reference
+  household's, the expected energy of the capped counts is worked out exactly
+  (`expectedEventEnergy`), and what the appliances cannot take is activity.
+  By default the appliances are 25 % of the non-thermal energy, the base load
+  35 %, the activity 40 %;
 - a thermal part, with a preset: electric heating proportional to the degrees
   below a base temperature (16 °C), or air conditioning to the degrees above
   another (24 °C), through a smooth hinge — the degree-day model (Thom 1954;
@@ -617,22 +623,25 @@ Home, one year (`node scripts/test-generator-loads.mjs --report`):
 
 | Asked for | Preset, city | Year at 1 min, 10 min, 1 h | Peak at 1 min / 10 min / 1 h |
 | --- | --- | --- | --- |
-| 3 500 kWh | none, Paris | 3 519 kWh at each | 8.6 / 7.2 / 3.8 kW |
-| 1 500 | none, Papeete | 1 508 | 4.6 / 4.6 / 2.9 |
-| 9 000 | none, Montréal | 9 021 | 11.3 / 9.9 / 6.6 |
-| 6 000 | heating, Paris | 6 142 | 9.2 / 6.6 / 3.8 |
-| 12 000 | heating, Montréal | 12 313 | 10.5 / 9.9 / 6.8 |
-| 5 000 | cooling, Singapore | 4 976 | 7.3 / 6.5 / 4.0 |
-| 4 000 | cooling, Papeete | 3 965 | 6.6 / 5.5 / 3.6 |
+| 3 500 kWh | none, Paris | 3 517 kWh at each | 7.4 / 4.7 / 2.2 kW |
+| 1 500 | none, Papeete | 1 508 | 4.2 / 3.6 / 1.4 |
+| 9 000 | none, Montréal | 9 021 | 10.1 / 6.2 / 3.2 |
+| 6 000 | heating, Paris | 6 155 | 8.0 / 4.7 / 2.3 |
+| 12 000 | heating, Montréal | 12 284 | 10.9 / 7.0 / 3.8 |
+| 5 000 | cooling, Singapore | 4 971 | 7.5 / 5.0 / 2.5 |
+| 4 000 | cooling, Papeete | 3 953 | 6.1 / 4.7 / 2.2 |
 
 The year is within 1 % of what was asked without a thermal part and within
 3 % with one (the temperature of one year is not its expectation); the three
-steps agree to the last digit without a thermal part. The peak is 21 times
-the mean at one minute and 9 times at one hour — real households show 10 to
-30 at one minute and 3 to 6 at one hour, so the hourly peaks here are on the
-high side (two appliances in the same hour). With electric heating in Paris,
-January–February take 2.8 times July–August and the daily load follows the
-daily temperature with r = −0.94.
+steps agree to the last digit without a thermal part. For the default
+household the peak is about 18 times the mean at one minute and **4.7 to 5.8
+times the mean at one hour** over twelve city-and-seed years (real households:
+10 to 30 at one minute, 3 to 6 at one hour) — `test:generator-loads` keeps the
+hourly ratio between 3 and 6. (The first version ran appliances at full power
+for their whole duration and as often as a Poisson draw said: its hourly peak
+was 9 to 13 times the mean.) With electric heating in Paris, January–February
+take 2.8 times July–August and the daily load follows the daily temperature
+with r = −0.97.
 
 City, one year at 1 h, a peak of 1 000 MW asked for: the peak of the year
 comes out between 950 and 1 070; the load factor (mean/peak) is 0.63 to 0.77
