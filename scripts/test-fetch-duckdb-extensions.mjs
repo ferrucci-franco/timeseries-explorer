@@ -199,7 +199,10 @@ await check('wiring', () => {
         assert.match(workflow(file), /OMV_REQUIRE_DUCKDB_EXTENSIONS: ['"]?1/, `${file} refuses to ship without the module`);
     }
     const ci = workflow('ci.yml');
-    assert.ok(ci.indexOf('fetch:duckdb-extensions') > 0 && ci.indexOf('fetch:duckdb-extensions') < ci.indexOf('npm run e2e'),
+    // The step that runs the checks, not a comment that names the command.
+    const fetchStep = ci.indexOf('run: npm run fetch:duckdb-extensions');
+    const e2eStep = ci.indexOf('run: npm run e2e');
+    assert.ok(fetchStep > 0 && e2eStep > 0 && fetchStep < e2eStep,
         'CI fetches before the browser checks, which serve public/ directly');
     const ignored = readFileSync(path.join(projectRoot, '.gitignore'), 'utf8');
     assert.match(ignored, /^\/public\/duckdb-extensions\/$/m, 'the fetched binaries are not committed');
