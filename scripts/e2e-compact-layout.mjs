@@ -325,7 +325,7 @@ try {
             await page.waitForTimeout(420);
             await touch('touchStart', yx, yy); await page.waitForTimeout(60); await touch('touchEnd');
             await page.waitForSelector('.touch-window-zoom-hint');
-            assert.match(await page.locator('.touch-window-zoom-hint').innerText(), /up or down to zoom on Y/, 'the hint says both');
+            assert.match(await page.locator('.touch-window-zoom-hint').innerText(), /sideways to zoom on X, up or down on Y, diagonally on both/, 'the hint names the three');
             await touch('touchStart', yx, yy);
             for (let i = 1; i <= 8; i++) { await touch('touchMove', yx + i * 2, yy + i * 18); await page.waitForTimeout(16); }
             assert.equal(await page.locator('.touch-window-zoom-band.is-vertical').count(), 1, 'dragged down, the window is a band across');
@@ -339,6 +339,210 @@ try {
             assert.deepEqual(await xRange(), xBefore, 'and X stays as it was');
             await page.locator('.compact-active-panel .compact-fit-btn[data-axis="y"]').tap();
             await page.waitForTimeout(300);
+        }
+        // ── The window's direction: X, Y, or a rectangle of both ────────────
+        // Read from the drag so far at every move: within 30° of an axis it is
+        // that axis, in between a rectangle; what is drawn is what a release
+        // does.
+        {
+            const ranges = () => page.evaluate(() => {
+                const layout = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div._fullLayout;
+                const out = {};
+                for (const key of ['xaxis', 'yaxis', 'yaxis2']) if (layout[key]) out[key] = layout[key].range.map(Number);
+                return out;
+            });
+            // What a band of pixels is worth on each axis, asked of the plot
+            // before the drag: the arithmetic the gesture has to match.
+            const expected = (from, to) => page.evaluate(([a, b]) => {
+                const div = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div;
+                const r = div.getBoundingClientRect();
+                const layout = div._fullLayout;
+                const span = (axis, p, q) => [axis.p2l(p), axis.p2l(q)].sort((u, v) => u - v);
+                const out = { xaxis: span(layout.xaxis, a.x - r.left - layout.xaxis._offset, b.x - r.left - layout.xaxis._offset) };
+                for (const key of ['yaxis', 'yaxis2']) {
+                    if (layout[key]) out[key] = span(layout[key], a.y - r.top - layout[key]._offset, b.y - r.top - layout[key]._offset);
+                }
+                return out;
+            }, [from, to]);
+            const near = (got, want, what) => {
+                const [g0, g1] = [...got].sort((u, v) => u - v);
+                const tolerance = Math.abs(want[1] - want[0]) * 1e-9 + 1e-12;
+                assert.ok(Math.abs(g0 - want[0]) <= tolerance && Math.abs(g1 - want[1]) <= tolerance, `${what}: ${got} is ${want}`);
+            };
+            const band = () => page.evaluate(() => {
+                const el = document.querySelector('.touch-window-zoom-band');
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return { axis: el.dataset.axis, box: el.classList.contains('is-box'), vertical: el.classList.contains('is-vertical'), left: r.left, top: r.top, width: r.width, height: r.height };
+            });
+            // Tap … tap (slowly) … then a drag through the points given.
+            const drawWindow = async (from, points) => {
+                await page.waitForTimeout(800);
+                await touch('touchStart', from.x, from.y); await page.waitForTimeout(60); await touch('touchEnd');
+                await page.waitForTimeout(420);
+                await touch('touchStart', from.x, from.y); await page.waitForTimeout(60); await touch('touchEnd');
+                await page.waitForSelector('.touch-window-zoom-hint');
+                await touch('touchStart', from.x, from.y);
+                const seen = [];
+                for (const point of points) {
+                    for (let i = 1; i <= 4; i++) {
+                        const last = seen.length ? points[points.indexOf(point) - 1] : from;
+                        await touch('touchMove', last.x + (point.x - last.x) * i / 4, last.y + (point.y - last.y) * i / 4);
+                        await page.waitForTimeout(16);
+                    }
+                    seen.push(await band());
+                }
+                return seen;
+            };
+            const release = async () => {
+                await touch('touchEnd');
+                await page.waitForFunction(() => !document.querySelector('.touch-window-zoom-band'));
+                await page.waitForTimeout(300);
+            };
+            const fitAll = async () => {
+                await page.locator('.compact-active-panel .compact-fit-btn[data-axis="all"]').tap();
+                await page.waitForTimeout(400);
+            };
+            const at = (fx, fy) => ({ x: Math.round(area.left + area.width * fx), y: Math.round(area.top + area.height * fy) });
+
+            // Mostly sideways, as a hand does it (a little off the level):
+            // exactly the X window it always was, and Y untouched.
+            {
+                await fitAll();
+                const before = await ranges();
+                const from = at(0.25, 0.5);
+                const to = { x: from.x + 130, y: from.y + 22 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'x', 'ten degrees off the level is still a span of X');
+                assert.equal(drawn.box || drawn.vertical, false);
+                assert.ok(Math.abs(drawn.top - area.top) <= 1 && Math.abs(drawn.height - area.height) <= 1, 'drawn the height of the plot');
+                assert.ok(Math.abs(drawn.width - 130) <= 1, 'and as wide as the drag');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X is the window drawn');
+                assert.deepEqual(after.yaxis, before.yaxis, 'and Y is left as it was');
+            }
+            // Across: a rectangle, and both axes zoom to it. On the way the
+            // window shows what the drag means at that moment.
+            {
+                await fitAll();
+                const from = at(0.2, 0.25);
+                const sideways = { x: from.x + 90, y: from.y + 8 };
+                const to = { x: from.x + 150, y: from.y + 110 };
+                const want = await expected(from, to);
+                const [first, second] = await drawWindow(from, [sideways, to]);
+                assert.equal(first.axis, 'x', 'setting off sideways, it is a span of X');
+                assert.equal(second.axis, 'xy', 'swung across, it is a rectangle');
+                assert.equal(second.box, true, 'outlined on four sides');
+                assert.ok(Math.abs(second.left - from.x) <= 1 && Math.abs(second.top - from.y) <= 1
+                    && Math.abs(second.width - 150) <= 1 && Math.abs(second.height - 110) <= 1, 'from where the finger came down to where it is');
+                await shot(page, 'window-zoom-xy');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X is the rectangle’s width');
+                near(after.yaxis, want.yaxis, 'Y is its height');
+            }
+            // A drag that starts across and ends up or down is a span of Y.
+            {
+                await fitAll();
+                const before = await ranges();
+                const from = at(0.4, 0.2);
+                const across = { x: from.x + 60, y: from.y + 60 };
+                const to = { x: from.x + 30, y: from.y + 150 };
+                const want = await expected(from, to);
+                const [first, second] = await drawWindow(from, [across, to]);
+                assert.equal(first.axis, 'xy');
+                assert.equal(second.axis, 'y', 'the hand can still change its mind');
+                assert.equal(second.vertical, true);
+                assert.ok(Math.abs(second.left - area.left) <= 1 && Math.abs(second.width - area.width) <= 1, 'a band across the plot');
+                await release();
+                const after = await ranges();
+                near(after.yaxis, want.yaxis, 'Y is the band drawn');
+                assert.deepEqual(after.xaxis, before.xaxis, 'and X is left as it was');
+            }
+            // Two y axes, left and right: each takes the same band of pixels,
+            // by its own scale.
+            {
+                await fitAll();
+                await page.evaluate(async () => {
+                    const pm = window.app.plotManager;
+                    const panelId = window.app._compactActivePanelId();
+                    const plot = pm.plots.get(panelId);
+                    await pm._moveTimeseriesTraceToAxis(panelId, plot, plot.traces[1], 'y2');
+                });
+                await page.waitForFunction(() => {
+                    const plot = window.app.plotManager.plots.get(window.app._compactActivePanelId());
+                    return plot.timeseriesY2Enabled && !!plot.div._fullLayout.yaxis2?._length;
+                });
+                await page.waitForTimeout(500);
+                const before = await ranges();
+                assert.notDeepEqual(before.yaxis, before.yaxis2, 'setup: the two axes have scales of their own');
+                const from = at(0.3, 0.3);
+                const to = { x: from.x + 120, y: from.y + 100 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'xy');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X');
+                near(after.yaxis, want.yaxis, 'the left axis');
+                near(after.yaxis2, want.yaxis2, 'the right axis, by its own scale');
+                const share = range => Math.abs(range[1] - range[0]);
+                assert.ok(Math.abs(share(after.yaxis) / share(before.yaxis) - share(after.yaxis2) / share(before.yaxis2)) < 1e-6,
+                    'both keep the same fraction of what they showed');
+                // Up or down alone: both again, X untouched.
+                await fitAll();
+                const wide = await ranges();
+                const down = { x: from.x + 10, y: from.y + 120 };
+                const wantY = await expected(from, down);
+                const [span] = await drawWindow(from, [down]);
+                assert.equal(span.axis, 'y');
+                await release();
+                const zoomedY = await ranges();
+                near(zoomedY.yaxis, wantY.yaxis, 'the left axis');
+                near(zoomedY.yaxis2, wantY.yaxis2, 'the right axis');
+                assert.deepEqual(zoomedY.xaxis, wide.xaxis);
+                await fitAll();
+                await page.evaluate(async () => {
+                    const pm = window.app.plotManager;
+                    const panelId = window.app._compactActivePanelId();
+                    const plot = pm.plots.get(panelId);
+                    await pm._moveTimeseriesTraceToAxis(panelId, plot, plot.traces[1], 'y');
+                });
+                await page.waitForFunction(() => !window.app.plotManager.plots.get(window.app._compactActivePanelId()).timeseriesY2Enabled);
+                await page.waitForTimeout(500);
+            }
+            // A y axis the plot holds still takes no window: the same drag,
+            // down or across, is a span of X.
+            {
+                await fitAll();
+                await page.evaluate(() => {
+                    const div = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div;
+                    return window.Plotly.relayout(div, { 'yaxis.fixedrange': true });
+                }).catch(() => null);
+                const held = await page.evaluate(() => window.app.plotManager.plots.get(window.app._compactActivePanelId()).div._fullLayout.yaxis.fixedrange === true);
+                if (held) {
+                    const before = await ranges();
+                    const from = at(0.3, 0.3);
+                    const to = { x: from.x + 100, y: from.y + 100 };
+                    const want = await expected(from, to);
+                    const [drawn] = await drawWindow(from, [to]);
+                    assert.equal(drawn.axis, 'x', 'across a fixed y axis, the window is a span of X');
+                    assert.ok(Math.abs(drawn.height - area.height) <= 1);
+                    await release();
+                    const after = await ranges();
+                    near(after.xaxis, want.xaxis, 'X zooms');
+                    assert.deepEqual(after.yaxis, before.yaxis, 'the fixed axis stays');
+                    await page.evaluate(() => {
+                        const div = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div;
+                        return window.Plotly.relayout(div, { 'yaxis.fixedrange': false });
+                    });
+                } else {
+                    assert.fail('setup: the y axis could not be held still');
+                }
+                await fitAll();
+            }
         }
         // One finger alone still pans.
         await page.waitForTimeout(800);
@@ -1840,6 +2044,46 @@ try {
         await tabletPage.waitForFunction(() => document.getElementById('fullscreen-btn').getAttribute('aria-pressed') === 'true');
         await fsButton.tap();
         await tabletPage.waitForFunction(() => !document.fullscreenElement);
+        // The window a slow double tap draws belongs to the phone layout. In
+        // the desktop layout a finger is left what it had: the same taps arm
+        // nothing, and the drag after them zooms nothing.
+        {
+            await tabletPage.setInputFiles('#file-input', [makeCsv()]);
+            await tabletPage.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
+            await tabletPage.evaluate(() => {
+                const panelEl = document.querySelector('.layout-panel');
+                window.app.plotManager.addTrace(panelEl.dataset.id, 'voltage', panelEl);
+            });
+            await tabletPage.waitForFunction(() => !!document.querySelector('.layout-panel .js-plotly-plot')?._fullLayout?.xaxis?._length);
+            await tabletPage.waitForTimeout(600);
+            const spot = await tabletPage.evaluate(() => {
+                const div = document.querySelector('.layout-panel .js-plotly-plot');
+                const r = div.getBoundingClientRect();
+                const { xaxis, yaxis } = div._fullLayout;
+                return { x: r.left + xaxis._offset + xaxis._length * 0.4, y: r.top + yaxis._offset + yaxis._length * 0.4 };
+            });
+            const view = () => tabletPage.evaluate(() => {
+                const layout = document.querySelector('.layout-panel .js-plotly-plot')._fullLayout;
+                return { x: layout.xaxis.range.map(Number), y: layout.yaxis.range.map(Number) };
+            });
+            const before = await view();
+            const tcdp = await tablet.newCDPSession(tabletPage);
+            const touch = (type, x, y) => tcdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+            await touch('touchStart', spot.x, spot.y); await tabletPage.waitForTimeout(60); await touch('touchEnd');
+            await tabletPage.waitForTimeout(420);
+            await touch('touchStart', spot.x, spot.y); await tabletPage.waitForTimeout(60); await touch('touchEnd');
+            await tabletPage.waitForTimeout(200);
+            assert.equal(await tabletPage.locator('.touch-window-zoom-hint').count(), 0, 'no window is offered in the desktop layout');
+            await touch('touchStart', spot.x, spot.y);
+            for (let i = 1; i <= 8; i++) { await touch('touchMove', spot.x + i * 12, spot.y + i * 10); await tabletPage.waitForTimeout(16); }
+            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 0, 'and none is drawn');
+            await touch('touchEnd');
+            await tabletPage.waitForTimeout(300);
+            const after = await view();
+            assert.ok(Math.abs((after.x[1] - after.x[0]) - (before.x[1] - before.x[0])) < 1e-9, 'X is not zoomed');
+            assert.ok(Math.abs((after.y[1] - after.y[0]) - (before.y[1] - before.y[0])) < 1e-9, 'nor Y');
+            await tcdp.detach();
+        }
         await tablet.close();
     }
 

@@ -38,8 +38,11 @@ import {
     isFollowUpTap,
     movedBeyondSlop,
     touchGestureOwnsDrag,
+    WINDOW_ZOOM_AXIS_ANGLE_DEG,
     windowZoomAxis,
     windowZoomRange,
+    windowZoomTakesAxis,
+    windowZoomYAxesAt,
 } from '../src/utils/touch-plot-gestures.js';
 import { rangeFromLinear, rangeToLinear } from '../src/ui/plot-touch-gestures.js';
 import { panUnitsPerPixel } from '../src/ui/plot-3d-gestures.js';
@@ -250,7 +253,7 @@ for (const line of translations.split('\n')) {
     assert.deepEqual(windowZoomRange(0, 100, px => 100 - px), [0, 100], 'an axis running the other way still gives lowest first');
 }
 assert.match(installer, /div\._touchWindowZoom/, 'only where a plot asks for it');
-assert.match(installer, /'xaxis\.range': rangeFromLinear\(xa, range\),/, 'sideways, it zooms the horizontal axis alone');
+assert.match(installer, /update\['xaxis\.range'\] = rangeFromLinear\(xa, range\);/, 'sideways, it zooms the horizontal axis');
 // Up or down, the same window is a span of Y — and of the right-hand axis,
 // which shares the plot's height.
 assert.equal(windowZoomAxis(80, 10), 'x', 'sideways is X');
@@ -258,8 +261,68 @@ assert.equal(windowZoomAxis(-80, 30), 'x');
 assert.equal(windowZoomAxis(10, 80), 'y', 'up or down is Y');
 assert.equal(windowZoomAxis(20, -60), 'y');
 assert.equal(windowZoomAxis(0, 0), 'x', 'before it moves, X, as it always was');
-assert.equal(windowZoomAxis(40, 40), 'x', 'a tie stays X');
-assert.match(installer, /put\('yaxis', area\.ya\);[\s\S]{0,200}if \(area\.y2\) put\('yaxis2', area\.y2\);/, 'Y zooms both left and right axes');
+// The rule: within 30° of an axis it is that axis; the 30° around the diagonal
+// are a rectangle of both.
+assert.equal(WINDOW_ZOOM_AXIS_ANGLE_DEG, 30);
+{
+    const at = (degrees, length = 100) => {
+        const a = degrees * Math.PI / 180;
+        return windowZoomAxis(length * Math.cos(a), length * Math.sin(a));
+    };
+    for (const degrees of [0, 10, 20, 29]) assert.equal(at(degrees), 'x', `${degrees}° is a span of X`);
+    for (const degrees of [31, 40, 45, 50, 59]) assert.equal(at(degrees), 'xy', `${degrees}° is a rectangle`);
+    for (const degrees of [61, 70, 80, 90]) assert.equal(at(degrees), 'y', `${degrees}° is a span of Y`);
+    // Whichever way it is drawn: left, right, up, down.
+    for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        assert.equal(windowZoomAxis(80 * sx, 10 * sy), 'x');
+        assert.equal(windowZoomAxis(60 * sx, 60 * sy), 'xy', 'the diagonal is both');
+        assert.equal(windowZoomAxis(10 * sx, 80 * sy), 'y');
+    }
+    // No memory: the same point is the same answer however the finger got
+    // there, so the window drawn is the one a release zooms to.
+    assert.equal(windowZoomAxis(100, 5), 'x');
+    assert.equal(windowZoomAxis(100, 80), 'xy', 'a drag that set off sideways and swung down is a rectangle');
+    assert.equal(windowZoomAxis(20, 100), 'y', 'and one that went on down is a span of Y');
+    // Shorter than a slip there is no direction to read: X, which zooms nothing.
+    assert.equal(windowZoomAxis(4, 6), 'x');
+    assert.equal(windowZoomAxis(0, WINDOW_ZOOM_MIN_WIDTH_PX - 1), 'x');
+    assert.equal(windowZoomAxis(0, WINDOW_ZOOM_MIN_WIDTH_PX), 'y');
+    // A subplot whose y axis takes no window: X whichever way the finger goes.
+    assert.equal(windowZoomAxis(10, 80, { allowY: false }), 'x');
+    assert.equal(windowZoomAxis(60, 60, { allowY: false }), 'x');
+    assert.equal(windowZoomAxis(NaN, undefined), 'x');
+}
+// Which y axes a window may zoom, and which are under the finger.
+{
+    const p2l = px => px;
+    const left = { _offset: 20, _length: 200, type: 'linear', p2l };
+    const right = { _offset: 20, _length: 200, type: 'log', overlaying: 'y', p2l };
+    const lanes = { _offset: 240, _length: 60, type: 'linear', fixedrange: true, p2l };
+    const names = { _offset: 20, _length: 200, type: 'category', p2l };
+    assert.equal(windowZoomTakesAxis(left), true);
+    assert.equal(windowZoomTakesAxis(right), true, 'a log axis is zoomed in its own units');
+    assert.equal(windowZoomTakesAxis({ ...left, type: 'date' }), true);
+    assert.equal(windowZoomTakesAxis(lanes), false, 'an axis the plot holds still is left alone');
+    assert.equal(windowZoomTakesAxis(names), false, 'a span of names is not a zoom');
+    assert.equal(windowZoomTakesAxis({ ...left, type: 'multicategory' }), false);
+    assert.equal(windowZoomTakesAxis({ ...left, p2l: undefined }), false);
+    assert.equal(windowZoomTakesAxis({ ...left, _length: 0 }), false);
+    assert.equal(windowZoomTakesAxis(null), false);
+    const axes = [{ key: 'yaxis', axis: left }, { key: 'yaxis2', axis: right }, { key: 'yaxis3', axis: lanes }];
+    assert.deepEqual(windowZoomYAxesAt(axes, 100).map(a => a.key), ['yaxis', 'yaxis2'], 'the left axis and the right one laid over it');
+    assert.deepEqual(windowZoomYAxesAt(axes, 260).map(a => a.key), ['yaxis3'], 'a subplot below is its own');
+    assert.deepEqual(windowZoomYAxesAt(axes, 230), [], 'the gap between two subplots is nobody’s');
+    assert.deepEqual(windowZoomYAxesAt(axes, 20).map(a => a.key), ['yaxis', 'yaxis2'], 'its edge is still in');
+    assert.deepEqual(windowZoomYAxesAt(axes, NaN), []);
+    assert.deepEqual(windowZoomYAxesAt(null, 100), []);
+    // Each by its own scale: the same band of pixels, worth what each axis says.
+    assert.deepEqual(windowZoomRange(50, 150, px => 10 - px / 20), [2.5, 7.5]);
+    assert.deepEqual(windowZoomRange(50, 150, px => 3 - px / 100), [1.5, 2.5]);
+}
+assert.match(installer, /const ys = under\.filter\(\(\{ axis \}\) => windowZoomTakesAxis\(axis\)\);/, 'Y is the zoomable y axes of the subplot under the finger');
+assert.match(installer, /allowY: ys\.length > 0/, 'and X alone where there is none');
+assert.match(installer, /update\[`\$\{key\}\.range`\] = rangeFromLinear\(ya, range\);/, 'each y axis by its own scale');
+assert.match(installer, /if \(selection\.box\) \{[\s\S]{0,700}selection\.options\.onBox\(/, 'a plot that asks for a box still gets its box');
 
 // ── Two fingers pan a 3D scene: how far per pixel ───────────────────────────
 // Read off the projection, so what is under the fingers stays under them.

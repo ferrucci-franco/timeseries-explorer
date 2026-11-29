@@ -19,10 +19,14 @@
 //   a tap         Plotly's     nothing is prevented, so it still becomes a
 //                              click, and two of them its own reset
 //   tap, then     window       where the plot asks for it: the second touch
-//   touch again   zoom         draws a horizontal window and zooms to it (see
-//                              utils/touch-plot-gestures.js for its timing);
-//                              or, where the plot asks for a box, draws a
-//                              rectangle and hands it over (the map's regions)
+//   touch again   zoom         draws a window and zooms to it — a span of X
+//                              dragged sideways, of Y dragged up or down, a
+//                              rectangle of both dragged across (within 30° of
+//                              an axis it is that axis alone; see
+//                              utils/touch-plot-gestures.js for the rule and
+//                              the timing); or, where the plot asks for a box,
+//                              draws a rectangle and hands it over (the map's
+//                              regions)
 //
 // A plot can ask for more (the gridded map does): `div._touchUniformPinch`
 // scales both axes by one factor, the spread of the fingers, for axes that
@@ -47,6 +51,8 @@ import {
     touchGestureOwnsDrag,
     windowZoomAxis,
     windowZoomRange,
+    windowZoomTakesAxis,
+    windowZoomYAxesAt,
 } from '../utils/touch-plot-gestures.js';
 import { isTouchCapable } from './touch-drag.js';
 
@@ -232,19 +238,28 @@ export function installTouchPlotGestures(div, plotly) {
         hintEl = null;
     };
 
-    // The plotting area, on screen.
+    // The plotting area, on screen: the x axis across, and from the top of
+    // the highest y axis to the bottom of the lowest (a plot of stacked
+    // subplots, or of curves above lanes of states, has several).
     const plotArea = () => {
-        const xa = div._fullLayout?.xaxis;
-        const ya = div._fullLayout?.yaxis;
+        const layout = div._fullLayout;
+        const xa = layout?.xaxis;
+        const ya = layout?.yaxis;
         if (!xa?._length || !ya?._length || typeof xa.p2l !== 'function') return null;
         const rect = div.getBoundingClientRect();
         const left = rect.left + (xa._offset || 0);
-        const top = rect.top + (ya._offset || 0);
-        const y2 = div._fullLayout?.yaxis2;
+        const yAxes = Object.keys(layout)
+            .filter(key => /^yaxis\d*$/.test(key) && Number(layout[key]?._length) > 0)
+            .map(key => ({ key, axis: layout[key] }));
+        const tops = yAxes.map(({ axis }) => rect.top + (axis._offset || 0));
+        const bottoms = yAxes.map(({ axis }) => rect.top + (axis._offset || 0) + axis._length);
         return {
-            xa, ya, y2: typeof y2?.p2l === 'function' ? y2 : null,
+            xa, ya, yAxes, rectTop: rect.top,
+            // Where the first y axis starts: a box is handed over in its units.
+            yaTop: rect.top + (ya._offset || 0),
             left, right: left + xa._length, width: xa._length,
-            top, bottom: top + ya._length, height: ya._length,
+            top: Math.min(...tops), bottom: Math.max(...bottoms),
+            height: Math.max(...bottoms) - Math.min(...tops),
         };
     };
 
@@ -266,10 +281,21 @@ export function installTouchPlotGestures(div, plotly) {
         document.body.appendChild(hintEl);
     };
 
-    // The window follows the drag: sideways it is a span of X (a band the
-    // plot's height), up or down a span of Y (a band its width). Which one is
-    // read from the drag so far, so a hand that starts one way and means the
-    // other is not held to its first few pixels.
+    // The window follows the drag, and its direction says what it is (the rule
+    // is windowZoomAxis, in utils/touch-plot-gestures.js): within 30° of the
+    // horizontal a span of X (a band the plot's height), within 30° of the
+    // vertical a span of Y (a band the subplot's width), in between a
+    // rectangle that zooms both. It is read from the whole drag so far at
+    // every move, so what is drawn is what a release does, and a hand that
+    // starts one way and means another is not held to its first few pixels.
+    //
+    // Y is the y axes of the subplot the finger came down on — the left one
+    // and a right-hand one laid over it, each by its own scale: the same band
+    // of pixels is the window of both, as a pinch scales both by the same
+    // spread of the fingers. A subplot stacked above or below is left alone.
+    // Where that subplot's y axis cannot be zoomed (windowZoomTakesAxis: held
+    // still by the plot, or made of names), the window is a span of X whichever
+    // way the finger goes.
     const startWindow = (clientX, clientY, options = null) => {
         clearHold();
         disarm();
@@ -282,8 +308,14 @@ export function installTouchPlotGestures(div, plotly) {
         band.className = WINDOW_BAND_CLASS;
         document.body.appendChild(band);
         const box = options?.box === true && typeof options.onBox === 'function';
-        windowSel = { area, from: { x, y }, to: { x, y }, axis: 'x', band, box, options };
-        band.classList.toggle('is-box', box);
+        // The subplot under the finger, and its y axes a window can zoom.
+        const under = box ? [] : windowZoomYAxesAt(area.yAxes, y - area.rectTop);
+        const ys = under.filter(({ axis }) => windowZoomTakesAxis(axis));
+        const span = ys.length ? {
+            top: Math.min(...ys.map(({ axis }) => area.rectTop + (axis._offset || 0))),
+            bottom: Math.max(...ys.map(({ axis }) => area.rectTop + (axis._offset || 0) + axis._length)),
+        } : { top: area.top, bottom: area.bottom };
+        windowSel = { area, from: { x, y }, to: { x, y }, axis: 'x', band, box, options, ys, span };
         drawWindow();
         // Whatever pan had begun under this finger stops where it is.
         flush();
@@ -295,8 +327,11 @@ export function installTouchPlotGestures(div, plotly) {
 
     const drawWindow = () => {
         const { area, from, to, axis, band, box } = windowSel;
-        band.classList.toggle('is-vertical', !box && axis === 'y');
-        if (box) {
+        const rectangle = box || axis === 'xy';
+        band.classList.toggle('is-box', rectangle);
+        band.classList.toggle('is-vertical', !rectangle && axis === 'y');
+        band.dataset.axis = box ? 'box' : axis;
+        if (rectangle) {
             band.style.left = `${Math.min(from.x, to.x)}px`;
             band.style.top = `${Math.min(from.y, to.y)}px`;
             band.style.width = `${Math.abs(to.x - from.x)}px`;
@@ -316,13 +351,17 @@ export function installTouchPlotGestures(div, plotly) {
 
     const updateWindow = (clientX, clientY) => {
         if (!windowSel) return;
-        const { area, from } = windowSel;
+        const { area, from, box, ys, span } = windowSel;
+        // A box may go anywhere on the plot; a window stays in the subplot
+        // it was started on, whose y axes it is about.
+        const top = box ? area.top : span.top;
+        const bottom = box ? area.bottom : span.bottom;
         const to = {
             x: Math.min(area.right, Math.max(area.left, clientX)),
-            y: Math.min(area.bottom, Math.max(area.top, Number.isFinite(clientY) ? clientY : from.y)),
+            y: Math.min(bottom, Math.max(top, Number.isFinite(clientY) ? clientY : from.y)),
         };
         windowSel.to = to;
-        windowSel.axis = windowZoomAxis(to.x - from.x, to.y - from.y);
+        windowSel.axis = windowZoomAxis(to.x - from.x, to.y - from.y, { allowY: ys.length > 0 });
         drawWindow();
     };
 
@@ -338,7 +377,7 @@ export function installTouchPlotGestures(div, plotly) {
             // Too small to be meant: a tap that wobbled.
             if (Math.abs(to.x - from.x) < WINDOW_ZOOM_MIN_WIDTH_PX || Math.abs(to.y - from.y) < WINDOW_ZOOM_MIN_WIDTH_PX) return;
             const x = pixel => area.xa.p2l(pixel - area.left);
-            const y = pixel => area.ya.p2l(pixel - area.top);
+            const y = pixel => area.ya.p2l(pixel - area.yaTop);
             try {
                 selection.options.onBox({ x0: x(from.x), x1: x(to.x), y0: y(from.y), y1: y(to.y) });
             } catch (error) {
@@ -346,28 +385,30 @@ export function installTouchPlotGestures(div, plotly) {
             }
             return;
         }
-        if (axis === 'y') {
-            const update = {};
-            const put = (key, ax) => {
-                const range = windowZoomRange(from.y - area.top, to.y - area.top, pixel => ax.p2l(pixel));
-                if (!range) return;
-                update[`${key}.range`] = rangeFromLinear(ax, range);
-                update[`${key}.autorange`] = false;
-            };
-            put('yaxis', area.ya);
-            // A right-hand axis shares the plot's height: the same band of
-            // pixels is its window too, or its curves would slide off.
-            if (area.y2) put('yaxis2', area.y2);
-            if (Object.keys(update).length) plotly.relayout(div, update).catch(() => {});
-            return;
+        const update = {};
+        if (axis !== 'y') {
+            const xa = area.xa;
+            const range = windowZoomRange(from.x - area.left, to.x - area.left, pixel => xa.p2l(pixel));
+            // A rectangle with a side too short to be meant zooms nothing,
+            // rather than the one axis it did not look like it was about.
+            if (!range) return;
+            update['xaxis.range'] = rangeFromLinear(xa, range);
+            update['xaxis.autorange'] = false;
         }
-        const xa = area.xa;
-        const range = windowZoomRange(from.x - area.left, to.x - area.left, pixel => xa.p2l(pixel));
-        if (!range) return;
-        plotly.relayout(div, {
-            'xaxis.range': rangeFromLinear(xa, range),
-            'xaxis.autorange': false,
-        }).catch(() => {});
+        if (axis !== 'x') {
+            // Each y axis of the subplot by its own scale: the band of pixels
+            // is the same, what it is worth is each axis's to say.
+            const taken = selection.ys.filter(({ key, axis: ya }) => {
+                const top = area.rectTop + (ya._offset || 0);
+                const range = windowZoomRange(from.y - top, to.y - top, pixel => ya.p2l(pixel));
+                if (!range) return false;
+                update[`${key}.range`] = rangeFromLinear(ya, range);
+                update[`${key}.autorange`] = false;
+                return true;
+            });
+            if (!taken.length) return;
+        }
+        plotly.relayout(div, update).catch(() => {});
     };
 
     const forgetWindowZoom = () => {

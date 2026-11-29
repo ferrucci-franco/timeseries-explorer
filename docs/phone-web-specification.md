@@ -34,7 +34,8 @@
 > - **Animated guide**: not offered in the phone layout, by design.
 >
 > Built and not in the list below: the window zoom also zooms Y (drag up or
-> down), and every one of the nine analyses is in the Analyze sheet.
+> down) and both at once (drag diagonally: a rectangle) — the rule is in
+> §6.1 — and every one of the nine analyses is in the Analyze sheet.
 
 Status: first slice built (2026-10-04), extended since. It covers time series and
 every analysis of the desktop — FFT, the histogram, the calendar heatmap, the
@@ -617,6 +618,45 @@ covers. The phone has pages of its own:
   plot zooms to it. If it is a slow tap (0.3 s or more after the first), the plot
   says "drag across the plot…" and the next drag draws the window. A quick double
   tap stays Plotly's reset. Time series and FFT panes only.
+
+  *As built.* The direction of the drag says what the window is
+  (`windowZoomAxis` in `src/utils/touch-plot-gestures.js`). Take the straight
+  line from where the finger came down to where it is now:
+
+  | The line is | The window is | On release |
+  | --- | --- | --- |
+  | within 30° of the horizontal | a band the height of the plot | X zooms to it, Y stays |
+  | within 30° of the vertical | a band the width of the plot | Y zooms to it, X stays |
+  | in between (the 30° around the diagonal) | a rectangle | X and Y both zoom to it |
+
+  The direction is read again at every move and never remembered: it depends
+  only on where the finger is now, so the window on screen is always the one a
+  release zooms to, and a hand that set off one way can still swing to another.
+  A drag shorter than 10 px has no direction yet (it is drawn as X and zooms
+  nothing). A rectangle with a side shorter than 10 px zooms nothing either.
+
+  Y means the y axes of the subplot the finger came down on: the left axis
+  and a right-hand axis laid over it both take the same band of pixels, each
+  by its own scale (as a pinch scales both by the same spread of the fingers);
+  a subplot above or below is left alone, and the window cannot be dragged out
+  of its subplot. X is the plot's x axis, and linked time axes follow it as
+  they follow any other zoom.
+
+  Where the y axis under the finger cannot be zoomed — one the plot holds
+  still (`fixedrange`) or one of names (a category axis) — the window is a
+  span of X whichever way the finger goes (`windowZoomTakesAxis`). Today that
+  is the lanes of the state bands under a time series (and under the time
+  pane of an analysis): a finger that comes down on the curves above them
+  gets all three windows. The panes that offer no window at all are unchanged
+  (`windowZoom` in `src/app/methods/compact-analyses.js`): the calendar
+  heatmap (fixed rows), the integral's bars, the trend's table of segments,
+  the correlation's results pane (a row per pair, a fixed [-1, 1]), the 2D
+  plot and the main pane of its fit, the dashboard, 3D. The gridded map's
+  Region tool asks for a box and gets one whatever the direction.
+
+  The window belongs to the phone layout: in the desktop layout on a touch
+  device a slow double tap arms nothing (only the map's Region box and the 3D
+  pan use it there).
 - A touch that starts on a sheet's handle moves the sheet. Inside a sheet, vertical
   drag scrolls its content.
 - **No edge-swipe gestures.** Android's gesture navigation and Safari both reserve
