@@ -3,6 +3,7 @@
 // src/generator/limits.js (docs/data-generator.md, "Limits").
 //
 //   node scripts/bench-create-data.mjs            the table
+//   node scripts/bench-create-data.mjs --energy   the energy scenarios only
 //   node scripts/bench-create-data.mjs --check    fail if, on the desktop, a task
 //                                                 passes 250 ms at or under the
 //                                                 length the page warns about
@@ -22,6 +23,7 @@ import { createServer } from 'vite';
 import { GENERATED_LIMITS } from '../src/generator/limits.js';
 
 const CHECK = process.argv.includes('--check');
+const ENERGY_ONLY = process.argv.includes('--energy');
 const LONG_TASK_MS = 250;
 // The axis is 1 kHz for `duration` seconds: the points are what matter.
 const LENGTHS = [
@@ -32,7 +34,12 @@ const LENGTHS = [
     { label: '2 x 2.6e6', duration: 2628, signals: 2 },
     { label: '4 x 2.6e6 (a scenario)', duration: 2628, signals: 4 },
     { label: '5 x 2.6e6', duration: 2628, signals: 5 },
-];
+    // The energy scenarios: a calendar axis, the scenario's signals computed
+    // by its model on the worker; two of them are drawn.
+    { label: 'solar site, 1 year at 10 min', scenario: 'solar', sampling: 10, years: 1, signals: 3, drawn: 2 },
+    { label: 'solar site, 5 years at 1 min', scenario: 'solar', sampling: 1, years: 5, signals: 3, drawn: 2 },
+    { label: 'wind site, 5 years at 1 min', scenario: 'wind', sampling: 1, years: 5, signals: 2, drawn: 2 },
+].filter(length => !ENERGY_ONLY || length.scenario);
 const CARDS = ['sine', 'noise'];
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
@@ -62,12 +69,21 @@ async function measure(profile, length, card) {
     };
     await page.evaluate(() => window.app.openCreateData());
     await page.waitForSelector('.create-data-page');
-    await page.click(`.create-data-card[data-card="${card}"]`);
     const input = page.locator('#create-data-duration');
-    await input.fill(String(length.duration));
-    await input.dispatchEvent('change');
-    // Each further signal is the same card again, with a noise of its own.
-    for (let i = 1; i < length.signals; i++) await page.locator('.create-data-add-signal').click();
+    if (length.scenario) {
+        await page.click(`.create-data-card[data-scenario="${length.scenario}"]`);
+        const sampling = page.locator('.create-data-axis [data-param="sampling"] .create-data-number');
+        await sampling.fill(String(length.sampling));
+        await sampling.dispatchEvent('change');
+        await input.fill(String(length.years));
+        await input.dispatchEvent('change');
+    } else {
+        await page.click(`.create-data-card[data-card="${card}"]`);
+        await input.fill(String(length.duration));
+        await input.dispatchEvent('change');
+        // Each further signal is the same card again, with a noise of its own.
+        for (let i = 1; i < length.signals; i++) await page.locator('.create-data-add-signal').click();
+    }
     const points = await page.evaluate(() => window.app._createData.points);
     const refused = await page.evaluate(() => window.app._createData.tooLong);
     if (refused) {
@@ -92,7 +108,7 @@ async function measure(profile, length, card) {
         if (!drawn || (div?.data || []).filter(trace => trace.x?.length > 1).length < count) return false;
         window.__t1 ??= performance.now();
         return true;
-    }, length.signals, { timeout: 180000, polling: 50 });
+    }, length.drawn || length.signals, { timeout: 180000, polling: 50 });
     await page.waitForTimeout(600);
     const result = await page.evaluate(() => ({
         ms: window.__t1 - window.__t0,
@@ -118,7 +134,7 @@ try {
     ];
     for (const profile of profiles) {
         for (const length of LENGTHS) {
-            for (const card of CARDS) {
+            for (const card of length.scenario ? [length.scenario] : CARDS) {
                 const row = await measure(profile, length, card);
                 rows.push(row);
                 if (row.refused) {

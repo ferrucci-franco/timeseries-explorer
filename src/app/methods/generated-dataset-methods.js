@@ -11,6 +11,7 @@
 //         input: { sampling, duration },      how the axis was typed (the page)
 //         cards: [{ name, card, values }],    the page's controls, per signal
 //         display: [{ name, stairs?, points? }],   how a signal is drawn
+//         scenarios: [{ id, values, seed, names }],   the energy scenarios
 //     }
 //
 // For the `signals` family the DATA is the axis and nothing else: every
@@ -34,16 +35,19 @@
 // milliseconds on a calendar axis, as on any file — so a version-1 formula
 // over `time` means what it meant.
 //
-// A later family (the energy scenarios) will return its signals from a named
-// generator instead of formulas: its recipe carries `generator: { id, params,
-// seed }` and GENERATED_FAMILIES[family].variables(recipe, time) computes
-// them. The page, the file entry, the sessions and the limits are the same.
-// docs/data-generator.md has the design.
+// A SCENARIO (src/generator/energy/scenarios.js: a solar site, a wind site) is
+// a named generator with a few parameters. Its signals are not formulas: they
+// are DATA of the dataset, variables like a file's columns, with a unit, made
+// again from `scenarios[i]` — the scenario's id, its values and its seed —
+// every time the dataset is built (Create, Reload, a view restored). A
+// formula of the dataset may read them by name. The page, the file entry, the
+// sessions and the limits are the same. docs/data-generator.md has the design.
 
 import i18n from '../../i18n/index.js';
 import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand } from '../../expr/parse.js';
 import { axisIsElapsed, axisLength, buildAxis, buildElapsed, normalizeAxis, sameAxis } from '../../generator/axis.js';
 import { GENERATED_TIME_NAME } from '../../generator/generate.js';
+import { generateScenario, normalizeScenarioBlock, scenario } from '../../generator/energy/scenarios.js';
 import { UNIT_LABELS, hzAsAmount, secondsAsAmount } from '../../generator/rhythm.js';
 
 export const GENERATED_RECIPE_VERSION = 2;
@@ -68,6 +72,7 @@ export function normalizeGeneratedRecipe(recipe) {
         ? recipe.display.filter(item => item && typeof item.name === 'string' && (item.stairs || item.points))
             .map(item => ({ name: item.name, ...(item.stairs ? { stairs: true } : {}), ...(item.points ? { points: true } : {}) }))
         : [];
+    const scenarios = Array.isArray(recipe?.scenarios) ? recipe.scenarios.map(normalizeScenarioBlock).filter(Boolean) : [];
     return {
         version: GENERATED_RECIPE_VERSION,
         family,
@@ -75,6 +80,7 @@ export function normalizeGeneratedRecipe(recipe) {
         ...(recipe?.input && typeof recipe.input === 'object' ? { input: clone(recipe.input) } : {}),
         ...(cards.length ? { cards } : {}),
         ...(display.length ? { display } : {}),
+        ...(scenarios.length ? { scenarios } : {}),
         ...(recipe?.generator ? { generator: clone(recipe.generator) } : {}),
     };
 }
@@ -135,7 +141,19 @@ proto._attachElapsedOperand = function(data, axisIn) {
     Object.defineProperty(variables, HIDDEN_TIME_OPERAND, { enumerable: false, configurable: true, writable: true, value: variable });
 };
 
-proto._buildGeneratedData = function(recipeIn, givenTime = null) {
+/** The names of the signals a recipe's scenarios give, in order. */
+proto._generatedScenarioNames = function(recipe) {
+    const names = [];
+    for (const block of recipe?.scenarios || []) {
+        for (const signal of scenario(block.id)?.signals || []) names.push(block.names?.[signal.key] || signal.name);
+    }
+    return names;
+};
+
+// `givenScenarios[i][key]`: the values of scenario i as a worker already
+// computed them (the same function), so a long dataset is not computed twice,
+// nor on the main thread.
+proto._buildGeneratedData = function(recipeIn, givenTime = null, givenScenarios = null) {
     const recipe = normalizeGeneratedRecipe(recipeIn);
     const axis = recipe.axis;
     // `givenTime`: the axis as a worker already built it (the same function,
@@ -162,6 +180,31 @@ proto._buildGeneratedData = function(recipeIn, givenTime = null) {
     for (const [name, variable] of Object.entries(GENERATED_FAMILIES[recipe.family].variables(recipe, time) || {})) {
         variables[name] = { name, kind: 'variable', dataType: 'real', isConstant: false, interpolation: 'linear', negate: false, source: 'generated', ...variable };
     }
+    // The scenarios' signals: data, each with its unit.
+    let elapsed = null;
+    (recipe.scenarios || []).forEach((block, index) => {
+        const item = scenario(block.id);
+        let values = givenScenarios?.[index];
+        if (!values || item.signals.some(signal => values[signal.key]?.length !== time.length)) {
+            elapsed ||= axisIsElapsed(axis) ? time : buildElapsed(axis);
+            values = generateScenario(block, axis, elapsed);
+        }
+        for (const signal of item.signals) {
+            const name = block.names[signal.key];
+            variables[name] = {
+                name,
+                data: values[signal.key],
+                description: `${i18n.t(signal.label)} [${signal.unit}]`,
+                kind: 'variable',
+                dataType: 'real',
+                isConstant: false,
+                interpolation: 'linear',
+                negate: false,
+                source: 'generated',
+                generatedBy: block.id,
+            };
+        }
+    });
     const metadata = {
         numVariables: Object.keys(variables).length,
         numParams: 0,
@@ -206,7 +249,7 @@ proto._nextGeneratedName = function() {
  */
 proto._registerGeneratedDataset = function(recipeIn, name, options = {}) {
     const recipe = normalizeGeneratedRecipe(recipeIn);
-    const data = this._buildGeneratedData(recipe, options.time);
+    const data = this._buildGeneratedData(recipe, options.time, options.scenarios);
     const fileId = `f${this._nextFileId++}`;
     const transform = this._generatedTransform(recipe);
     this.files.set(fileId, {
@@ -305,6 +348,11 @@ proto._generatedTooltip = function(fileId) {
     const recipe = this._generatedRecipe(fileId);
     if (!recipe) return '';
     const lines = [i18n.t('generatedTooltip'), this._generatedAxisText(recipe)];
+    for (const block of recipe.scenarios || []) {
+        const item = scenario(block.id);
+        const names = item.signals.map(signal => block.names[signal.key]).join(', ');
+        lines.push(`${names}: ${i18n.t('createDataGeneratedBy').replace('{scenario}', i18n.t(item.label))}  (${i18n.t('generatedSeed').replace('{seed}', String(block.seed))})`);
+    }
     for (const entry of this.derivedByFile.get(fileId)?.values() || []) {
         if (!entry.formula) continue;
         const seed = Number.isInteger(entry.seed) ? `  (${i18n.t('generatedSeed').replace('{seed}', String(entry.seed))})` : '';
@@ -350,14 +398,15 @@ proto._regenerateGeneratedDataset = function(fileId) {
  * @param {string} fileId
  * @param {object} recipeIn
  * @param {Array<{ name, formula, seed?, values? }>} signals in order
- * @param {{ time?: Float64Array }} [options] the axis, when a worker built it
+ * @param {{ time?: Float64Array, scenarios?: object[] }} [options] the axis and
+ *   the scenarios' values, when a worker built them
  */
 proto._updateGeneratedDataset = function(fileId, recipeIn, signals, options = {}) {
     const entry = this.files.get(fileId);
     if (!this._generatedRecipe(entry)) throw new Error('Not a generated dataset.');
     const recipe = normalizeGeneratedRecipe(recipeIn);
     const previous = { recipe: entry.generated, derived: this.derivedByFile.get(fileId), transform: entry.transform };
-    const data = this._buildGeneratedData(recipe, options.time);
+    const data = this._buildGeneratedData(recipe, options.time, options.scenarios);
     entry.generated = recipe;
     // The axis kind is how the file shows its time: Duration turns the
     // elapsed-time display on, the other two turn it off; the rest of the

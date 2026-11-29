@@ -329,7 +329,7 @@
     "e2e:compact-tools": "node scripts/e2e-compact-tools.mjs",
     "e2e:time-axis-summary-units": "node scripts/e2e-time-axis-summary-units.mjs",
     "e2e:formula-editor": "node scripts/e2e-formula-editor.mjs",
-    "e2e:create-data": "node scripts/e2e-create-data.mjs",
+    "e2e:create-data": "node scripts/e2e-create-data.mjs && node scripts/e2e-create-data-energy.mjs",
     "e2e:numeric-only": "node scripts/e2e-numeric-only.mjs",
     "e2e:csv-folders": "node scripts/e2e-csv-folders.mjs",
     "e2e:csv-robust-parsing": "node scripts/e2e-csv-robust-parsing.mjs",
