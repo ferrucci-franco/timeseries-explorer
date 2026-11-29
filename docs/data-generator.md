@@ -403,7 +403,7 @@ the gallery has two:
 
 | Scenario | Signals | In sight | Under More options |
 | --- | --- | --- | --- |
-| **Solar site** | `GHI` W/m², `T_air` °C, `P_pv` kW | city or latitude (66° S to 66° N), cloudiness, installed power | inverter rating, system losses, power temperature coefficient, NOCT |
+| **Solar site** | `GHI` W/m², `T_air` °C, `P_pv` kW | city or latitude (66° S to 66° N), cloudiness, installed power | tilt of the array, inverter rating, system losses, power temperature coefficient, NOCT, the climate (annual mean, seasons, daily range) |
 | **Wind site** | `wind` m/s, `P_wind` kW | mean wind speed, rated power | Weibull shape k, cut-in, rated and cut-out speeds, windier season |
 
 **The data is synthetic.** It is made for learning the analyses — a Temporal
@@ -451,21 +451,49 @@ whose statistics would change with the step.
   minutes on a partly cloudy one, low and slow under an overcast. `kt` is
   bounded: GHI is never negative and never above **1.1 × the clear sky** (a
   little cloud enhancement, as measured irradiance shows).
-- Air temperature: `T = mean(φ) + annual cycle + daily cycle + weather`, with
-  `mean = 27 − 0.0055 φ²` °C, an annual half-swing `0.3 + 11(1 − e^{−(φ/38)²})`
-  K peaking a month after the summer solstice, a daily cosine peaking 2.5 h
-  after solar noon (amplitude 2.3 K under an overcast to 4.5 K on a clear
-  day), a weather field of a few days, and about half a degree more on clear
-  days, less under an overcast. These are fits by eye to the
-  climate normals of sea-level maritime cities; a continental city (Montréal's
-  −10 °C January) is not reproduced — the model knows a latitude, not a
-  continent.
+- Air temperature (`climate.js`, shared by every scenario that has one). A
+  climate is the three numbers a table of normals gives — the annual mean, half
+  the gap between the warmest and the coldest month, the mean daily range:
+  `T = mean + swing·cos(2π(n − n_warm)/365) + (range/2)·a·cos(2π(hour − 14.5)/24)
+  + weather + 0.5 K on a clear day (−0.5 K under an overcast)`. The warmest day
+  is a month after the summer solstice; the day swings more when it is clear
+  (a = 1.15, 1, 0.7). The weather is a field of three days of standard
+  deviation `0.5 + 0.2·swing` K passed through `2·tanh(z/2)`, so it never moves
+  the temperature by more than twice that: extremes stay plausible however
+  long the dataset.
+  **The cities carry their climate** — typical climatological normals,
+  rounded; orders of magnitude, not a reference:
+
+  | | mean | swing | daily range |
+  | --- | --- | --- | --- |
+  | Papeete | 26.5 °C | 1.5 K | 6 K |
+  | Singapore | 27.5 | 1 | 6.5 |
+  | Cape Town | 17 | 4.5 | 9 |
+  | Buenos Aires | 18 | 7 | 9.5 |
+  | Montréal | 7 | 15.5 | 9 |
+  | Paris | 12 | 7.5 | 8 |
+  | Stockholm | 7.5 | 10.5 | 7 |
+
+  A latitude moved by hand has no city: its climate falls back on a rule —
+  mean `27.5 − 0.0058·φ²` °C, swing halfway between a maritime curve
+  `0.6 + 7g` and a continental one `1 + 19g` with `g = 1 − e^{−(φ/42)²}`, daily
+  range 8 K — and the three numbers are sliders under More options. (The first
+  version made the mean and the swing functions of the latitude alone: it gave
+  Papeete 38 °C and Montréal a winter at −1 °C.)
 - PV array (Evans 1981; Skoplaki & Palyvos 2009; cell temperature after Ross
-  1976): `T_cell = T_air + (NOCT − 20)/800·GHI`,
-  `P = P_peak·GHI/1000·(1 + γ(T_cell − 25))·(1 − losses)`, clipped at the
+  1976), **tilted towards the equator** — by default at the latitude, kept
+  between 10° and 60°; one slider under More options. The plane-of-array
+  irradiance comes from GHI by the standard simple transposition: the diffuse
+  share from the clearness index `k_t = GHI/G_0h` (Erbs, Klein & Duffie 1982),
+  then an isotropic sky (Liu & Jordan 1963):
+  `G_poa = B_h·cos θ/cos z + D_h·(1 + cos β)/2 + GHI·ρ·(1 − cos β)/2`, ρ = 0.2,
+  the beam not transposed below 3° of elevation. Then
+  `T_cell = T_air + (NOCT − 20)/800·G_poa`,
+  `P = P_peak·G_poa/1000·(1 + γ(T_cell − 25))·(1 − losses)`, clipped at the
   inverter's rating. Defaults: γ = −0.4 %/K, NOCT 45 °C, losses 14 %, inverter
-  90 % of the installed power. **The panel is horizontal** (it sees GHI): no
-  tilt, no tracking, no diffuse/direct split.
+  90 % of the installed power. `GHI` stays the horizontal signal. No tracking,
+  no shading, no horizon; an isotropic sky slightly underrates a tilted plane
+  under a clear sky (no circumsolar term).
 
 **The wind** (`wind.js`).
 
@@ -488,26 +516,32 @@ whose statistics would change with the step.
 ### What the models give, against real figures
 
 `node scripts/test-generator-energy.mjs --report`, one year at 10 min, seed 7,
-each city with its own cloudiness preset, 1 kWp with the default losses.
-"Typical" is the order of magnitude of published long-term figures (Global
-Solar Atlas / PVGIS class), given so the gap is visible, not as a validation.
+each city with its own preset, 1 kWp with the default losses, the array at its
+default tilt. "Typical" is the order of magnitude of published long-term
+figures (Global Solar Atlas / PVGIS class) as remembered, not looked up: given
+so the gap is visible, not as a validation.
 
-| City | Latitude | Clear-sky year | GHI | Typical GHI | PV yield (horizontal) | Typical yield (tilted) | T min / mean / max |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Papeete | 17.5° S | 2561 kWh/m² | 1991 | about 1900–2000 | 1542 kWh/kWp | about 1450–1550 | 16 / 26 / 38 °C |
-| Singapore | 1.5° N | 2683 | 1633 | about 1600–1650 | 1266 | about 1200–1300 | 20 / 27 / 36 |
-| Cape Town | 34° S | 2236 | 1819 | about 1900–2000 | 1441 | about 1600–1700 | 7 / 21 / 39 |
-| Buenos Aires | 34.5° S | 2223 | 1631 | about 1650–1750 | 1302 | about 1400–1500 | 7 / 21 / 39 |
-| Montréal | 45.5° N | 1910 | 1380 | about 1300–1400 | 1119 | about 1150–1250 | −1 / 16 / 35 |
-| Paris | 49° N | 1800 | 1224 | about 1150–1250 | 1001 | about 1000–1150 | −4 / 14 / 34 |
-| Stockholm | 59.5° N | 1456 | 1012 | about 950–1000 | 849 | about 900–1000 | −12 / 8 / 30 |
+| City | Clear-sky year | GHI | Typical GHI | Tilt | PV yield | (horizontal) | Typical yield | T min / mean / max | Coldest / warmest month |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Papeete 17.5° S | 2561 kWh/m² | 1991 | about 1900–2000 | 18° | 1586 kWh/kWp | 1540 | about 1450–1550 | 20.6 / 26.8 / 33.6 °C | 25.5 / 28.5 °C |
+| Singapore 1.5° N | 2683 | 1633 | about 1600–1650 | 10° | 1246 | 1265 | about 1200–1300 | 22.0 / 27.5 / 34.0 | 26.4 / 28.8 |
+| Cape Town 34° S | 2236 | 1819 | about 1900–2000 | 34° | 1620 | 1465 | about 1600–1700 | 5.9 / 17.5 / 29.9 | 13.3 / 22.4 |
+| Buenos Aires 34.5° S | 2223 | 1631 | about 1650–1750 | 35° | 1456 | 1312 | about 1400–1500 | 3.5 / 18.4 / 34.5 | 11.9 / 25.9 |
+| Montréal 45.5° N | 1910 | 1380 | about 1300–1400 | 46° | 1258 | 1145 | about 1150–1250 | −17.2 / 7.7 / 33.8 | −6.9 / 23.4 |
+| Paris 49° N | 1800 | 1224 | about 1150–1250 | 49° | 1100 | 1012 | about 1000–1150 | −2.1 / 12.3 / 27.8 | 5.2 / 20.1 |
+| Stockholm 59.5° N | 1456 | 1012 | about 950–1000 | 60° | 931 | 851 | about 900–1000 | −9.6 / 7.9 / 26.6 | −2.0 / 18.7 |
 
 The irradiation lands in the right band because each city's cloudiness was
-chosen for it. The PV yield is that of a **horizontal** array, so it sits
-under a real tilted one at high latitudes; the hottest and coldest instants
-are too extreme by a few degrees in the tropics (38 °C in Papeete) and far too
-mild for a continental winter. The mean clear-sky index is 0.86 / 0.71 / 0.52
-for the Sunny / Mixed / Cloudy climates.
+chosen for it. With the array tilted the yields now sit inside the typical
+bands at mid and high latitudes (8 to 11 % above a horizontal array from 34°
+up); Papeete and Montréal come out at the top of theirs or a little above. The
+temperatures are those of the cities' normals by construction; the extremes
+are bounded, so a heat wave or a cold snap of the record books does not
+happen (Paris never passes 28 °C here, Montréal stops near −20 °C), and one
+month can be a degree or two off its normal, as months are. Papeete over five
+years stays between 20 and 34 °C, 98 % of the time between 21 and 32 °C. The
+mean clear-sky index is 0.86 / 0.71 / 0.52 for the Sunny / Mixed / Cloudy
+climates.
 
 Wind, five years at 1 h: a mean of 5.5, 7 and 9.5 m/s is recovered as 5.43,
 6.91 and 9.38, the Weibull shape 2 as 1.93 (the daily and seasonal cycles of
@@ -550,7 +584,17 @@ A single year differs from the long-run mean by several per cent, as years do.
   the worker.
 - **After Create** the scenario's two telling signals are drawn — GHI and
   P_pv, or wind and P_wind — the second on the right axis, since the units
-  differ. The others are in the variables list.
+  differ. The others are in the variables list. **A long calendar dataset
+  opens on its first week** (longer than a month, sampled faster than daily —
+  the signals family too): a year at 10 min drawn whole is a wall of ink. The
+  data are all there; the app's transient status line says so once, and the
+  fit-X button shows everything. Mechanism: a one-shot `_openingTimeSpanMs` on
+  the empty panel, read when its chart is created (`plot-manager.js`); a
+  restored view or a window shared with linked panels wins.
+- **The power curve.** The app's 2D plot joins consecutive samples with a
+  line; View ▸ Display ▸ Points shows `wind` against `P_wind` as the curve it
+  is. The default is the app's and is not changed for a scenario; the Help
+  says where the switch is.
 - **Seeds.** A scenario has one seed for all its signals; New realization
   draws another. The random streams inside it are numbered, so the clouds, the
   day types and the temperature do not share a sequence.
@@ -573,7 +617,18 @@ Above 100 000 values the dataset is computed on the compute worker
 (`generate:signals`), with the busy line and its Cancel; the arrays are handed
 over, not copied. Five years of minutes of a solar site is 7.9 M values: over
 the desktop warning (4 M), under its limit (16 M), and refused on a phone
-(6 M) — a phone takes it at 2 min or as a wind site.
+(6 M) — where the refusal now offers the way in: "5 years fit at a step of
+2 min", with a button that applies it (`fittingStep` in
+`src/generator/rhythm.js`: the shortest round period of the axis kind's units
+at which the duration fits; on any layout, for any dataset past its limit).
+
+A view saved with the first version of the solar site (PR #452) holds no tilt
+and no climate: it loads with the latitude's rules, and its temperature and PV
+power are those of the models above, not the ones it was saved with.
+
+A signal cannot be called `E` or `PI`: the formula engine reads its constants
+without regard to case (`src/expr/parse.js`), so the page keeps refusing a
+name that differs from one only by case.
 
 Known gaps: Reload and a restored view compute a scenario on the main thread
 (about a second for five years of minutes); a generated dataset is held in
