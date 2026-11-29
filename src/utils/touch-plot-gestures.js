@@ -96,7 +96,8 @@ export function movedBeyondSlop(from, to, slop = TOUCH_GESTURE_SLOP_PX) {
 //   second touch is a slow tap      the plot waits for one drag to draw it
 //   second touch is a quick tap     Plotly's own double-tap reset, as before
 //
-// The window spans the whole height and zooms the horizontal axis only.
+// Which way the drag goes says what the window is — a span of X, a span of Y,
+// or a rectangle of both: see windowZoomAxis below for the rule.
 
 /** The longest a touch may last and still be a tap. */
 export const TAP_MAX_DURATION_MS = 350;
@@ -129,18 +130,78 @@ export function isFollowUpTap(lastTap, touch) {
 }
 
 /**
- * The horizontal range a finger drew, in the axis's own linear units.
+ * The range a finger drew along one axis, in the axis's own linear units.
  *
  * @param {number} fromPx where the window started, in pixels along the axis
  * @param {number} toPx where it ends
  * @param {(pixel: number) => number} pixelToLinear the axis's p2l
  * @returns {[number, number]|null} lowest first; null for a slip
  */
-// Which axis a window drag means: X while it goes more sideways than up or
-// down, Y once it goes more up or down. Ties (a drag that has not moved yet)
-// stay X, the window zoom as it always was.
-export function windowZoomAxis(dx, dy) {
-    return Math.abs(Number(dy) || 0) > Math.abs(Number(dx) || 0) ? 'y' : 'x';
+// What a window drag means, read from the drag itself: the straight line from
+// where the finger came down to where it is now.
+//
+//   - within WINDOW_ZOOM_AXIS_ANGLE_DEG (30°) of the horizontal: 'x', a span of
+//     X (a band the plot's height);
+//   - within 30° of the vertical: 'y', a span of Y (a band the plot's width);
+//   - anything in between, the 30° around the diagonal: 'xy', a rectangle that
+//     zooms both.
+//
+// It is read again at every move and never remembered: the answer depends on
+// nothing but where the finger is now, so the window drawn is at every moment
+// the one a release would zoom to, and a hand that set off one way can still
+// swing to another. A drag shorter than a slip (WINDOW_ZOOM_MIN_WIDTH_PX, which
+// zooms nothing on release) has no direction yet and stays 'x', the window
+// zoom as it always was. With `allowY` false — nothing under the finger has a
+// y axis a window can zoom — it is 'x' whichever way the finger goes.
+export const WINDOW_ZOOM_AXIS_ANGLE_DEG = 30;
+const WINDOW_ZOOM_AXIS_SLOPE = Math.tan(WINDOW_ZOOM_AXIS_ANGLE_DEG * Math.PI / 180);
+
+/**
+ * @param {number} dx pixels moved sideways since the window started
+ * @param {number} dy pixels moved up or down
+ * @param {{allowY?: boolean}} [options]
+ * @returns {'x'|'y'|'xy'}
+ */
+export function windowZoomAxis(dx, dy, { allowY = true } = {}) {
+    const across = Math.abs(Number(dx) || 0);
+    const along = Math.abs(Number(dy) || 0);
+    if (!allowY || Math.hypot(across, along) < WINDOW_ZOOM_MIN_WIDTH_PX) return 'x';
+    if (along <= across * WINDOW_ZOOM_AXIS_SLOPE) return 'x';
+    if (across <= along * WINDOW_ZOOM_AXIS_SLOPE) return 'y';
+    return 'xy';
+}
+
+/**
+ * Can a window zoom this y axis? Not one the plot holds still (`fixedrange`:
+ * the calendar heatmap's rows, the lanes of the state bands), and not one of
+ * names rather than numbers (a category axis): a span of those is not a zoom.
+ *
+ * @param {object|null|undefined} axis a Plotly full-layout axis
+ * @returns {boolean}
+ */
+export function windowZoomTakesAxis(axis) {
+    if (!axis || axis.fixedrange === true) return false;
+    if (axis.type === 'category' || axis.type === 'multicategory') return false;
+    return typeof axis.p2l === 'function' && Number(axis._length) > 0;
+}
+
+/**
+ * The y axes of the subplot a finger is over: those whose span of pixels holds
+ * it. A right-hand axis laid over the left one shares its span and comes with
+ * it; a subplot stacked above or below does not.
+ *
+ * @param {Array<{key: string, axis: object}>} axes every y axis of the plot
+ * @param {number} localY the finger, in pixels from the top of the plot's div
+ * @returns {Array<{key: string, axis: object}>}
+ */
+export function windowZoomYAxesAt(axes, localY) {
+    const y = Number(localY);
+    if (!Array.isArray(axes) || !Number.isFinite(y)) return [];
+    return axes.filter(({ axis }) => {
+        const top = Number(axis?._offset) || 0;
+        const length = Number(axis?._length) || 0;
+        return length > 0 && y >= top && y <= top + length;
+    });
 }
 
 export function windowZoomRange(fromPx, toPx, pixelToLinear) {

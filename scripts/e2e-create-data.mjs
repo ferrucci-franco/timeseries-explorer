@@ -185,6 +185,33 @@ try {
         assert.ok(seen.previewTop >= 0 && seen.previewTop <= 20, `scrolled to the time axis, the preview is still at the top of the column (${seen.previewTop} px under the header)`);
         assert.ok(seen.samplingTop >= seen.previewBottom && seen.samplingBottom <= seen.footerTop, 'and the sampling is in sight under it: a change of the axis is seen at once');
     }
+    // "Zoom on the start" twice: the switch of the options row, and a small
+    // button in the corner of the preview — one state.
+    {
+        const corner = page.locator('.create-data-zoom-corner');
+        const row = page.locator('.create-data-zoom-toggle');
+        const pressed = async () => [await corner.getAttribute('aria-pressed'), await row.getAttribute('aria-pressed'), await page.evaluate(() => window.app._createData.zoomed)];
+        assert.deepEqual([await corner.getAttribute('aria-label'), await corner.getAttribute('title')], ['Zoom on the start', await row.getAttribute('title')], 'the corner button says what the switch says');
+        assert.deepEqual(await pressed(), ['false', 'false', false]);
+        const whole = await page.evaluate(() => window.app._createData.results[0].envelope.x.length);
+        await corner.click();
+        assert.deepEqual(await pressed(), ['true', 'true', true], 'the corner button turns the zoom on, and the switch follows');
+        const shown = await page.evaluate(() => { const state = window.app._createData; return state.results[0].zoom.x.length; });
+        assert.ok(shown < whole, `the start, sample by sample: ${shown} of ${whole} points`);
+        await row.click();
+        assert.deepEqual(await pressed(), ['false', 'false', false], 'the switch turns it off, and the corner button follows');
+        await corner.click();
+        await corner.click();
+        assert.deepEqual(await pressed(), ['false', 'false', false], 'on and off again from the corner');
+        const where = await page.evaluate(() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const button = box('.create-data-zoom-corner'); const plot = box('.create-data-plot-time');
+            return { right: Math.round(plot.right - button.right), top: Math.round(button.top - plot.top), left: Math.round(button.left - plot.left), bottom: Math.round(plot.bottom - button.bottom), opacity: Number(getComputedStyle(document.querySelector('.create-data-zoom-corner')).opacity) };
+        });
+        assert.ok(where.right >= 0 && where.right < 12 && where.top >= 0 && where.top < 12, 'in the top right corner of the preview');
+        assert.ok(where.left > 300 && where.bottom > 60, 'away from the title, the values on the left and the times at the bottom');
+        assert.ok(where.opacity < 1, 'semi-transparent over the drawing');
+    }
     assert.deepEqual(await page.locator('.create-data-kinds .create-data-segment').allInnerTexts(), ['Seconds', 'Duration', 'Calendar'], 'three kinds of axis');
     assert.equal(await page.locator('.create-data-kinds [data-kind="seconds"]').getAttribute('aria-checked'), 'true');
 
@@ -841,6 +868,20 @@ try {
             assert.ok(seen.fieldTop >= seen.bottom && seen.fieldBottom <= seen.footerTop, `${tag}: and the field being changed is in sight under it`);
             assert.ok(seen.bottom - seen.top < viewport.height * 0.36, `${tag}: pinned, the preview is compact (${seen.bottom - seen.top} px)`);
             assert.equal(seen.points, 2 * before, `${tag}: the change of the sampling is drawn at once`);
+            // The options row has scrolled away; the corner button is on the pinned preview.
+            const reach = await phone.evaluate(() => {
+                const box = selector => document.querySelector(selector).getBoundingClientRect();
+                const corner = box('.create-data-zoom-corner'); const preview = box('.create-data-preview'); const row = box('.create-data-zoom-toggle'); const header = box('.create-data-header');
+                const target = getComputedStyle(document.querySelector('.create-data-zoom-corner'), '::after');
+                return { inside: corner.top >= preview.top && corner.bottom <= preview.bottom && corner.right <= window.innerWidth, rowHidden: row.bottom <= header.bottom + 1 || row.top >= window.innerHeight, size: Math.round(Math.min(corner.width, corner.height)), drawn: Math.round(corner.height + 2 * Math.min(0, -parseFloat(target.top))) };
+            });
+            assert.equal(reach.inside, true, `${tag}: the corner button is in sight on the pinned preview`);
+            assert.equal(reach.rowHidden, true, `${tag}: while the switch of the options row is out of sight`);
+            assert.ok(reach.size >= 44 && reach.drawn <= 36, `${tag}: a target of ${reach.size} px for a thumb, drawn as a chip of ${reach.drawn} px`);
+            await phone.locator('.create-data-zoom-corner').tap();
+            assert.deepEqual([await phone.locator('.create-data-zoom-corner').getAttribute('aria-pressed'), await phone.locator('.create-data-zoom-toggle').getAttribute('aria-pressed')], ['true', 'true'], `${tag}: a tap zooms on the start, and the switch follows`);
+            await phone.locator('.create-data-zoom-corner').tap();
+            assert.deepEqual([await phone.locator('.create-data-zoom-corner').getAttribute('aria-pressed'), await phone.evaluate(() => window.app._createData.zoomed)], ['false', false], `${tag}: and back to the whole`);
             await type(sampling(phone).locator('.create-data-number'), 1);
             await settled(phone);
         }

@@ -2474,3 +2474,108 @@ html.create-data-open body {
     margin: 0;
     padding-inline: 12px;
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   "Zoom on the start", in the corner of the preview
+   ════════════════════════════════════════════════════════════════════════
+   The same switch as the one of the options row: on a phone the preview is
+   pinned and that row scrolls out of sight. Semi-transparent, over the top
+   right corner of the drawing — away from the title (top left), the values
+   (left) and the times (bottom). */
+
+.create-data-zoom-corner {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--cd-surface) 72%, transparent);
+    color: var(--text-secondary);
+    opacity: 0.82;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.create-data-zoom-corner[hidden] {
+    display: none;
+}
+
+.create-data-zoom-corner svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* The target is larger than the button drawn: a thumb's worth. */
+.create-data-zoom-corner::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+}
+
+.create-data-zoom-corner[aria-pressed="true"] {
+    border-color: var(--cd-accent);
+    background: var(--cd-accent);
+    color: #fff;
+    opacity: 0.95;
+}
+
+@media (hover: hover) {
+    .create-data-zoom-corner:hover {
+        opacity: 1;
+        border-color: var(--cd-accent);
+    }
+}
+
+/* Beside a spectrum (wide), the corner is the signal's, not the spectrum's. */
+.create-data-page:not(.is-stacked) .create-data-plots.has-spectrum .create-data-zoom-corner {
+    right: calc((100% - 14px) * 0.4 + 16px);
+}
+
+/* The computing pill makes room for it. */
+.create-data-pill {
+    right: 46px;
+}
+
+/* On a phone the button itself is the 44 px target; what is drawn is the
+   same small chip, inside it. */
+.create-data-page.is-stacked .create-data-zoom-corner {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    border: none;
+    background: none;
+    opacity: 1;
+}
+
+.create-data-page.is-stacked .create-data-zoom-corner::after {
+    inset: 5px;
+    z-index: -1;
+    border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--cd-surface) 72%, transparent);
+    opacity: 0.85;
+}
+
+.create-data-page.is-stacked .create-data-zoom-corner[aria-pressed="true"] {
+    background: none;
+    color: #fff;
+}
+
+.create-data-page.is-stacked .create-data-zoom-corner[aria-pressed="true"]::after {
+    border-color: var(--cd-accent);
+    background: var(--cd-accent);
+    opacity: 0.95;
+}
