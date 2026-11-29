@@ -17,7 +17,8 @@
 //
 // The warmest day n_warm is a month after the summer solstice (20 July in the
 // north, 20 January in the south). a(day) is 1.15 on a clear day, 1 on a
-// partly cloudy one, 0.7 under an overcast: clear days swing more. The
+// partly cloudy one, 0.7 under an overcast: clear days swing more (a day takes
+// over from the one before around 04:00, smoothly, not at midnight). The
 // weather is a field of three days (src/generator/energy/field.js) of
 // standard deviation 0.5 + 0.2·swing K — a steadier temperature where the
 // seasons are flat — passed through 2·tanh(z/2), so it never moves the
@@ -105,8 +106,10 @@ export function airTemperature(climate, south, startMs, t, seed, types = null) {
     const halfRange = climate.tRange / 2;
     let day = -1;
     let seasonal = 0;
-    let swing = 1;
-    let offset = 0;
+    let swingToday = 1;
+    let offsetToday = 0;
+    let swingBefore = 1;
+    let offsetBefore = 0;
     for (let i = 0; i < n; i++) {
         const seconds = startSeconds + t[i];
         const d = Math.floor(seconds / DAY);
@@ -114,10 +117,22 @@ export function airTemperature(climate, south, startMs, t, seed, types = null) {
             day = d;
             seasonal = climate.tSwing * Math.cos((2 * Math.PI * (dayOfYear(d) - (south ? 20 : 201))) / 365);
             const type = types ? types[d - firstDay] : 1;
-            swing = DAY_SWING[type];
-            offset = DAY_OFFSET[type];
+            const before = types && d > firstDay ? types[d - firstDay - 1] : type;
+            swingToday = DAY_SWING[type];
+            offsetToday = DAY_OFFSET[type];
+            swingBefore = DAY_SWING[before];
+            offsetBefore = DAY_OFFSET[before];
         }
         const hour = (seconds - d * DAY) / 3600;
+        // A day takes over from the one before through the small hours,
+        // around 04:00, not in a step at midnight.
+        let swing = swingToday;
+        let offset = offsetToday;
+        if (hour < 9 && (swingToday !== swingBefore)) {
+            const taken = 1 / (1 + Math.exp(-(hour - 4) / 0.8));
+            swing = taken * swingToday + (1 - taken) * swingBefore;
+            offset = taken * offsetToday + (1 - taken) * offsetBefore;
+        }
         out[i] = climate.tMean + seasonal + halfRange * swing * Math.cos((2 * Math.PI * (hour - 14.5)) / 24)
             + sigma * 2 * Math.tanh(weather[i] / 2) + 0.5 * Math.tanh(breeze[i] / 2) + offset;
     }

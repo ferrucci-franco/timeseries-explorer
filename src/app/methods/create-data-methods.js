@@ -130,7 +130,7 @@ function linearGeometry(min, max, step) {
 
 // A scenario's card is drawn from a real, short realization of itself: four
 // June days of its first signal, on a seed chosen for a telling picture.
-const SCENARIO_ART_SEED = { solar: 12, wind: 3 };
+const SCENARIO_ART_SEED = { solar: 12, wind: 3, home: 5, city: 2 };
 function scenarioArtPath(item) {
     const axis = { kind: 'calendar', start: Date.UTC(2025, 5, 10), duration: 4 * 86400, step: 1800 };
     const t = Float64Array.from({ length: 192 }, (_, i) => i * 1800);
@@ -1565,6 +1565,19 @@ export function installCreateDataMethods(TargetClass) {
                 .replace('{latitude}', latitudeText(block.values.latitude))
                 .replace('{min}', i18n.formatNumber(Number(Math.min(june, december).toFixed(1))))
                 .replace('{max}', i18n.formatNumber(Number(Math.max(june, december).toFixed(1))));
+        }
+        const annual = state.controls.get('annual');
+        if (annual?.hint) {
+            // A year of energy as a day of it, and as a mean power.
+            annual.hint.textContent = i18n.t('createDataAnnualHint')
+                .replace('{day}', i18n.formatNumber(Number((block.values.annual / 365).toPrecision(3))))
+                .replace('{mean}', i18n.formatNumber(Number((block.values.annual / 8760).toPrecision(2))));
+        }
+        const peak = state.controls.get('peak');
+        if (peak?.hint) {
+            peak.hint.textContent = i18n.t('createDataPeakHint')
+                .replace('{value}', i18n.formatNumber(Number((block.values.peak / 1000).toPrecision(3))))
+                .replace('{unit}', block.values.peak >= 2000 ? 'GW' : 'MW');
         }
         const tilt = state.controls.get('tilt');
         if (tilt?.hint && block.id === 'solar') {

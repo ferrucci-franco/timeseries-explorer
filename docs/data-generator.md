@@ -404,6 +404,8 @@ the gallery has two:
 | Scenario | Signals | In sight | Under More options |
 | --- | --- | --- | --- |
 | **Solar site** | `GHI` W/m², `T_air` °C, `P_pv` kW | city or latitude (66° S to 66° N), cloudiness, installed power | tilt of the array, inverter rating, system losses, power temperature coefficient, NOCT, the climate (annual mean, seasons, daily range) |
+| **Home** | `load` kW, `T_air` °C; with panels `P_pv` kW and `net` kW | annual consumption, heating/cooling preset, solar panels (and their power) | the shares of the year (thermal, base, appliances), heating and cooling base temperatures, the site (latitude, cloudiness, climate) |
+| **City or country** | `demand` MW (GW from 2 GW of peak), `T_air` °C | scale and peak demand, climate sensitivity, growth per year | public holidays, the site |
 | **Wind site** | `wind` m/s, `P_wind` kW | mean wind speed, rated power | Weibull shape k, cut-in, rated and cut-out speeds, windier season |
 
 **The data is synthetic.** It is made for learning the analyses — a Temporal
@@ -457,7 +459,8 @@ whose statistics would change with the step.
   `T = mean + swing·cos(2π(n − n_warm)/365) + (range/2)·a·cos(2π(hour − 14.5)/24)
   + weather + 0.5 K on a clear day (−0.5 K under an overcast)`. The warmest day
   is a month after the summer solstice; the day swings more when it is clear
-  (a = 1.15, 1, 0.7). The weather is a field of three days of standard
+  (a = 1.15, 1, 0.7), and a day takes over from the one before smoothly,
+  around 04:00, so the temperature has no step at midnight. The weather is a field of three days of standard
   deviation `0.5 + 0.2·swing` K passed through `2·tanh(z/2)`, so it never moves
   the temperature by more than twice that: extremes stay plausible however
   long the dataset.
@@ -513,6 +516,65 @@ whose statistics would change with the step.
   is exactly that function of `wind`, so a 2D plot draws the curve and a curve
   fit recovers it.
 
+**The home** (`home.js`). The load of a household, the sum of five parts
+that are shares of the annual energy asked for:
+
+- a base load (fridge, standby), constant;
+- activity (lighting, screens): a smooth curve of the hour made of Gaussian
+  bumps — a morning and an evening peak on working days, a later and flatter
+  day at weekends (which carry 10 % more) — a little more in the dark season
+  (±15 % at 45° of latitude and beyond), a little more or less from one day to
+  the next;
+- appliances: kettle (2 kW, 3 min), hob and oven (2.2 kW, 35 min), washing
+  machine (2 kW for 20 min, then 0.25 kW for an hour), dishwasher (1.8 kW,
+  30 min), water heater (2 kW, 45 min, in the night), iron (1.5 kW, 20 min) —
+  rectangular events placed by a seeded point process: a Poisson number per
+  day and appliance, each start drawn from the occupancy curve (or from the
+  appliance's own hours). The rates scale with the household's energy;
+- a thermal part, with a preset: electric heating proportional to the degrees
+  below a base temperature (16 °C), or air conditioning to the degrees above
+  another (24 °C), through a smooth hinge — the degree-day model (Thom 1954;
+  ASHRAE Fundamentals). Its gain is set from the degree-hours the site's
+  climate is expected to give, so that it carries its share of the year (45 %
+  by default); where the climate has too few (heating in Papeete), the share
+  shrinks with them instead of becoming a huge power on a rare cool hour;
+- with solar panels, `P_pv` from the solar-site model at the home's own site
+  and `net = load − P_pv` (import positive, export negative).
+
+The shapes are those of bottom-up residential load models (Richardson,
+Thomson, Infield & Clifford 2010; Widén & Wäckelgård 2010), without their
+measured occupancy statistics. **Each sample is the mean power over its
+interval `[t, t + step)`**, computed from the continuous-time process: events
+are integrated over the interval, and so is the smooth curve (the integral of
+a Gaussian is Φ). A kettle is a 2 kW spike at one minute and a ripple at one
+hour, and the energy of a day is the same at any step. (So the home at 1 h is
+*not* every sixtieth sample of the home at 1 min: it is their mean.)
+
+**The city or country** (`city.js`). The demand of many consumers:
+`demand = P_ref · growth · [shape(hour, day) · season · (1 + noise) +
+h·hinge(15 − T) + c·hinge(T − 22)]`. The shape of a day is smooth — a night
+trough at 0.62 of the evening peak, a morning ramp, a plateau that dips after
+lunch, an evening peak; a weekend day ramps up two hours later and is lower
+(Saturday 0.93, Sunday 0.88), taking over from the day before around 03:00,
+not in a step at midnight. The thermal terms are the degree-day terms of load
+forecasting (Thom 1954; Hippert, Pedreira & Souza 2001; Hong & Fan 2016), per
+kelvin as a share of P_ref: heating-driven 2.2 % and 0.3 %, cooling-driven
+0.3 % and 2.8 %, both 1.6 % and 2.2 %, mild 0.4 % and 0.4 %. Growth is
+`(1 + g)^years`; the noise is 1.5 % with memory over hours and days; public
+holidays are optional and simple (1 January, 1 May, 25 December behave as
+Sundays; off by default). P_ref is set so that the first year's peak is about
+the peak asked for. The demand is sampled at the instant of each sample.
+
+**One weather for a dataset.** The air temperature is one model
+(`climate.js`), and a dataset has one: the scenarios are kept in a fixed
+order — solar site, home, city, wind — and a scenario reads the temperature
+the first of them left (and the home, the solar site's panels) instead of
+making its own. Then it does not list `T_air` (or `P_pv`) again, and its site
+controls and city presets leave the page, replaced by one line saying whose
+weather it is. Alone, a home or a city has its own site: the temperature it
+gives is the very one a solar site at the same place with the same seed would
+give.
+
 ### What the models give, against real figures
 
 `node scripts/test-generator-energy.mjs --report`, one year at 10 min, seed 7,
@@ -550,6 +612,44 @@ default turbine is 0.16, 0.29 and 0.47 — the bands of an inland, a coastal and
 an offshore site. The autocorrelation of the speed is 0.82 at one hour, 0.48
 at one day and 0.05 at ten days, **the same measured at 1 min, 10 min or 1 h**.
 A single year differs from the long-run mean by several per cent, as years do.
+
+Home, one year (`node scripts/test-generator-loads.mjs --report`):
+
+| Asked for | Preset, city | Year at 1 min, 10 min, 1 h | Peak at 1 min / 10 min / 1 h |
+| --- | --- | --- | --- |
+| 3 500 kWh | none, Paris | 3 519 kWh at each | 8.6 / 7.2 / 3.8 kW |
+| 1 500 | none, Papeete | 1 508 | 4.6 / 4.6 / 2.9 |
+| 9 000 | none, Montréal | 9 021 | 11.3 / 9.9 / 6.6 |
+| 6 000 | heating, Paris | 6 142 | 9.2 / 6.6 / 3.8 |
+| 12 000 | heating, Montréal | 12 313 | 10.5 / 9.9 / 6.8 |
+| 5 000 | cooling, Singapore | 4 976 | 7.3 / 6.5 / 4.0 |
+| 4 000 | cooling, Papeete | 3 965 | 6.6 / 5.5 / 3.6 |
+
+The year is within 1 % of what was asked without a thermal part and within
+3 % with one (the temperature of one year is not its expectation); the three
+steps agree to the last digit without a thermal part. The peak is 21 times
+the mean at one minute and 9 times at one hour — real households show 10 to
+30 at one minute and 3 to 6 at one hour, so the hourly peaks here are on the
+high side (two appliances in the same hour). With electric heating in Paris,
+January–February take 2.8 times July–August and the daily load follows the
+daily temperature with r = −0.94.
+
+City, one year at 1 h, a peak of 1 000 MW asked for: the peak of the year
+comes out between 950 and 1 070; the load factor (mean/peak) is 0.63 to 0.77
+(real systems: about 0.55 to 0.80); Saturdays are 0.90 and Sundays 0.85 of a
+working day; winter against summer is 1.36 for a heating-driven Paris, 1.73
+for Montréal, 0.96 for a cooling-driven Buenos Aires, about 1 in the tropics.
+A fit of demand against temperature on working days recovers the slopes:
+−1.8 % and +2.1 % per kelvin for "both" in Montréal (1.6 and 2.2 asked),
+−2.5 % for a heating-driven Paris (2.2), +2.5 % for a cooling-driven Buenos
+Aires (2.8). **Growth**: with 1 % a year asked, the energies of five
+successive years give 0.8 to 1.1 %; a straight line through five years of
+hours gives 0.9 to 1.0 % for "mild" but 0.5 to 0.8 % for "heating-driven" —
+a line through a seasonal series that starts and ends in its high season is
+biased, which is itself something to teach.
+
+The models alone take 2.0 s (home, with panels) and 0.7 s (city) for five
+years of minutes.
 
 ### How a scenario is stored, and shown
 
@@ -643,5 +743,6 @@ memory, never in memory-saving mode.
 | `npm run test:generator` | the axis kinds, the pair, every card and preset on the three kinds, `t`, the dataset, the view round trip, a version-1 view, the in-place update |
 | `npm run test:formula-sql` | `floor`, `mod`, `exp` among the engine's functions |
 | `npm run test:generator-energy` | the sun's geometry against closed forms, the clear sky, GHI's bounds, the climates, the temperatures, the PV yield per city, the Weibull fit, the step-independent memory, the power curve, whole = in parts = thinned, the scenarios as the page uses them (`--report` prints the tables above; run it with `TZ=Pacific/Tahiti` too) |
+| `npm run test:generator-loads` | the home (the annual energy at three steps, the same energy every day, appliance events, working days and weekends, peaks, heating and cooling) and the city (load factor, weekends, seasons, the two slopes against temperature, growth, holidays), one weather for a dataset, reproducibility (`--report` prints the figures above; run it with `TZ=Pacific/Tahiti` too) |
 | `npm run e2e:create-data` | the page on a desktop, two phones and a tablet, then the energy scenarios: presets, Create, units, the Temporal profile of GHI, the Integral in kW·h, the wind's histogram, the power curve, views, Edit, a long dataset with Cancel, the phone (`CREATE_DATA_TZ=Pacific/Tahiti` for another time zone) |
 | `npm run bench:create-data` | the measurements above |

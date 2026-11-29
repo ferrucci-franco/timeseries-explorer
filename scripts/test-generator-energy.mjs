@@ -225,6 +225,14 @@ const kwh = series => sum(series) * 600 / 3.6e6;
         ok(inside / five.length > 0.97, `${(100 * inside / five.length).toFixed(1)} % of the time between 21 and 32 °C`);
         report.push({ papeete: { lo, hi, inside: inside / five.length } });
     }
+    {
+        // No step at midnight when a clear day follows an overcast one.
+        const minute = samples(60 * DAY, 60);
+        const series = airTemperature(CITY_CLIMATES.buenosAires, true, START, minute, 4, dayTypes(61, 0.5, 4));
+        let jump = 0;
+        for (let i = 1; i < series.length; i++) jump = Math.max(jump, Math.abs(series[i] - series[i - 1]));
+        ok(jump < 0.15, `the temperature moves by at most ${jump.toFixed(3)} K from one minute to the next`);
+    }
     // A latitude with no city: a smooth rule, between a maritime and a continental curve.
     {
         let previous = climateRule(0);
@@ -439,13 +447,14 @@ function weibullFit(v) {
     const translated = (key) => {
         for (const language of languages) ok(typeof translations[language][key] === 'string' && translations[language][key].length > 0, `"${key}" is translated to ${language}`);
     };
-    assert.deepEqual(SCENARIOS.map(item => item.id), ['solar', 'wind']);
-    const names = new Set();
+    assert.deepEqual(SCENARIOS.map(item => item.id), ['solar', 'home', 'city', 'wind']);
     for (const item of SCENARIOS) {
+        // (Two scenarios may both give T_air or P_pv: a dataset then holds one. scripts/test-generator-loads.mjs.)
+        const names = new Set();
         translated(item.label);
         for (const signal of item.signals) {
             translated(signal.label);
-            ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(signal.name) && !names.has(signal.name) && signal.unit.length > 0, `${item.id}.${signal.key}: a name a formula can read, and a unit`);
+            ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(signal.name) && !names.has(signal.name) && (typeof signal.unit === 'function' ? signal.unit(scenarioValues(item, item.initial)) : signal.unit).length > 0, `${item.id}.${signal.key}: a name a formula can read, and a unit`);
             names.add(signal.name);
         }
         { const shown = item.plot(scenarioValues(item, item.initial), { weather: false, solar: false }); ok([...shown.left, ...shown.right].every(key => item.signals.some(signal => signal.key === key)) && shown.left.length > 0, `${item.id}: its first plot shows its own signals`); }
@@ -456,7 +465,7 @@ function weibullFit(v) {
             ok(param.min < param.max && values[param.id] >= param.min && values[param.id] <= param.max, `${item.id}.${param.id}: the default is in its range`);
             if (param.scale === 'log') ok(param.min > 0, `${item.id}.${param.id}: a logarithmic slider starts above zero`);
         }
-        const inSight = item.params.filter(param => !param.more).length;
+        const inSight = item.params.filter(param => !param.more && !param.when).length;
         ok(inSight >= 2 && inSight <= 3, `${item.id}: ${inSight} controls in sight, the rest under More options`);
         for (const group of item.presetGroups) {
             translated(group.label);
