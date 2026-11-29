@@ -5,12 +5,12 @@ name: CI
 # A breaking commit surfaced weeks later, at release time, with many commits to
 # bisect. The suite is offline and fixture-based, so it runs here as-is.
 #
-# Two jobs, side by side: the test suite and the build in one, the browser
-# checks in the other. In one job they ran one after the other, about 10 and
-# 15 minutes, and a green tree ran past the job's 30 minutes once the suite had
-# grown; a browser check that failed on the runner alone (a 15 s wait on a
-# mock server) also meant running the whole suite again. Apart they finish in
-# the time of the longer one, and each is re-run on its own.
+# Side by side: the test suite and the build in one job, the browser checks
+# in three more (see the `e2e` job). In one job they ran one after the other,
+# about 10 and 15 minutes, and a green tree ran past the job's 30 minutes once
+# the suite had grown; a browser check that failed on the runner alone (a 15 s
+# wait on a mock server) also meant running the whole suite again. Apart they
+# finish in the time of the longest one, and each is re-run on its own.
 on:
   pull_request:
   push:
@@ -59,7 +59,23 @@ jobs:
         run: npm run build
 
   e2e:
-    name: Browser checks
+    # Three jobs side by side, one per group of scripts/e2e-groups.mjs. As one
+    # job the chain took 53 of its 55 minutes on 2026-11-29 (PR #452): the
+    # next check added would have failed by the clock, and a job cut off by
+    # the clock reports nothing about the checks it did not reach. The groups
+    # are balanced on measured durations (about 15 minutes each on one
+    # machine, some 18 on a runner; the numbers are in that file), and
+    # `npm run test:e2e-groups`, in the release suite, fails for a check that
+    # is in no group. `npm run e2e` still runs them all locally.
+    #
+    # The check names are now "Browser checks (1/3)", "(2/3)" and "(3/3)": a
+    # branch protection rule that required "Browser checks" has to name these.
+    name: Browser checks (${{ matrix.group }}/3)
+    strategy:
+      # One group failing says nothing about the others: let them finish.
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
     # Pinned, not `ubuntu-latest`: the hosted image rolled to Ubuntu 26.04 and
     # `playwright install --with-deps` refuses an OS its pinned version does not
     # know ("Playwright does not support chromium on ubuntu26.04-x64"), which
@@ -72,8 +88,10 @@ jobs:
     # audio-window, WAV-export and legend-style checks joined it. A job cut off
     # by the clock reports nothing about the checks it did not reach. The
     # analysis responsiveness check (#389) added about seven minutes to the
-    # 27 the chain took on 2026-11-25.
-    timeout-minutes: 55
+    # 27 the chain took on 2026-11-25, and the limit went to 55 minutes. Split
+    # in three on 2026-11-29, a group takes under 20 minutes: 30 leaves room
+    # for checks to come, and a group that outgrows it is rebalanced.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -104,7 +122,9 @@ jobs:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
         run: npm run fetch:duckdb-extensions
 
-      - name: Run browser end-to-end checks
+      # Each group prints how long every check took, slowest first: the
+      # numbers to rebalance scripts/e2e-groups.mjs with.
+      - name: Run browser end-to-end checks, group ${{ matrix.group }}
         env:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
-        run: npm run e2e
+        run: npm run e2e:group -- ${{ matrix.group }}
