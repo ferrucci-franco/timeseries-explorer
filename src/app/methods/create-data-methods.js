@@ -493,7 +493,18 @@ export function installCreateDataMethods(TargetClass) {
         els.pill.append(el('span', 'create-data-pill-spinner'), el('span', '', i18n.t('createDataComputing')));
         els.previewMessage = el('div', 'create-data-preview-message');
         els.previewMessage.hidden = true;
-        els.plots.append(els.pill, els.previewMessage);
+        // The same switch as "Zoom on the start" of the options row, in the
+        // corner of the preview itself: on a phone the preview is pinned and
+        // the options row scrolls out of sight. One button for the block,
+        // whatever it draws (one signal, all of them, a scenario's plots).
+        els.zoomCorner = el('button', 'create-data-zoom-corner');
+        els.zoomCorner.type = 'button';
+        els.zoomCorner.innerHTML = ICON.zoom;
+        els.zoomCorner.title = i18n.t('createDataZoomTitle');
+        els.zoomCorner.setAttribute('aria-label', i18n.t('createDataZoom'));
+        els.zoomCorner.setAttribute('aria-pressed', 'false');
+        els.zoomCorner.addEventListener('click', () => els.zoomToggle.click());
+        els.plots.append(els.pill, els.previewMessage, els.zoomCorner);
         els.legend = el('div', 'create-data-legend');
         els.legend.hidden = true;
         els.previewNote = el('span', 'create-data-preview-note');
@@ -520,6 +531,7 @@ export function installCreateDataMethods(TargetClass) {
         });
         els.zoomToggle = toggle(ICON.zoom, 'createDataZoom', 'createDataZoomTitle', false, (on) => {
             state.zoomed = on;
+            this._createDataSyncZoom();
             // A scenario's close-up is computed at the true step.
             if (this._createDataSelected().block) this._createDataPreviewSoon(0);
             else this._createDataDrawPreview();
@@ -1788,7 +1800,7 @@ export function installCreateDataMethods(TargetClass) {
             button.setAttribute('aria-pressed', String(button.dataset.scenario === signal.block?.id));
         }
         state.root.classList.toggle('is-scenario', !!signal.block);
-        els.zoomToggle.setAttribute('aria-pressed', String(!!state.zoomed));
+        this._createDataSyncZoom();
         if (signal.block) { this._createDataShowScenario(); return; }
         const card = signalCard(signal.card);
         for (const button of els.cards.querySelectorAll('.create-data-card')) {
@@ -1812,6 +1824,16 @@ export function installCreateDataMethods(TargetClass) {
         this._createDataSyncDisplay();
         this._createDataAfterChange();
         if (!keepFocus) this._createDataHideSuggestions();
+    };
+
+    // "Zoom on the start" is one state with two switches: the one of the
+    // options row and the one in the corner of the preview.
+    proto._createDataSyncZoom = function() {
+        const state = this._createData;
+        for (const button of [state.els.zoomToggle, state.els.zoomCorner]) {
+            button.setAttribute('aria-pressed', String(!!state.zoomed));
+            button.hidden = state.els.zoomToggle.hidden;
+        }
     };
 
     // The two display switches, shown again for the signal selected.
