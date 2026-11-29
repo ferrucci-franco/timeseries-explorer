@@ -274,24 +274,56 @@ wave with a duty cycle a formula a student can read. Each has a SQL form
 `src/ui/mini-plot.js`.
 
 One full page over the app (`role="dialog"`, Escape and Back leave it), which
-builds a dataset. Top to bottom:
+builds a dataset. What to make comes first; what all the signals share, and
+what fewer people need, after. (The first design asked for the shape first;
+the redesign of #451 put the time axis and the list at the top, and the owner,
+trying it on a phone, found that less intuitive: this is the order he asked
+for.) Top to bottom:
 
-1. **The time axis**, the first block, common to the dataset and in sight
-   without scrolling at 1366 × 768: the kind (three buttons), the start date
-   on a calendar, the sampling (the pair), the total duration (a number and a
-   unit; on a calendar, the end is shown beside it), the number of points and,
-   with several signals, the values they add up to.
-2. **The signals of the dataset**: a list that starts with one signal, "+ Add
-   signal", and for each row its little drawing (the signal itself), its name,
-   duplicate and remove. Names are identifiers, each once. A formula may use
-   the signals above it by name; one that reads a signal further down, or
-   itself, is refused with a sentence saying so, and any other mistake with
-   the engine's own words.
-3. **The selected signal**: the gallery of shapes, the quick starts, the
-   preview with its switches (Line | Stairs, Points, Spectrum, Zoom on the
-   start, All signals), the controls, the formula, More options (seed, start
-   time).
-4. **Create**, or **Update** when the page was opened on an existing dataset.
+1. **The preview**, with its switches (Line | Stairs, Points, Spectrum, Zoom
+   on the start, All signals). It stays in sight while anything below it is
+   changed — the time axis included: pinned under the header on a phone
+   (compact, with `scroll-padding-top` so a field brought into view stops
+   under it), sticky at the top of the column on a wide screen.
+2. **The cards**, under two fixed titles — **Signals** and **Energy** — that
+   say what the selected signal is. A card changes the SELECTED signal: a
+   shape card on a scenario replaces the scenario by that shape, an Energy
+   card on a scenario replaces it by the other, an Energy card on a shape left
+   as it came takes its place (a shape that was worked on stays, and the
+   scenario joins it). To have more, **Add signal** first, then a card.
+3. **The selected signal**: its quick starts, its controls, its formula, More
+   options (seed, start time).
+4. **The time axis**, common to the dataset: the kind (three buttons), the
+   start date on a calendar, the sampling (the pair), the total duration (a
+   number and a unit; on a calendar, the end is shown beside it), the number
+   of points and, with several signals, the values they add up to. Periods
+   and durations reach days on every kind of axis (a slow process on a plain
+   seconds axis: a point a minute for two days).
+5. **The signals of the dataset**: the list, "+ Add signal", and for each row
+   its little drawing (the signal itself), its name, duplicate and remove.
+   Selecting a row, or adding one, takes the page back to the top, where what
+   it is is chosen. Names are identifiers, each once. A formula may use the
+   signals above it by name; one that reads a signal further down, or itself,
+   is refused with a sentence saying so, and any other mistake with the
+   engine's own words.
+6. **Share**: Copy link and "A different seed for each student", for who wants
+   them — not in the footer, where they took room from everybody.
+
+The footer keeps the count and **Create** (**Update** when the page was opened
+on an existing dataset). **Reset**, in the header, restores the page's
+defaults: the axis of the dataset's family and the controls of the selected
+signal or scenario; the other signals, the names and the seeds stay.
+
+**The axis follows the family.** A dataset is of the energy family as soon as
+it holds a scenario, of the shapes family otherwise. When it changes family —
+a scenario takes the place of the shape, or the last scenario leaves — the
+axis of the family it leaves is remembered and the axis becomes the one last
+used in the family it enters, or that family's default: 1 kHz for a second is
+not kept for a solar site, a year at 10 min is not kept for a sine, and going
+back finds what was set. A dataset that holds both a scenario and formula
+signals is of the energy family: it keeps its calendar, and a formula signal
+added to it takes rhythms that suit a calendar. Across openings of the page
+the shapes' axis is remembered; a scenario opens on its default every time.
 
 **The formula is locked, then unlocked on purpose.** While a signal's controls
 are in use the formula line is read-only (a lock, a dashed frame, no caret),
@@ -320,12 +352,13 @@ keep drawing it, new signals join the panel that draws the dataset, a signal
 that is gone leaves its panels. A formula that fails leaves the dataset as it
 was.
 
-**Layout.** Wide: the axis block across the top; under it the list and the
-gallery on the left, the selected signal on the right. Under 900 px, and on
-the phone layout: one column in the same order, the cards in a row that
-scrolls sideways, the preview kept in sight while the controls scroll, Create
-fixed at the bottom, every target at least 44 px tall, the unit drop-downs
-native selects (the phone's own picker).
+**Layout.** Wide: the cards in a column on the left, which scrolls on its own;
+the rest in a column beside it, under the sticky preview. Under 900 px, and on
+the phone layout: one column in the order above — the column's blocks become
+the page's own (`display: contents`), so the preview is pinned over the whole
+page — the cards in rows that scroll sideways, Create fixed at the bottom,
+every target at least 44 px tall, the unit drop-downs native selects (the
+phone's own picker).
 
 The preview is drawn on a canvas, not by Plotly: it redraws while a slider
 moves, on a phone, in a page that scrolls under the finger. A long signal is
@@ -335,7 +368,8 @@ the dataset, in order, a wrong one not stopping the others: on the main
 thread for a small dataset, on the compute worker (`generate:signals`) for a
 large one (a preview over 50 000 values, a Create over 100 000). The previous
 drawing stays until the new one replaces it; a newer request aborts the one in
-flight; Create waits for a preview still on its way rather than being
+flight as soon as it is scheduled (a result of the page as it was is never
+drawn in the moment before the new computation starts); Create waits for a preview still on its way rather than being
 disabled under the pointer, shows what it is doing and can be cancelled.
 
 ## Limits

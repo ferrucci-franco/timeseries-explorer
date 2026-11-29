@@ -12,7 +12,7 @@ import { installGeneratedDatasetMethods, normalizeGeneratedRecipe, GENERATED_FAM
 import { installSessionMethods } from '../src/app/methods/session-methods.js';
 import { axisIsElapsed, axisLength, axisRate, axisStepSeconds, buildAxis, buildElapsed, normalizeAxis, sameAxis } from '../src/generator/axis.js';
 import {
-    RHYTHM_BY_KIND, TIME_UNITS, UNIT_LABELS, amountSeconds, cyclesExpression, flipPair, hzAsAmount, normalizePair, pairHz,
+    DURATION_UNITS_BY_KIND, RHYTHM_BY_KIND, TIME_UNITS, UNIT_LABELS, amountSeconds, cyclesExpression, flipPair, hzAsAmount, normalizePair, pairHz,
     pairSeconds, pairTwin, secondsAsAmount, sinceExpression, timeProduct,
 } from '../src/generator/rhythm.js';
 import { envelopeOf, generateSignals } from '../src/generator/generate.js';
@@ -131,9 +131,12 @@ const close = (actual, expected, tolerance, label) => {
         close(got, t.map(value => value * pairHz(pair)), 1e-9 * Math.max(1, pairHz(pair) * 86400), `${cyclesExpression(pair)} counts the periods`);
     }
     // The defaults by axis kind: only the side typed and the units change.
-    assert.deepEqual(RHYTHM_BY_KIND.seconds, { mode: 'frequency', period: ['us', 'ms', 's'], frequency: ['Hz', 'kHz', 'MHz'] });
-    equal(RHYTHM_BY_KIND.duration.mode, 'period'); assert.deepEqual(RHYTHM_BY_KIND.duration.period, ['s', 'min', 'h', 'day']);
-    equal(RHYTHM_BY_KIND.calendar.mode, 'period'); assert.deepEqual(RHYTHM_BY_KIND.calendar.period, ['min', 'h', 'day', 'week', 'year']);
+    assert.deepEqual(RHYTHM_BY_KIND.seconds, { mode: 'frequency', period: ['us', 'ms', 's', 'min', 'h', 'day'], frequency: ['Hz', 'kHz', 'MHz'] });
+    equal(RHYTHM_BY_KIND.duration.mode, 'period'); assert.deepEqual(RHYTHM_BY_KIND.duration.period, ['ms', 's', 'min', 'h', 'day']);
+    equal(RHYTHM_BY_KIND.calendar.mode, 'period'); assert.deepEqual(RHYTHM_BY_KIND.calendar.period, ['s', 'min', 'h', 'day', 'week', 'year']);
+    // A slow process may be wanted on a plain seconds axis: every kind reaches days.
+    assert.deepEqual(DURATION_UNITS_BY_KIND, { seconds: ['ms', 's', 'min', 'h', 'day'], duration: ['s', 'min', 'h', 'day', 'week'], calendar: ['min', 'h', 'day', 'week', 'year'] });
+    for (const kind of Object.keys(RHYTHM_BY_KIND)) for (const unit of [...RHYTHM_BY_KIND[kind].period, ...DURATION_UNITS_BY_KIND[kind]]) ok(TIME_UNITS[unit] > 0 && UNIT_LABELS[unit], `${kind}: ${unit} is a unit of time with a label`);
     assert.deepEqual(normalizePair({ mode: 'period', value: -1, unit: 'Hz' }, every(1, 'day')), every(1, 'day'), 'a pair that makes no sense is the fallback');
     checks += 24;
 }

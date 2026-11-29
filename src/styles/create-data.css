@@ -2269,3 +2269,208 @@ html.create-data-open body {
 .create-data-page.is-stacked .create-data-sharing {
     flex: 1 1 100%;
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   The order of the page
+   ════════════════════════════════════════════════════════════════════════
+   First what to make — the preview in sight, the shapes and the scenarios,
+   the selected signal's controls — then what all the signals share and what
+   fewer people need: the time axis, the list of the dataset's signals, the
+   link. Wide: the cards are a column on the left, the rest scrolls beside it
+   under a preview that stays at the top. Stacked (a phone): one column, the
+   preview pinned under the header while everything else scrolls under it. */
+
+.create-data-body {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.create-data-reset {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    margin-left: auto;
+    padding: 0 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--cd-surface);
+    color: var(--text-secondary);
+    font: inherit;
+    font-weight: 550;
+    white-space: nowrap;
+}
+
+.create-data-reset svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+    .create-data-reset:hover {
+        border-color: var(--cd-accent);
+        color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+    }
+}
+
+/* The preview stays at the top of the column while the controls, the time
+   axis and the rest scroll under it. */
+.create-data-page:not(.is-stacked) .create-data-main > .create-data-preview {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    box-shadow: 0 0 0 16px var(--cd-ground), 0 22px 18px -14px rgba(0, 0, 0, 0.28);
+}
+
+/* The time axis, the list and the link: blocks of the column like the others. */
+.create-data-main .create-data-axis,
+.create-data-main .create-data-list-section,
+.create-data-share-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px 16px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--cd-radius);
+    background: var(--cd-surface);
+}
+
+.create-data-main .create-data-axis {
+    background: color-mix(in srgb, var(--cd-accent) 4%, var(--cd-surface));
+}
+
+.create-data-page:not(.is-stacked) .create-data-main .create-data-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 8px;
+}
+
+.create-data-page:not(.is-stacked) .create-data-main .create-data-add-signal {
+    align-self: flex-start;
+    min-width: 270px;
+}
+
+.create-data-share-block .create-data-group-title {
+    margin: 0;
+}
+
+.create-data-share-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.create-data-share-block .create-data-sharing {
+    flex-wrap: wrap;
+    gap: 10px 18px;
+}
+
+/* ── Stacked ─────────────────────────────────────────────────────────────── */
+
+.create-data-page.is-stacked .create-data-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* The column's blocks are the body's own: the preview can then stay pinned
+   over the whole page, not over its own column only. */
+.create-data-page.is-stacked .create-data-main {
+    display: contents;
+}
+
+.create-data-page.is-stacked .create-data-main > * {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: none;
+    margin: 0 12px;
+}
+
+.create-data-page.is-stacked .create-data-main > .create-data-preview {
+    order: 0;
+    margin: 0;
+    border-radius: 0;
+    border-inline: none;
+    border-top: none;
+    z-index: 4;
+}
+
+.create-data-page.is-stacked .create-data-side { order: 1; flex: 0 0 auto; }
+.create-data-page.is-stacked .create-data-presets { order: 2; margin: 0; padding-inline: 12px; flex: 0 0 auto; }
+.create-data-page.is-stacked .create-data-preview-tools { order: 3; margin: 0 12px; flex: 0 0 auto; }
+.create-data-page.is-stacked .create-data-main > .create-data-controls { order: 4; }
+.create-data-page.is-stacked .create-data-main > .create-data-notice { order: 5; }
+.create-data-page.is-stacked .create-data-main > .create-data-formula { order: 6; }
+.create-data-page.is-stacked .create-data-main > .create-data-more { order: 7; }
+.create-data-page.is-stacked .create-data-main > .create-data-axis { order: 8; }
+.create-data-page.is-stacked .create-data-main > .create-data-list-section { order: 9; padding: 14px 12px; }
+.create-data-page.is-stacked .create-data-main > .create-data-share-block { order: 10; margin-bottom: 20px; }
+
+.create-data-page.is-stacked .create-data-side {
+    padding: 0 0 8px;
+}
+
+.create-data-page.is-stacked .create-data-presets:empty {
+    display: none;
+}
+
+.create-data-page.is-stacked .create-data-reset {
+    min-height: 44px;
+    padding: 0 12px;
+}
+
+.create-data-page.is-stacked .create-data-header {
+    gap: 10px;
+}
+
+.create-data-page.is-stacked .create-data-share-block .create-data-sharing {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+}
+
+/* Pinned on a phone, the preview is compact: the controls keep their room. */
+.create-data-page.is-stacked .create-data-plots {
+    height: 168px;
+}
+
+@media (max-height: 700px) {
+    .create-data-page.is-stacked .create-data-plots { height: 124px; }
+}
+
+.create-data-page.is-stacked .create-data-plots.has-spectrum {
+    height: 250px;
+}
+
+.create-data-page.is-stacked .create-data-plots.has-multiples {
+    height: calc(var(--multiples, 3) * 72px);
+}
+
+@media (max-height: 700px) {
+    .create-data-page.is-stacked .create-data-plots.has-multiples { height: calc(var(--multiples, 3) * 60px); }
+}
+
+/* A field brought into view (by its focus, by the keyboard) stops under the
+   pinned preview, not behind it. */
+.create-data-page.is-stacked .create-data-body {
+    scroll-padding-top: 236px;
+}
+
+@media (max-height: 700px) {
+    .create-data-page.is-stacked .create-data-body { scroll-padding-top: 180px; }
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-presets {
+    margin: 0;
+    padding-inline: 0;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group {
+    margin: 0;
+    padding-inline: 12px;
+}

@@ -73,7 +73,10 @@ try {
     const { page, errors } = await newPage();
     await page.locator('#welcome-create-btn').click();
     await page.waitForSelector(PAGE);
-    assert.equal(await page.locator('.create-data-share').innerText(), 'Copy link', 'one button, beside Create');
+    assert.equal(await page.locator('.create-data-share').innerText(), 'Copy link');
+    assert.equal(await page.locator('.create-data-footer .create-data-share, .create-data-footer .create-data-share-each').count(), 0, 'Copy link and its option are not in the footer');
+    assert.equal(await page.locator('.create-data-main > :last-child').evaluate(node => node.contains(document.querySelector('.create-data-share')) && node.contains(document.querySelector('.create-data-share-each'))), true, 'they are the last block of the page: Share');
+    assert.equal(await page.locator('.create-data-share-block .create-data-share-hint').innerText(), 'A link that recreates this dataset: whoever opens it gets the same numbers, on any device.');
     assert.equal(await page.locator('.create-data-share-each').innerText(), 'A different seed for each student');
     await page.locator('.create-data-list-name').fill('x');
     await page.locator('.create-data-add-signal').click();
@@ -137,6 +140,7 @@ try {
     await teacher.page.waitForSelector(PAGE);
     await teacher.page.locator('.create-data-chip', { hasText: 'One week at 1 min' }).click();
     await teacher.page.locator('.create-data-chip', { hasText: 'Papeete' }).click();
+    await teacher.page.locator('.create-data-add-signal').click();
     await teacher.page.locator('.create-data-card[data-card="custom"]').click();
     await teacher.page.locator('.create-data-list-name').fill('half');
     await teacher.page.locator('.create-data-formula-input').fill('P_pv / 2 + 0.01*randn()');
@@ -235,15 +239,20 @@ try {
     await opened(viaPhone.page);
     sameBits((await dataset(viaPhone.page)).variables, made.variables, 'the link shared from the phone');
     await viaPhone.context.close();
-    // On the Create data page of the phone: the button and its option, 44 px tall, no sideways scroll.
+    // On the Create data page of the phone: at the end of the page, not in
+    // the footer; the button and its option 44 px tall, nothing sideways.
     await phone.page.evaluate(() => window.app.openCreateData({ card: 'sine' }));
     await phone.page.waitForSelector(`${PAGE}.is-stacked`);
     await settled(phone.page);
-    const footer = await phone.page.evaluate(() => {
+    assert.deepEqual(await phone.page.locator('.create-data-footer button').evaluateAll(nodes => nodes.filter(node => node.offsetParent).map(node => node.textContent)), ['Create'], 'the phone\'s footer keeps Create alone');
+    await phone.page.locator('.create-data-share').scrollIntoViewIfNeeded();
+    const end = await phone.page.evaluate(() => {
         const box = selector => document.querySelector(selector).getBoundingClientRect();
-        return { share: Math.round(box('.create-data-share').height), each: Math.round(box('.create-data-share-each').height), right: Math.round(box('.create-data-sharing').right), create: Math.round(box('.create-data-create').bottom), width: window.innerWidth, height: window.innerHeight };
+        const body = document.querySelector('.create-data-body');
+        return { share: Math.round(box('.create-data-share').height), each: Math.round(box('.create-data-share-each').height), right: Math.round(box('.create-data-share-block').right), width: window.innerWidth, atEnd: Math.round(body.scrollHeight - body.scrollTop - body.clientHeight), last: document.querySelector('.create-data-share-block').getBoundingClientRect().top > document.querySelector('.create-data-list-section').getBoundingClientRect().bottom - 1 };
     });
-    assert.ok(footer.share >= 44 && footer.each >= 44 && footer.right <= footer.width && footer.create <= footer.height, `the phone's footer: Copy link ${footer.share} px, its option ${footer.each} px, all on screen`);
+    assert.ok(end.share >= 44 && end.each >= 44 && end.right <= end.width, `the phone's Share block: Copy link ${end.share} px, its option ${end.each} px, inside the screen`);
+    assert.ok(end.last && end.atEnd < 120, 'at the end of the page, after the list of signals');
     await phone.page.locator('.create-data-share').tap();
     await phone.page.waitForFunction(() => window.__shared.length === 2);
     await shot(phone.page, 'phone-create-data-copy-link');
