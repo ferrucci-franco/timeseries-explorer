@@ -242,7 +242,17 @@ Recommended smoke tests:
   wants that import line too, and `npm run e2e:navigation-log` is what keeps
   the helper honest.
 
-CI runs both on every pull request and on every push to `main`.
+CI runs both on every pull request and on every push to `main`: the unit
+suite and the build in one job, the browser checks in three jobs side by side
+("Browser checks (1/3)", "(2/3)", "(3/3)"), because one after the other they
+no longer fit in an hour. The three lists are in `scripts/e2e-groups.mjs`,
+each check with the seconds it takes, balanced so that the jobs last about the
+same; `npm run e2e` still runs every check locally, and
+`npm run e2e:group -- 2` runs one group. **A new `e2e:*` script has to be
+added to a group** — the one with the smallest total — or
+`npm run test:e2e-groups` (in the release suite) fails: a check that is in no
+group would never run in CI. The runner prints how long each check took, which
+is what to rebalance the groups with.
 
 ## Build check
 
