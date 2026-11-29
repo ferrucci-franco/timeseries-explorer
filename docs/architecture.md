@@ -200,6 +200,11 @@ Data made in the app, with no DOM and no translations:
 - `generate.js` — the axis and the formulas, computed: the function the page,
   the compute worker (`generate:signals`) and the tests share
 - `limits.js` — how long a generated signal may be
+- `energy/` — the energy scenarios, named generators whose signals are data
+  of the dataset: `field.js` (a weather field that is a function of the
+  instant, so the same at any step), `solar.js` (clear sky, clouds,
+  temperature, PV array), `wind.js` (Weibull wind with memory, power curve),
+  `scenarios.js` (their controls, presets and units)
 - `../expr/noise.js` — `rand()` and `randn()`: a function of (seed, stream,
   row), in JavaScript and as SQL, the same doubles in both
 
