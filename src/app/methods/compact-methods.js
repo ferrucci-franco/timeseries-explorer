@@ -1525,6 +1525,8 @@ export function installCompactMethods(ViewerClass) {
             { selector: '.file-entry-mat-arrays', icon: SVG.layers, tone: 'purple', opens: true, keepPage: true },
             // The time axis opens as a page of its own, one level below this one.
             { selector: '.file-entry-transform', icon: SVG.clock, tone: 'orange', opens: true, label: i18n.t('compactTimeAxisPage'), page: () => this._openCompactTimeAxisPage(fileId) },
+            // A generated dataset opened again in the page that made it.
+            { selector: '.file-entry-generated-edit', icon: SVG.wave, tone: 'blue', opens: true },
             { selector: '.file-entry-save', icon: SVG.download, tone: 'green' },
             { selector: '.file-entry-close', icon: SVG.close, tone: 'red', danger: true },
         ];

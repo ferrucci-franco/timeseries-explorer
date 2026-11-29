@@ -58,7 +58,11 @@ export function paddedRange(min, max, { includeZero = false, pad = 0.08 } = {}) 
 /**
  * @param {HTMLElement} host an element with a size; the canvas fills it
  * @returns {{ draw(series: object): void, redraw(): void, destroy(): void, canvas: HTMLCanvasElement }}
- *   `draw({ x, y, fill?, xUnit?, xRange?, yRange?, title?, includeZero?, marks? })`
+ *   `draw({ x, y, fill?, xUnit?, xRange?, yRange?, title?, includeZero?, marks?,
+ *   stairs?, points?, color?, others? })` — `stairs` holds each value until
+ *   the next sample; `points` marks every sample (`marks` does so only when
+ *   they are few); `others` are further series, `{ x, y, color, stairs? }`,
+ *   drawn under the main one on the same axes
  */
 export function createMiniPlot(host) {
     const canvas = document.createElement('canvas');
@@ -101,6 +105,16 @@ export function createMiniPlot(host) {
             if (y === y && y !== Infinity && y !== -Infinity) {
                 if (y < yMin) yMin = y;
                 if (y > yMax) yMax = y;
+            }
+        }
+        for (const other of series?.others || []) {
+            const count = Math.min(other.x?.length || 0, other.y?.length || 0);
+            for (let i = 0; i < count; i++) {
+                const y = other.y[i];
+                if (y === y && y !== Infinity && y !== -Infinity) {
+                    if (y < yMin) yMin = y;
+                    if (y > yMax) yMax = y;
+                }
             }
         }
         if (series?.xRange) [xMin, xMax] = series.xRange;
@@ -161,16 +175,33 @@ export function createMiniPlot(host) {
         ctx.beginPath();
         ctx.rect(left, top - 1, plotWidth, plotHeight + 2);
         ctx.clip();
-        ctx.beginPath();
-        let pen = false;
-        for (let i = 0; i < n; i++) {
-            const y = series.y[i];
-            if (!(y === y) || y === Infinity || y === -Infinity) { pen = false; continue; }
-            const X = px(series.x[i]); const Y = py(y);
-            if (pen) ctx.lineTo(X, Y);
-            else { ctx.moveTo(X, Y); pen = true; }
+        const trace = (item, count) => {
+            ctx.beginPath();
+            let pen = false;
+            let lastY = 0;
+            for (let i = 0; i < count; i++) {
+                const y = item.y[i];
+                if (!(y === y) || y === Infinity || y === -Infinity) { pen = false; continue; }
+                const X = px(item.x[i]); const Y = py(y);
+                if (!pen) { ctx.moveTo(X, Y); pen = true; }
+                else if (item.stairs) { ctx.lineTo(X, lastY); ctx.lineTo(X, Y); }
+                else ctx.lineTo(X, Y);
+                lastY = Y;
+            }
+        };
+        for (const other of series.others || []) {
+            const count = Math.min(other.x?.length || 0, other.y?.length || 0);
+            trace(other, count);
+            ctx.strokeStyle = other.color || text;
+            ctx.globalAlpha = 0.75;
+            ctx.lineWidth = count > 1500 ? 1 : 1.4;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            ctx.globalAlpha = 1;
         }
-        ctx.strokeStyle = line;
+        const stroke = series.color || line;
+        trace(series, n);
+        ctx.strokeStyle = stroke;
         ctx.lineWidth = n > 1500 ? 1.1 : 1.8;
         ctx.lineJoin = 'round';
         ctx.stroke();
@@ -179,18 +210,20 @@ export function createMiniPlot(host) {
             ctx.lineTo(px(series.x[0]), py(Math.max(y0, 0)));
             ctx.closePath();
             ctx.globalAlpha = 0.16;
-            ctx.fillStyle = line;
+            ctx.fillStyle = stroke;
             ctx.fill();
             ctx.globalAlpha = 1;
         }
-        // Few samples: each one is marked, so a sampled signal looks sampled.
-        if (series.marks && n <= 120) {
-            ctx.fillStyle = line;
+        // Each sample marked: asked for (`points`), or because they are so
+        // few that a sampled signal should look sampled (`marks`).
+        if ((series.points && n <= 600) || (series.marks && n <= 120)) {
+            ctx.fillStyle = stroke;
+            const radius = n > 250 ? 1.6 : (n > 120 ? 2 : 2.4);
             for (let i = 0; i < n; i++) {
                 const y = series.y[i];
                 if (!(y === y)) continue;
                 ctx.beginPath();
-                ctx.arc(px(series.x[i]), py(y), 2.2, 0, Math.PI * 2);
+                ctx.arc(px(series.x[i]), py(y), radius, 0, Math.PI * 2);
                 ctx.fill();
             }
         }

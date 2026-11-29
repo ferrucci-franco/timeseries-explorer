@@ -2879,9 +2879,11 @@ SQL, así que una variable calculada con ruido sobre un archivo lazy cubre
   sobre fórmula, `cumsum(randn())`, filas filtradas, eje generado, un rango).
 
 Un **conjunto de datos generado** (Crear datos, `docs/data-generator.md`) vive
-siempre en memoria: no hay archivo que dejar en DuckDB, y su límite (10 M de
-puntos por señal) está por debajo de donde el modo de ahorro de memoria empieza
-a hacer falta.
+siempre en memoria: no hay archivo que dejar en DuckDB, y su límite (16 M de
+valores, puntos × señales) está por debajo de donde el modo de ahorro de
+memoria empieza a hacer falta. Por eso `t` —los segundos desde el inicio del
+conjunto, el operando de sus fórmulas— no tiene ni necesita forma SQL; `exp()`,
+añadida con él, sí la tiene (y está en `scripts/test-formula-sql.mjs`).
 
 ### Implementado (fase 4b-5): los resultados en disco, conservados entre sesiones, y la continuación en vivo
 

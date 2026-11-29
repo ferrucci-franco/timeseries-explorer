@@ -1,4 +1,4 @@
-// How long a generated signal takes to create, how much memory it holds, and
+// How long a generated dataset takes to create, how much memory it holds, and
 // whether creating it holds the page: the numbers behind the limits of
 // src/generator/limits.js (docs/data-generator.md, "Limits").
 //
@@ -7,8 +7,10 @@
 //                                                 passes 250 ms at or under the
 //                                                 length the page warns about
 //
-// For each length the "Create data" page is opened in Chromium, its time axis
-// set, a card picked and Create pressed. Measured: the time from the press to
+// For each case the "Create data" page is opened in Chromium, its time axis
+// set, a card picked, signals added and Create pressed. The cases are one
+// signal at four lengths, and the dataset the energy scenarios will make:
+// several signals over five years of minutes (2 628 000 points each). Measured: the time from the press to
 // the signal being drawn, the longest task on the main thread in between
 // (PerformanceObserver "longtask"), and the memory the page holds afterwards
 // (JS heap and array buffers, after a collection). Twice: a desktop window,
@@ -21,11 +23,15 @@ import { GENERATED_LIMITS } from '../src/generator/limits.js';
 
 const CHECK = process.argv.includes('--check');
 const LONG_TASK_MS = 250;
+// The axis is 1 kHz for `duration` seconds: the points are what matter.
 const LENGTHS = [
-    { label: '1e5', duration: 100, rate: 1000 },
-    { label: '1e6', duration: 1000, rate: 1000 },
-    { label: '2.6e6 (5 years of minutes)', duration: 2628, rate: 1000 },
-    { label: '1e7', duration: 10000, rate: 1000 },
+    { label: '1 x 1e5', duration: 100, signals: 1 },
+    { label: '1 x 1e6', duration: 1000, signals: 1 },
+    { label: '1 x 2.6e6 (5 years of minutes)', duration: 2628, signals: 1 },
+    { label: '1 x 1e7', duration: 10000, signals: 1 },
+    { label: '2 x 2.6e6', duration: 2628, signals: 2 },
+    { label: '4 x 2.6e6 (a scenario)', duration: 2628, signals: 4 },
+    { label: '5 x 2.6e6', duration: 2628, signals: 5 },
 ];
 const CARDS = ['sine', 'noise'];
 
@@ -57,20 +63,20 @@ async function measure(profile, length, card) {
     await page.evaluate(() => window.app.openCreateData());
     await page.waitForSelector('.create-data-page');
     await page.click(`.create-data-card[data-card="${card}"]`);
-    for (const id of ['duration', 'rate']) {
-        const input = page.locator(`.create-data-axis .create-data-control[data-param="${id}"] .create-data-number`);
-        await input.fill(String(length[id]));
-        await input.dispatchEvent('change');
-    }
+    const input = page.locator('#create-data-duration');
+    await input.fill(String(length.duration));
+    await input.dispatchEvent('change');
+    // Each further signal is the same card again, with a noise of its own.
+    for (let i = 1; i < length.signals; i++) await page.locator('.create-data-add-signal').click();
     const points = await page.evaluate(() => window.app._createData.points);
-    const refused = await page.locator('.create-data-create').isDisabled();
+    const refused = await page.evaluate(() => window.app._createData.tooLong);
     if (refused) {
         await context.close();
         return { profile: profile.name, card, length: length.label, points, refused: true };
     }
     // The preview of a long signal runs on the worker; wait for it, so what is
     // measured is Create alone.
-    await page.waitForFunction(() => window.app._createData?.preview && document.querySelector('.create-data-pill')?.hidden);
+    await page.waitForFunction(() => window.app._createData?.results && !window.app._createData.pending, null, { timeout: 180000 });
     const before = await memory();
     await page.evaluate(() => {
         window.__longTasks = [];
@@ -79,14 +85,14 @@ async function measure(profile, length, card) {
         window.__t0 = performance.now();
     });
     await page.click('.create-data-create');
-    await page.waitForFunction((name) => {
+    await page.waitForFunction((count) => {
         const plots = [...window.app.plotManager.plots.values()];
-        const drawn = plots.some(plot => plot.traces.some(trace => trace.varName === name));
+        const drawn = plots.some(plot => plot.traces.length === count);
         const div = document.querySelector('.layout-panel .js-plotly-plot');
-        if (!drawn || !div?.data?.some(trace => trace.x?.length > 1)) return false;
+        if (!drawn || (div?.data || []).filter(trace => trace.x?.length > 1).length < count) return false;
         window.__t1 ??= performance.now();
         return true;
-    }, card, { timeout: 180000, polling: 50 });
+    }, length.signals, { timeout: 180000, polling: 50 });
     await page.waitForTimeout(600);
     const result = await page.evaluate(() => ({
         ms: window.__t1 - window.__t0,
@@ -116,11 +122,11 @@ try {
                 const row = await measure(profile, length, card);
                 rows.push(row);
                 if (row.refused) {
-                    console.log(`${row.profile.padEnd(15)} ${card.padEnd(6)} ${row.length.padEnd(28)} refused: past the limit of this layout`);
+                    console.log(`${row.profile.padEnd(15)} ${card.padEnd(6)} ${row.length.padEnd(32)} refused: past the limit of this layout`);
                     continue;
                 }
-                console.log(`${row.profile.padEnd(15)} ${card.padEnd(6)} ${row.length.padEnd(28)} create ${String(row.createMs).padStart(6)} ms   longest task ${String(row.longestTaskMs).padStart(5)} ms   memory +${row.memoryMB} MB`);
-                if (CHECK && row.longestTaskMs > LONG_TASK_MS && !profile.throttle && row.points <= GENERATED_LIMITS.full.warn) failures++;
+                console.log(`${row.profile.padEnd(15)} ${card.padEnd(6)} ${row.length.padEnd(32)} create ${String(row.createMs).padStart(6)} ms   longest task ${String(row.longestTaskMs).padStart(5)} ms   memory +${row.memoryMB} MB`);
+                if (CHECK && row.longestTaskMs > LONG_TASK_MS && !profile.throttle && row.points * length.signals <= GENERATED_LIMITS.full.warn) failures++;
             }
         }
     }
