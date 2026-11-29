@@ -267,8 +267,11 @@ export function installCreateDataMethods(TargetClass) {
                 }));
             }
         } else {
-            state.axis = clone(last.axis || DEFAULT_AXES.seconds);
+            state.axis = clone(last.axes?.signals || DEFAULT_AXES.seconds);
         }
+        // The axis of each family of dataset, as it was left: shapes live on
+        // a second of samples, energy scenarios on a calendar year.
+        state.familyAxes = editRecipe ? {} : clone(last.axes || {});
         state.axisByKind[state.axis.kind] = state.axis;
         const opensOnScenario = !editRecipe && !!scenarioOf(options.card);
         if (!state.signals.length && !opensOnScenario) {
@@ -297,7 +300,7 @@ export function installCreateDataMethods(TargetClass) {
         state.onStack = () => state.root.classList.toggle('is-stacked', state.stackQuery.matches || !!this._compactIsActive?.());
         state.stackQuery.addEventListener?.('change', state.onStack);
         state.onStack();
-        requestAnimationFrame(() => state.els.kinds.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }));
+        requestAnimationFrame(() => state.root.querySelector('.create-data-gallery .create-data-card[aria-pressed="true"]')?.focus({ preventScroll: true }));
     };
 
     proto.closeCreateData = function() {
@@ -305,7 +308,10 @@ export function installCreateDataMethods(TargetClass) {
         if (!state) return;
         const selected = state.signals[state.selected];
         if (!state.editFileId) {
-            this._createDataLast = { card: selected?.block ? this._createDataLast?.card : selected?.card, axis: clone(state.axis), showSpectrum: state.showSpectrum };
+            // The next opening finds the shapes' axis as it was left; a
+            // scenario opens on its own default every time.
+            const shapesAxis = state.blocks.length ? state.familyAxes?.signals : state.axis;
+            this._createDataLast = { card: selected?.block ? this._createDataLast?.card : selected?.card, axes: shapesAxis ? { signals: clone(shapesAxis) } : {}, showSpectrum: state.showSpectrum };
         }
         clearTimeout(state.timer);
         state.abort?.abort();
@@ -383,7 +389,13 @@ export function installCreateDataMethods(TargetClass) {
             : i18n.t('createDataTitle'));
         title.id = 'create-data-title';
         heading.append(title, el('p', 'create-data-lead', i18n.t('createDataLead')));
-        header.append(back, heading);
+        // The page's defaults again: the axis, and the selected signal's controls.
+        els.reset = el('button', 'create-data-reset');
+        els.reset.type = 'button';
+        els.reset.innerHTML = `${ICON.undo}<span>${i18n.t('createDataReset')}</span>`;
+        els.reset.title = i18n.t('createDataResetTitle');
+        els.reset.addEventListener('click', () => this._createDataReset());
+        header.append(back, heading, els.reset);
 
         // 1. The time axis.
         els.axis = this._buildCreateDataAxis(state);
@@ -406,7 +418,7 @@ export function installCreateDataMethods(TargetClass) {
 
         const gallery = el('nav', 'create-data-gallery');
         gallery.setAttribute('aria-label', i18n.t('createDataShape'));
-        els.shapeTitle = el('h2', 'create-data-group-title');
+        els.shapeTitle = el('h2', 'create-data-group-title', i18n.t('createDataGroupSignals'));
         gallery.appendChild(els.shapeTitle);
         els.cards = el('div', 'create-data-cards');
         els.cards.setAttribute('role', 'group');
@@ -453,7 +465,8 @@ export function installCreateDataMethods(TargetClass) {
         els.cards.addEventListener('keydown', walkCards);
         els.energyCards.addEventListener('keydown', walkCards);
         gallery.append(els.cards, els.energyTitle, els.energyCards);
-        side.append(listSection, gallery);
+        // First, what to make: the shapes and the scenarios.
+        side.append(gallery);
 
         // 3. The selected signal.
         const main = el('div', 'create-data-main');
@@ -650,7 +663,27 @@ export function installCreateDataMethods(TargetClass) {
         more.append(summary, moreBody);
         els.more = more;
 
-        main.append(topbar, preview, els.controls, els.notice, formula, more);
+        // The link that hands the dataset out: at the end, for who wants it.
+        const share = el('section', 'create-data-share-block');
+        share.setAttribute('aria-label', i18n.t('createDataShareTitle'));
+        els.share = el('button', 'create-data-share');
+        els.share.type = 'button';
+        els.share.innerHTML = `${ICON.link}<span>${i18n.t('shareLinkCopy')}</span>`;
+        els.share.title = i18n.t('shareLinkCopyTitle');
+        els.share.addEventListener('click', () => this._createDataCopyLink());
+        const each = el('label', 'create-data-share-each');
+        els.shareEach = el('input', '');
+        els.shareEach.type = 'checkbox';
+        each.title = i18n.t('shareLinkEachTitle');
+        each.append(els.shareEach, el('span', '', i18n.t('shareLinkEach')));
+        const sharing = el('div', 'create-data-sharing');
+        sharing.append(els.share, each);
+        share.append(el('h2', 'create-data-group-title', i18n.t('createDataShareTitle')), el('p', 'create-data-share-hint', i18n.t('createDataShareHint')), sharing);
+
+        // The preview first and in sight; then the selected signal's quick
+        // starts, controls and formula; then what all the signals share — the
+        // time axis — the list of what the dataset holds, and the link.
+        main.append(preview, topbar, els.controls, els.notice, formula, more, els.axis, listSection, share);
 
         // 4. One action.
         const footer = el('footer', 'create-data-footer');
@@ -668,24 +701,11 @@ export function installCreateDataMethods(TargetClass) {
         els.create.type = 'button';
         els.create.title = i18n.t(state.editFileId ? 'createDataUpdateTitle' : 'createDataCreateTitle');
         els.create.addEventListener('click', () => this._createDataCommit());
-        // The dataset as a link: whoever opens it gets these very numbers.
-        els.share = el('button', 'create-data-share');
-        els.share.type = 'button';
-        els.share.innerHTML = `${ICON.link}<span>${i18n.t('shareLinkCopy')}</span>`;
-        els.share.title = i18n.t('shareLinkCopyTitle');
-        els.share.addEventListener('click', () => this._createDataCopyLink());
-        const each = el('label', 'create-data-share-each');
-        els.shareEach = el('input', '');
-        els.shareEach.type = 'checkbox';
-        each.title = i18n.t('shareLinkEachTitle');
-        each.append(els.shareEach, el('span', '', i18n.t('shareLinkEach')));
-        const sharing = el('div', 'create-data-sharing');
-        sharing.append(els.share, each);
-        actions.append(sharing, els.create);
+        actions.append(els.create);
         footer.append(els.summary, els.busy, actions);
 
         const body = el('div', 'create-data-body');
-        body.append(els.axis, side, main);
+        body.append(side, main);
         root.append(header, body, footer);
     };
 
@@ -1129,6 +1149,15 @@ export function installCreateDataMethods(TargetClass) {
         // signals still written by their controls take the new kind's
         // defaults for their rhythms and times. A formula typed by hand is
         // left as it is: it reads `t`, which means the same in every kind.
+        this._createDataRhythmsForKind();
+        this._createDataSyncAxis();
+        this._createDataShowSignal();
+    };
+
+    // The signals still written by their controls take the defaults of the
+    // axis kind for their rhythms and times.
+    proto._createDataRhythmsForKind = function() {
+        const state = this._createData;
         const axis = axisFromInput(state.axis);
         for (const signal of state.signals) {
             if (!signal.locked || signal.block) continue;
@@ -1139,6 +1168,63 @@ export function installCreateDataMethods(TargetClass) {
                 }
             }
         }
+    };
+
+    // The family of the dataset: energy as soon as it holds a scenario (a
+    // scenario needs a calendar), shapes otherwise.
+    proto._createDataFamily = function() {
+        return this._createData.blocks.length ? 'energy' : 'signals';
+    };
+
+    // The dataset changed family (a scenario came, or the last one left): the
+    // axis of the family it leaves is remembered, and the axis becomes the
+    // one last used in the family it enters — or that family's default. So a
+    // second of samples at 1 kHz is not kept for a solar site, nor a year at
+    // 10 min for a sine, and going back finds what was set.
+    proto._createDataFamilyChanged = function(before) {
+        const state = this._createData;
+        const after = this._createDataFamily();
+        if (after === before) return false;
+        const kind = state.axis.kind;
+        state.familyAxes[before] = state.axis;
+        state.axis = clone(state.familyAxes[after] || (after === 'energy' ? SCENARIO_AXIS : DEFAULT_AXES.seconds));
+        state.axisByKind[state.axis.kind] = state.axis;
+        if (state.axis.kind !== kind) this._createDataRhythmsForKind();
+        this._createDataSyncAxis();
+        return true;
+    };
+
+    // Reset: the page's defaults again — the axis of this family, and the
+    // controls of the selected signal (or scenario). The other signals, the
+    // names and the seeds stay.
+    proto._createDataReset = function() {
+        const state = this._createData;
+        if (!state || state.busy) return;
+        const family = this._createDataFamily();
+        const kind = state.axis.kind;
+        state.axis = clone(family === 'energy' ? SCENARIO_AXIS : DEFAULT_AXES.seconds);
+        state.axisByKind = { [state.axis.kind]: state.axis };
+        state.familyAxes[family] = state.axis;
+        if (state.axis.kind !== kind) this._createDataRhythmsForKind();
+        const signal = this._createDataSelected();
+        if (signal.block) {
+            const item = scenarioOf(signal.block.id);
+            signal.block.values = scenarioValues(item, item.initial);
+            this._createDataSyncScenarioRows();
+            this._createDataRenderList();
+        } else {
+            const card = signalCard(signal.card);
+            const axis = axisFromInput(state.axis);
+            signal.values = defaultValues(card, axis);
+            signal.locked = !card.custom;
+            signal.backup = null;
+            signal.formula = card.custom ? card.formula({}, { axis }) : signalFormula(card.id, signal.values, axis);
+            signal.stairs = false;
+            signal.points = false;
+        }
+        state.zoomed = false;
+        state.overlay = false;
+        state.els.overlayToggle.setAttribute('aria-pressed', 'false');
         this._createDataSyncAxis();
         this._createDataShowSignal();
     };
@@ -1246,7 +1332,7 @@ export function installCreateDataMethods(TargetClass) {
             pick.setAttribute('aria-label', i18n.t('createDataSelectSignal').replace('{name}', signal.name));
             pick.innerHTML = `<svg viewBox="0 0 64 32" aria-hidden="true" focusable="false"><path class="art-line" d="${signal.art || ''}"/></svg>`;
             pick.style.setProperty('--signal-color', OVERLAY_COLORS[index % OVERLAY_COLORS.length]);
-            pick.addEventListener('click', () => this._createDataSelect(index));
+            pick.addEventListener('click', () => { this._createDataSelect(index); this._createDataScrollTop(); });
             if (signal.block) {
                 // A scenario's signal: its name and unit, and where it comes
                 // from. Nothing to edit here: the scenario's controls are
@@ -1260,7 +1346,7 @@ export function installCreateDataMethods(TargetClass) {
                     el('span', 'create-data-list-fixed-name', signal.name),
                     el('span', 'create-data-list-fixed-origin', `${signal.unit} · ${i18n.t('createDataGeneratedBy').replace('{scenario}', i18n.t(item_.label))}`),
                 );
-                fixed.addEventListener('click', () => this._createDataSelect(index));
+                fixed.addEventListener('click', () => { this._createDataSelect(index); this._createDataScrollTop(); });
                 item.append(pick, fixed);
                 if (state.signals.findIndex(other => other.block === signal.block) === index) {
                     const removeBlock = el('button', 'create-data-list-btn create-data-list-remove');
@@ -1326,7 +1412,16 @@ export function installCreateDataMethods(TargetClass) {
         this._createDataRenderList();
         this._createDataSyncPoints();
         this._createDataShowSignal();
-        state.els.list.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
+        // What it is is chosen at the top of the page: go there.
+        this._createDataScrollTop();
+    };
+
+    // Back to the top of the page: the preview, the cards, the controls.
+    proto._createDataScrollTop = function() {
+        const state = this._createData;
+        for (const node of [state.root.querySelector('.create-data-body'), state.root.querySelector('.create-data-main'), state.root.querySelector('.create-data-side')]) {
+            node?.scrollTo?.({ top: 0, behavior: 'smooth' });
+        }
     };
 
     proto._createDataDuplicate = function(index) {
@@ -1350,8 +1445,10 @@ export function installCreateDataMethods(TargetClass) {
         const block = state.signals[index]?.block;
         if (block) {
             // A scenario leaves with all its signals.
+            const before = this._createDataFamily();
             state.blocks.splice(state.blocks.indexOf(block), 1);
             this._createDataSyncScenarioRows();
+            this._createDataFamilyChanged(before);
             if (!state.signals.length) state.signals.push(this._createDataSignal(state, 'sine'));
             this._createDataRenderList();
             this._createDataSyncPoints();
@@ -1439,12 +1536,20 @@ export function installCreateDataMethods(TargetClass) {
         if (!item) return;
         const present = state.signals.findIndex(signal => signal.block?.id === id);
         if (present >= 0) { this._createDataSelect(present); return; }
+        const before = this._createDataFamily();
         const block = { id, values: scenarioValues(item, item.initial), seed: newNoiseSeed() };
-        // The signal the page opened with, left as it came, makes room.
-        const only = state.signals.length === 1 && !state.signals[0].block ? state.signals[0] : null;
-        const untouched = replace || (!!only && !state.editFileId && !only.nameEdited && only.locked
-            && JSON.stringify(only.values) === JSON.stringify(defaultValues(signalCard(only.card), axisFromInput(state.axis))));
-        if (untouched) state.signals = [];
+        // A card says what the SELECTED signal is. Selected is a scenario: it
+        // becomes this one. Selected is a shape left as it came (the signal
+        // the page opened with, or one just added): it makes room. A signal
+        // that was worked on stays, and the scenario joins it.
+        const selected = state.signals[state.selected];
+        if (selected?.block) {
+            state.blocks.splice(state.blocks.indexOf(selected.block), 1);
+        } else if (selected) {
+            const untouched = replace || (!selected.nameEdited && selected.locked
+                && JSON.stringify(selected.values) === JSON.stringify(defaultValues(signalCard(selected.card), axisFromInput(state.axis))));
+            if (untouched) state.signals.splice(state.selected, 1);
+        }
         // In the scenarios' own order: the solar site first, whose weather
         // the home and the city read.
         const place = state.blocks.findIndex(other => SCENARIO_ORDER.indexOf(other.id) > SCENARIO_ORDER.indexOf(id));
@@ -1453,18 +1558,13 @@ export function installCreateDataMethods(TargetClass) {
         state.selected = state.signals.findIndex(signal => signal.block === block);
         this._createDataRenderList();
         // A scenario lives on a calendar: a year of days and seasons.
-        if (state.axis.kind !== 'calendar') {
-            if (untouched || !state.axisByKind.calendar) state.axisByKind.calendar = clone(SCENARIO_AXIS);
+        if (!this._createDataFamilyChanged(before) && state.axis.kind !== 'calendar') {
+            state.axisByKind.calendar ||= clone(SCENARIO_AXIS);
             this._createDataSetKind('calendar');
-        } else {
-            if (untouched) {
-                state.axis = clone(SCENARIO_AXIS);
-                state.axisByKind.calendar = state.axis;
-                this._createDataSyncAxis();
-            }
-            this._createDataSyncPoints();
-            this._createDataShowSignal();
+            return;
         }
+        this._createDataSyncPoints();
+        this._createDataShowSignal();
     };
 
     // What is under the list when a scenario's signal is selected: its
@@ -1478,7 +1578,6 @@ export function installCreateDataMethods(TargetClass) {
         const item = scenarioOf(block.id);
         for (const button of els.cards.querySelectorAll('.create-data-card')) button.setAttribute('aria-pressed', 'false');
         state.root.dataset.card = `scenario-${block.id}`;
-        els.shapeTitle.textContent = i18n.t('createDataShape');
         state.controls.clear();
         state.scenarioChips = [];
 
@@ -1696,7 +1795,6 @@ export function installCreateDataMethods(TargetClass) {
             button.setAttribute('aria-pressed', String(button.dataset.card === card.id));
         }
         state.root.dataset.card = card.id;
-        els.shapeTitle.textContent = i18n.t('createDataShapeOf').replace('{name}', signal.name || '…');
         // Presets: one tap to a first result, for this kind of axis.
         els.presets.replaceChildren();
         if (signal.locked || card.custom) {
@@ -1786,10 +1884,16 @@ export function installCreateDataMethods(TargetClass) {
         const card = signalCard(cardId);
         if (!card) return;
         if (signal.block) {
-            // A scenario's signal has no shape to change: the card starts a
-            // new signal, which may be written from the scenario's.
-            state.signals.push(this._createDataSignal(state, card.id));
-            state.selected = state.signals.length - 1;
+            // A card says what the selected signal is: the scenario leaves,
+            // a signal of this shape takes its place. (A formula ON a
+            // scenario's signals is added with "Add signal".)
+            const before = this._createDataFamily();
+            state.blocks.splice(state.blocks.indexOf(signal.block), 1);
+            this._createDataSyncScenarioRows();
+            this._createDataFamilyChanged(before);
+            const added = this._createDataSignal(state, card.id);
+            state.signals.push(added);
+            state.selected = state.signals.indexOf(added);
             this._createDataRenderList();
             this._createDataSyncPoints();
             this._createDataShowSignal();
@@ -2052,7 +2156,6 @@ export function installCreateDataMethods(TargetClass) {
         });
         els.listError.textContent = state.nameProblem;
         els.formulaName.textContent = `${signal.name || '…'} =`;
-        els.shapeTitle.textContent = signal.block ? i18n.t('createDataShape') : i18n.t('createDataShapeOf').replace('{name}', signal.name || '…');
 
         // The read-only aids of the controls.
         if (signal.block) this._createDataSyncScenario();
@@ -2167,6 +2270,11 @@ export function installCreateDataMethods(TargetClass) {
         const state = this._createData;
         if (!state || state.tooLong) return;
         clearTimeout(state.timer);
+        // A preview still being computed is of the page as it was: its
+        // result is no longer wanted (it would be drawn, and taken for the
+        // answer, in the moment before this one starts).
+        state.run++;
+        state.abort?.abort();
         // A preview is on its way until its drawing is on screen.
         state.pending = true;
         // Whatever changed, a Create pressed before it no longer stands.

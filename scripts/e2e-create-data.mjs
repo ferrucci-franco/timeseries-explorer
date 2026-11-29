@@ -146,28 +146,47 @@ try {
     await page.waitForSelector(PAGE);
     await settled(page);
 
-    // ── 1. The time axis: the first block, in sight ──
+    // ── 1. The order of the page: what to make first, the time axis after ──
     const blocks = await page.evaluate(() => {
         const box = selector => {
             const rect = document.querySelector(selector).getBoundingClientRect();
             return { top: Math.round(rect.top), bottom: Math.round(rect.bottom), left: Math.round(rect.left), right: Math.round(rect.right) };
         };
         return {
-            axis: box('.create-data-axis'), side: box('.create-data-side'), main: box('.create-data-main'),
-            kinds: box('.create-data-kinds'), sampling: box('.create-data-axis [data-param="sampling"]'),
-            duration: box('.create-data-axis-duration'), points: box('.create-data-points'),
-            order: [...document.querySelector('.create-data-body').children].map(node => node.className.split(' ')[0]),
+            preview: box('.create-data-preview'), side: box('.create-data-side'), main: box('.create-data-main'), cards: box('.create-data-cards'),
+            controls: box('.create-data-controls'), header: box('.create-data-header'),
+            body: [...document.querySelector('.create-data-body').children].map(node => node.className.split(' ')[0]),
+            main_: [...document.querySelector('.create-data-main').children].map(node => node.className.split(' ')[0]),
+            titles: [...document.querySelectorAll('.create-data-gallery .create-data-group-title')].map(node => node.textContent),
+            footer: [...document.querySelectorAll('.create-data-footer button')].filter(node => node.offsetParent).map(node => node.textContent),
         };
     });
-    assert.deepEqual(blocks.order, ['create-data-axis', 'create-data-side', 'create-data-main'], 'the time axis comes first');
-    assert.ok(blocks.axis.top < blocks.side.top && blocks.axis.bottom <= blocks.main.top, 'above the signals and their controls');
-    for (const name of ['kinds', 'sampling', 'duration', 'points']) {
-        assert.ok(blocks[name].top >= 0 && blocks[name].bottom <= 768 && blocks[name].right <= 1366, `${name} is in sight without scrolling at 1366 × 768`);
+    assert.deepEqual(blocks.body, ['create-data-side', 'create-data-main'], 'the cards beside the column');
+    assert.deepEqual(blocks.main_, ['create-data-preview', 'create-data-topbar', 'create-data-controls', 'create-data-notice', 'create-data-formula', 'create-data-more',
+        'create-data-axis', 'create-data-list-section', 'create-data-share-block'],
+    'the preview, the selected signal\'s quick starts, controls and formula — then the time axis, the list of signals, the link');
+    assert.deepEqual(blocks.titles, ['Signals', 'Energy'], 'two fixed titles over the cards: they do not change with the selection');
+    assert.ok(blocks.side.right <= blocks.main.left + 1 && blocks.cards.top < 200, 'what to make is chosen first: the cards, on the left, at the top');
+    assert.ok(blocks.preview.top >= blocks.header.bottom && blocks.preview.top < 120 && blocks.controls.top < 768, 'the preview at the top of the column, the controls of the signal on the first screen');
+    assert.deepEqual(blocks.footer, ['Create'], 'the footer keeps one action: Create');
+    assert.equal(await page.locator('.create-data-card[aria-pressed="true"]').evaluate(node => node === document.activeElement), true, 'the page opens on its first control: the card of the signal');
+    // The time axis is further down, and the preview stays in sight above it.
+    await page.evaluate(() => {
+        const main = document.querySelector('.create-data-main');
+        main.scrollTop += document.querySelector('.create-data-axis').getBoundingClientRect().top - document.querySelector('.create-data-preview').getBoundingClientRect().bottom - 12;
+    });
+    {
+        const seen = await page.evaluate(() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const preview = box('.create-data-preview'); const axis = box('.create-data-axis'); const header = box('.create-data-header'); const footer = box('.create-data-footer');
+            const sampling = box('.create-data-axis [data-param="sampling"]');
+            return { previewTop: Math.round(preview.top - header.bottom), previewBottom: Math.round(preview.bottom), samplingTop: Math.round(sampling.top), samplingBottom: Math.round(sampling.bottom), footerTop: Math.round(footer.top), axisTop: Math.round(axis.top) };
+        });
+        assert.ok(seen.previewTop >= 0 && seen.previewTop <= 20, `scrolled to the time axis, the preview is still at the top of the column (${seen.previewTop} px under the header)`);
+        assert.ok(seen.samplingTop >= seen.previewBottom && seen.samplingBottom <= seen.footerTop, 'and the sampling is in sight under it: a change of the axis is seen at once');
     }
-    assert.ok(blocks.axis.bottom < 230, `the block is short enough to leave the page its room (${blocks.axis.bottom} px)`);
     assert.deepEqual(await page.locator('.create-data-kinds .create-data-segment').allInnerTexts(), ['Seconds', 'Duration', 'Calendar'], 'three kinds of axis');
     assert.equal(await page.locator('.create-data-kinds [data-kind="seconds"]').getAttribute('aria-checked'), 'true');
-    assert.equal(await page.locator('.create-data-kinds [aria-checked="true"]').evaluate(node => node === document.activeElement), true, 'the page opens on its first control');
 
     // The sampling is a pair: frequency typed, period read-only beside it.
     assert.equal(await sampling(page).locator('[data-mode="frequency"]').getAttribute('aria-checked'), 'true', 'seconds: the frequency is the side typed');
@@ -181,7 +200,7 @@ try {
     await mode(sampling(page), 'period');
     assert.equal(await sampling(page).locator('.create-data-number').inputValue(), '1', 'switching keeps the rhythm: 1 kHz is 1 ms');
     assert.equal(await sampling(page).locator('.create-data-unit-select').inputValue(), 'ms');
-    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['µs', 'ms', 's']);
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['µs', 'ms', 's', 'min', 'h', 'days'], 'a period on a seconds axis: up to days');
     assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 1 kHz');
     assert.equal(await points(page), '1,000');
     await type(sampling(page).locator('.create-data-number'), 250);
@@ -193,7 +212,17 @@ try {
         return axisFromInput(window.app._createData.axis);
     }), { kind: 'seconds', start: 0, duration: 1, step: 0.00025 }, 'a period typed is kept as a period');
     // The duration: a number and a unit.
-    assert.deepEqual(await page.locator('.create-data-axis-duration .create-data-unit-select option').allInnerTexts(), ['ms', 's', 'min', 'h']);
+    assert.deepEqual(await page.locator('.create-data-axis-duration .create-data-unit-select option').allInnerTexts(), ['ms', 's', 'min', 'h', 'days'], 'and a duration up to days');
+    // A slow process on a plain seconds axis: a point a minute for two days.
+    await type(sampling(page).locator('.create-data-number'), 1);
+    await sampling(page).locator('.create-data-unit-select').selectOption('min');
+    await type(page.locator('#create-data-duration'), 2);
+    await page.locator('.create-data-axis-duration .create-data-unit-select').selectOption('day');
+    assert.equal(await points(page), '2,880', 'two days every minute');
+    assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 16.67 mHz');
+    await sampling(page).locator('.create-data-unit-select').selectOption('us');
+    await type(sampling(page).locator('.create-data-number'), 250);
+    await page.locator('.create-data-axis-duration .create-data-unit-select').selectOption('s');
     await type(page.locator('#create-data-duration'), 500);
     await page.locator('.create-data-axis-duration .create-data-unit-select').selectOption('ms');
     assert.equal(await points(page), '2,000', '500 ms every 250 µs');
@@ -414,7 +443,9 @@ try {
     assert.ok(Math.abs(peak - 50) < 2, `x has its line at ${peak} Hz`);
     await page.locator('.create-data-toggle', { hasText: 'Spectrum' }).click();
     assert.equal(await page.locator('.create-data-summary').innerText(), '3 signals · 1,000 points each');
-    assert.deepEqual(await page.locator('.create-data-footer button:visible').allInnerTexts(), ['Copy link', 'Create'], 'one action, Create — and the link that hands the dataset out');
+    assert.deepEqual(await page.locator('.create-data-footer button:visible').allInnerTexts(), ['Create'], 'one action in the footer: Create');
+    assert.deepEqual(await page.locator('.create-data-main > :last-child button').allInnerTexts(), ['Copy link'], 'the link is the last block of the page, not in the footer');
+    assert.equal(await page.locator('.create-data-main > :last-child .create-data-group-title').innerText(), 'SHARE');
     await settled(page);
 
     // ── 6. Create ──
@@ -517,9 +548,9 @@ try {
     assert.equal(await sampling(page).locator('[data-mode="period"]').getAttribute('aria-checked'), 'true', 'calendar: the period is the side typed');
     assert.equal(await sampling(page).locator('[data-mode="frequency"]').isVisible(), true, 'the switch is still there: the same rule');
     assert.equal(await sampling(page).locator('.create-data-number').inputValue(), '10');
-    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['min', 'h', 'days', 'weeks', 'years']);
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['s', 'min', 'h', 'days', 'weeks', 'years']);
     assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 1.667 mHz');
-    assert.deepEqual(await page.locator('.create-data-axis-duration .create-data-unit-select option').allInnerTexts(), ['h', 'days', 'weeks', 'years']);
+    assert.deepEqual(await page.locator('.create-data-axis-duration .create-data-unit-select option').allInnerTexts(), ['min', 'h', 'days', 'weeks', 'years']);
     await page.locator('.create-data-date').fill('2025-03-01T00:00');
     await page.locator('.create-data-date').dispatchEvent('change');
     assert.equal(await page.locator('.create-data-axis-duration .create-data-twin').innerText(), 'ends 2025-03-08 00:00 UTC', 'the end is shown, read-only');
@@ -576,7 +607,7 @@ try {
     await page.evaluate(() => window.app.openCreateData());
     await page.locator('.create-data-kinds [data-kind="duration"]').click();
     assert.equal(await sampling(page).locator('[data-mode="period"]').getAttribute('aria-checked'), 'true', 'duration: the period is the side typed');
-    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['s', 'min', 'h', 'days']);
+    assert.deepEqual(await sampling(page).locator('.create-data-unit-select option').allInnerTexts(), ['ms', 's', 'min', 'h', 'days']);
     assert.equal(await sampling(page).locator('.create-data-twin').innerText(), 'frequency: 1 Hz');
     assert.equal(await points(page), '3,600', 'an hour every second');
     assert.equal(await formula(page), 'sin(2*pi*t/60)');
@@ -778,7 +809,9 @@ try {
             const pair = root.querySelector('.create-data-axis [data-param="sampling"]');
             const rows = new Set([...pair.querySelectorAll('.create-data-segment, .create-data-number, select, .create-data-twin')].map(node => Math.round(node.getBoundingClientRect().top / 20)));
             return {
-                order: ['.create-data-axis', '.create-data-list', '.create-data-cards', '.create-data-preview', '.create-data-controls', '.create-data-formula'].map(top),
+                order: ['.create-data-preview', '.create-data-cards', '.create-data-cards-energy', '.create-data-controls', '.create-data-formula', '.create-data-axis', '.create-data-list', '.create-data-share-block'].map(top),
+                cardsBottom: Math.round(root.querySelector('.create-data-cards').getBoundingClientRect().bottom),
+                footerButtons: [...root.querySelectorAll('.create-data-footer button')].filter(node => node.offsetParent).map(node => node.textContent),
                 axisBottom: Math.round(root.querySelector('.create-data-axis').getBoundingClientRect().bottom),
                 sideways: body.scrollWidth - body.clientWidth,
                 cardsScroll: root.querySelector('.create-data-cards').scrollWidth > root.querySelector('.create-data-cards').clientWidth,
@@ -786,8 +819,31 @@ try {
                 wide: [...new Set(wide)], small: [...new Set(small)], pairRows: rows.size,
             };
         });
-        assert.deepEqual(layout.order, [...layout.order].sort((a, b) => a - b), `${tag}: the axis, the list, the shapes, the preview, the controls, the formula — in that order`);
-        assert.ok(layout.axisBottom <= viewport.height - 60, `${tag}: the whole time-axis block is on the first screen (${layout.axisBottom} px)`);
+        assert.deepEqual(layout.order, [...layout.order].sort((a, b) => a - b), `${tag}: the preview, the shapes, the scenarios, the controls, the formula, the time axis, the list of signals, the link — in that order`);
+        assert.ok(layout.cardsBottom <= viewport.height - 60, `${tag}: the preview and the shapes are on the first screen (${layout.cardsBottom} px)`);
+        assert.deepEqual(layout.footerButtons, ['Create'], `${tag}: the footer keeps Create alone`);
+        {
+            // The preview stays in sight while a time control is changed.
+            const headerBottom = await phone.locator('.create-data-header').evaluate(node => Math.round(node.getBoundingClientRect().bottom));
+            await phone.evaluate(() => {
+                const body = document.querySelector('.create-data-body');
+                body.scrollTop += document.querySelector('.create-data-axis [data-param="sampling"] .create-data-number').getBoundingClientRect().top - document.querySelector('.create-data-preview').getBoundingClientRect().bottom - 24;
+            });
+            const before = await phone.evaluate(() => window.app._createData.results[0].envelope.x.length);
+            await type(sampling(phone).locator('.create-data-number'), 2);
+            await settled(phone);
+            const seen = await phone.evaluate(() => {
+                const box = selector => document.querySelector(selector).getBoundingClientRect();
+                const preview = box('.create-data-preview'); const field = box('.create-data-axis [data-param="sampling"] .create-data-number'); const footer = box('.create-data-footer');
+                return { top: Math.round(preview.top), bottom: Math.round(preview.bottom), fieldTop: Math.round(field.top), fieldBottom: Math.round(field.bottom), footerTop: Math.round(footer.top), points: window.app._createData.results[0].envelope.x.length };
+            });
+            assert.equal(seen.top, headerBottom, `${tag}: with the sampling under the thumb, the preview is still pinned under the header`);
+            assert.ok(seen.fieldTop >= seen.bottom && seen.fieldBottom <= seen.footerTop, `${tag}: and the field being changed is in sight under it`);
+            assert.ok(seen.bottom - seen.top < viewport.height * 0.36, `${tag}: pinned, the preview is compact (${seen.bottom - seen.top} px)`);
+            assert.equal(seen.points, 2 * before, `${tag}: the change of the sampling is drawn at once`);
+            await type(sampling(phone).locator('.create-data-number'), 1);
+            await settled(phone);
+        }
         assert.ok(layout.sideways <= 1, `${tag}: the page does not scroll sideways`);
         assert.deepEqual(layout.wide, [], `${tag}: nothing is wider than the screen`);
         assert.deepEqual(layout.small, [], `${tag}: every control is at least 44 px tall`);
@@ -898,11 +954,11 @@ try {
             const side = document.querySelector('.create-data-side').getBoundingClientRect();
             const main = document.querySelector('.create-data-main').getBoundingClientRect();
             const axis = document.querySelector('.create-data-axis').getBoundingClientRect();
-            return { beside: main.left >= side.right - 1, axisFirst: axis.bottom <= side.top + 1, axisBottom: Math.round(axis.bottom), sideways: document.querySelector('.create-data-main').scrollWidth - document.querySelector('.create-data-main').clientWidth };
+            const preview = document.querySelector('.create-data-preview').getBoundingClientRect();
+            return { beside: main.left >= side.right - 1, previewFirst: preview.top < axis.top && preview.top < 140, sideways: document.querySelector('.create-data-main').scrollWidth - document.querySelector('.create-data-main').clientWidth };
         });
-        assert.equal(sideBySide.beside, true, 'on a tablet the list and shapes sit beside the preview');
-        assert.equal(sideBySide.axisFirst, true, 'under the time axis');
-        assert.ok(sideBySide.axisBottom < 330, `which stays compact (${sideBySide.axisBottom} px)`);
+        assert.equal(sideBySide.beside, true, 'on a tablet the shapes sit beside the preview');
+        assert.equal(sideBySide.previewFirst, true, 'the preview at the top, the time axis further down');
         assert.ok(sideBySide.sideways <= 1, 'and nothing scrolls sideways');
         await shot(tablet, 'tablet-triangle');
         await tabletContext.close();
