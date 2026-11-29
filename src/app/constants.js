@@ -96,7 +96,10 @@ const DERIVED_FUNCTIONS = [
     // or below x, and mod(x, y) = x − y·floor(x/y) is what is left of x after
     // whole steps of y — the sign of y, as in MATLAB and Python. mod(f*time, 1)
     // is the position inside the period, from 0 to 1: a sawtooth as it is, a
-    // square wave through step(), a triangle through abs().
+    // triangle through abs(); floor(f*time) - floor(f*time - d) is a square
+    // wave of duty d. Both read a value that is a whole number to 14 digits
+    // as that number (src/expr/compile.js, WHOLE_TOLERANCE), and step(a - b)
+    // compares its two sides the same way.
     { name: 'floor', arity: 1 },
     { name: 'mod', arity: 2 },
     { name: 'min', minArity: 2 },

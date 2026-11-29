@@ -246,7 +246,7 @@ over `t`.
 | --- | --- | --- |
 | Sine | `sin(2*pi*50*t)` | `sin(2*pi*t/(24*3600))` |
 | Sum of tones | `sin(2*pi*50*t) + 0.5 * sin(2*pi*120*t)` | a day and half a day |
-| Square | `2 * step(0.5 - mod(50*t, 1)) - 1` | `… mod(t/(24*3600), 1) …` |
+| Square | `2 * (floor(50*t) - floor(50*t - 0.5)) - 1` | `… floor(t/(24*3600)) - floor(t/(24*3600) - 0.5) …` |
 | Triangle | `1 - 4 * abs(mod(50*t + 0.25, 1) - 0.5)` | |
 | Sawtooth | `2 * mod(50*t, 1) - 1` | |
 | Step | `step(t - 0.2)` | `step(t - 1.4*24*3600)` |
@@ -264,9 +264,79 @@ controls take the new kind's defaults; a formula typed by hand is left alone
 (it reads `t`). Quick starts are per kind too.
 
 `floor()`, `mod()` and `exp()` were added to the formula engine for these
-shapes: `mod(f*t, 1)` is the position inside the period, which makes a square
-wave with a duty cycle a formula a student can read. Each has a SQL form
-(`src/expr/sql.js`) and is in `scripts/test-formula-sql.mjs`.
+shapes: `mod(f*t, 1)` is the position inside the period, and
+`floor(f*t) - floor(f*t - d)` is 1 for the first `d` of each period and 0
+after it — a square wave with a duty cycle as a formula a student can read.
+Each has a SQL form (`src/expr/sql.js`) and is in
+`scripts/test-formula-sql.mjs`.
+
+### A jump falls on the sample it was asked for
+
+A sawtooth at 50 Hz sampled at 1 kHz has 20 samples a tooth — and it had one
+tooth of 21. At sample 580, `t` is 0.58 and `50*t` is 28.999999999999996 in
+doubles, one step of the double under 29: `mod(50*t, 1)` was 0.99999… where 0
+was meant, and the sample was +A instead of −A. The same happens to any shape
+with a jump, whenever the frequency and the sampling have a whole ratio, which
+is how a signal is usually asked for.
+
+The remedy is in the functions, not in the formulas (`src/expr/compile.js`,
+`WHOLE_TOLERANCE`), so the formula on screen stays `2 * mod(50*t, 1) - 1` and
+a formula typed by hand gets the same reading:
+
+| function | reads |
+| --- | --- |
+| `floor(q)` | the whole number `q` is to 14 digits, when it is one; the whole number below otherwise |
+| `mod(x, y)` | 0 when `x/y` is a whole number to 14 digits; `x − y·floor(x/y)` otherwise |
+| `step(a - b)` | 1 from where `a` reaches `b`, the two compared to 14 digits |
+
+"To 14 digits" is a relative tolerance of 1e-14 (never less than 1e-14 for
+`floor` and `mod`, whose quotient may be near zero; relative to the larger of
+`a` and `b` for `step`). The reasoning: `f*t`, with `t = i/rate` or
+`i·step`, carries two or three roundings, a relative error of a few times
+1.1e-16; a formula that writes the angle out (`mod(2*pi*f*t, 2*pi)`) a few
+more. 1e-14 is some fifty such steps. It is not wider because the functions
+are the formula engine's and also read the values of files: at 1e-14 a time in
+seconds since 1970 counts as a whole second within 17 µs of one, where 1e-9
+would have called every such time whole.
+
+What does not change:
+
+- a value farther than that from a whole number (or from `b`): the same
+  double as before, bit for bit;
+- `mod()` of two whole numbers, which is exact arithmetic (a count of
+  microseconds keeps its remainders);
+- `step(x)` of anything that is not written as a difference: the sign of `x`;
+- NaN and the infinities; `mod(x, 0)` is NaN.
+
+What does, for a formula that already existed (a derived variable is computed
+again from its formula when a file or a view is opened):
+
+- `floor(x)` is one more than before where `x` is under a whole number by
+  less than 1e-14 of itself;
+- `mod(x, y)` is 0 where `x/y` is within 1e-14 of a whole number: before, a
+  hair above gave a tiny remainder and a hair below gave almost `y`;
+- `step(a - b)` is 1, not 0, where `a` is under `b` by less than 1e-14 of the
+  larger;
+- past 1e14 the tolerance is a whole unit: `floor()` is the plain floor
+  there, and `mod()` of a quotient that large which is not of two whole
+  numbers is 0 (it had no digits left to give).
+
+The Square card's formula changed with it, from
+`2 * step(d - mod(f*t, 1)) - 1`: a test of the position against the duty has
+two fractions for sides, and the hair it has to forgive is the size of the
+cycle count, which neither side shows. Two `floor()`s of the cycle count have
+it. The edge sample now belongs to what follows it (50 % over 20 samples is
+10 up, 10 down; it was 11 and 9 where the arithmetic was exact).
+
+In memory and in SQL the operations are the same in the same order, and the
+doubles the same (`scripts/test-formula-sql.mjs`, on rows a hair off a whole
+cycle among others). `scripts/test-generator-breakpoints.mjs` is the test that
+would have caught the tooth: every periodic card at commensurate pairs (50 Hz
+@ 1 kHz, 60 Hz @ 44.1 kHz, a day @ 10 min…), the square's duty edge, and
+steps and ramps starting on a sample.
+
+The energy scenarios do not use these functions (they are computed in
+JavaScript on whole seconds) and are unchanged.
 
 ## The page
 
@@ -835,6 +905,7 @@ on every device, since the recipe and its seeds are all it takes.
 | `npm run test:lazy-noise` | lazy and in-memory parity through the app's derived-variable code |
 | `npm run test:generator` | the axis kinds, the pair, every card and preset on the three kinds, `t`, the dataset, the view round trip, a version-1 view, the in-place update |
 | `npm run test:formula-sql` | `floor`, `mod`, `exp` among the engine's functions |
+| `npm run test:generator-breakpoints` | a shape's jumps fall on their samples: `floor()`, `mod()` and `step(a - b)` at a hair from a whole number and away from it, the compiled formula against their definition, every periodic card at commensurate pairs of frequency and sampling, the square's duty edge, steps and ramps starting on a sample, and nothing changed where the ratio is not whole |
 | `npm run test:generator-energy` | the sun's geometry against closed forms, the clear sky, GHI's bounds, the climates, the temperatures, the PV yield per city, the Weibull fit, the step-independent memory, the power curve, whole = in parts = thinned, the scenarios as the page uses them (`--report` prints the tables above; run it with `TZ=Pacific/Tahiti` too) |
 | `npm run test:share-link` | the link written and read back to the same doubles, the limits, some sixty hostile inputs each refused with its reason, nothing evaluated, a student's seed |
 | `npm run e2e:create-data-share` | copy the link, open it in a fresh page with the same values, the row's link, two students with two seeds and the teacher's check, refusals, the phone's share sheet |

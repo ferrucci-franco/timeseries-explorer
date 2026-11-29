@@ -47,6 +47,10 @@ const VALUES = [
     0, -0, 1, -1, 2, -2, 0.5, -0.5, 3, -3, 8, -8, 27, -27, 16, 0.1, -0.1, 10, 100, 1000, -1000,
     2.5, -2.5, 1e-12, 1e-300, -1e-300, 1e308, -1e308, 7.999999999999999, 4503599627370496.5,
     Infinity, -Infinity, NaN, null, Math.PI, Math.PI / 2, -Math.PI / 2,
+    // A hair from a whole number, and the steps such values are divided by:
+    // what floor(), mod() and step(a - b) read as that number (compile.js,
+    // WHOLE_TOLERANCE) — and a count too large for the tolerance to touch.
+    28.999999999999996, 29.000000000000004, 0.58, 0.02, 4.9999999999999996e-6, 0.000005, 1700000000999999,
 ];
 const pairs = [];
 for (const a of VALUES) for (const b of VALUES) pairs.push([a, b]);
@@ -143,6 +147,10 @@ const handWritten = [
     // floor and mod: IEEE fixes them, zeros, infinities and a zero step included.
     'floor(a)', 'floor(a / b)', '1 / floor(a)', 'floor(a * 0.5)', 'mod(a, b)', 'mod(a, 1)', 'mod(a, 0)', 'mod(a, -3)',
     'mod(b, a)', 'mod(a, p)', '1 / mod(a, b)', 'mod(a * 50, 1)', '2 * step(0.25 - mod(a, 1)) - 1', 'mod(floor(a), 2)',
+    // A whole number missed by a hair is that whole number, in both.
+    'floor(a * 50)', 'floor(a / 0.02)', 'floor(a - 0.25)', '2 * (floor(a) - floor(a - 0.25)) - 1', 'mod(a, 0.02)', 'mod(a, 0.1)',
+    'mod(a, 1000000)', 'mod(a, b) + floor(a / b)', '1 / mod(a, 1)', '1 / floor(a)', 'step(a - 0.2)', 'step(0.58 - a)',
+    'step(a * 50 - 29)', 'step(a - b) - step(b - a)', '1 / step(a - b)', 'step(a + b)', 'step(-b + a)',
     'min(a, b)', 'max(a, b)', 'min(a, 0)', 'max([a, b, c])', 'min(a, b, c, p)', 'max(a, q)',
     'sum(a, b)', 'sum([a, b, c])', 'sum(a)', 'sum(a, b, c, p)', 'mean(a, b)', 'mean([a, b, c])', 'mean(a, q)', '1 / sum(a, b)',
     'root(a, 3)', 'root(a, 2)', 'root(a, -3)', 'root(a, 0.5)', 'root(a, 0)', 'root(a * b, 5)', 'root(27, 3)',
@@ -157,6 +165,45 @@ const handWritten = [
 ];
 for (const formula of handWritten) check(formula);
 console.log(`formula SQL: ${handWritten.length} hand-written formulas agree`);
+
+// ── The shapes of Create data, on sampled time ──────────────────────────────
+// Where a frequency and a sampling have a whole ratio, the cycle count falls
+// a hair off a whole number at some samples (50 * 0.58 is 28.999999999999996).
+// floor(), mod() and step(a - b) read it as the whole number, and the SQL
+// form reads it so at the same samples: every row is the same double.
+{
+    const R = 6000;
+    const columnsOf = { ms: Float64Array.from({ length: R }, (_, i) => i / 1000), us: Float64Array.from({ length: R }, (_, i) => i * 0.000001), s600: Float64Array.from({ length: R }, (_, i) => i * 600) };
+    conn.query('CREATE TABLE shapes (id INTEGER, ms DOUBLE, us DOUBLE, s600 DOUBLE)');
+    for (let at = 0; at < R; at += 2000) {
+        conn.query(`INSERT INTO shapes VALUES ${Array.from({ length: 2000 }, (_, k) => `(${at + k}, CAST('${columnsOf.ms[at + k]}' AS DOUBLE), CAST('${columnsOf.us[at + k]}' AS DOUBLE), CAST('${columnsOf.s600[at + k]}' AS DOUBLE))`).join(',')}`);
+    }
+    const shapeVariables = Object.fromEntries(Object.entries(columnsOf).map(([name, data]) => [name, { data }]));
+    const shapes = [
+        '2 * mod(50*ms, 1) - 1', '2 * mod(10*ms, 1) - 1', '2 * mod(ms/0.02, 1) - 1', '2 * mod(s600/(24*3600), 1) - 1', '2 * mod(250000*us, 1) - 1',
+        '2 * (floor(50*ms) - floor(50*ms - 0.5)) - 1', '3 * (2 * (floor(50*ms) - floor(50*ms - 0.25)) - 1)', '2 * (floor(s600/(24*3600)) - floor(s600/(24*3600) - 0.33)) - 1',
+        '1 - 4 * abs(mod(50*ms + 0.25, 1) - 0.5)', 'step(ms - 0.58)', 'step(us - 0.000005)', 'step(us - 0.000019)', 'step(s600 - 6*3600)',
+        'max(us - 0.000005, 0)/0.001', 'floor(ms / 0.001)', 'mod(floor(ms / 0.001), 2)', 'mod(2*pi*50*ms, 2*pi)', 'floor(us / 0.000001)', 'mod(us, 0.00002)',
+    ];
+    let hairs = 0;
+    for (const formula of shapes) {
+        const expected = compileFormula(formula, shapeVariables, () => 'series').run(columnsOf, {}, R);
+        const sql = formulaToSql(formula, shapeVariables, name => ({ sql: `"${name}"` }), {});
+        const vector = conn.query(`SELECT ${sql} AS v FROM shapes ORDER BY id`).getChildAt(0);
+        for (let i = 0; i < R; i++) {
+            const got = vector.get(i);
+            if (!Object.is(got === null ? NaN : got, expected[i])) assert.fail(`${formula} row ${i}: ${got} in SQL, ${expected[i]} in memory`);
+        }
+        checked++;
+    }
+    // The rows this is about are there: samples whose cycle count is not the
+    // whole number it stands for.
+    for (let i = 0; i < R; i++) if (i % 20 === 0 && 50 * columnsOf.ms[i] !== i / 20) hairs++;
+    assert.ok(hairs > 10, `the table has rows a hair off a whole cycle (${hairs})`);
+    const saw = compileFormula('2 * mod(50*ms, 1) - 1', shapeVariables, () => 'series').run(columnsOf, {}, R);
+    for (let i = 0; i < R; i += 20) assert.equal(saw[i], -1, `the sawtooth starts a tooth at row ${i}`);
+    console.log(`formula SQL: ${shapes.length} shapes on sampled time agree bit for bit over ${R} rows, ${hairs} of them a hair off a whole cycle`);
+}
 
 // ── diff() and cumsum(): the previous rows, as window columns ───────────────
 // Bit for bit: a difference is one subtraction, and the running sum adds in
