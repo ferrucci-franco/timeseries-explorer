@@ -202,9 +202,12 @@ Data made in the app, with no DOM and no translations:
 - `limits.js` — how long a generated signal may be
 - `energy/` — the energy scenarios, named generators whose signals are data
   of the dataset: `field.js` (a weather field that is a function of the
-  instant, so the same at any step), `solar.js` (clear sky, clouds,
-  temperature, PV array), `wind.js` (Weibull wind with memory, power curve),
-  `scenarios.js` (their controls, presets and units)
+  instant, so the same at any step), `climate.js` (the air temperature, one
+  for a dataset), `solar.js` (clear sky, clouds, tilted PV array), `wind.js`
+  (Weibull wind with memory, power curve), `home.js` (a household's load:
+  base, activity, appliance events, heating or cooling), `city.js` (the
+  demand of a city or a country), `scenarios.js` (their controls, presets,
+  units, order and what each reads from the one before)
 - `../expr/noise.js` — `rand()` and `randn()`: a function of (seed, stream,
   row), in JavaScript and as SQL, the same doubles in both
 
