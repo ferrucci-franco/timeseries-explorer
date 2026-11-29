@@ -5,15 +5,34 @@
 // files, plotted, analysed, exported, used by the Data Tools — plus one field,
 // its RECIPE:
 //
-//     entry.generated = { version: 1, family: 'signals', axis: { … } }
+//     entry.generated = {
+//         version: 2, family: 'signals',
+//         axis:  { kind, start, duration, rate | step },
+//         input: { sampling, duration },      how the axis was typed (the page)
+//         cards: [{ name, card, values }],    the page's controls, per signal
+//         display: [{ name, stairs?, points? }],   how a signal is drawn
+//     }
 //
-// For the `signals` family the recipe is the axis and nothing else: every
+// For the `signals` family the DATA is the axis and nothing else: every
 // signal is a formula variable on that axis (derived-methods.js), listed in
 // `derivedByFile` with its formula and, when it has noise, its seed. So the
 // signals stay editable, and a saved view holds all it takes to make the same
 // data again: the axis here, the formulas and seeds where every derived
 // variable is saved. The values are never written to a view or a project;
 // they are computed again, to the same doubles (src/expr/noise.js).
+//
+// `input` and `cards` are the "Create data" page's memory, so that opening
+// the dataset in the page again shows the fields and sliders as they were:
+// a card is used only while the formula it writes is still the signal's
+// formula (the formula is the truth; a card that no longer matches is
+// ignored). Version 1 (PR #450) had neither, and the kinds `seconds` and
+// `calendar` only: it loads as it is.
+//
+// The formulas of a generated dataset read `t`, the seconds since its start
+// (src/expr/parse.js, HIDDEN_TIME_OPERAND), the same in the three axis kinds.
+// `time` is still the axis as the file holds it — seconds, or epoch
+// milliseconds on a calendar axis, as on any file — so a version-1 formula
+// over `time` means what it meant.
 //
 // A later family (the energy scenarios) will return its signals from a named
 // generator instead of formulas: its recipe carries `generator: { id, params,
@@ -22,10 +41,12 @@
 // docs/data-generator.md has the design.
 
 import i18n from '../../i18n/index.js';
-import { axisLength, buildAxis, normalizeAxis, sameAxis } from '../../generator/axis.js';
+import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand } from '../../expr/parse.js';
+import { axisIsElapsed, axisLength, buildAxis, buildElapsed, normalizeAxis, sameAxis } from '../../generator/axis.js';
 import { GENERATED_TIME_NAME } from '../../generator/generate.js';
+import { UNIT_LABELS, hzAsAmount, secondsAsAmount } from '../../generator/rhythm.js';
 
-export const GENERATED_RECIPE_VERSION = 1;
+export const GENERATED_RECIPE_VERSION = 2;
 
 // What each family adds to the time axis: the variables that are not formulas.
 // `signals` adds none.
@@ -33,14 +54,44 @@ export const GENERATED_FAMILIES = {
     signals: { variables: () => ({}) },
 };
 
+const clone = value => JSON.parse(JSON.stringify(value));
+
 export function normalizeGeneratedRecipe(recipe) {
     const family = GENERATED_FAMILIES[recipe?.family] ? recipe.family : 'signals';
+    const cards = Array.isArray(recipe?.cards)
+        ? recipe.cards.filter(item => item && typeof item.name === 'string' && typeof item.card === 'string')
+            .map(item => ({ name: item.name, card: item.card, values: clone(item.values || {}) }))
+        : [];
+    // How a signal is drawn when it is not a plain line: as stairs, with a
+    // point at each sample.
+    const display = Array.isArray(recipe?.display)
+        ? recipe.display.filter(item => item && typeof item.name === 'string' && (item.stairs || item.points))
+            .map(item => ({ name: item.name, ...(item.stairs ? { stairs: true } : {}), ...(item.points ? { points: true } : {}) }))
+        : [];
     return {
         version: GENERATED_RECIPE_VERSION,
         family,
         axis: normalizeAxis(recipe?.axis),
-        ...(recipe?.generator ? { generator: JSON.parse(JSON.stringify(recipe.generator)) } : {}),
+        ...(recipe?.input && typeof recipe.input === 'object' ? { input: clone(recipe.input) } : {}),
+        ...(cards.length ? { cards } : {}),
+        ...(display.length ? { display } : {}),
+        ...(recipe?.generator ? { generator: clone(recipe.generator) } : {}),
     };
+}
+
+/** A unit as the page words it: a symbol, or a translated word. */
+export function unitText(unit) {
+    const label = UNIT_LABELS[unit];
+    return label?.key ? i18n.t(label.key) : (label || unit || '');
+}
+
+/** `{ value, unit }` as text: "20 ms", "1.5 days". */
+export function amountText(amount) {
+    const value = Number(amount.value);
+    const shown = Math.abs(value) >= 1e6 || (value !== 0 && Math.abs(value) < 1e-3)
+        ? String(Number(value.toPrecision(4)))
+        : String(Number(value.toPrecision(4)));
+    return `${shown} ${unitText(amount.unit)}`;
 }
 
 export function installGeneratedDatasetMethods(TargetClass) {
@@ -58,6 +109,32 @@ proto._generatedDatasets = function() {
 };
 
 /** The data of a generated dataset before its formulas: the axis (and what its family adds). */
+// `t` for the formulas of a generated dataset: found by name, listed nowhere.
+// Its samples are the axis itself where the axis is t, and are otherwise
+// computed the first time a formula reads them.
+proto._attachElapsedOperand = function(data, axisIn) {
+    const variables = data?.variables;
+    if (!variables || hasHiddenTimeOperand(variables)) return;
+    // A real variable of that name (a file made before `t` existed) wins.
+    if (Object.prototype.hasOwnProperty.call(variables, HIDDEN_TIME_OPERAND)) return;
+    const axis = normalizeAxis(axisIn);
+    let samples = null;
+    const variable = {
+        name: HIDDEN_TIME_OPERAND,
+        kind: 'variable',
+        dataType: 'real',
+        description: '[s]',
+        isConstant: false,
+        plottable: false,
+        hiddenOperand: true,
+        get data() {
+            if (!samples) samples = axisIsElapsed(axis) ? variables[GENERATED_TIME_NAME].data : buildElapsed(axis);
+            return samples;
+        },
+    };
+    Object.defineProperty(variables, HIDDEN_TIME_OPERAND, { enumerable: false, configurable: true, writable: true, value: variable });
+};
+
 proto._buildGeneratedData = function(recipeIn, givenTime = null) {
     const recipe = normalizeGeneratedRecipe(recipeIn);
     const axis = recipe.axis;
@@ -100,7 +177,17 @@ proto._buildGeneratedData = function(recipeIn, givenTime = null) {
         // dataset is a file (_attachGeneratedMetadata) — its signals.
         generated: { ...recipe, signals: [] },
     };
-    return { filename: '', metadata, variables, tree: this.parser._buildTree(variables) };
+    const data = { filename: '', metadata, variables, tree: this.parser._buildTree(variables) };
+    this._attachElapsedOperand(data, axis);
+    return data;
+};
+
+// The file transform a generated dataset starts with: the Duration kind is a
+// numeric axis shown as elapsed time, which is a display choice of the file.
+proto._generatedTransform = function(recipe) {
+    const transform = this._defaultFileTransform();
+    if (normalizeAxis(recipe?.axis).kind === 'duration') transform.numericTimeDisplay = 'duration';
+    return transform;
 };
 
 /** "Generated 1", "Generated 2"…: the first one no open file has. */
@@ -121,7 +208,7 @@ proto._registerGeneratedDataset = function(recipeIn, name, options = {}) {
     const recipe = normalizeGeneratedRecipe(recipeIn);
     const data = this._buildGeneratedData(recipe, options.time);
     const fileId = `f${this._nextFileId++}`;
-    const transform = this._defaultFileTransform();
+    const transform = this._generatedTransform(recipe);
     this.files.set(fileId, {
         file: null,
         fileHandle: null,
@@ -201,16 +288,16 @@ proto._generatedDatasetForAxis = function(axis, preferredId = null) {
 proto._generatedAxisText = function(recipe) {
     const axis = normalizeAxis(recipe?.axis);
     const points = i18n.formatNumber ? i18n.formatNumber(axisLength(axis)) : String(axisLength(axis));
-    if (axis.kind === 'calendar') {
-        return i18n.t('generatedAxisCalendar')
-            .replace('{start}', new Date(axis.start).toISOString().replace('T', ' ').slice(0, 16))
-            .replace('{step}', String(axis.step))
-            .replace('{points}', points);
-    }
-    return i18n.t('generatedAxisSeconds')
-        .replace('{duration}', String(axis.duration))
-        .replace('{rate}', String(axis.rate))
+    const sampling = axis.step
+        ? i18n.t('generatedSamplingStep').replace('{value}', amountText(secondsAsAmount(axis.step)))
+        : i18n.t('generatedSamplingRate').replace('{value}', amountText(hzAsAmount(axis.rate)));
+    const text = i18n.t(axis.kind === 'calendar' ? 'generatedAxisCalendar' : 'generatedAxisSeconds')
+        .replace('{duration}', amountText(secondsAsAmount(axis.duration)))
+        .replace('{sampling}', sampling)
         .replace('{points}', points);
+    return axis.kind === 'calendar'
+        ? text.replace('{start}', new Date(axis.start).toISOString().replace('T', ' ').slice(0, 16))
+        : text;
 };
 
 /** What hovering the dataset's badge says: the axis, then each signal with its formula and seed. */
@@ -247,10 +334,66 @@ proto._regenerateGeneratedDataset = function(fileId) {
     this._reapplyDerivedVariables(fileId, data);
     this._reapplyDataToolVariables?.(fileId, data);
     this._attachGeneratedMetadata(fileId, data);
-    this.plotManager.updateFileData(fileId, data);
+    const dropped = this.plotManager.updateFileData(fileId, data);
     if (this.activeFileId === fileId) this.renderVariablesTree(data.tree);
     this._renderFilesList?.();
-    return true;
+    return dropped || true;
+};
+
+/**
+ * Rewrite a generated dataset in place — the "Create data" page opened on it
+ * again: a new axis, and the list of signals as the page now has it (added,
+ * removed, renamed, reordered, with new formulas). Panels that draw a signal
+ * still in the list keep drawing it; a signal that is gone leaves its panels.
+ * Formula variables the page does not list (there are none: the page lists
+ * them all) would be dropped; the Data Tools' outputs are recomputed.
+ * @param {string} fileId
+ * @param {object} recipeIn
+ * @param {Array<{ name, formula, seed?, values? }>} signals in order
+ * @param {{ time?: Float64Array }} [options] the axis, when a worker built it
+ */
+proto._updateGeneratedDataset = function(fileId, recipeIn, signals, options = {}) {
+    const entry = this.files.get(fileId);
+    if (!this._generatedRecipe(entry)) throw new Error('Not a generated dataset.');
+    const recipe = normalizeGeneratedRecipe(recipeIn);
+    const previous = { recipe: entry.generated, derived: this.derivedByFile.get(fileId), transform: entry.transform };
+    const data = this._buildGeneratedData(recipe, options.time);
+    entry.generated = recipe;
+    // The axis kind is how the file shows its time: Duration turns the
+    // elapsed-time display on, the other two turn it off; the rest of the
+    // file's transform (a gain, a crop) is the user's and stays.
+    entry.transform = { ...this._normalizeFileTransform(entry.transform), numericTimeDisplay: recipe.axis.kind === 'duration' ? 'duration' : null };
+    this.derivedByFile.set(fileId, new Map());
+    const stage = { files: this.plotManager.files.get(fileId) };
+    const stagedData = stage.files.data;
+    stage.files.data = data;
+    try {
+        for (const signal of signals) {
+            this._createFormulaVariableFor(fileId, signal.name, signal.formula, { seed: signal.seed, values: signal.values, deferUi: true });
+        }
+    } catch (err) {
+        // A formula that fails leaves the dataset exactly as it was.
+        stage.files.data = stagedData;
+        entry.generated = previous.recipe;
+        entry.transform = previous.transform;
+        if (previous.derived) this.derivedByFile.set(fileId, previous.derived);
+        else this.derivedByFile.delete(fileId);
+        throw err;
+    }
+    stage.files.data = stagedData;
+    this._reapplyDataToolVariables?.(fileId, data);
+    this._attachGeneratedMetadata(fileId, data);
+    this.plotManager.setFileTransform?.(fileId, entry.transform);
+    const dropped = this.plotManager.updateFileData(fileId, data);
+    if (this.activeFileId === fileId) this.renderVariablesTree(data.tree);
+    this._renderFilesList?.();
+    return dropped;
+};
+
+/** The page's memory of a signal's controls, when it still writes the signal's formula. */
+proto._generatedCardFor = function(fileId, name) {
+    const recipe = this._generatedRecipe(fileId);
+    return recipe?.cards?.find(item => item.name === name) || null;
 };
 
 // ─── Sessions ───────────────────────────────────────────────────────────────

@@ -8,7 +8,8 @@
 
 import { compileFormula } from '../expr/compile.js';
 import { computeAmplitudeSpectrum, downsampleSpectrumForDisplay } from '../utils/fft.js';
-import { axisLength, buildAxis, normalizeAxis } from './axis.js';
+import { axisIsElapsed, axisLength, buildAxis, buildElapsed, normalizeAxis } from './axis.js';
+import { HIDDEN_TIME_OPERAND } from '../expr/parse.js';
 
 export const GENERATED_TIME_NAME = 'time';
 
@@ -16,9 +17,17 @@ export const GENERATED_TIME_NAME = 'time';
  * @param {object} job
  * @param {object} job.axis the dataset's axis (src/generator/axis.js)
  * @param {Array<{ name?: string, formula: string, seed?: number }>} job.signals
- *   in order; a formula may read `time` and the signals before it, by name
+ *   in order; a formula may read `t` (the seconds since the start of the
+ *   dataset), `time` (the axis as the file holds it: seconds, or epoch
+ *   milliseconds on a calendar axis) and the signals before it, by name.
+ *   A signal whose formula fails does not stop the others: it comes back as
+ *   `{ error }`, and so does every later signal that reads it
  * @param {number} [job.envelope] when given, each signal also comes back
  *   reduced to at most this many min/max pairs, for a drawing
+ * @param {number} [job.detail] the place of the one signal `zoom` and
+ *   `spectrum` are wanted for (all of them when not given)
+ * @param {boolean} [job.tolerant] a formula that fails gives `{ error }`
+ *   for its signal instead of throwing
  * @param {boolean} [job.keepValues] false to return only the envelopes
  * @param {{ maxSamples?: number }|null} [job.spectrum] the amplitude spectrum
  *   of each signal, over its first `maxSamples` samples
@@ -28,21 +37,36 @@ export function generateSignals(job) {
     const axis = normalizeAxis(job?.axis);
     const length = axisLength(axis);
     const time = buildAxis(axis);
-    const columns = { [GENERATED_TIME_NAME]: time };
-    const variables = { [GENERATED_TIME_NAME]: { data: time } };
+    // t is the axis itself where the axis starts at zero and counts seconds.
+    const elapsed = axisIsElapsed(axis) ? time : buildElapsed(axis);
+    const columns = { [GENERATED_TIME_NAME]: time, [HIDDEN_TIME_OPERAND]: elapsed };
+    const variables = { [GENERATED_TIME_NAME]: { data: time }, [HIDDEN_TIME_OPERAND]: { data: elapsed } };
     const keepValues = job?.keepValues !== false;
+    const tolerant = !!job?.tolerant;
     const out = [];
     for (const signal of job?.signals || []) {
-        const compiled = compileFormula(String(signal.formula || ''), variables, () => 'series');
-        const values = compiled.run(columns, {}, length, { seed: signal.seed });
+        let compiled;
+        let values;
+        try {
+            compiled = compileFormula(String(signal.formula || ''), variables, () => 'series');
+            values = compiled.run(columns, {}, length, { seed: signal.seed });
+        } catch (err) {
+            if (!tolerant) throw err;
+            out.push({ error: err?.message || String(err) });
+            continue;
+        }
         if (signal.name) {
             columns[signal.name] = values;
             variables[signal.name] = { data: values };
         }
         const item = { usesSeed: compiled.usesSeed, noises: compiled.noises, stats: seriesStats(values) };
-        if (job?.envelope) item.envelope = envelopeOf(time, values, job.envelope);
-        if (job?.zoom) item.zoom = zoomOf(time, values, job.zoom);
-        if (job?.spectrum) item.spectrum = spectrumOf(time, values, axis, job.spectrum);
+        // The drawings are over t, in seconds, whatever the axis shows.
+        if (job?.envelope) item.envelope = envelopeOf(elapsed, values, job.envelope);
+        // The close-up and the spectrum of one signal only, when one is named
+        // (`detail`, its place in the list): the others are drawn whole.
+        const detailed = job?.detail == null || job.detail === out.length;
+        if (job?.zoom && detailed) item.zoom = zoomOf(elapsed, values, job.zoom);
+        if (job?.spectrum && detailed) item.spectrum = spectrumOf(elapsed, values, job.spectrum);
         if (keepValues) item.values = values;
         out.push(item);
     }
@@ -98,7 +122,7 @@ function zoomOf(time, values, zoom) {
     return { x: time.slice(0, count), y: values.slice(0, count) };
 }
 
-function spectrumOf(time, values, axis, options) {
+function spectrumOf(time, values, options) {
     const maxSamples = Math.max(16, Math.round(Number(options.maxSamples) || values.length));
     const used = Math.min(values.length, maxSamples);
     let spectrum;
@@ -106,7 +130,7 @@ function spectrumOf(time, values, axis, options) {
         spectrum = computeAmplitudeSpectrum({
             times: used === values.length ? time : time.subarray(0, used),
             values: used === values.length ? values : values.subarray(0, used),
-            timeKind: axis.kind === 'calendar' ? 'datetime' : 'numeric',
+            timeKind: 'numeric',
             windowType: 'hann',
         });
     } catch (_) {

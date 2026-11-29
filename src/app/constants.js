@@ -67,6 +67,9 @@ const DERIVED_FUNCTIONS = [
     { name: 'abs', arity: 1 },
     { name: 'log', arity: 1 },
     { name: 'log10', arity: 1 },
+    // e to the power x. `e^x` says the same; this is the name every other
+    // tool gives it, and what a damped oscillation is written with.
+    { name: 'exp', arity: 1 },
     // Radians, like every other maths library. The help popover says so, because
     // sin(90) returning 0.894 is the first thing that would otherwise be read as
     // a bug.

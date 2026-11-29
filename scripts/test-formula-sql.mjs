@@ -137,6 +137,7 @@ const handWritten = [
     'a + b', 'a - b', 'a * b', 'a / b', '-a', '-(a - b)', 'a + 1', '1 / a', '0 / a', 'a / 0',
     'a ^ 2', 'a ^ 0', 'a ^ 0.5', 'a ^ -1', 'a ^ b', 'a ^ q', 'a ^ z', '2 ^ a', 'power(a, b)', 'power(a, 3)',
     'sqrt(a)', 'abs(a)', 'log(a)', 'log10(a)', 'log(a * b)', 'log(0)', 'log10(0)',
+    'exp(a)', 'exp(a - b)', 'exp(-a * a)', '1 / exp(a)', 'exp(709.78)', 'exp(709.79)', 'exp(a) * sin(b)',
     'sin(a)', 'cos(a)', 'tan(a)', 'asin(a)', 'acos(a)', 'atan(a)', 'sinh(a)', 'cosh(a)', 'tanh(a)',
     'sign(a)', 'step(a)', 'step(a - b)', 'sign(a * b)', 'square(a)', 'square(a - b)',
     // floor and mod: IEEE fixes them, zeros, infinities and a zero step included.
@@ -224,7 +225,7 @@ let seed = 20260926;
 const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const pick = list => list[Math.floor(random() * list.length)];
 const EXACT_UNARY = ['sqrt', 'abs', 'sign', 'step', 'square'];
-const ALL_UNARY = [...EXACT_UNARY, 'log', 'log10', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'];
+const ALL_UNARY = [...EXACT_UNARY, 'exp', 'log', 'log10', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'];
 const LEAVES = ['a', 'b', 'c', 'p', 'q', 'z', '2', '0.5', '0', '3'];
 function randomTree(depth, exactOnly) {
     if (depth <= 0 || random() < 0.2) return { text: pick(LEAVES), children: [] };

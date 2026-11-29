@@ -329,6 +329,10 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
             case 'atan': case 'sinh': case 'cosh': case 'tanh':
                 return node(`${name}(${x.sql})`);
             case 'abs': return node(`abs(${x.sql})`);
+            // exp() overflows to an error in DuckDB where JavaScript gives
+            // Infinity: past the largest exponent a double holds (ln of
+            // 1.8e308 is 709.78…), the answer is written instead of computed.
+            case 'exp': return node(share(x, v => `(CASE WHEN ${v} > 709.782712893384 THEN ${literal(Infinity)} ELSE exp(${v}) END)`));
             // The whole number at or below: IEEE fixes it, zeros and
             // infinities included.
             case 'floor': return node(`floor(${x.sql})`);

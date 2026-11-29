@@ -6,7 +6,7 @@ import { getCompiledFormula } from '../../expr/compile.js';
 import { formulaToSql, FormulaNotTranslatable } from '../../expr/sql.js';
 import { quoteIdent, rowIndexWindow, timeAxisDeltaWindows } from '../../data/lazy-tool-sql.js';
 import { newNoiseSeed } from '../../expr/noise.js';
-import { normalizeFunctionName, parse as parseExpression, tokenize as tokenizeExpression } from '../../expr/parse.js';
+import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand, keepHiddenOperands, normalizeFunctionName, parse as parseExpression, tokenize as tokenizeExpression } from '../../expr/parse.js';
 
 // The derived signals the time-axis inspector can materialize (see the
 // "Time-axis derived variables" section below), in dialog order.
@@ -55,7 +55,7 @@ export function renameFormulaReference(formula, variables, oldName, newName) {
     if (!formula || oldName === newName) return formula;
     let tokens;
     try {
-        tokens = tokenizeExpression(formula, { ...variables, [oldName]: variables?.[oldName] || {} });
+        tokens = tokenizeExpression(formula, keepHiddenOperands({ ...variables, [oldName]: variables?.[oldName] || {} }, variables));
     } catch (_) {
         return formula;
     }
@@ -260,6 +260,9 @@ function classifyOperand(variables, name) {
 // formula that needs one and is given none gets a new one, handed back as
 // `seed` for the caller to keep with the variable's definition.
 proto._evaluateDerivedFormula = function(formula, data, options = {}) {
+    // A generated dataset's formulas read `t`, the seconds since its start
+    // (generated-dataset-methods.js); put back if the variable map was rebuilt.
+    if (data?.metadata?.generated?.axis) this._attachElapsedOperand?.(data, data.metadata.generated.axis);
     const timeVar = this._getActiveTimeVar(data);
     if (!timeVar?.data?.length) throw new Error('No time vector found.');
 
@@ -612,8 +615,13 @@ proto._refreshLazyOverviewSoon = function(fileId, data) {
 
 proto._derivedFormulaReferences = function(formula, variableNames = []) {
     const variables = Object.fromEntries([...variableNames].map(name => [name, {}]));
+    // `t` of a generated dataset is in no list of names (it is a hidden
+    // operand): known here, so a formula over it has its references read, and
+    // left out of them, since it is nothing a formula can wait for.
+    const hidden = !(HIDDEN_TIME_OPERAND in variables);
+    if (hidden) variables[HIDDEN_TIME_OPERAND] = {};
     return this._tokenizeDerivedFormula(formula, variables)
-        .filter(token => token.type === 'name')
+        .filter(token => token.type === 'name' && !(hidden && token.value === HIDDEN_TIME_OPERAND))
         .map(token => token.value);
 };
 
@@ -876,6 +884,11 @@ proto._getDerivedSuggestions = function(prefix) {
             name,
             kind: variable.kind === 'parameter' ? 'param' : (variable.kind === 'abscissa' ? 'time' : 'var'),
         }));
+    // The seconds since the start of a generated dataset: an operand no list
+    // of the file's variables holds, offered first among the variables.
+    if (hasHiddenTimeOperand(data.variables) && HIDDEN_TIME_OPERAND.startsWith(needle)) {
+        variableSuggestions.unshift({ type: 'variable', name: HIDDEN_TIME_OPERAND, kind: 'time' });
+    }
     return [...functionSuggestions, ...constantSuggestions, ...variableSuggestions];
 };
 

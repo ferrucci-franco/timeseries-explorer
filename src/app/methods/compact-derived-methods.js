@@ -77,7 +77,7 @@ const NUMBER_KEYS = [
 // grammar gains later and this table does not list still shows, under Other.
 export const FUNCTION_GROUPS = [
     { key: 'compactFnGroupCombine', names: ['sum', 'mean', 'min', 'max'] },
-    { key: 'compactFnGroupPowers', names: ['sqrt', 'abs', 'power', 'root', 'log', 'log10'] },
+    { key: 'compactFnGroupPowers', names: ['sqrt', 'abs', 'power', 'root', 'exp', 'log', 'log10'] },
     { key: 'compactFnGroupTrig', names: ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'] },
     { key: 'compactFnGroupShape', names: ['sign', 'step', 'floor', 'mod', 'diff', 'cumsum'] },
     { key: 'compactFnGroupNoise', names: ['rand', 'randn'] },

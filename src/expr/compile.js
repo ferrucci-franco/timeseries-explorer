@@ -49,6 +49,7 @@ const UNARY_MATH = {
     abs: 'Math.abs',
     log: 'Math.log',
     log10: 'Math.log10',
+    exp: 'Math.exp',
     // Radians in, radians out — asin/acos return NaN outside [-1, 1], which
     // propagates like any other NaN rather than being clamped away.
     sin: 'Math.sin',
@@ -68,7 +69,7 @@ const UNARY_MATH = {
 };
 
 const ARITY = {
-    sqrt: 1, abs: 1, log: 1, log10: 1, square: 1, diff: 1, cumsum: 1, root: 2, power: 2,
+    sqrt: 1, abs: 1, log: 1, log10: 1, exp: 1, square: 1, diff: 1, cumsum: 1, root: 2, power: 2,
     sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1,
     sinh: 1, cosh: 1, tanh: 1, sign: 1, step: 1, floor: 1, mod: 2,
 };

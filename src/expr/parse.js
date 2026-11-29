@@ -7,6 +7,26 @@
 
 import { DERIVED_CONSTANTS, DERIVED_FUNCTIONS, DERIVED_FUNCTION_ALIASES } from '../app/constants.js';
 
+// `t`: the seconds since the start of a dataset the app generated — the same
+// in a dataset shown in seconds, as elapsed time or as dates, so one formula
+// means one thing in the three (src/generator/axis.js). It is an operand of
+// those datasets only, held in their variable map as a property that is not
+// enumerable: a formula finds it by name, while everything that lists the
+// file's variables — the tree, the exports, a saved view — does not see it.
+// Code that copies a variable map keeps it with keepHiddenOperands.
+export const HIDDEN_TIME_OPERAND = 't';
+
+export function keepHiddenOperands(copy, variables) {
+    const descriptor = variables && Object.getOwnPropertyDescriptor(variables, HIDDEN_TIME_OPERAND);
+    if (descriptor && !descriptor.enumerable) Object.defineProperty(copy, HIDDEN_TIME_OPERAND, descriptor);
+    return copy;
+}
+
+export function hasHiddenTimeOperand(variables) {
+    const descriptor = variables && Object.getOwnPropertyDescriptor(variables, HIDDEN_TIME_OPERAND);
+    return !!descriptor && !descriptor.enumerable;
+}
+
 export function normalizeFunctionName(name) {
     const lower = String(name).toLowerCase();
     if (DERIVED_FUNCTIONS.some(fn => fn.name === lower)) return lower;

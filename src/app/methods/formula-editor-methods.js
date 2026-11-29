@@ -48,7 +48,7 @@ const OPERATORS = [
 // listed here lands in the last group, so a new function is never missing.
 const FUNCTION_GROUPS = [
     ['sum', 'mean', 'min', 'max'],
-    ['sqrt', 'abs', 'square', 'power', 'root', 'log', 'log10'],
+    ['sqrt', 'abs', 'square', 'power', 'root', 'exp', 'log', 'log10'],
     ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh'],
     ['sign', 'step', 'floor', 'mod', 'diff', 'cumsum'],
     ['rand', 'randn'],
