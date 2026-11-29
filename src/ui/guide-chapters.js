@@ -857,6 +857,146 @@ export const GUIDE_CHAPTERS = [
     },
 
     {
+        id: 'create-data', g: 'signals', icon: '✎', est: 46000,
+        t: say('Create data: no file needed', 'Créer des données : sans fichier', 'Crear datos: sin archivo', 'Crea dati: senza file', '创建数据：无需文件'),
+        d: say(
+            '<b>Create data</b>, on the welcome screen and in the ☰ menu, makes a dataset in the app: choose a shape, move its controls, press <b>Create</b>. It opens like a file, so every plot and analysis works on it — here the FFT finds the two tones that were put in. The <b>Energy</b> cards give whole scenarios: a solar site, a home, a city, a wind site. Synthetic data, for learning the analyses.',
+            '<b>Créer des données</b>, sur l’écran d’accueil et dans le menu ☰, fabrique un jeu de données dans l’application : choisissez une forme, réglez ses commandes, appuyez sur <b>Créer</b>. Il s’ouvre comme un fichier, donc tous les tracés et analyses s’y appliquent — ici la FFT retrouve les deux tons qu’on y a mis. Les cartes <b>Énergie</b> donnent des scénarios entiers : site solaire, logement, ville, site éolien. Des données synthétiques, pour apprendre les analyses.',
+            '<b>Crear datos</b>, en la pantalla de inicio y en el menú ☰, genera un conjunto de datos en la aplicación: elija una forma, mueva sus controles, pulse <b>Crear</b>. Se abre como un archivo, así que todos los gráficos y análisis funcionan con él — aquí la FFT encuentra los dos tonos que se pusieron. Las tarjetas <b>Energía</b> dan escenarios completos: sitio solar, vivienda, ciudad, sitio eólico. Datos sintéticos, para aprender los análisis.',
+            '<b>Crea dati</b>, nella schermata iniziale e nel menu ☰, genera un set di dati nell’applicazione: scegli una forma, muovi i suoi controlli, premi <b>Crea</b>. Si apre come un file, quindi ogni grafico e analisi funziona su di esso — qui la FFT ritrova i due toni inseriti. Le schede <b>Energia</b> danno scenari completi: sito solare, abitazione, città, sito eolico. Dati sintetici, per imparare le analisi.',
+            '<b>创建数据</b>（在欢迎界面和 ☰ 菜单中）可在应用内生成数据集：选择一种形状，调节其控件，点击<b>创建</b>。它像文件一样打开，因此所有图表和分析都可用——这里 FFT 找出了放进去的两个频率。<b>能源</b>卡片给出完整的场景：光伏站点、住宅、城市、风电站点。这些是用于学习分析方法的合成数据。',
+        ),
+        async run(d) {
+            const page = () => d.$('.create-data-page');
+            // The preview has caught up with the page.
+            const previewed = () => { const state = d.app._createData; return !!state && !state.pending && !!state.results; };
+            d.say(say(
+                'No file at hand? <b>Create data</b>',
+                'Pas de fichier sous la main ? <b>Créer des données</b>',
+                '¿Sin archivo a mano? <b>Crear datos</b>',
+                'Nessun file a portata di mano? <b>Crea dati</b>',
+                '手头没有文件？<b>创建数据</b>',
+            ));
+            await d.wait(900);
+            await d.tap('#welcome-create-btn');
+            await d.until(() => page(), 5000);
+            await d.wait(700);
+            d.say(say(
+                'Choose a shape: a <b>sum of tones</b>',
+                'Choisissez une forme : une <b>somme de tons</b>',
+                'Elija una forma: una <b>suma de tonos</b>',
+                'Scegli una forma: una <b>somma di toni</b>',
+                '选择一种形状：<b>多频叠加</b>',
+            ));
+            await d.tap('.create-data-card[data-card="tones"]');
+            // The same noise at every run of the demo.
+            d.app._createDataSetSeed(20261129);
+            await d.until(previewed, 5000);
+            await d.wait(1300);
+            const noise = d.$('.create-data-controls .create-data-control[data-param="noise"] .create-data-slider');
+            await d.reveal(noise);
+            d.say(say(
+                '50 Hz and 120 Hz… and some <b>noise</b>',
+                '50 Hz et 120 Hz… et du <b>bruit</b>',
+                '50 Hz y 120 Hz… y algo de <b>ruido</b>',
+                '50 Hz e 120 Hz… e un po’ di <b>rumore</b>',
+                '50 Hz 和 120 Hz……再加一些<b>噪声</b>',
+            ));
+            await d.slide(noise, Number(noise.max) * 0.25, { ms: 1400 });
+            await d.until(previewed, 5000);
+            await d.wait(1500);
+            d.say(say(
+                'The controls write the formula. <b>Create</b>',
+                'Les commandes écrivent la formule. <b>Créer</b>',
+                'Los controles escriben la fórmula. <b>Crear</b>',
+                'I controlli scrivono la formula. <b>Crea</b>',
+                '控件会写出公式。<b>创建</b>',
+            ));
+            await d.reveal(d.$('.create-data-formula'));
+            await d.wait(1500);
+            await d.tap('.create-data-create');
+            await d.until(() => !page() && d.$('.layout-panel .js-plotly-plot'), 8000);
+            d.say(say(
+                'It opens like a file. What is in it?',
+                'Il s’ouvre comme un fichier. Que contient-il ?',
+                'Se abre como un archivo. ¿Qué contiene?',
+                'Si apre come un file. Cosa contiene?',
+                '它像文件一样打开。里面有什么？',
+            ));
+            await d.wait(1700);
+            await d.analysis('fft');
+            if (!await d.until(() => d.$('.fft-spectrum-pane .js-plotly-plot')?._fullLayout && /ready/.test(d.$('.fft-status')?.className || ''), 8000)) {
+                throw new Error('the spectrum of the created signal was not drawn');
+            }
+            const spectrum = d.$('.fft-spectrum-pane .js-plotly-plot');
+            await d.cam(spectrum, 1.2, 800);
+            d.say(say(
+                'The FFT finds the two tones: <b>50 Hz</b> and <b>120 Hz</b>',
+                'La FFT retrouve les deux tons : <b>50 Hz</b> et <b>120 Hz</b>',
+                'La FFT encuentra los dos tonos: <b>50 Hz</b> y <b>120 Hz</b>',
+                'La FFT ritrova i due toni: <b>50 Hz</b> e <b>120 Hz</b>',
+                'FFT 找出了两个频率：<b>50 Hz</b> 和 <b>120 Hz</b>',
+            ));
+            await d.move(plotPoint(spectrum, 50, 0.5));
+            await d.wait(1300);
+            await d.move(plotPoint(spectrum, 120, 0.25));
+            await d.wait(1500);
+            await d.cam(null, null, 800);
+
+            // A whole scenario, from the menu this time.
+            d.say(say(
+                'Again, from the <b>☰</b> menu: an <b>Energy</b> scenario',
+                'De nouveau, depuis le menu <b>☰</b> : un scénario <b>Énergie</b>',
+                'De nuevo, desde el menú <b>☰</b>: un escenario de <b>Energía</b>',
+                'Di nuovo, dal menu <b>☰</b>: uno scenario <b>Energia</b>',
+                '再来一次，从 <b>☰</b> 菜单：一个<b>能源</b>场景',
+            ));
+            await d.tap('#extra-menu-btn');
+            await d.wait(500);
+            await d.tap('#extra-menu [data-action="extraCreateData"]');
+            await d.until(() => page(), 5000);
+            const solar = d.$('.create-data-card[data-scenario="solar"]');
+            await d.reveal(solar);
+            await d.wait(500);
+            await d.tap(solar);
+            d.app._createDataSetSeed(7);
+            await d.until(previewed, 8000);
+            d.say(say(
+                'A <b>solar site</b>: irradiance, temperature, PV power',
+                'Un <b>site solaire</b> : rayonnement, température, puissance PV',
+                'Un <b>sitio solar</b>: irradiancia, temperatura, potencia FV',
+                'Un <b>sito solare</b>: irraggiamento, temperatura, potenza FV',
+                '<b>光伏站点</b>：辐照度、气温、光伏功率',
+            ));
+            await d.wait(1800);
+            d.say(say(
+                'A city, a climate… one week at one minute',
+                'Une ville, un climat… une semaine à une minute',
+                'Una ciudad, un clima… una semana a un minuto',
+                'Una città, un clima… una settimana a un minuto',
+                '选城市、选气候……一周、每分钟一个点',
+            ));
+            await d.tap('.create-data-chip[data-preset="createDataCityPapeete"]');
+            await d.wait(900);
+            await d.tap('.create-data-chip[data-preset="createDataAxisWeek1Min"]');
+            await d.until(previewed, 8000);
+            await d.wait(1800);
+            await d.tap('.create-data-create');
+            await d.until(() => !page() && d.app.files.size === 2, 10000);
+            await d.until(() => d.$$('.layout-panel .js-plotly-plot').some(gd => (gd.data || []).some(trace => /GHI/.test(trace.name || ''))), 8000);
+            d.say(say(
+                'A week of sun and of PV power — synthetic, for learning',
+                'Une semaine de soleil et de puissance PV — synthétique, pour apprendre',
+                'Una semana de sol y de potencia FV — sintética, para aprender',
+                'Una settimana di sole e di potenza FV — sintetica, per imparare',
+                '一周的日照与光伏功率——合成数据，用于学习',
+            ));
+            await d.park(600);
+            await d.wait(2200);
+        },
+    },
+
+    {
         id: 'fft', g: 'analysis', icon: '∿', est: 34000,
         t: say('Frequency spectrum (FFT)', 'Spectre de fréquence (FFT)', 'Espectro de frecuencia (FFT)', 'Spettro di frequenza (FFT)', '频谱 (FFT)'),
         d: say(
