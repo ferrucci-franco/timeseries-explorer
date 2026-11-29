@@ -3800,7 +3800,8 @@ body.cursor-box-dragging {
     border-bottom: 2px solid var(--primary-color);
 }
 
-/* A rectangle (the map's region tool): outlined on all four sides. */
+/* A rectangle (a window dragged across, zooming X and Y; the map's region
+ * tool): outlined on all four sides. */
 .touch-window-zoom-band.is-box {
     border: 2px solid var(--primary-color);
 }
@@ -3809,9 +3810,14 @@ body.cursor-box-dragging {
     position: fixed;
     z-index: 2000;
     transform: translateX(-50%);
-    max-width: min(90vw, 360px);
+    /* As wide as its line, up to the limit: placed by its middle, it would
+     * otherwise wrap in the half of the screen to its right. */
+    width: max-content;
+    /* The plot's middle is right of the screen's (the y axis is on the left):
+     * narrow enough to stay on a phone's screen from there. */
+    max-width: min(78vw, 360px);
     padding: 6px 12px;
-    border-radius: 999px;
+    border-radius: 18px;
     background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
     border: 1px solid var(--primary-color);
     color: var(--text-primary);
