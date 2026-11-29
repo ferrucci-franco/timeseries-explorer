@@ -47,7 +47,7 @@ import i18n from '../../i18n/index.js';
 import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand } from '../../expr/parse.js';
 import { axisIsElapsed, axisLength, buildAxis, buildElapsed, normalizeAxis, sameAxis } from '../../generator/axis.js';
 import { GENERATED_TIME_NAME } from '../../generator/generate.js';
-import { generateScenario, normalizeScenarioBlock, scenario } from '../../generator/energy/scenarios.js';
+import { blockSignals, generateScenarios, normalizeScenarioBlock, scenario } from '../../generator/energy/scenarios.js';
 import { UNIT_LABELS, hzAsAmount, secondsAsAmount } from '../../generator/rhythm.js';
 
 export const GENERATED_RECIPE_VERSION = 2;
@@ -144,9 +144,9 @@ proto._attachElapsedOperand = function(data, axisIn) {
 /** The names of the signals a recipe's scenarios give, in order. */
 proto._generatedScenarioNames = function(recipe) {
     const names = [];
-    for (const block of recipe?.scenarios || []) {
-        for (const signal of scenario(block.id)?.signals || []) names.push(block.names?.[signal.key] || signal.name);
-    }
+    (recipe?.scenarios || []).forEach((block, index, blocks) => {
+        for (const signal of blockSignals(blocks, index)) names.push(signal.name);
+    });
     return names;
 };
 
@@ -180,20 +180,17 @@ proto._buildGeneratedData = function(recipeIn, givenTime = null, givenScenarios 
     for (const [name, variable] of Object.entries(GENERATED_FAMILIES[recipe.family].variables(recipe, time) || {})) {
         variables[name] = { name, kind: 'variable', dataType: 'real', isConstant: false, interpolation: 'linear', negate: false, source: 'generated', ...variable };
     }
-    // The scenarios' signals: data, each with its unit.
-    let elapsed = null;
-    (recipe.scenarios || []).forEach((block, index) => {
-        const item = scenario(block.id);
-        let values = givenScenarios?.[index];
-        if (!values || item.signals.some(signal => values[signal.key]?.length !== time.length)) {
-            elapsed ||= axisIsElapsed(axis) ? time : buildElapsed(axis);
-            values = generateScenario(block, axis, elapsed);
-        }
-        for (const signal of item.signals) {
-            const name = block.names[signal.key];
-            variables[name] = {
-                name,
-                data: values[signal.key],
+    // The scenarios' signals: data, each with its unit. A scenario reads the
+    // weather of the ones before it, so they are computed together.
+    const blocks = recipe.scenarios || [];
+    const complete = blocks.length > 0 && blocks.every((block, index) => blockSignals(blocks, index)
+        .every(signal => givenScenarios?.[index]?.[signal.key]?.length === time.length));
+    const computed = !blocks.length || complete ? givenScenarios : generateScenarios(blocks, axis, axisIsElapsed(axis) ? time : buildElapsed(axis));
+    blocks.forEach((block, index) => {
+        for (const signal of blockSignals(blocks, index)) {
+            variables[signal.name] = {
+                name: signal.name,
+                data: computed[index][signal.key],
                 description: `${i18n.t(signal.label)} [${signal.unit}]`,
                 kind: 'variable',
                 dataType: 'real',
@@ -348,9 +345,9 @@ proto._generatedTooltip = function(fileId) {
     const recipe = this._generatedRecipe(fileId);
     if (!recipe) return '';
     const lines = [i18n.t('generatedTooltip'), this._generatedAxisText(recipe)];
-    for (const block of recipe.scenarios || []) {
+    for (const [index, block] of (recipe.scenarios || []).entries()) {
         const item = scenario(block.id);
-        const names = item.signals.map(signal => block.names[signal.key]).join(', ');
+        const names = blockSignals(recipe.scenarios, index).map(signal => signal.name).join(', ');
         lines.push(`${names}: ${i18n.t('createDataGeneratedBy').replace('{scenario}', i18n.t(item.label))}  (${i18n.t('generatedSeed').replace('{seed}', String(block.seed))})`);
     }
     for (const entry of this.derivedByFile.get(fileId)?.values() || []) {

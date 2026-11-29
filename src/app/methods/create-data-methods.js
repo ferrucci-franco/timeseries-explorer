@@ -48,15 +48,15 @@ import { GENERATED_TIME_NAME, generateSignals } from '../../generator/generate.j
 import { GENERATE_INLINE_SAMPLES, datasetValues, generatedLimits } from '../../generator/limits.js';
 import {
     DURATION_UNITS_BY_KIND, FREQUENCY_UNITS, TIME_UNITS, amountSeconds, flipPair, hzAsAmount, normalizePair, pairHz,
-    pairSeconds, pairTwin, rhythmFor, secondsAsAmount,
+    fittingStep, pairSeconds, pairTwin, rhythmFor, secondsAsAmount,
 } from '../../generator/rhythm.js';
 import {
     SIGNAL_CARDS, aliasedFrequencies, cardArtPath, completeValues, defaultValues, formulaNumber, paramDefault,
     paramRange, periodsInWindow, phaseDelay, presetValues, presetsFor, seriesPath, signalCard, signalFormula,
     signalRhythms, uniqueSignalName, zoomSamples,
 } from '../../generator/signals.js';
-import { SCENARIOS, SCENARIO_AXES, SCENARIO_AXIS, generateScenario, scenario as scenarioOf, scenarioValues } from '../../generator/energy/scenarios.js';
-import { dayLength } from '../../generator/energy/solar.js';
+import { SCENARIOS, SCENARIO_AXES, SCENARIO_AXIS, generateScenario, SCENARIO_ORDER, blockSignals, firstPlot, scenario as scenarioOf, scenarioContext, scenarioValues, scenarioValuesAfter } from '../../generator/energy/scenarios.js';
+import { dayLength, defaultTilt } from '../../generator/energy/solar.js';
 import { createCopyButton } from '../../ui/copy-button.js';
 import { createMiniPlot } from '../../ui/mini-plot.js';
 import { amountText, unitText } from './generated-dataset-methods.js';
@@ -136,6 +136,14 @@ function scenarioArtPath(item) {
     const t = Float64Array.from({ length: 192 }, (_, i) => i * 1800);
     const values = generateScenario({ id: item.id, values: {}, seed: SCENARIO_ART_SEED[item.id] || 1 }, axis, t)[item.signals[0].key];
     return seriesPath(values, 96, 56, 7);
+}
+
+// A calendar dataset longer than about a month, sampled faster than daily, is
+// first shown on its first week: a year at 10 min drawn whole is a wall of ink.
+const OPENING_WEEK_MS = 7 * 86400000;
+export function opensOnFirstWeek(axis) {
+    const step = axis.step || 1 / axis.rate;
+    return axis.kind === 'calendar' && axis.duration > 31 * 86400 && step < 86400;
 }
 
 // A latitude as it is read: 49° N, 17.5° S.
@@ -237,8 +245,8 @@ export function installCreateDataMethods(TargetClass) {
             for (const saved of editRecipe.scenarios || []) {
                 const block = { id: saved.id, values: clone(saved.values), seed: saved.seed };
                 state.blocks.push(block);
-                state.signals.push(...this._createDataScenarioRows(state, block));
             }
+            this._createDataSyncScenarioRows(state);
             for (const entry of this.derivedByFile.get(options.fileId)?.values() || []) {
                 if (!entry.formula) continue;
                 // The card that wrote the formula, while it still writes it.
@@ -1162,9 +1170,25 @@ export function installCreateDataMethods(TargetClass) {
             : '';
         els.pointsWarning.hidden = values <= limits.warn;
         els.pointsWarning.classList.toggle('is-error', state.tooLong);
-        els.pointsWarning.textContent = state.tooLong
+        state.limitText = state.tooLong
             ? i18n.t('createDataPointsMax').replace('{max}', i18n.formatNumber(limits.max))
             : i18n.t('createDataPointsWarn');
+        els.pointsWarning.replaceChildren(el('span', '', state.limitText));
+        // Past the limit, the way back in: the nearest sampling step at which
+        // this duration fits, one tap away.
+        const fit = state.tooLong ? fittingStep(axis.kind, axis.duration, state.signals.length, limits.max) : null;
+        if (fit) {
+            const step = amountText({ value: fit.value, unit: fit.unit });
+            const offer = el('span', 'create-data-fit', ` ${i18n.t('createDataFitsAt').replace('{duration}', amountText(state.axis.duration)).replace('{step}', step)} `);
+            const apply = el('button', 'create-data-fit-btn', i18n.t('createDataUseStep').replace('{step}', step));
+            apply.type = 'button';
+            apply.addEventListener('click', () => {
+                state.axis.sampling = { mode: 'period', value: fit.value, unit: fit.unit };
+                this._createDataSyncAxis();
+                this._createDataAxisChanged();
+            });
+            els.pointsWarning.append(offer, apply);
+        }
         // Beside the duration: when a calendar axis ends, or the same duration
         // in the unit that reads best when the one typed does not.
         if (axis.kind === 'calendar') {
@@ -1312,11 +1336,9 @@ export function installCreateDataMethods(TargetClass) {
         const block = state.signals[index]?.block;
         if (block) {
             // A scenario leaves with all its signals.
-            const selected = state.signals[state.selected];
             state.blocks.splice(state.blocks.indexOf(block), 1);
-            state.signals = state.signals.filter(signal => signal.block !== block);
+            this._createDataSyncScenarioRows();
             if (!state.signals.length) state.signals.push(this._createDataSignal(state, 'sine'));
-            state.selected = Math.max(0, state.signals.indexOf(selected));
             this._createDataRenderList();
             this._createDataSyncPoints();
             this._createDataShowSignal();
@@ -1332,28 +1354,66 @@ export function installCreateDataMethods(TargetClass) {
 
     // ── The scenarios ───────────────────────────────────────────────────────
 
-    // The rows a scenario puts in the list: one per signal, read-only.
-    proto._createDataScenarioRows = function(state, block) {
-        return scenarioOf(block.id).signals.map(signal => ({
-            id: state.nextId++,
-            block,
-            key: signal.key,
-            unit: signal.unit,
-            card: `scenario:${block.id}`,
-            name: signal.name,
-            nameEdited: true,
-            original: signal.name,
-            values: {},
-            locked: true,
-            formula: '',
-            backup: null,
-            seed: block.seed,
-            error: '',
-            usesSeed: true,
-            art: '',
-            stairs: false,
-            points: false,
-        }));
+    // The rows the scenarios put in the list: one per signal, read-only,
+    // before the formula signals. What a scenario gives depends on the ones
+    // before it (one temperature for the whole dataset) and on its switches,
+    // so the rows are worked out again whenever either changes; a row that
+    // stays keeps its drawing.
+    proto._createDataSyncScenarioRows = function(state = this._createData) {
+        const selected = state.signals[state.selected];
+        const old = state.signals.filter(signal => signal.block);
+        const rows = [];
+        state.blocks.forEach((block, index) => {
+            for (const signal of blockSignals(state.blocks, index)) {
+                const existing = old.find(row => row.block === block && row.key === signal.key);
+                rows.push(existing ? Object.assign(existing, { name: signal.name, original: signal.name, unit: signal.unit }) : {
+                    id: state.nextId++,
+                    block,
+                    key: signal.key,
+                    unit: signal.unit,
+                    card: `scenario:${block.id}`,
+                    name: signal.name,
+                    nameEdited: true,
+                    original: signal.name,
+                    values: {},
+                    locked: true,
+                    formula: '',
+                    backup: null,
+                    seed: block.seed,
+                    error: '',
+                    usesSeed: true,
+                    art: '',
+                    stairs: false,
+                    points: false,
+                });
+            }
+        });
+        state.signals = [...rows, ...state.signals.filter(signal => !signal.block)];
+        let at = state.signals.indexOf(selected);
+        if (at < 0 && selected?.block) at = state.signals.findIndex(signal => signal.block === selected.block);
+        state.selected = Math.max(0, at);
+    };
+
+    // What the scenarios of the dataset give, as one text: when it changes,
+    // the list is drawn again.
+    proto._createDataScenarioSignature = function() {
+        const state = this._createData;
+        return JSON.stringify(state.blocks.map((block, index) => blockSignals(state.blocks, index).map(signal => `${signal.key}:${signal.unit}`)));
+    };
+
+    // A scenario's values changed: its controls follow, and the list when the
+    // signals it gives are no longer the same (a switch, a unit).
+    proto._createDataScenarioChanged = function(signature, except = null) {
+        const state = this._createData;
+        if (signature !== this._createDataScenarioSignature()) {
+            this._createDataSyncScenarioRows();
+            this._createDataRenderList();
+            this._createDataSyncPoints();
+            this._createDataShowSignal({ keepFocus: true });
+            return;
+        }
+        for (const [id, control] of state.controls) if (id !== except) control.sync?.();
+        this._createDataAfterChange();
     };
 
     // An Energy card: the scenario joins the dataset — its signals first in
@@ -1365,17 +1425,18 @@ export function installCreateDataMethods(TargetClass) {
         if (!item) return;
         const present = state.signals.findIndex(signal => signal.block?.id === id);
         if (present >= 0) { this._createDataSelect(present); return; }
-        const block = { id, values: scenarioValues(item), seed: newNoiseSeed() };
+        const block = { id, values: scenarioValues(item, item.initial), seed: newNoiseSeed() };
         // The signal the page opened with, left as it came, makes room.
         const only = state.signals.length === 1 && !state.signals[0].block ? state.signals[0] : null;
         const untouched = replace || (!!only && !state.editFileId && !only.nameEdited && only.locked
             && JSON.stringify(only.values) === JSON.stringify(defaultValues(signalCard(only.card), axisFromInput(state.axis))));
         if (untouched) state.signals = [];
-        const rows = this._createDataScenarioRows(state, block);
-        const after = state.signals.reduce((last, signal, index) => (signal.block ? index + 1 : last), 0);
-        state.blocks.push(block);
-        state.signals.splice(after, 0, ...rows);
-        state.selected = after;
+        // In the scenarios' own order: the solar site first, whose weather
+        // the home and the city read.
+        const place = state.blocks.findIndex(other => SCENARIO_ORDER.indexOf(other.id) > SCENARIO_ORDER.indexOf(id));
+        state.blocks.splice(place < 0 ? state.blocks.length : place, 0, block);
+        this._createDataSyncScenarioRows();
+        state.selected = state.signals.findIndex(signal => signal.block === block);
         this._createDataRenderList();
         // A scenario lives on a calendar: a year of days and seasons.
         if (state.axis.kind !== 'calendar') {
@@ -1416,17 +1477,21 @@ export function installCreateDataMethods(TargetClass) {
             wrap.append(el('span', 'create-data-preset-label', i18n.t(labelKey)), ...chips);
             els.presets.appendChild(wrap);
         };
-        for (const presets of item.presetGroups) {
+        // What the scenarios before this one bring: with a weather already in
+        // the dataset, this one's own site is not asked for.
+        const context = scenarioContext(state.blocks, state.blocks.indexOf(block));
+        const shown = param => !(param.weather && context.weather) && (!param.when || param.when(block.values, context));
+        for (const presets of item.presetGroups.filter(shown)) {
             group(presets.label, presets.presets.map((preset) => {
                 const chip = el('button', 'create-data-chip', i18n.t(preset.label));
                 chip.type = 'button';
                 chip.dataset.preset = preset.label;
                 chip.addEventListener('click', () => {
+                    const signature = this._createDataScenarioSignature();
                     block.values = scenarioValues(item, { ...block.values, ...preset.values });
-                    for (const control of state.controls.values()) control.sync?.();
-                    this._createDataAfterChange();
+                    this._createDataScenarioChanged(signature);
                 });
-                state.scenarioChips.push({ chip, matches: () => Object.entries(preset.values).every(([key, value]) => block.values[key] === value) });
+                state.scenarioChips.push({ chip, matches: () => Object.entries(preset.values).every(([key, value]) => key === 'tilt' || block.values[key] === value) });
                 return chip;
             }));
         }
@@ -1437,6 +1502,7 @@ export function installCreateDataMethods(TargetClass) {
             chip.addEventListener('click', () => {
                 state.axis.sampling = clone(preset.sampling);
                 state.axis.duration = clone(preset.duration);
+                this._createDataSyncAxis();
                 this._createDataAxisChanged();
             });
             state.scenarioChips.push({
@@ -1450,25 +1516,32 @@ export function installCreateDataMethods(TargetClass) {
         // The controls.
         const build = (param) => {
             const control = this._createDataNumber(param, () => block.values[param.id], (value) => {
-                block.values = scenarioValues(item, { ...block.values, [param.id]: value });
-                this._createDataAfterChange();
+                // What follows this control (the tilt and the climate follow
+                // the latitude) goes back to its rule.
+                const signature = this._createDataScenarioSignature();
+                block.values = scenarioValuesAfter(item, block.values, param.id, value);
+                this._createDataScenarioChanged(signature, param.id);
             });
             state.controls.set(param.id, control);
             return control.node;
         };
         const grid = el('div', 'create-data-control-grid');
-        for (const param of item.params.filter(param => !param.more)) grid.appendChild(build(param));
+        for (const param of item.params.filter(param => !param.more && shown(param))) grid.appendChild(build(param));
         const more = el('details', 'create-data-more create-data-scenario-more');
         more.open = !!state.scenarioMoreOpen;
         more.addEventListener('toggle', () => { state.scenarioMoreOpen = more.open; });
         const moreGrid = el('div', 'create-data-control-grid');
-        for (const param of item.params.filter(param => param.more)) moreGrid.appendChild(build(param));
+        for (const param of item.params.filter(param => param.more && shown(param))) moreGrid.appendChild(build(param));
         const moreBody = el('div', 'create-data-more-body');
         moreBody.appendChild(moreGrid);
         more.append(el('summary', 'create-data-more-summary', i18n.t('createDataMoreOf').replace('{scenario}', i18n.t(item.label))), moreBody);
         // What the data is, said plainly.
         const about = el('div', 'create-data-scenario-about');
         if (block.id === 'solar') about.appendChild(el('p', 'create-data-scenario-line', i18n.t('createDataSolarTime')));
+        if (item.weather && context.weather) {
+            about.appendChild(el('p', 'create-data-scenario-line create-data-scenario-shared',
+                i18n.t('createDataWeatherShared').replace('{scenario}', i18n.t(scenarioOf(context.provider).label))));
+        }
         about.appendChild(el('p', 'create-data-scenario-line create-data-scenario-synthetic', i18n.t('createDataSynthetic')));
         els.controls.replaceChildren(grid, more, about);
         els.controls.hidden = false;
@@ -1492,6 +1565,10 @@ export function installCreateDataMethods(TargetClass) {
                 .replace('{latitude}', latitudeText(block.values.latitude))
                 .replace('{min}', i18n.formatNumber(Number(Math.min(june, december).toFixed(1))))
                 .replace('{max}', i18n.formatNumber(Number(Math.max(june, december).toFixed(1))));
+        }
+        const tilt = state.controls.get('tilt');
+        if (tilt?.hint && block.id === 'solar') {
+            tilt.hint.textContent = i18n.t('createDataTiltHint').replace('{tilt}', String(defaultTilt(block.values.latitude)));
         }
     };
 
@@ -1520,14 +1597,17 @@ export function installCreateDataMethods(TargetClass) {
         const step = axis.step || 1 / axis.rate;
         const signal = this._createDataSelected();
         if (signal?.block && state.zoomed) {
-            const duration = Math.min(axis.duration, PREVIEW_SCENARIO_DAYS * 86400);
+            const duration = Math.min(axis.duration, (scenarioOf(signal.block.id).zoomDays || PREVIEW_SCENARIO_DAYS) * 86400);
             const short = normalizeAxis({ ...axis, duration });
             return { axis: short, values: datasetValues(axisLength(short), state.signals.length), zoomed: true, days: duration / 86400 };
         }
         if (state.signals.every(item => item.block) && points > PREVIEW_SCENARIO_POINTS) {
             const thin = Math.ceil(points / PREVIEW_SCENARIO_POINTS);
             const coarse = normalizeAxis({ kind: axis.kind, start: axis.start, duration: axis.duration, step: step * thin });
-            return { axis: coarse, values: datasetValues(axisLength(coarse), state.signals.length), thin };
+            // A scenario whose samples are means over their interval is not
+            // thinned: it is computed at the coarser step.
+            const averaged = state.blocks.some(block => scenarioOf(block.id).averaged);
+            return { axis: coarse, values: datasetValues(axisLength(coarse), state.signals.length), thin, averaged, step: step * thin };
         }
         return { axis, values: state.values };
     };
@@ -1564,7 +1644,11 @@ export function installCreateDataMethods(TargetClass) {
         els.legend.hidden = true;
         els.previewNote.textContent = plan.zoomed
             ? i18n.t('createDataPreviewFirstDays').replace('{n}', i18n.formatNumber(Number(plan.days.toFixed(1))))
-            : (plan.thin > 1 ? i18n.t('createDataPreviewThinned').replace('{k}', i18n.formatNumber(plan.thin)) : '');
+            : (plan.thin > 1
+                ? (plan.averaged
+                    ? i18n.t('createDataPreviewCoarser').replace('{step}', amountText(secondsAsAmount(plan.step)))
+                    : i18n.t('createDataPreviewThinned').replace('{k}', i18n.formatNumber(plan.thin)))
+                : '');
     };
 
     // ── The selected signal ─────────────────────────────────────────────────
@@ -2045,7 +2129,7 @@ export function installCreateDataMethods(TargetClass) {
         state.pending = false;
         state.els.pill.hidden = true;
         state.els.plots.classList.add('is-stale');
-        const message = state.tooLong ? state.els.pointsWarning.textContent : '';
+        const message = state.tooLong ? state.limitText : '';
         state.els.previewMessage.textContent = message;
         state.els.previewMessage.hidden = !message;
         this._createDataSyncStatus();
@@ -2332,13 +2416,18 @@ export function installCreateDataMethods(TargetClass) {
             // sun and the power it gives — each on its own axis: the others
             // are in the list, one tap away.
             if (!editing && scenarios.length) {
-                const first = scenarioOf(scenarios[0].id);
-                fresh = fresh.filter(name => !scenarioNames.includes(name) || first.plot.includes(name));
-                display.set(first.plot[1], { ...(display.get(first.plot[1]) || {}), right: true });
+                const first = firstPlot(scenarios);
+                fresh = fresh.filter(name => !scenarioNames.includes(name) || first.left.includes(name) || first.right.includes(name));
+                for (const name of first.right) display.set(name, { ...(display.get(name) || {}), right: true });
             }
             // A dataset just registered had its rebuild deferred; one rewritten
             // in place has just had its panels redrawn.
-            if (!placed) this._plotGeneratedSignals(fileId, fresh, drawn || null, display, { rebuild: !editing });
+            if (!placed) {
+                this._plotGeneratedSignals(fileId, fresh, drawn || null, display, {
+                    rebuild: !editing,
+                    openingMs: !editing && opensOnFirstWeek(axis) ? OPENING_WEEK_MS : 0,
+                });
+            }
         } catch (err) {
             if (this._createData !== state) return;
             state.busy = false;
@@ -2362,7 +2451,7 @@ export function installCreateDataMethods(TargetClass) {
     // are the panel's Samples mark of the Marks menu, which belongs to the
     // panel, not to a trace: it is turned on for the panel when any of the
     // new signals asked for its points.
-    proto._plotGeneratedSignals = function(fileId, names, beside = null, display = new Map(), { rebuild = true } = {}) {
+    proto._plotGeneratedSignals = function(fileId, names, beside = null, display = new Map(), { rebuild = true, openingMs = 0 } = {}) {
         if (!names.length || typeof document === 'undefined') return;
         const manager = this.plotManager;
         let panelId = null;
@@ -2409,6 +2498,14 @@ export function installCreateDataMethods(TargetClass) {
             plot.timeseriesY2Enabled = true;
             plot.timeseriesStacked = false;
         }
+        // A long calendar dataset opens on its first week — when the panel is
+        // empty: a panel that already shows a window keeps it.
+        const target = manager.plots.get(panelId);
+        const opens = openingMs > 0 && (!target || (!target.div && !target.traces?.length && (target.mode || 'timeseries') === 'timeseries'));
+        if (opens) {
+            if (!target) manager.plots.set(panelId, manager._makeState());
+            manager.plots.get(panelId)._openingTimeSpanMs = openingMs;
+        }
         manager.withActiveFile(fileId, () => {
             for (const name of names) {
                 manager.addTrace(panelId, name, panelEl, {
@@ -2419,6 +2516,10 @@ export function installCreateDataMethods(TargetClass) {
         });
         manager._syncMarksControls?.(panelId);
         this._compactSyncPanels?.();
+        // Said once, where the app says such things: the rest is one Fit X away.
+        if (opens && manager.plots.get(panelId)?.div?.layout?.xaxis?.autorange === false) {
+            this._showTransientStatus?.(i18n.t('createDataOpensOnWeek'));
+        }
     };
 
     // Whether a panel draws this signal.

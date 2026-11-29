@@ -2146,3 +2146,22 @@ html.create-data-open body {
     height: 44px;
     box-sizing: border-box;
 }
+
+/* Past the limit: the step that fits, one tap away. */
+.create-data-fit-btn {
+    min-height: 32px;
+    margin-left: 4px;
+    padding: 0 12px;
+    border: 1px solid var(--cd-accent);
+    border-radius: 999px;
+    background: var(--cd-surface);
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+    font: inherit;
+    font-weight: 600;
+}
+
+.create-data-page.is-stacked .create-data-fit-btn {
+    display: block;
+    min-height: 44px;
+    margin: 8px 0 0;
+}
