@@ -10,6 +10,7 @@ import { compileFormula } from '../expr/compile.js';
 import { computeAmplitudeSpectrum, downsampleSpectrumForDisplay } from '../utils/fft.js';
 import { axisIsElapsed, axisLength, buildAxis, buildElapsed, normalizeAxis } from './axis.js';
 import { HIDDEN_TIME_OPERAND } from '../expr/parse.js';
+import { generateScenario } from './energy/scenarios.js';
 
 export const GENERATED_TIME_NAME = 'time';
 
@@ -22,6 +23,10 @@ export const GENERATED_TIME_NAME = 'time';
  *   milliseconds on a calendar axis) and the signals before it, by name.
  *   A signal whose formula fails does not stop the others: it comes back as
  *   `{ error }`, and so does every later signal that reads it
+ * @param {Array<{ id, values, seed }>} [job.scenarios] the energy scenarios of
+ *   the dataset (src/generator/energy/scenarios.js); a signal `{ name,
+ *   scenario: index, key }` is that scenario's signal `key`, and is data: it
+ *   has no formula, and the formulas may read it by name
  * @param {number} [job.envelope] when given, each signal also comes back
  *   reduced to at most this many min/max pairs, for a drawing
  * @param {number} [job.detail] the place of the one signal `zoom` and
@@ -43,13 +48,22 @@ export function generateSignals(job) {
     const variables = { [GENERATED_TIME_NAME]: { data: time }, [HIDDEN_TIME_OPERAND]: { data: elapsed } };
     const keepValues = job?.keepValues !== false;
     const tolerant = !!job?.tolerant;
+    const scenarioCache = [];
     const out = [];
     for (const signal of job?.signals || []) {
         let compiled;
         let values;
         try {
-            compiled = compileFormula(String(signal.formula || ''), variables, () => 'series');
-            values = compiled.run(columns, {}, length, { seed: signal.seed });
+            if (signal.scenario != null) {
+                // A scenario is computed once, for all of its signals.
+                scenarioCache[signal.scenario] ||= generateScenario(job.scenarios?.[signal.scenario], axis, elapsed);
+                values = scenarioCache[signal.scenario][signal.key];
+                if (!values) throw new Error(`Unknown signal "${signal.key}".`);
+                compiled = { usesSeed: true, noises: 1 };
+            } else {
+                compiled = compileFormula(String(signal.formula || ''), variables, () => 'series');
+                values = compiled.run(columns, {}, length, { seed: signal.seed });
+            }
         } catch (err) {
             if (!tolerant) throw err;
             out.push({ error: err?.message || String(err) });

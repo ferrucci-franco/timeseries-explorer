@@ -59,10 +59,11 @@ export function paddedRange(min, max, { includeZero = false, pad = 0.08 } = {}) 
  * @param {HTMLElement} host an element with a size; the canvas fills it
  * @returns {{ draw(series: object): void, redraw(): void, destroy(): void, canvas: HTMLCanvasElement }}
  *   `draw({ x, y, fill?, xUnit?, xRange?, yRange?, title?, includeZero?, marks?,
- *   stairs?, points?, color?, others? })` — `stairs` holds each value until
+ *   stairs?, points?, color?, others?, hideX? })` — `stairs` holds each value until
  *   the next sample; `points` marks every sample (`marks` does so only when
  *   they are few); `others` are further series, `{ x, y, color, stairs? }`,
- *   drawn under the main one on the same axes
+ *   drawn under the main one on the same axes; `hideX` leaves the time labels
+ *   to the plot below (small multiples on one time axis)
  */
 export function createMiniPlot(host) {
     const canvas = document.createElement('canvas');
@@ -127,7 +128,7 @@ export function createMiniPlot(host) {
         const left = Math.ceil(Math.max(24, ...yLabels.map(label => ctx.measureText(label).width)) + 12);
         const right = 12;
         const top = series?.title ? 22 : 10;
-        const bottom = 24;
+        const bottom = series?.hideX ? 8 : 24;
         const plotWidth = Math.max(10, width - left - right);
         const plotHeight = Math.max(10, height - top - bottom);
         const px = x => left + ((x - xMin) / (xMax - xMin)) * plotWidth;
@@ -157,6 +158,7 @@ export function createMiniPlot(host) {
             ctx.globalAlpha = 0.3;
             ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + plotHeight); ctx.stroke();
             ctx.globalAlpha = 1;
+            if (series?.hideX) return;
             const label = formatTick(value, xStep) + (index === xTicks.length - 1 ? unit : '');
             const half = ctx.measureText(label).width / 2;
             ctx.fillText(label, Math.min(width - half - 2, Math.max(half + 2, x)), top + plotHeight + 6);

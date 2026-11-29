@@ -1935,3 +1935,214 @@ html.create-data-open body {
     min-height: 44px;
     padding: 0 16px;
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   The energy scenarios
+   ════════════════════════════════════════════════════════════════════════ */
+
+.create-data-group-title-next {
+    margin-top: 18px;
+}
+
+.create-data-card-signals {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.create-data-card-scenario .create-data-card-art .art-line {
+    stroke-width: 1.5;
+}
+
+/* A scenario's signal in the list: nothing to type, where it comes from. */
+.create-data-list-fixed {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    padding: 2px 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    font: inherit;
+}
+
+.create-data-list-fixed-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+}
+
+.create-data-list-fixed-origin {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.create-data-list-item.is-scenario {
+    background: color-mix(in srgb, var(--cd-accent) 5%, var(--cd-surface));
+}
+
+/* The formula and the drawing switches belong to formula signals. */
+.create-data-page.is-scenario .create-data-formula,
+.create-data-page.is-scenario .create-data-shape,
+.create-data-page.is-scenario .create-data-notice {
+    display: none;
+}
+
+.create-data-page.is-scenario .create-data-preview-tools > .create-data-toggle:not(.create-data-realization):not(.create-data-zoom-toggle) {
+    display: none;
+}
+
+/* Presets in named groups: cities, climates, time axes. Wide, the groups are
+   laid out with the preview's switches: the cities on a line of their own. */
+.create-data-page.is-scenario:not(.is-stacked) .create-data-presets {
+    display: contents;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-topbar {
+    justify-content: flex-start;
+    gap: 8px 22px;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-preset-group:first-child {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-preview-tools {
+    margin-left: auto;
+}
+
+.create-data-page.is-scenario:not(.is-stacked) .create-data-chip {
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: 0.86rem;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-presets {
+    flex-direction: column;
+    flex: 0 0 auto;
+    gap: 8px;
+    margin-inline: 0;
+    padding-inline: 0;
+    overflow: visible;
+}
+
+.create-data-preset-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+}
+
+.create-data-preset-label {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.create-data-chip.is-active {
+    border-color: var(--cd-accent);
+    background: color-mix(in srgb, var(--cd-accent) 24%, var(--cd-surface));
+    box-shadow: inset 0 0 0 1px var(--cd-accent);
+}
+
+/* One small plot per signal, on one time axis. */
+.create-data-plots.has-multiples {
+    height: clamp(calc(var(--multiples, 3) * 104px), 46vh, 540px);
+}
+
+.create-data-multiples {
+    display: grid;
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 4px;
+    min-width: 0;
+    min-height: 0;
+}
+
+.create-data-multiples[hidden] {
+    display: none;
+}
+
+.create-data-plots.is-stale .create-data-plot-multiple {
+    opacity: 0.45;
+}
+
+.create-data-scenario-more {
+    margin-top: 14px;
+}
+
+.create-data-scenario-about {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+}
+
+.create-data-scenario-line {
+    margin: 0;
+    padding: 8px 12px;
+    border-left: 3px solid color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+    border-radius: 0 8px 8px 0;
+    background: color-mix(in srgb, var(--cd-accent) 6%, var(--cd-surface));
+    font-size: 0.88rem;
+    color: var(--text-primary);
+}
+
+.create-data-scenario-synthetic {
+    border-left-color: color-mix(in srgb, var(--warning-color) 70%, var(--border-color));
+    background: color-mix(in srgb, var(--warning-color) 9%, var(--cd-surface));
+}
+
+/* Stacked (a phone): the groups scroll sideways, one line each. */
+.create-data-page.is-stacked.is-scenario .create-data-preset-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -12px;
+    padding: 0 12px;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group::-webkit-scrollbar {
+    display: none;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-label {
+    min-width: 0;
+}
+
+.create-data-page.is-stacked .create-data-plots.has-multiples {
+    height: calc(var(--multiples, 3) * 84px);
+}
+
+@media (max-height: 700px) {
+    .create-data-page.is-stacked .create-data-plots.has-multiples { height: calc(var(--multiples, 3) * 70px); }
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preview-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group {
+    padding-block: 2px;
+}
+
+.create-data-page.is-stacked.is-scenario .create-data-preset-group .create-data-chip {
+    height: 44px;
+    box-sizing: border-box;
+}

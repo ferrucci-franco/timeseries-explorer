@@ -5,7 +5,7 @@ it in the app: a page that builds a dataset — a time axis and one or more
 signals on it — with a live preview and one button. This note is the design:
 what a generated dataset is, where its recipe lives, what `t` is, why the same
 recipe always gives the same numbers, the limits and how they were measured,
-and how the second family (the energy scenarios) plugs in.
+and the energy scenarios: their models, their references and what they are not.
 
 The user's description is in the Help, topic "Create and process signals".
 
@@ -349,8 +349,9 @@ disabled under the pointer, shows what it is doing and can be cancelled.
 | phone | 1 000 000 values | 6 000 000 values |
 
 Five years at one-minute steps is 2 628 000 points. One such signal is under
-the desktop warning; a scenario of four or five of them (10.5 M and 13.1 M
-values) is under the desktop limit; a phone takes two.
+the desktop warning; a solar site of three of them (7.9 M values) or four or
+five such signals (10.5 M and 13.1 M) are under the desktop limit; a phone
+takes two (a wind site).
 
 Measured with `npm run bench:create-data` (headless Chromium, 4 vCPU; the page
 driven as a user would: axis set, signals added, Create pressed; time to every
@@ -394,35 +395,189 @@ main thread — the formulas are evaluated there, as for any derived variable on
 a restored file — so restoring 10⁷ values holds the page for about half a
 second.
 
-## How a scenario will plug in
+## The energy scenarios
 
-A scenario is a named generator with a few parameters that returns several
-related signals on a calendar axis (a solar site, a wind site, a home, a city).
-What is in place for it:
+A **scenario** is a named generator with a few parameters that fills the
+dataset with several related signals on a calendar axis. The Energy group of
+the gallery has two:
 
-- **The recipe** already has the two fields it needs: `family`, and an
-  optional `generator: { id, params, seed }`, kept by
-  `normalizeGeneratedRecipe` and written to views as it is.
-- **`GENERATED_FAMILIES[family].variables(recipe, time)`** returns the
-  variables that are not formulas; `_buildGeneratedData` adds them to the time
-  axis. `signals` returns none. A scenario family computes its signals there,
-  from `recipe.generator` — with `noiseSeries` or the formula engine for its
-  random parts, so it inherits the reproducibility above. Restore, Reload, the
-  badge and the CSV export already go through `_buildGeneratedData`.
-- **The calendar axis** is built, typed on the page (start date, sampling
-  period, duration), registered as a date axis, and tested end to end.
-- **The page** already builds a dataset of several signals with one Create,
-  counts the limit over all of them, and plots them in one panel. A scenario
-  is a way to fill the list at once: a second group of cards whose card adds
-  its signals (as data, or as formulas over `t` where they can be written as
-  such — a daily cycle, a seasonal swell and a noise are `sin`, `sin` and
-  `randn`). The time-axis block, the pair, the preview with "All signals" and
-  the limits are shared.
-- **The worker**: `generate:signals` takes an axis of any kind; a scenario
-  generator that is slow gets an op beside it.
+| Scenario | Signals | In sight | Under More options |
+| --- | --- | --- | --- |
+| **Solar site** | `GHI` W/m², `T_air` °C, `P_pv` kW | city or latitude (66° S to 66° N), cloudiness, installed power | inverter rating, system losses, power temperature coefficient, NOCT |
+| **Wind site** | `wind` m/s, `P_wind` kW | mean wind speed, rated power | Weibull shape k, cut-in, rated and cut-out speeds, windier season |
 
-Open for that delivery: the unit of each signal (`description: '[kW]'` on the
-variable is how the app carries a unit).
+**The data is synthetic.** It is made for learning the analyses — a Temporal
+profile, a Calendar heatmap, an Integral in kWh, a histogram, a power curve in
+a 2D plot — on data that behaves like the real thing, with a seed, the same on
+every computer. It is not measured, it is not a typical meteorological year,
+and it must not be used to size an installation. The page says so under the
+controls of every scenario, and so does the Help.
+
+**Local solar time.** There is no longitude, no time zone and no equation of
+time: the calendar axis reads as the site's local solar time, and the sun is
+highest at 12:00 every day. The page says it in one line. So a Temporal
+profile of GHI peaks at noon at every latitude, which is what a student
+expects before learning why real data does not.
+
+### The models
+
+All of it is in `src/generator/energy/`, pure functions of plain data.
+
+**The weather field** (`field.js`). Every random part is built from one brick:
+a standard normal value at each knot of a grid of spacing τ (drawn from the
+seed and the knot's index, `src/expr/noise.js`), and between two knots
+`cos(πu/2)·a + sin(πu/2)·b`. The weights' squares add up to one, so the field
+is N(0, 1) at every instant, is correlated over about τ, and — the point of
+it — is a function of the instant: at a 1 h step it is every sixtieth sample
+of what it is at a 1 min step. Several τ added (weights normalised) give
+memory at several scales. Nothing is an AR(1) recursion over the samples,
+whose statistics would change with the step.
+
+**The sun** (`solar.js`).
+
+- Declination, Cooper (1969): `δ = 23.45°·sin(2π(284 + n)/365)`; hour angle
+  `ω = 15°·(hour − 12)`; `cos z = sin φ sin δ + cos φ cos δ cos ω`.
+- Clear sky, Haurwitz (1945) as evaluated by Reno, Hansen & Stein (2012,
+  Sandia report SAND2012-2389): `GHI_cs = 1098·cos z·exp(−0.057/cos z)` W/m²,
+  zero below the horizon. A zenith-only model: no altitude, no turbidity.
+- Clouds: `GHI = kt·GHI_cs`. Each day has a type — clear, partly cloudy,
+  overcast — from a Markov chain (a day repeats the day before with
+  probability 0.6, and is otherwise drawn from the climate's shares; the
+  three-state day classification follows the clearness-index classes of Liu &
+  Jordan 1960). **Cloudiness** is one slider that moves the shares: 66/24/10 %
+  at 20 % (Sunny), 36/36/28 % at 50 % (Mixed), 14/31/55 % at 80 % (Cloudy).
+  Within a day `kt = base + swing·σ((z + bias)/width)` with `z` a weather
+  field and σ the logistic function: nearly constant on a clear day, in and out of the sun with ramps of
+  minutes on a partly cloudy one, low and slow under an overcast. `kt` is
+  bounded: GHI is never negative and never above **1.1 × the clear sky** (a
+  little cloud enhancement, as measured irradiance shows).
+- Air temperature: `T = mean(φ) + annual cycle + daily cycle + weather`, with
+  `mean = 27 − 0.0055 φ²` °C, an annual half-swing `0.3 + 11(1 − e^{−(φ/38)²})`
+  K peaking a month after the summer solstice, a daily cosine peaking 2.5 h
+  after solar noon (amplitude 2.3 K under an overcast to 4.5 K on a clear
+  day), a weather field of a few days, and about half a degree more on clear
+  days, less under an overcast. These are fits by eye to the
+  climate normals of sea-level maritime cities; a continental city (Montréal's
+  −10 °C January) is not reproduced — the model knows a latitude, not a
+  continent.
+- PV array (Evans 1981; Skoplaki & Palyvos 2009; cell temperature after Ross
+  1976): `T_cell = T_air + (NOCT − 20)/800·GHI`,
+  `P = P_peak·GHI/1000·(1 + γ(T_cell − 25))·(1 − losses)`, clipped at the
+  inverter's rating. Defaults: γ = −0.4 %/K, NOCT 45 °C, losses 14 %, inverter
+  90 % of the installed power. **The panel is horizontal** (it sees GHI): no
+  tilt, no tracking, no diffuse/direct split.
+
+**The wind** (`wind.js`).
+
+- Speed: a weather field with memory at 2 min, 20 min, 3 h, 1 day and 4 days,
+  mapped through its own distribution onto a Weibull:
+  `v = c·(−ln(1 − Φ(z)))^{1/k}`. The histogram is Weibull(k, c) — the
+  distribution wind speeds are fitted with (Justus et al. 1978; Seguro &
+  Lambert 2000), k = 2 by default (Rayleigh) — and consecutive samples are
+  correlated (the translation of a Gaussian process through a marginal, as in
+  Brown, Katz & Murphy 1984). `c = mean/Γ(1 + 1/k)`, with a ±10 % daily cycle
+  (windier in the afternoon) and a ±12 % seasonal one (windier in winter;
+  More options chooses the hemisphere).
+- Turbine: the textbook cubic power curve (Manwell, McGowan & Rogers, *Wind
+  Energy Explained*, 2009; Carrillo et al. 2013): zero below the cut-in speed
+  (3 m/s), `P_rated·(v³ − v_in³)/(v_r³ − v_in³)` up to the rated speed
+  (12 m/s), `P_rated` up to the cut-out speed (25 m/s), zero above. `P_wind`
+  is exactly that function of `wind`, so a 2D plot draws the curve and a curve
+  fit recovers it.
+
+### What the models give, against real figures
+
+`node scripts/test-generator-energy.mjs --report`, one year at 10 min, seed 7,
+each city with its own cloudiness preset, 1 kWp with the default losses.
+"Typical" is the order of magnitude of published long-term figures (Global
+Solar Atlas / PVGIS class), given so the gap is visible, not as a validation.
+
+| City | Latitude | Clear-sky year | GHI | Typical GHI | PV yield (horizontal) | Typical yield (tilted) | T min / mean / max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Papeete | 17.5° S | 2561 kWh/m² | 1991 | about 1900–2000 | 1542 kWh/kWp | about 1450–1550 | 16 / 26 / 38 °C |
+| Singapore | 1.5° N | 2683 | 1633 | about 1600–1650 | 1266 | about 1200–1300 | 20 / 27 / 36 |
+| Cape Town | 34° S | 2236 | 1819 | about 1900–2000 | 1441 | about 1600–1700 | 7 / 21 / 39 |
+| Buenos Aires | 34.5° S | 2223 | 1631 | about 1650–1750 | 1302 | about 1400–1500 | 7 / 21 / 39 |
+| Montréal | 45.5° N | 1910 | 1380 | about 1300–1400 | 1119 | about 1150–1250 | −1 / 16 / 35 |
+| Paris | 49° N | 1800 | 1224 | about 1150–1250 | 1001 | about 1000–1150 | −4 / 14 / 34 |
+| Stockholm | 59.5° N | 1456 | 1012 | about 950–1000 | 849 | about 900–1000 | −12 / 8 / 30 |
+
+The irradiation lands in the right band because each city's cloudiness was
+chosen for it. The PV yield is that of a **horizontal** array, so it sits
+under a real tilted one at high latitudes; the hottest and coldest instants
+are too extreme by a few degrees in the tropics (38 °C in Papeete) and far too
+mild for a continental winter. The mean clear-sky index is 0.86 / 0.71 / 0.52
+for the Sunny / Mixed / Cloudy climates.
+
+Wind, five years at 1 h: a mean of 5.5, 7 and 9.5 m/s is recovered as 5.43,
+6.91 and 9.38, the Weibull shape 2 as 1.93 (the daily and seasonal cycles of
+the scale widen the distribution a little), and the capacity factor of the
+default turbine is 0.16, 0.29 and 0.47 — the bands of an inland, a coastal and
+an offshore site. The autocorrelation of the speed is 0.82 at one hour, 0.48
+at one day and 0.05 at ten days, **the same measured at 1 min, 10 min or 1 h**.
+A single year differs from the long-run mean by several per cent, as years do.
+
+### How a scenario is stored, and shown
+
+- **The recipe** gains `scenarios: [{ id, values, seed, names }]`
+  (`normalizeScenarioBlock`): the scenario's id, every value complete and in
+  range, its seed, the names of its signals. That is all a view or a project
+  stores; the values are computed again, to the same doubles.
+- **The signals are data**, not formulas: `_buildGeneratedData` adds them to
+  the dataset as variables like a file's columns, each with a description that
+  carries its unit (`Global horizontal irradiance [W/m²]`), which is how every
+  analysis reads a unit — the Integral of `P_pv` reads in kW·h. They are not
+  derived variables, so they cannot be edited as formulas; **Edit in Create
+  data** changes their scenario's controls.
+- **A formula may use them.** A signal added under them (`cumsum(P_pv)/6`,
+  `P_wind − P_pv`) reads them by name: `generateSignals` takes
+  `scenarios` and signals `{ name, scenario: index, key }` beside the formulas,
+  and computes a scenario once for all its signals.
+- **On the page** a scenario's signals are read-only rows — name, unit,
+  "generated by Solar site" — placed before the formula signals. Selecting any
+  of them shows the scenario's block: city, climate and time-axis presets, its
+  three (or two) controls, More options, the two plain statements. The trash
+  on the first row removes the scenario with all its signals. Two scenarios
+  can share a dataset. A scenario switches the axis to Calendar; opened on the
+  page's untouched first signal, it replaces it and sets one year at 10 min.
+- **The preview** is one small plot per signal (each has its own unit) on one
+  time axis; Spectrum, All signals and Line/Stairs are left to the formula
+  signals. A dataset made of scenarios only and longer than 16 000 points is
+  previewed from one sample in k — the same weather, since it is a function of
+  time — and says so ("The preview draws one sample in 4; the dataset keeps
+  them all"); **Zoom on the start** computes the first three days at the true
+  step. With a formula signal in the dataset the preview is computed whole, on
+  the worker.
+- **After Create** the scenario's two telling signals are drawn — GHI and
+  P_pv, or wind and P_wind — the second on the right axis, since the units
+  differ. The others are in the variables list.
+- **Seeds.** A scenario has one seed for all its signals; New realization
+  draws another. The random streams inside it are numbered, so the clouds, the
+  day types and the temperature do not share a sequence.
+
+### Performance
+
+Measured in Chromium on this machine (`node scripts/bench-create-data.mjs
+--energy`), from the press on Create to the plot:
+
+| | Create | Longest task | Memory |
+| --- | --- | --- | --- |
+| Solar site, 1 year at 10 min (3 × 52 560) | 0.39 s | 225 ms | +6 MB |
+| Solar site, 5 years at 1 min (3 × 2 628 000) | 1.7 s | 203 ms | +88 MB |
+| Wind site, 5 years at 1 min (2 × 2 628 000) | 1.2 s | 203 ms | +67 MB |
+| Phone (CPU ÷4), solar, 1 year at 10 min | 1.1 s | 0.86 s | +6 MB |
+| Phone (CPU ÷4), wind, 5 years at 1 min | 2.1 s | 0.94 s | +67 MB |
+
+The models alone take 0.7 s (solar) and 0.5 s (wind) for 2 628 000 points.
+Above 100 000 values the dataset is computed on the compute worker
+(`generate:signals`), with the busy line and its Cancel; the arrays are handed
+over, not copied. Five years of minutes of a solar site is 7.9 M values: over
+the desktop warning (4 M), under its limit (16 M), and refused on a phone
+(6 M) — a phone takes it at 2 min or as a wind site.
+
+Known gaps: Reload and a restored view compute a scenario on the main thread
+(about a second for five years of minutes); a generated dataset is held in
+memory, never in memory-saving mode.
 
 ## Tests
 
@@ -432,5 +587,6 @@ variable is how the app carries a unit).
 | `npm run test:lazy-noise` | lazy and in-memory parity through the app's derived-variable code |
 | `npm run test:generator` | the axis kinds, the pair, every card and preset on the three kinds, `t`, the dataset, the view round trip, a version-1 view, the in-place update |
 | `npm run test:formula-sql` | `floor`, `mod`, `exp` among the engine's functions |
-| `npm run e2e:create-data` | the page on a desktop, two phones and a tablet (`CREATE_DATA_TZ=Pacific/Tahiti` for another time zone) |
+| `npm run test:generator-energy` | the sun's geometry against closed forms, the clear sky, GHI's bounds, the climates, the temperatures, the PV yield per city, the Weibull fit, the step-independent memory, the power curve, whole = in parts = thinned, the scenarios as the page uses them (`--report` prints the tables above; run it with `TZ=Pacific/Tahiti` too) |
+| `npm run e2e:create-data` | the page on a desktop, two phones and a tablet, then the energy scenarios: presets, Create, units, the Temporal profile of GHI, the Integral in kW·h, the wind's histogram, the power curve, views, Edit, a long dataset with Cancel, the phone (`CREATE_DATA_TZ=Pacific/Tahiti` for another time zone) |
 | `npm run bench:create-data` | the measurements above |
