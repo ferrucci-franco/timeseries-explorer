@@ -19,21 +19,28 @@
 //   Clouds   GHI = kt·GHI_cs, the clear-sky index kt from a day type (clear,
 //            partly cloudy, overcast: a Markov chain over the days) and a
 //            variation within the day with memory (src/generator/energy/field.js)
-//   Air      T = mean(φ) + annual cycle + daily cycle (peak 2.5 h after noon)
-//            + weather over days, a little warmer on clear days — the means
-//            and swings simple functions of the latitude (below), close to
-//            the climate normals of sea-level cities
-//   Cells    T_cell = T_air + (NOCT − 20)/800·GHI                    Ross (1976)
-//   PV       P = P_peak·GHI/1000·(1 + γ·(T_cell − 25))·(1 − losses), γ = −0.4 %/K,
+//   Air      the climate of the site — its annual mean, the swing of its
+//            seasons, its daily range — with a bounded weather, a little
+//            warmer on clear days (src/generator/energy/climate.js)
+//   Array    tilted towards the equator (by default at the latitude, between
+//            10° and 60°). GHI is split into beam and diffuse by the
+//            clearness index k_t = GHI/G_0h (Erbs, Klein & Duffie 1982), and
+//            put on the plane with an isotropic sky (Liu & Jordan 1963):
+//                G_poa = B_h·R_b + D_h·(1 + cos β)/2 + GHI·ρ·(1 − cos β)/2
+//            R_b = cos θ / cos z, ρ = 0.2 (planeOfArray)
+//   Cells    T_cell = T_air + (NOCT − 20)/800·G_poa                  Ross (1976)
+//   PV       P = P_peak·G_poa/1000·(1 + γ·(T_cell − 25))·(1 − losses), γ = −0.4 %/K,
 //            clipped at the inverter's rating     (Evans 1981; Skoplaki & Palyvos 2009)
 //
-// The panel is horizontal (it sees GHI): no tilt, no tracking.
+// `GHI` is the horizontal irradiance; the array sees G_poa. No tracking, no
+// shading, no horizon.
 //
 // A sample depends on the seed and on its instant only (field.js), so the
 // dataset is the same computed whole or in parts, and at any sampling step it
 // is the same weather.
 
-import { fieldAt, mixedFieldAt, uniformAt } from './field.js';
+import { airTemperature, climateParams } from './climate.js';
+import { mixedFieldAt, uniformAt } from './field.js';
 
 const RAD = Math.PI / 180;
 const DAY = 86400;
@@ -124,15 +131,58 @@ export const SOLAR_DEFAULTS = {
     gamma: -0.4,         // % of power per kelvin of cell temperature above 25 °C
     noct: 45,            // nominal operating cell temperature, °C
     losses: 14,          // % lost in wiring, soiling, the inverter
+    // tilt: the latitude, between 10° and 60° (defaultTilt)
+    // tMean, tSwing, tRange: the climate of the latitude (climate.js)
 };
+
+/** The tilt an array is given when none is asked for: the latitude, from 10° to 60°. */
+export const defaultTilt = latitude => Math.min(60, Math.max(10, Math.round(Math.abs(latitude))));
+
+const SOLAR_CONSTANT = 1361;
+const ALBEDO = 0.2;
+// Below 3° of elevation the beam is not put on the plane with 1/cos z, which
+// would multiply a few W/m² by twenty.
+const MIN_COS_Z = 0.052;
+
+/**
+ * The diffuse share of the global horizontal irradiance for a clearness index
+ * k_t (Erbs, Klein & Duffie 1982).
+ */
+export function diffuseFraction(kt) {
+    if (kt <= 0.22) return 1 - 0.09 * kt;
+    if (kt > 0.8) return 0.165;
+    return 0.9511 + kt * (-0.1604 + kt * (4.388 + kt * (-16.638 + kt * 12.336)));
+}
+
+/**
+ * The irradiance on a plane tilted by `tilt` (radians) towards the equator,
+ * from the global horizontal one: Erbs for the split, an isotropic sky.
+ * @param {number} ghi W/m²
+ * @param {number} cosZ the cosine of the zenith angle
+ * @param {number} cosTheta the cosine of the angle of incidence on the plane
+ * @param {number} n the day of the year
+ */
+export function planeOfArray(ghi, cosZ, cosTheta, n, tilt) {
+    if (!(ghi > 0) || !(cosZ > 0)) return 0;
+    if (tilt === 0) return ghi;
+    const extraterrestrial = SOLAR_CONSTANT * (1 + 0.033 * Math.cos((2 * Math.PI * n) / 365)) * cosZ;
+    const diffuse = ghi * diffuseFraction(Math.min(1, ghi / extraterrestrial));
+    const beam = ghi - diffuse;
+    const cosTilt = Math.cos(tilt);
+    const onPlane = cosTheta > 0 ? (beam * cosTheta) / Math.max(cosZ, MIN_COS_Z) : 0;
+    return onPlane + (diffuse * (1 + cosTilt)) / 2 + (ghi * ALBEDO * (1 - cosTilt)) / 2;
+}
 
 export function solarParams(params = {}) {
     const number = (value, fallback, min, max) => {
         const v = Number(value);
         return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
     };
+    const latitude = number(params.latitude, SOLAR_DEFAULTS.latitude, -66, 66);
     return {
-        latitude: number(params.latitude, SOLAR_DEFAULTS.latitude, -66, 66),
+        ...climateParams(params, latitude),
+        tilt: number(params.tilt, defaultTilt(latitude), 0, 90),
+        latitude,
         cloudiness: number(params.cloudiness, SOLAR_DEFAULTS.cloudiness, 0, 1),
         peakPower: number(params.peakPower, SOLAR_DEFAULTS.peakPower, 0, 1e6),
         inverter: number(params.inverter, SOLAR_DEFAULTS.inverter, 0.1, 2),
@@ -141,17 +191,6 @@ export function solarParams(params = {}) {
         losses: number(params.losses, SOLAR_DEFAULTS.losses, 0, 50),
     };
 }
-
-/** The mean air temperature of the year at a latitude, °C: 27 − 0.0055·φ². */
-export const meanTemperature = latitude => 27 - 0.0055 * latitude * latitude;
-/**
- * Half the difference between the warmest and the coldest month, °C:
- * 0.3 + 11·(1 − exp(−(φ/38)²)) — next to nothing at the equator, about 9 °C
- * at 49°, levelling off towards the poles.
- */
-export const annualSwing = latitude => 0.3 + 11 * (1 - Math.exp(-((latitude / 38) ** 2)));
-/** How much the weather of the days moves the temperature, °C (one σ): 0.8 + 0.035·|φ|. */
-export const weatherSwing = latitude => 0.8 + 0.035 * Math.abs(latitude);
 
 /**
  * The type of each day of a run of days (0 clear, 1 partly cloudy,
@@ -185,18 +224,16 @@ export function solarSite(paramsIn, startMs, t, seed) {
     const types = dayTypes(lastDay - firstDay + 1, p.cloudiness, seed);
     const south = p.latitude < 0;
 
-    // One variation of the sky per day type, each with its own memory, and
-    // the weather of the days for the temperature.
+    // One variation of the sky per day type, each with its own memory.
     const sky = DAY_TYPES.map((type, index) => mixedFieldAt(t, type.octaves, seed, 10 + index));
-    const weather = fieldAt(t, 3 * DAY, seed, 5);
-    const breeze = fieldAt(t, 3 * 3600, seed, 6);
 
     const GHI = new Float64Array(n);
-    const T_air = new Float64Array(n);
+    const T_air = airTemperature(p, south, startMs, t, seed, types);
     const P_pv = new Float64Array(n);
-    const tMean = meanTemperature(p.latitude);
-    const tYear = annualSwing(p.latitude);
-    const tWeather = weatherSwing(p.latitude);
+    // The array faces the equator: seen from the sun it is a horizontal plane
+    // at the latitude φ − β (north) or φ + β (south).
+    const tilt = p.tilt * RAD;
+    const planeLatitude = latitude + (south ? tilt : -tilt);
     const cellRise = (p.noct - 20) / 800;
     const gamma = p.gamma / 100;
     const derate = 1 - p.losses / 100;
@@ -206,19 +243,16 @@ export function solarSite(paramsIn, startMs, t, seed) {
     let delta = 0;
     let type = DAY_TYPES[0];
     let typeIndex = 0;
-    let seasonal = 0;
+    let nYear = 1;
     for (let i = 0; i < n; i++) {
         const seconds = startSeconds + t[i];
         const d = Math.floor(seconds / DAY);
         if (d !== day) {
             day = d;
-            const nYear = dayOfYear(d);
+            nYear = dayOfYear(d);
             delta = declination(nYear);
             typeIndex = types[d - firstDay];
             type = DAY_TYPES[typeIndex];
-            // Warmest about a month after the summer solstice: 20 July in the
-            // north (day 201), 20 January in the south.
-            seasonal = tYear * Math.cos((2 * Math.PI * (nYear - (south ? 20 : 201))) / 365);
         }
         const hour = (seconds - d * DAY) / 3600;
         const cosZ = cosZenith(latitude, delta, hour);
@@ -229,17 +263,25 @@ export function solarSite(paramsIn, startMs, t, seed) {
         const ghi = clear * kt;
         GHI[i] = ghi;
 
-        // A clear day swings more and is a little warmer; an overcast one is flat.
-        const clearness = typeIndex === 0 ? 1 : (typeIndex === 1 ? 0.6 : 0.25);
-        const daily = (1.5 + 3 * clearness) * Math.cos((2 * Math.PI * (hour - 14.5)) / 24);
-        const air = tMean + seasonal + daily + tWeather * weather[i] + 0.5 * breeze[i] + 1.5 * (clearness - 0.6);
-        T_air[i] = air;
-
-        const cell = air + cellRise * ghi;
-        const power = p.peakPower * (ghi / 1000) * (1 + gamma * (cell - 25)) * derate;
+        const poa = ghi > 0 ? planeOfArray(ghi, cosZ, cosZenith(planeLatitude, delta, hour), nYear, tilt) : 0;
+        const cell = T_air[i] + cellRise * poa;
+        const power = p.peakPower * (poa / 1000) * (1 + gamma * (cell - 25)) * derate;
         P_pv[i] = power <= 0 ? 0 : (power > rating ? rating : power);
     }
     return { GHI, T_air, P_pv };
+}
+
+/**
+ * The air temperature of a site alone — the very one `solarSite` gives for
+ * the same latitude, cloudiness, climate and seed: what a home or a city with
+ * no solar site of its own reads.
+ */
+export function siteTemperature(paramsIn, startMs, t, seed) {
+    const p = solarParams(paramsIn);
+    const n = t.length;
+    const firstDay = Math.floor(startMs / 1000 / DAY);
+    const lastDay = n ? Math.floor((startMs / 1000 + t[n - 1]) / DAY) : firstDay;
+    return airTemperature(p, p.latitude < 0, startMs, t, seed, dayTypes(lastDay - firstDay + 1, p.cloudiness, seed));
 }
 
 /** The clear sky alone over the same samples: what the clouds are measured against. */

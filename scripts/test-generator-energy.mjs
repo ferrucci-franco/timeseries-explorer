@@ -26,12 +26,13 @@
 //   · no dependence on the machine's time zone (run with TZ=Pacific/Tahiti).
 import assert from 'node:assert/strict';
 import { fieldAt, gamma, mixedFieldAt, normalCdf, uniformAt } from '../src/generator/energy/field.js';
+import { CITY_CLIMATES, airTemperature, climateParams, climateRule, weatherBound, weatherSigma } from '../src/generator/energy/climate.js';
 import {
-    OVER_IRRADIANCE, annualSwing, clearSkyGhi, clearSkySeries, cosZenith, dayLength, dayOfYear, dayTypeShares, dayTypes,
-    declination, meanTemperature, noonElevation, solarSite,
+    OVER_IRRADIANCE, clearSkyGhi, clearSkySeries, cosZenith, dayLength, dayOfYear, dayTypeShares, dayTypes,
+    declination, defaultTilt, diffuseFraction, noonElevation, planeOfArray, solarParams, solarSite,
 } from '../src/generator/energy/solar.js';
 import { WIND_OCTAVES, turbinePower, weibullScale, windParams, windSite } from '../src/generator/energy/wind.js';
-import { SCENARIOS, SCENARIO_AXES, generateScenario, normalizeScenarioBlock, scenario, scenarioValues } from '../src/generator/energy/scenarios.js';
+import { CITIES as CITY_PRESETS, SCENARIOS, SCENARIO_AXES, generateScenario, normalizeScenarioBlock, scenario, scenarioValues, scenarioValuesAfter } from '../src/generator/energy/scenarios.js';
 import { generateSignals } from '../src/generator/generate.js';
 import { amountSeconds, pairSeconds } from '../src/generator/rhythm.js';
 import translations from '../src/i18n/translations.js';
@@ -66,7 +67,7 @@ const samples = (durationSeconds, step) => Float64Array.from({ length: Math.roun
 const DAY = 86400;
 const YEAR = 365 * DAY;
 const START = Date.UTC(2025, 0, 1);
-const CITIES = [['Papeete', -17.5, 35], ['Singapore', 1.5, 65], ['Cape Town', -34, 25], ['Buenos Aires', -34.5, 40], ['Montréal', 45.5, 50], ['Paris', 49, 60], ['Stockholm', 59.5, 60]];
+const CITIES = [['Papeete', -17.5, 35, 'papeete'], ['Singapore', 1.5, 65, 'singapore'], ['Cape Town', -34, 25, 'capeTown'], ['Buenos Aires', -34.5, 40, 'buenosAires'], ['Montréal', 45.5, 50, 'montreal'], ['Paris', 49, 60, 'paris'], ['Stockholm', 59.5, 60, 'stockholm']];
 const report = [];
 
 // ── The sun ─────────────────────────────────────────────────────────────────
@@ -161,9 +162,11 @@ const kwh = series => sum(series) * 600 / 3.6e6;
     ok(Math.abs(sum(dayTypeShares(0.37)) - 1) < 1e-12 && dayTypeShares(0)[0] > 0.8 && dayTypeShares(1)[2] > 0.7, 'the shares add up to one, from a desert to a fog');
 
     const rows = [];
-    for (const [city, latitude, cloudiness] of CITIES) {
+    for (const [city, latitude, cloudiness, id] of CITIES) {
         const clear = clearSkySeries(latitude, START, t10);
-        const { GHI, T_air, P_pv } = solarYear(latitude, cloudiness);
+        const climate = CITY_CLIMATES[id];
+        const { GHI, T_air, P_pv } = solarYear(latitude, cloudiness, 7, climate);
+        const horizontal = solarYear(latitude, cloudiness, 7, { ...climate, tilt: 0 }).P_pv;
         let night = 0; let over = 0; let negative = 0;
         for (let i = 0; i < GHI.length; i++) {
             if (clear[i] === 0 && GHI[i] !== 0) night++;
@@ -177,21 +180,65 @@ const kwh = series => sum(series) * 600 / 3.6e6;
         ok(Math.max(...GHI) < 1098 * OVER_IRRADIANCE && Math.max(...GHI) > 600, `${city}: a midday peak of ${Math.max(...GHI).toFixed(0)} W/m²`);
         const kt = sum(GHI) / sum(clear);
         const tMin = Math.min(...T_air); const tMax = Math.max(...T_air);
-        near(mean(T_air), meanTemperature(latitude), 1.2, `${city}: the mean temperature of the year`);
-        ok(tMin > -30 && tMax < 46 && tMax - tMin > 10, `${city}: temperatures from ${tMin.toFixed(1)} to ${tMax.toFixed(1)} °C`);
-        ok(Math.max(...P_pv) <= 0.9 + 1e-12, `${city}: the power never passes the inverter's rating`);
-        // Warmest month and coldest month: half their difference is the annual swing.
+        // The climate the city carries: its mean, the means of its warmest
+        // and coldest months, and extremes that stay inside what the model
+        // can reach.
+        near(mean(T_air), climate.tMean, 1, `${city}: the mean temperature of the year`);
         const monthly = Array.from({ length: 12 }, (_, m) => mean(T_air.subarray(Math.floor(m * t10.length / 12), Math.floor((m + 1) * t10.length / 12))));
-        near((Math.max(...monthly) - Math.min(...monthly)) / 2, annualSwing(latitude), 2.2, `${city}: the swing of the year`);
-        const warmest = monthly.indexOf(Math.max(...monthly));
-        if (Math.abs(latitude) > 15) ok(latitude > 0 ? (warmest >= 5 && warmest <= 7) : (warmest <= 1 || warmest === 11), `${city}: summer is in month ${warmest + 1}`);
-        rows.push({ city, latitude, cloudiness, clear: kwh(clear), ghi: kwh(GHI), kt, yield: sum(P_pv) * 600 / 3600, tMean: mean(T_air), tMin, tMax });
+        const warm = Math.max(...monthly); const cold = Math.min(...monthly);
+        // One month of weather does not average out: the tolerance follows it.
+        const monthTolerance = 0.8 + 0.5 * weatherSigma(climate);
+        near(warm, climate.tMean + climate.tSwing, monthTolerance, `${city}: the mean of the warmest month`);
+        near(cold, climate.tMean - climate.tSwing, monthTolerance, `${city}: the mean of the coldest month`);
+        const reach = climate.tSwing + 1.15 * climate.tRange / 2 + weatherBound(climate) + 0.5;
+        ok(tMin >= climate.tMean - reach && tMax <= climate.tMean + reach, `${city}: from ${tMin.toFixed(1)} to ${tMax.toFixed(1)} °C, inside ${climate.tMean} ± ${reach.toFixed(1)}`);
+        ok(Math.max(...P_pv) <= 0.9 + 1e-12, `${city}: the power never passes the inverter's rating`);
+        const warmest = monthly.indexOf(warm);
+        if (climate.tSwing > 2) ok(latitude > 0 ? (warmest >= 5 && warmest <= 7) : (warmest <= 1 || warmest === 11), `${city}: summer is in month ${warmest + 1}`);
+        // The mean daily range: afternoon against the end of the night.
+        let range = 0;
+        for (let d = 0; d < 365; d++) { const day = T_air.subarray(d * 144, (d + 1) * 144); range += (Math.max(...day) - Math.min(...day)) / 365; }
+        near(range, climate.tRange, 2.2, `${city}: the mean daily range`);
+        rows.push({ city, id, latitude, cloudiness, clear: kwh(clear), ghi: kwh(GHI), kt, tilt: defaultTilt(latitude), yield: sum(P_pv) * 600 / 3600, flat: sum(horizontal) * 600 / 3600, tMean: mean(T_air), tMin, tMax, cold, warm });
     }
-    // The band a real, well-oriented system lives in is 700 to 1900 kWh/kWp/year;
-    // these are horizontal panels, so high latitudes sit low in it.
+    // The band a real, well-oriented system lives in is 800 to 1900 kWh/kWp/year.
     for (const row of rows) {
         ok(row.ghi > 700 && row.ghi < 2400, `${row.city}: ${row.ghi.toFixed(0)} kWh/m² a year on the horizontal`);
-        ok(row.yield > 550 && row.yield < 1900, `${row.city}: ${row.yield.toFixed(0)} kWh per kWp a year`);
+        ok(row.yield > 800 && row.yield < 1900, `${row.city}: ${row.yield.toFixed(0)} kWh per kWp a year, tilted at ${row.tilt}°`);
+        // Tilted at the latitude an array collects more than a horizontal one, away from the tropics.
+        if (Math.abs(row.latitude) > 30) ok(row.yield > 1.05 * row.flat, `${row.city}: ${(100 * (row.yield / row.flat - 1)).toFixed(0)} % more than a horizontal array`);
+        else near(row.yield / row.flat, 1, 0.06, `${row.city}: in the tropics the tilt changes little`);
+    }
+    // The cities, as people know them.
+    const byId = Object.fromEntries(rows.map(row => [row.id, row]));
+    ok(byId.papeete.tMin >= 20 && byId.papeete.tMax <= 34 && byId.papeete.cold > 24 && byId.papeete.warm < 29.5, `Papeete: ${byId.papeete.tMin.toFixed(1)} to ${byId.papeete.tMax.toFixed(1)} °C all year, months from ${byId.papeete.cold.toFixed(1)} to ${byId.papeete.warm.toFixed(1)}`);
+    ok(byId.montreal.cold < -5 && byId.montreal.tMin < -14 && byId.montreal.tMin > -32 && byId.montreal.warm > 19, `Montréal: a winter month at ${byId.montreal.cold.toFixed(1)} °C, down to ${byId.montreal.tMin.toFixed(1)}`);
+    ok(byId.singapore.warm - byId.singapore.cold < 3 && byId.singapore.tMin > 21 && byId.singapore.tMax < 35, `Singapore: nearly flat, months within ${(byId.singapore.warm - byId.singapore.cold).toFixed(1)} K`);
+    ok(byId.paris.cold > 2 && byId.paris.cold < 8 && byId.paris.warm > 17 && byId.paris.warm < 23, 'Paris: 5 °C in January, 20 °C in July');
+    ok(byId.stockholm.cold < 1 && byId.stockholm.warm > 15, 'Stockholm: a winter below zero');
+    {
+        // Five years of Papeete at one minute never leave the band: the weather is bounded.
+        const five = airTemperature(CITY_CLIMATES.papeete, true, START, samples(5 * YEAR, 600), 3, dayTypes(5 * 365 + 1, 0.35, 3));
+        let lo = Infinity; let hi = -Infinity; let inside = 0;
+        for (const v of five) { if (v < lo) lo = v; if (v > hi) hi = v; if (v >= 21 && v <= 32) inside++; }
+        ok(lo > 19.5 && hi < 34.5, `Papeete over five years: ${lo.toFixed(1)} to ${hi.toFixed(1)} °C`);
+        ok(inside / five.length > 0.97, `${(100 * inside / five.length).toFixed(1)} % of the time between 21 and 32 °C`);
+        report.push({ papeete: { lo, hi, inside: inside / five.length } });
+    }
+    // A latitude with no city: a smooth rule, between a maritime and a continental curve.
+    {
+        let previous = climateRule(0);
+        ok(previous.tMean === 27.5 && previous.tSwing < 1.5, 'the equator: 27.5 °C, hardly a season');
+        for (let latitude = 1; latitude <= 66; latitude++) {
+            const rule = climateRule(latitude);
+            ok(rule.tMean <= previous.tMean && rule.tSwing >= previous.tSwing && previous.tMean - rule.tMean <= 1 && rule.tSwing - previous.tSwing <= 1, `the rule is smooth at ${latitude}°`);
+            previous = rule;
+        }
+        assert.deepEqual(climateRule(-49), climateRule(49));
+        const paris = climateRule(49);
+        ok(paris.tSwing > CITY_CLIMATES.paris.tSwing && paris.tSwing < CITY_CLIMATES.montreal.tSwing, 'at 49° the rule sits between maritime Paris and continental Montréal');
+        assert.deepEqual(climateParams({ tMean: 99, tRange: 'x' }, 49), { tMean: 32, tSwing: paris.tSwing, tRange: 8 });
+        checks += 2;
     }
     ok(rows[0].ghi > rows[5].ghi && rows[5].ghi > rows[6].ghi, 'Papeete gets more sun than Paris, Paris than Stockholm');
     report.push(...rows);
@@ -230,17 +277,53 @@ const kwh = series => sum(series) * 600 / 3.6e6;
         near(byHour.indexOf(Math.min(...byHour)) / 6, 2.5, 0.7, 'the coldest');
         ok(Math.max(...byHour) - Math.min(...byHour) > 5, 'with a daily swing of several degrees');
     }
-    // The PV array: P = P_peak·GHI/1000·(1 + γ·(T_cell − 25))·(1 − losses).
+    // The array: G_poa from GHI (Erbs, isotropic sky), then
+    // P = P_peak·G_poa/1000·(1 + γ·(T_cell − 25))·(1 − losses).
     {
-        const { GHI, T_air, P_pv } = solarYear(30, 10, 2, { peakPower: 4, inverter: 5, losses: 10, gamma: -0.4, noct: 45 });
+        // Erbs, Klein & Duffie (1982): the diffuse share against the clearness index.
+        near(diffuseFraction(0.1), 0.991, 1e-12, 'an overcast sky is all diffuse');
+        near(diffuseFraction(0.3), 0.9511 - 0.1604 * 0.3 + 4.388 * 0.3 ** 2 - 16.638 * 0.3 ** 3 + 12.336 * 0.3 ** 4, 1e-12, 'Erbs at k_t = 0.3');
+        near(diffuseFraction(0.5), 0.65915, 1e-5, 'Erbs at k_t = 0.5: two thirds diffuse');
+        near(diffuseFraction(0.9), 0.165, 1e-12, 'a clear sky keeps 16.5 % of diffuse');
+        ok(diffuseFraction(0.3) > diffuseFraction(0.5) && diffuseFraction(0.5) > diffuseFraction(0.75), 'the clearer, the less diffuse');
+        // On the plane: nothing at night, GHI itself when the plane is flat,
+        // more than GHI when the plane faces a low sun, only diffuse and
+        // ground light when the sun is behind it.
+        ok(planeOfArray(0, 0.5, 0.5, 100, 0.5) === 0 && planeOfArray(300, -0.1, 0.2, 100, 0.5) === 0, 'no light, no power');
+        ok(planeOfArray(640, 0.7, 0.7, 100, 0) === 640, 'a flat plane sees GHI');
+        const low = planeOfArray(400, 0.4, 0.9, 20, 0.8);
+        ok(low > 600 && low < 900, `a winter noon on a tilted plane: ${low.toFixed(0)} W/m² from 400 on the horizontal`);
+        const behind = planeOfArray(400, 0.4, -0.2, 20, 0.8);
+        ok(behind > 30 && behind < 200, `the sun behind the plane: ${behind.toFixed(0)} W/m² of sky and ground`);
+        ok(planeOfArray(3, 0.01, 0.5, 20, 0.8) < 40, 'a sun on the horizon is not multiplied by 1/cos z');
+        ok(defaultTilt(-17.5) === 18 && defaultTilt(1.5) === 10 && defaultTilt(49) === 49 && defaultTilt(66) === 60, 'the default tilt: the latitude, from 10° to 60°');
+        ok(solarParams({ latitude: -34 }).tilt === 34 && solarParams({ latitude: 49, tilt: 0 }).tilt === 0, 'used when no tilt is given');
+
+        const settings = { peakPower: 4, inverter: 5, losses: 10, gamma: -0.4, noct: 45 };
+        const flat = solarYear(30, 10, 2, { ...settings, tilt: 0 });
         for (const i of [70, 3000, 26000, 40000]) {
-            const cell = T_air[i] + (45 - 20) / 800 * GHI[i];
-            near(P_pv[i], Math.max(0, 4 * GHI[i] / 1000 * (1 - 0.004 * (cell - 25)) * 0.9), 1e-12, `the PV power of sample ${i}`);
+            const cell = flat.T_air[i] + (45 - 20) / 800 * flat.GHI[i];
+            near(flat.P_pv[i], Math.max(0, 4 * flat.GHI[i] / 1000 * (1 - 0.004 * (cell - 25)) * 0.9), 1e-12, `the power of a flat array, sample ${i}`);
         }
-        ok(corr(GHI, P_pv) > 0.995, 'P_pv follows GHI');
+        const { GHI, T_air, P_pv } = solarYear(30, 10, 2, settings);
+        bitwise(GHI, flat.GHI, 'GHI is the horizontal irradiance whatever the tilt');
+        bitwise(T_air, flat.T_air, 'and so is the temperature');
+        const tilt = 30 * Math.PI / 180;
+        for (const i of [70, 3000, 26000, 40000]) {
+            const seconds = t10[i]; const d = Math.floor(seconds / DAY); const hour = (seconds - d * DAY) / 3600;
+            const delta = declination(d + 1);
+            const poa = planeOfArray(GHI[i], cosZenith(tilt, delta, hour), cosZenith(0, delta, hour), d + 1, tilt);
+            const cell = T_air[i] + (45 - 20) / 800 * poa;
+            near(P_pv[i], Math.max(0, 4 * poa / 1000 * (1 - 0.004 * (cell - 25)) * 0.9), 1e-9, `the power of the tilted array, sample ${i}`);
+        }
+        ok(corr(GHI, P_pv) > 0.97, 'P_pv follows GHI');
         ok(corr(GHI, T_air) > 0.3, 'and the temperature goes with the sun: something to correlate');
+        // Tilted at the latitude: more in winter, a little less in summer.
+        const season = (series, from, to) => sum(series.subarray(from * 144, to * 144));
+        ok(season(P_pv, 0, 45) > 1.25 * season(flat.P_pv, 0, 45), 'a tilted array collects far more in winter');
+        ok(season(P_pv, 150, 195) < season(flat.P_pv, 150, 195), 'and a little less at midsummer');
         // Hot cells lose power: the same irradiance gives less in summer than in winter.
-        const efficiency = (from, to) => { let p = 0; let g = 0; for (let i = from; i < to; i++) if (GHI[i] > 600) { p += P_pv[i]; g += GHI[i]; } return p / g; };
+        const efficiency = (from, to) => { let p = 0; let g = 0; for (let i = from; i < to; i++) if (flat.GHI[i] > 600) { p += flat.P_pv[i]; g += flat.GHI[i]; } return p / g; };
         ok(efficiency(150 * 144, 240 * 144) < efficiency(0, 60 * 144), 'less power per W/m² when it is hot');
         const clipped = solarYear(30, 10, 2, { peakPower: 4, inverter: 0.5 }).P_pv;
         ok(Math.max(...clipped) === 2 && clipped.filter(v => v === 2).length > 500, 'an undersized inverter clips the power at its rating');
@@ -365,7 +448,7 @@ function weibullFit(v) {
             ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(signal.name) && !names.has(signal.name) && signal.unit.length > 0, `${item.id}.${signal.key}: a name a formula can read, and a unit`);
             names.add(signal.name);
         }
-        ok(item.plot.every(key => item.signals.some(signal => signal.key === key)), `${item.id}: its first plot shows its own signals`);
+        { const shown = item.plot(scenarioValues(item, item.initial), { weather: false, solar: false }); ok([...shown.left, ...shown.right].every(key => item.signals.some(signal => signal.key === key)) && shown.left.length > 0, `${item.id}: its first plot shows its own signals`); }
         const values = scenarioValues(item);
         for (const param of item.params) {
             translated(param.label);
@@ -392,7 +475,24 @@ function weibullFit(v) {
         ok(points >= 10000 && points <= 60000, `${axis.label}: ${points} points`);
     }
     // Out-of-range or missing values are put right; an unknown scenario is refused.
-    assert.deepEqual(scenarioValues(scenario('solar'), { latitude: 99, cloudiness: 'x', peakPower: 2 }), { latitude: 66, cloudiness: 50, peakPower: 2, inverter: 90, losses: 14, gamma: -0.4, noct: 45 });
+    assert.deepEqual(scenarioValues(scenario('solar'), { latitude: 99, cloudiness: 'x', peakPower: 2 }), { latitude: 66, cloudiness: 50, peakPower: 2, tilt: 60, inverter: 90, losses: 14, gamma: -0.4, noct: 45, ...climateRule(66) });
+    // A new scenario opens on a city; a latitude moved by hand takes its rule; a city carries its climate.
+    {
+        const item = scenario('solar');
+        const first = scenarioValues(item, item.initial);
+        ok(first.latitude === 49 && first.tilt === 49 && first.tMean === 12 && first.tSwing === 7.5, 'a solar site opens in Paris');
+        const moved = scenarioValuesAfter(item, first, 'latitude', -20);
+        assert.deepEqual([moved.tilt, moved.tMean, moved.tSwing, moved.tRange], [20, ...Object.values(climateRule(-20))], 'the tilt and the climate follow a latitude moved by hand');
+        const kept = scenarioValuesAfter(item, moved, 'cloudiness', 80);
+        ok(kept.tilt === 20 && kept.cloudiness === 80, 'another control leaves them alone');
+        const tilted = scenarioValuesAfter(item, first, 'tilt', 15);
+        ok(tilted.tilt === 15 && tilted.tMean === 12, 'a tilt set by hand stays');
+        for (const city of CITY_PRESETS) {
+            const values = scenarioValues(item, { ...first, ...city.values });
+            ok(values.tMean === CITY_CLIMATES[city.id].tMean && values.tilt === defaultTilt(city.values.latitude), `${city.id}: its climate and its tilt`);
+        }
+        checks += 1;
+    }
     assert.deepEqual(normalizeScenarioBlock({ id: 'wind', values: { meanSpeed: 8 }, seed: 5, names: { wind: 'v', P_wind: '2bad' } }),
         { id: 'wind', values: { meanSpeed: 8, ratedPower: 2000, shape: 2, cutIn: 3, ratedSpeed: 12, cutOut: 25, hemisphere: 'north' }, seed: 5, names: { wind: 'v', P_wind: 'P_wind' } });
     equal(normalizeScenarioBlock({ id: 'nope' }), null);
@@ -443,7 +543,7 @@ if (REPORT) {
     for (const row of report.filter(Array.isArray)) console.log(`  ${row[0].padEnd(13)} ${String(row[1]).padStart(6)}°  ${row[2]}`);
     console.log('\nSolar site, one year at 10 min (seed 7):');
     for (const row of report.filter(item => item.city)) {
-        console.log(`  ${row.city.padEnd(13)} ${String(row.latitude).padStart(6)}°  cloudiness ${row.cloudiness} %  GHI ${row.ghi.toFixed(0)} kWh/m²  kt ${row.kt.toFixed(2)}  ${row.yield.toFixed(0)} kWh/kWp  T ${row.tMin.toFixed(1)} / ${row.tMean.toFixed(1)} / ${row.tMax.toFixed(1)} °C`);
+        console.log(`  ${row.city.padEnd(13)} ${String(row.latitude).padStart(6)}°  cloudiness ${row.cloudiness} %  GHI ${row.ghi.toFixed(0)} kWh/m²  kt ${row.kt.toFixed(2)}  tilt ${row.tilt}°: ${row.yield.toFixed(0)} kWh/kWp (flat ${row.flat.toFixed(0)})  T ${row.tMin.toFixed(1)} / ${row.tMean.toFixed(1)} / ${row.tMax.toFixed(1)} °C, months ${row.cold.toFixed(1)} to ${row.warm.toFixed(1)}`);
     }
     console.log('\nWind site, five years at 1 h (seed 21):');
     for (const row of report.find(item => item.wind).wind) console.log(`  mean ${row.meanSpeed} m/s, k ${row.shape}:  fitted mean ${row.mean.toFixed(2)}, k ${row.k.toFixed(2)}, capacity factor ${row.factor.toFixed(3)}`);
