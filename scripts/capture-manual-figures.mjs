@@ -447,7 +447,7 @@ async function createData(page) {
     await page.evaluate(() => window.app._createDataSetSeed(20261129));
     await page.locator('.create-data-toggle', { hasText: t('createDataOverlay') }).click();
     await createDataReady(page);
-    await page.evaluate(() => document.querySelector('.create-data-side').scrollTo(0, 0));
+    await page.evaluate(() => { document.querySelector('.create-data-side').scrollTo(0, 0); document.querySelector('.create-data-main').scrollTo(0, 0); });
     await settle(page, 600);
 }
 
@@ -474,8 +474,8 @@ async function createDataPhone(page) {
     await page.locator('.create-data-chip[data-preset="createDataAxisWeek1Min"]').scrollIntoViewIfNeeded();
     await page.locator('.create-data-chip[data-preset="createDataAxisWeek1Min"]').click();
     await createDataReady(page);
-    await page.locator('.create-data-list').scrollIntoViewIfNeeded();
-    await page.evaluate(() => document.querySelector('.create-data-body').scrollBy(0, 170));
+    // Scrolled to the controls: the preview stays pinned above them.
+    await page.evaluate(() => { const body = document.querySelector('.create-data-body'); body.scrollTop = document.querySelector('.create-data-cards-energy').offsetTop - 250; });
     await settle(page, 800);
 }
 

@@ -30,15 +30,17 @@ export const UNIT_LABELS = {
 // By axis kind: the side that is typed by default, and the units offered for
 // each side. The control is the same in the three; only this changes.
 export const RHYTHM_BY_KIND = {
-    seconds: { mode: 'frequency', period: ['us', 'ms', 's'], frequency: ['Hz', 'kHz', 'MHz'] },
-    duration: { mode: 'period', period: ['s', 'min', 'h', 'day'], frequency: ['mHz', 'Hz', 'kHz'] },
-    calendar: { mode: 'period', period: ['min', 'h', 'day', 'week', 'year'], frequency: ['uHz', 'mHz', 'Hz'] },
+    seconds: { mode: 'frequency', period: ['us', 'ms', 's', 'min', 'h', 'day'], frequency: ['Hz', 'kHz', 'MHz'] },
+    duration: { mode: 'period', period: ['ms', 's', 'min', 'h', 'day'], frequency: ['mHz', 'Hz', 'kHz'] },
+    calendar: { mode: 'period', period: ['s', 'min', 'h', 'day', 'week', 'year'], frequency: ['uHz', 'mHz', 'Hz'] },
 };
-// The total duration of the dataset, and any other length of time.
+// The total duration of the dataset, and any other length of time. Every
+// kind reaches from its shortest sensible length to days at least: a slow
+// process may be wanted on a plain seconds axis.
 export const DURATION_UNITS_BY_KIND = {
-    seconds: ['ms', 's', 'min', 'h'],
-    duration: ['s', 'min', 'h', 'day'],
-    calendar: ['h', 'day', 'week', 'year'],
+    seconds: ['ms', 's', 'min', 'h', 'day'],
+    duration: ['s', 'min', 'h', 'day', 'week'],
+    calendar: ['min', 'h', 'day', 'week', 'year'],
 };
 
 export function rhythmFor(kind) {
