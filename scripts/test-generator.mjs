@@ -291,6 +291,7 @@ ok(Math.abs(evaluate(signalFormula('ramp', {}, WEEK), 1, WEEK).at(-1) - 1) < 2e-
                     param.choices.forEach(choice => translated(choice.label));
                     ok(param.choices.some(choice => choice.value === values[param.id]), `${card.id}.${param.id}: the default is one of the choices`);
                 } else if (param.type === 'pair') {
+                    translated(param.labelPeriod);
                     const pair = values[param.id];
                     equal(pair.mode, RHYTHM_BY_KIND[kind].mode, `${card.id}.${param.id} on a ${kind} axis: the side typed by default`);
                     ok(RHYTHM_BY_KIND[kind][pair.mode].includes(pair.unit), `${card.id}.${param.id} on a ${kind} axis: ${pair.unit} is a unit this kind offers`);

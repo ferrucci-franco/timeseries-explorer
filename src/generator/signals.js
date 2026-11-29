@@ -60,7 +60,9 @@ const rhythm = (seconds, duration, calendar) => ({ seconds, duration, calendar }
 const AMPLITUDE = { unit: '', min: 0, max: 10, step: 0.1 };
 const NOISE = { id: 'noise', label: 'createDataAddNoise', unit: 'σ', min: 0, max: 2, step: 0.05, default: 0, shared: true };
 const OFFSET = { id: 'offset', label: 'createDataOffset', unit: '', min: -10, max: 10, step: 0.1, default: 0 };
-const FREQUENCY = { id: 'frequency', label: 'createDataFrequency', type: 'pair', default: rhythm(hz(50), every(1, 'min'), every(1, 'day')) };
+// A rhythm is labelled by the side that is typed: `labelPeriod` while it is
+// a period.
+const FREQUENCY = { id: 'frequency', label: 'createDataFrequency', labelPeriod: 'createDataPeriod', type: 'pair', default: rhythm(hz(50), every(1, 'min'), every(1, 'day')) };
 const durationOf = axis => normalizeAxis(axis).duration;
 // A fifth of the window, in a unit the axis kind reads in.
 const windowShare = share => (axis) => {
@@ -105,11 +107,11 @@ export const SIGNAL_CARDS = [
         label: 'createDataCardTones',
         name: 'tones',
         params: [
-            { id: 'f1', label: 'createDataTone1Frequency', type: 'pair', default: rhythm(hz(50), every(1, 'min'), every(1, 'day')), amplitude: 'a1' },
+            { id: 'f1', label: 'createDataTone1Frequency', labelPeriod: 'createDataTone1Period', type: 'pair', default: rhythm(hz(50), every(1, 'min'), every(1, 'day')), amplitude: 'a1' },
             { id: 'a1', label: 'createDataTone1Amplitude', ...AMPLITUDE, default: 1 },
-            { id: 'f2', label: 'createDataTone2Frequency', type: 'pair', default: rhythm(hz(120), every(20, 's'), every(12, 'h')), amplitude: 'a2' },
+            { id: 'f2', label: 'createDataTone2Frequency', labelPeriod: 'createDataTone2Period', type: 'pair', default: rhythm(hz(120), every(20, 's'), every(12, 'h')), amplitude: 'a2' },
             { id: 'a2', label: 'createDataTone2Amplitude', ...AMPLITUDE, default: 0.5 },
-            { id: 'f3', label: 'createDataTone3Frequency', type: 'pair', default: rhythm(hz(300), every(5, 'min'), every(1, 'week')), amplitude: 'a3' },
+            { id: 'f3', label: 'createDataTone3Frequency', labelPeriod: 'createDataTone3Period', type: 'pair', default: rhythm(hz(300), every(5, 'min'), every(1, 'week')), amplitude: 'a3' },
             { id: 'a3', label: 'createDataTone3Amplitude', ...AMPLITUDE, default: 0 },
             NOISE,
         ],
@@ -242,8 +244,8 @@ export const SIGNAL_CARDS = [
             { id: 'amplitude', label: 'createDataAmplitude', ...AMPLITUDE, default: 1 },
             // Both ends follow one switch: a sweep is given in periods or in
             // frequencies, not one of each.
-            { id: 'f0', label: 'createDataStartFrequency', type: 'pair', link: 'f1', default: rhythm(hz(5), every(10, 'min'), every(2, 'day')) },
-            { id: 'f1', label: 'createDataEndFrequency', type: 'pair', link: 'f0', default: rhythm(hz(100), every(30, 's'), every(6, 'h')) },
+            { id: 'f0', label: 'createDataStartFrequency', labelPeriod: 'createDataStartPeriod', type: 'pair', link: 'f1', default: rhythm(hz(5), every(10, 'min'), every(2, 'day')) },
+            { id: 'f1', label: 'createDataEndFrequency', labelPeriod: 'createDataEndPeriod', type: 'pair', link: 'f0', default: rhythm(hz(100), every(30, 's'), every(6, 'h')) },
             NOISE,
         ],
         // The frequency goes from f0 to f1 over the dataset's duration, so the

@@ -811,6 +811,8 @@ export function installCreateDataMethods(TargetClass) {
                     button.tabIndex = on ? 0 : -1;
                 });
                 node.dataset.mode = pair.mode;
+                // Named after the side that is typed: "Frequency", or "Period".
+                label.textContent = i18n.t(pair.mode === 'period' && options.param?.labelPeriod ? options.param.labelPeriod : options.label);
                 fillUnits(unit, rhythmFor(kind)[pair.mode], pair.unit);
                 if (!keepNumber) number.value = formulaNumber(pair.value);
                 number.setAttribute('aria-label', `${i18n.t(options.label)}: ${i18n.t(pair.mode === 'period' ? 'createDataPeriod' : 'createDataFrequencyWord')}`);

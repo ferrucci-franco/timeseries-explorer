@@ -191,7 +191,10 @@ Reusable UI building blocks outside the main app class.
 
 Data made in the app, with no DOM and no translations:
 
-- `axis.js` — a time axis as a rule (elapsed seconds or calendar)
+- `axis.js` — a time axis as a rule: seconds, duration or calendar, sampled
+  by a frequency or by a period; and `t`, the seconds since its start
+- `rhythm.js` — period and frequency as one pair: units, the read-only twin,
+  and how a pair is written in a formula
 - `signals.js` — the signal cards: controls, presets and the formula they
   write
 - `generate.js` — the axis and the formulas, computed: the function the page,
