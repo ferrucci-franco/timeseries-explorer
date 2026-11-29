@@ -133,6 +133,7 @@
     "test:lazy-noise": "node scripts/test-lazy-noise.mjs",
     "test:generator": "node scripts/test-generator.mjs",
     "test:generator-energy": "node scripts/test-generator-energy.mjs",
+    "test:generator-loads": "node scripts/test-generator-loads.mjs",
     "test:lazy-data-tools": "node scripts/test-lazy-data-tools.mjs",
     "test:lazy-tool-coverage": "node scripts/test-lazy-tool-coverage.mjs",
     "test:lazy-number-format": "node scripts/test-lazy-number-format.mjs",

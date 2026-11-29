@@ -439,13 +439,14 @@ function weibullFit(v) {
     const translated = (key) => {
         for (const language of languages) ok(typeof translations[language][key] === 'string' && translations[language][key].length > 0, `"${key}" is translated to ${language}`);
     };
-    assert.deepEqual(SCENARIOS.map(item => item.id), ['solar', 'wind']);
-    const names = new Set();
+    assert.deepEqual(SCENARIOS.map(item => item.id), ['solar', 'home', 'city', 'wind']);
     for (const item of SCENARIOS) {
+        // (Two scenarios may both give T_air or P_pv: a dataset then holds one. scripts/test-generator-loads.mjs.)
+        const names = new Set();
         translated(item.label);
         for (const signal of item.signals) {
             translated(signal.label);
-            ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(signal.name) && !names.has(signal.name) && signal.unit.length > 0, `${item.id}.${signal.key}: a name a formula can read, and a unit`);
+            ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(signal.name) && !names.has(signal.name) && (typeof signal.unit === 'function' ? signal.unit(scenarioValues(item, item.initial)) : signal.unit).length > 0, `${item.id}.${signal.key}: a name a formula can read, and a unit`);
             names.add(signal.name);
         }
         { const shown = item.plot(scenarioValues(item, item.initial), { weather: false, solar: false }); ok([...shown.left, ...shown.right].every(key => item.signals.some(signal => signal.key === key)) && shown.left.length > 0, `${item.id}: its first plot shows its own signals`); }
@@ -456,7 +457,7 @@ function weibullFit(v) {
             ok(param.min < param.max && values[param.id] >= param.min && values[param.id] <= param.max, `${item.id}.${param.id}: the default is in its range`);
             if (param.scale === 'log') ok(param.min > 0, `${item.id}.${param.id}: a logarithmic slider starts above zero`);
         }
-        const inSight = item.params.filter(param => !param.more).length;
+        const inSight = item.params.filter(param => !param.more && !param.when).length;
         ok(inSight >= 2 && inSight <= 3, `${item.id}: ${inSight} controls in sight, the rest under More options`);
         for (const group of item.presetGroups) {
             translated(group.label);

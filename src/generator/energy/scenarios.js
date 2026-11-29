@@ -13,7 +13,9 @@
 // `scripts/test-generator-energy.mjs` checks the physics.
 
 import { CITY_CLIMATES, climateRule } from './climate.js';
-import { dayTypeShares, defaultTilt, solarSite } from './solar.js';
+import { cityDemand } from './city.js';
+import { homeLoad } from './home.js';
+import { dayTypeShares, defaultTilt, siteTemperature, solarSite } from './solar.js';
 import { windSite } from './wind.js';
 
 // The axis a scenario opens with, and the ones a teacher reaches for.
@@ -45,7 +47,33 @@ const CLIMATE_PARAMS = [
 ];
 const PARIS = CITIES.find(city => city.id === 'paris').values;
 
+// The site of a home or of a city: where it is and what its sky is like — its
+// own weather, used when no scenario before it in the dataset brings one.
+// Under More options, set by the city presets.
+const SITE_PARAMS = [
+    { id: 'latitude', label: 'createDataLatitude', unit: '°', min: -66, max: 66, step: 0.5, default: 49, more: true, weather: true, resets: ['tMean', 'tSwing', 'tRange'] },
+    { id: 'cloudiness', label: 'createDataCloudiness', unit: '%', min: 0, max: 100, step: 5, default: 50, more: true, weather: true },
+    ...CLIMATE_PARAMS.map(param => ({ ...param, default: PARIS[param.id], rule: param.default, weather: true })),
+];
+const SITE_CITIES = CITIES.map(({ id, label, values }) => ({ id, label, values: { latitude: values.latitude, cloudiness: values.cloudiness, tMean: values.tMean, tSwing: values.tSwing, tRange: values.tRange } }));
+const siteOf = values => ({ latitude: values.latitude, cloudiness: values.cloudiness / 100, tMean: values.tMean, tSwing: values.tSwing, tRange: values.tRange });
 const climateOf = values => ({ tMean: values.tMean, tSwing: values.tSwing, tRange: values.tRange });
+
+// The weather a scenario works with: the one a scenario before it left in
+// `shared` — one temperature for the whole dataset — or its own site's, which
+// it then leaves there for the next.
+function weatherOf(values, startMs, t, seed, shared) {
+    if (!shared.T_air) {
+        shared.T_air = siteTemperature(siteOf(values), startMs, t, seed);
+        shared.climate = climateOf(values);
+        shared.latitude = values.latitude;
+        shared.dayShares = dayTypeShares(values.cloudiness / 100);
+        shared.own = true;
+    } else {
+        shared.own = false;
+    }
+    return shared;
+}
 
 export const SCENARIOS = [
     {
@@ -102,6 +130,120 @@ export const SCENARIOS = [
             shared.latitude = values.latitude;
             shared.dayShares = dayTypeShares(values.cloudiness / 100);
             return out;
+        },
+    },
+    {
+        id: 'home',
+        label: 'createDataCardHome',
+        weather: true,
+        zoomDays: 7,
+        // Its samples are means over their interval: a coarser step is not
+        // the same samples thinned.
+        averaged: true,
+        signals: [
+            { key: 'load', name: 'load', unit: 'kW', label: 'createDataSignalLoad' },
+            { key: 'T_air', name: 'T_air', unit: '°C', label: 'createDataSignalTair' },
+            { key: 'P_pv', name: 'P_pv', unit: 'kW', label: 'createDataSignalPpv' },
+            { key: 'net', name: 'net', unit: 'kW', label: 'createDataSignalNet' },
+        ],
+        signalsFor(values, context) {
+            return ['load', ...(context.weather ? [] : ['T_air']), ...(values.solar === 'on' && !context.solar ? ['P_pv'] : []), ...(values.solar === 'on' ? ['net'] : [])];
+        },
+        plot(values, context) {
+            return { left: ['load', ...(values.solar === 'on' && !context.solar ? ['P_pv'] : [])], right: context.weather ? [] : ['T_air'] };
+        },
+        params: [
+            { id: 'annual', label: 'createDataAnnual', unit: 'kWh', min: 1000, max: 20000, scale: 'log', default: 3500, aid: 'annual' },
+            {
+                id: 'thermal', label: 'createDataThermal', type: 'choice', default: 'none',
+                choices: [{ value: 'none', label: 'createDataThermalNone' }, { value: 'heating', label: 'createDataThermalHeating' }, { value: 'cooling', label: 'createDataThermalCooling' }],
+            },
+            {
+                id: 'solar', label: 'createDataHomeSolar', type: 'choice', default: 'off', changesSignals: true,
+                choices: [{ value: 'off', label: 'createDataHomeSolarOff' }, { value: 'on', label: 'createDataHomeSolarOn' }],
+            },
+            { id: 'pvPower', label: 'createDataPeakPower', unit: 'kW', min: 0.5, max: 20, step: 0.5, default: 3, when: (values, context) => values.solar === 'on' && !context.solar },
+            { id: 'thermalShare', label: 'createDataThermalShare', unit: '%', min: 0, max: 80, step: 5, default: 45, more: true },
+            { id: 'baseShare', label: 'createDataBaseShare', unit: '%', min: 0, max: 60, step: 5, default: 30, more: true },
+            { id: 'eventShare', label: 'createDataEventShare', unit: '%', min: 0, max: 40, step: 5, default: 35, more: true },
+            { id: 'heatingBase', label: 'createDataHeatingBase', unit: '°C', min: 10, max: 22, step: 0.5, default: 16, more: true },
+            { id: 'coolingBase', label: 'createDataCoolingBase', unit: '°C', min: 18, max: 30, step: 0.5, default: 24, more: true },
+            ...SITE_PARAMS,
+        ],
+        initial: SITE_CITIES.find(city => city.id === 'paris').values,
+        presetGroups: [{ label: 'createDataCities', presets: SITE_CITIES, weather: true }],
+        generate(values, startMs, t, seed, shared = {}) {
+            const solar = values.solar === 'on';
+            let own = null;
+            if (!shared.T_air && solar) {
+                // Its own panels under its own sky: one model for both.
+                own = solarSite({ ...siteOf(values), peakPower: values.pvPower }, startMs, t, seed);
+                shared.T_air = own.T_air;
+                shared.climate = climateOf(values);
+                shared.latitude = values.latitude;
+                shared.dayShares = dayTypeShares(values.cloudiness / 100);
+            }
+            const weather = own ? shared : weatherOf(values, startMs, t, seed, shared);
+            const load = homeLoad(values, startMs, t, seed, weather.T_air, weather.climate, weather.latitude, weather.dayShares);
+            const out = { load, T_air: weather.T_air };
+            if (solar) {
+                // The panels of the solar site of the dataset, when there is one.
+                const panels = own ? own.P_pv : (shared.P_pv || solarSite({ ...siteOf(values), peakPower: values.pvPower }, startMs, t, seed).P_pv);
+                out.P_pv = panels;
+                // What the home takes from the grid (positive) or gives it (negative).
+                out.net = Float64Array.from(load, (value, index) => value - panels[index]);
+            }
+            return out;
+        },
+    },
+    {
+        id: 'city',
+        label: 'createDataCardCity',
+        weather: true,
+        zoomDays: 7,
+        signals: [
+            { key: 'demand', name: 'demand', unit: values => (values.peak >= 2000 ? 'GW' : 'MW'), label: 'createDataSignalDemand' },
+            { key: 'T_air', name: 'T_air', unit: '°C', label: 'createDataSignalTair' },
+        ],
+        signalsFor(values, context) {
+            return ['demand', ...(context.weather ? [] : ['T_air'])];
+        },
+        plot(values, context) {
+            return { left: ['demand'], right: context.weather ? [] : ['T_air'] };
+        },
+        params: [
+            { id: 'peak', label: 'createDataPeakDemand', unit: 'MW', min: 1, max: 100000, scale: 'log', default: 1500, aid: 'peak', changesSignals: true },
+            {
+                id: 'sensitivity', label: 'createDataSensitivity', type: 'choice', default: 'heating',
+                choices: [
+                    { value: 'heating', label: 'createDataSensitivityHeating' }, { value: 'cooling', label: 'createDataSensitivityCooling' },
+                    { value: 'both', label: 'createDataSensitivityBoth' }, { value: 'mild', label: 'createDataSensitivityMild' },
+                ],
+            },
+            { id: 'growth', label: 'createDataGrowth', unit: '%', min: -2, max: 6, step: 0.1, default: 1 },
+            {
+                id: 'holidays', label: 'createDataHolidays', type: 'choice', default: 'none', more: true,
+                choices: [{ value: 'none', label: 'createDataHolidaysNone' }, { value: 'fixed', label: 'createDataHolidaysFixed' }],
+            },
+            ...SITE_PARAMS,
+        ],
+        initial: SITE_CITIES.find(city => city.id === 'paris').values,
+        presetGroups: [
+            {
+                label: 'createDataScale',
+                presets: [
+                    { label: 'createDataScaleTown', values: { peak: 20 } },
+                    { label: 'createDataScaleCity', values: { peak: 1500 } },
+                    { label: 'createDataScaleCountry', values: { peak: 60000 } },
+                ],
+            },
+            { label: 'createDataCities', presets: SITE_CITIES, weather: true },
+        ],
+        generate(values, startMs, t, seed, shared = {}) {
+            const weather = weatherOf(values, startMs, t, seed, shared);
+            const gigawatts = values.peak >= 2000;
+            const demand = cityDemand({ ...values, peak: gigawatts ? values.peak / 1000 : values.peak }, startMs, t, seed, weather.T_air, weather.climate, weather.latitude);
+            return { demand, T_air: weather.T_air };
         },
     },
     {
