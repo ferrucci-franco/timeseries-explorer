@@ -106,10 +106,16 @@ const close = (actual, expected, tolerance, label) => {
     assert.deepEqual(secondsAsAmount(86400 * 7), { value: 1, unit: 'week' }); assert.deepEqual(secondsAsAmount(1800, ['s', 'h']), { value: 1800, unit: 's' });
     assert.deepEqual(hzAsAmount(44100), { value: 44.1, unit: 'kHz' });
     // Switching side keeps the rhythm, in a unit the axis kind offers.
-    assert.deepEqual(flipPair(hz(50), 'seconds'), every(20, 'ms'));
-    assert.deepEqual(flipPair(every(1, 'day'), 'calendar'), { mode: 'frequency', value: 11.5741, unit: 'uHz' });
-    assert.deepEqual(flipPair(every(1, 'min'), 'duration'), { mode: 'frequency', value: 16.6667, unit: 'mHz' });
-    ok(Math.abs(pairHz(flipPair(flipPair(hz(50), 'seconds'), 'seconds')) - 50) < 1e-9, 'there and back');
+    assert.deepEqual(normalizePair(flipPair(hz(50), 'seconds')), every(20, 'ms'));
+    assert.deepEqual(normalizePair(flipPair(every(1, 'day'), 'calendar')), { mode: 'frequency', value: 11.5741, unit: 'uHz' });
+    assert.deepEqual(normalizePair(flipPair(every(1, 'min'), 'duration')), { mode: 'frequency', value: 16.6667, unit: 'mHz' });
+    // A look at the other side and back is exactly where one started…
+    assert.deepEqual(flipPair(flipPair(every(1, 'h'), 'calendar'), 'calendar'), every(1, 'h'), 'there and back: the same pair, not a rounded one');
+    assert.deepEqual(flipPair(flipPair(hz(3), 'seconds'), 'seconds'), hz(3));
+    // …unless the other side was edited: then that is what was typed.
+    const edited = { ...flipPair(every(1, 'h'), 'calendar'), value: 300 };
+    assert.deepEqual(normalizePair(flipPair(edited, 'calendar')), every(55.5556, 'min'));
+    assert.deepEqual(secondsAsAmount(3599.99), { value: 0.999997, unit: 'h' }, 'a hair under an hour is read in hours');
     // In a formula: the way it was typed.
     equal(cyclesExpression(hz(50)), '50*t'); equal(cyclesExpression(hz(2, 'kHz')), '2000*t'); equal(cyclesExpression(hz(1, 'MHz')), '1000000*t');
     equal(cyclesExpression(every(1, 'day')), 't/(24*3600)'); equal(cyclesExpression(every(30, 'min')), 't/(30*60)');
@@ -431,7 +437,7 @@ ok(GENERATE_INLINE_SAMPLES <= 200000, 'a large dataset is not computed on the ma
     }
     for (const [name, others, problem] of [['x', [], ''], ['y_2', ['x'], ''], ['_a1', [], ''], ['', [], 'createDataNameEmpty'], ['2x', [], 'createDataNameInvalid'],
         ['my signal', [], 'createDataNameInvalid'], ['a.b', [], 'createDataNameInvalid'], ['t', [], 'createDataNameReserved'], ['time', [], 'createDataNameReserved'],
-        ['sin', [], 'createDataNameReserved'], ['pi', [], 'createDataNameReserved'], ['E', [], 'createDataNameReserved'], ['noise', [], 'createDataNameReserved'],
+        ['pi', [], 'createDataNameReserved'], ['E', [], 'createDataNameReserved'], ['step', [], ''], ['noise', [], ''], ['square', [], ''],
         ['x', ['x'], 'createDataNameTaken']]) {
         equal(signalNameProblem(name, others), problem, `the name "${name}"`);
     }

@@ -72,7 +72,9 @@ export function amountSeconds(amount) {
 // The largest unit of `units` in which `x` is at least 1 (else the smallest).
 function bestUnit(x, table, units) {
     let best = units[0];
-    for (const unit of units) if (x >= table[unit] * (1 - 1e-12)) best = unit;
+    // A hair under counts as reaching it: 3599.99 s — an hour that went through
+    // a rounded frequency and back — is an hour, not 60 minutes.
+    for (const unit of units) if (x >= table[unit] * (1 - 1e-5)) best = unit;
     return best;
 }
 
@@ -87,11 +89,22 @@ export function hzAsAmount(hz, units = Object.keys(FREQUENCY_UNITS)) {
     return { value: Number((hz / FREQUENCY_UNITS[unit]).toPrecision(6)), unit };
 }
 
-/** The same rhythm typed the other way, in a unit that reads well. */
+/**
+ * The same rhythm typed the other way, in a unit that reads well.
+ *
+ * The other side is a rounded number (the period of 1 h is 277.778 µHz), so
+ * the result remembers what it was flipped from: flipped back untouched, it
+ * is that pair again, exactly — a look at the other side changes nothing.
+ */
 export function flipPair(pair, kind = 'seconds') {
+    if (pair.from && pair.from.mode !== pair.mode && pair.at?.value === pair.value && pair.at?.unit === pair.unit) {
+        return { mode: pair.from.mode, value: pair.from.value, unit: pair.from.unit };
+    }
     const units = rhythmFor(kind);
-    if (pair.mode === 'period') return { mode: 'frequency', ...hzAsAmount(pairHz(pair), units.frequency) };
-    return { mode: 'period', ...secondsAsAmount(pairSeconds(pair), units.period) };
+    const flipped = pair.mode === 'period'
+        ? { mode: 'frequency', ...hzAsAmount(pairHz(pair), units.frequency) }
+        : { mode: 'period', ...secondsAsAmount(pairSeconds(pair), units.period) };
+    return { ...flipped, from: { mode: pair.mode, value: pair.value, unit: pair.unit }, at: { value: flipped.value, unit: flipped.unit } };
 }
 
 /**

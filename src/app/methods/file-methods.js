@@ -4942,6 +4942,19 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
             nameSpan.title = generatedBadge.title;
         }
         generatedBadge.addEventListener('click', () => this.setActiveFile(fileId));
+        // The dataset opened again in the page that made it: its axis and its
+        // signals, to change or to add to.
+        const generatedEdit = document.createElement('button');
+        generatedEdit.type = 'button';
+        generatedEdit.className = 'file-entry-generated-edit';
+        generatedEdit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4l10.5-10.5-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/></svg>';
+        generatedEdit.title = i18n.t('generatedEdit');
+        generatedEdit.setAttribute('aria-label', i18n.t('generatedEdit'));
+        generatedEdit.hidden = !generatedRecipe || generatedRecipe.family !== 'signals';
+        generatedEdit.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.openCreateData({ fileId });
+        });
 
         const typeLabel = this._fileTypeLabel(entryData, fileId);
         const typeBadge = document.createElement('span');
@@ -5091,6 +5104,7 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
         entry.appendChild(typeBadge);
         entry.appendChild(derivedBadge);
         entry.appendChild(generatedBadge);
+        entry.appendChild(generatedEdit);
         entry.appendChild(memoryBadge);
         entry.appendChild(lazyIndicator);
         if (entryData.liveUpdate?.enabled) entry.appendChild(liveIndicator);

@@ -1,7 +1,7 @@
 import i18n from '../../i18n/index.js';
 import { DERIVED_CONSTANTS, DERIVED_FUNCTIONS } from '../constants.js';
 import { getCompiledFormula } from '../../expr/compile.js';
-import { tokenize as tokenizeExpression } from '../../expr/parse.js';
+import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand, tokenize as tokenizeExpression } from '../../expr/parse.js';
 import { formulaNameLiteral } from './derived-methods.js';
 
 // ─── The formula editor, full size ───────────────────────────────────────────
@@ -462,6 +462,11 @@ export function installFormulaEditorMethods(TargetClass) {
     proto._formulaEditorVariables = function(data) {
         if (!data?.variables) return [];
         const out = [];
+        // The seconds since the start of a generated dataset: an operand no
+        // list of the file's variables holds (src/expr/parse.js), first here.
+        if (hasHiddenTimeOperand(data.variables)) {
+            out.push({ name: HIDDEN_TIME_OPERAND, kind: 'time', tag: 'time', title: `${HIDDEN_TIME_OPERAND} — ${i18n.t('formulaEditorElapsed')}` });
+        }
         for (const [key, variable] of Object.entries(data.variables)) {
             if (variable.plottable === false || variable.previewOnly) continue;
             const name = variable.name || key;

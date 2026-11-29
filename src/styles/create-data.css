@@ -20,6 +20,43 @@
 
 html.compact #welcome-create-btn { display: none; }
 
+/* A generated dataset's row: the way back into the page that made it. */
+.file-entry-generated-edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 1.6rem;
+    height: 1.45rem;
+    padding: 0 0.2rem;
+    border: 1px solid color-mix(in srgb, var(--primary-color) 55%, var(--border-color));
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
+    color: color-mix(in srgb, var(--primary-color) 78%, var(--text-primary));
+    cursor: pointer;
+}
+
+.file-entry-generated-edit[hidden] {
+    display: none;
+}
+
+.file-entry-generated-edit svg {
+    display: block;
+    width: 0.85rem;
+    height: 0.85rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.file-entry.active .file-entry-generated-edit {
+    border-color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+
 html.create-data-open,
 html.create-data-open body {
     overflow: hidden;
@@ -122,12 +159,16 @@ html.create-data-open body {
 
 .create-data-body {
     display: grid;
-    grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+    grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
 }
 
-.create-data-gallery {
-    padding: 18px 16px 24px 20px;
+.create-data-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 14px 16px 20px 20px;
     overflow-y: auto;
     border-right: 1px solid var(--border-color);
     background: var(--cd-surface);
@@ -648,41 +689,6 @@ html.create-data-open body {
     background: color-mix(in srgb, var(--danger-color) 12%, var(--cd-surface));
 }
 
-/* ── The time axis ──────────────────────────────────────────────────────── */
-
-.create-data-axis {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-}
-
-.create-data-axis-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.create-data-points {
-    padding: 3px 12px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--cd-accent) 12%, var(--cd-surface));
-    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
-    font-size: 0.9rem;
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
-}
-
-.create-data-points.is-warning {
-    background: color-mix(in srgb, var(--warning-color) 20%, var(--cd-surface));
-    color: color-mix(in srgb, var(--warning-color) 60%, var(--text-primary));
-}
-
-.create-data-points.is-error {
-    background: color-mix(in srgb, var(--danger-color) 18%, var(--cd-surface));
-    color: var(--danger-color);
-}
-
 /* ── The formula ────────────────────────────────────────────────────────── */
 
 .create-data-formula {
@@ -993,15 +999,16 @@ html.create-data-open body {
     overscroll-behavior: contain;
 }
 
-.create-data-page.is-stacked .create-data-gallery {
+.create-data-page.is-stacked .create-data-side {
+    gap: 10px;
     padding: 10px 0 8px;
     overflow: visible;
     border-right: none;
     border-bottom: 1px solid var(--border-color);
 }
 
-.create-data-page.is-stacked .create-data-group-title {
-    margin: 0 14px 8px;
+.create-data-page.is-stacked .create-data-gallery .create-data-group-title {
+    margin: 0 14px;
 }
 
 .create-data-page.is-stacked .create-data-cards {
@@ -1134,10 +1141,9 @@ html.create-data-open body {
 }
 
 .create-data-page.is-stacked .create-data-formula-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    padding: 8px 10px 4px;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding: 6px 8px 4px 12px;
 }
 
 .create-data-page.is-stacked .create-data-formula-name {
@@ -1145,6 +1151,8 @@ html.create-data-open body {
 }
 
 .create-data-page.is-stacked .create-data-formula-input {
+    flex: 1 1 0;
+    order: 2;
     min-height: 44px;
     padding: 0;
     /* 16 px and up: a smaller field makes the phone zoom the page on focus. */
@@ -1187,7 +1195,6 @@ html.create-data-open body {
 @media (max-height: 860px) {
     .create-data-page:not(.is-stacked) .create-data-card-art { height: 44px; }
     .create-data-page:not(.is-stacked) .create-data-cards { gap: 8px; }
-    .create-data-page:not(.is-stacked) .create-data-gallery { padding-top: 14px; padding-bottom: 12px; }
     .create-data-page:not(.is-stacked) .create-data-main { gap: 12px; padding-top: 12px; }
     .create-data-page:not(.is-stacked) .create-data-plots { height: clamp(180px, 28vh, 300px); }
 }
@@ -1197,4 +1204,734 @@ html.create-data-open body {
 @media (max-height: 560px) {
     .create-data-plots { height: 170px; }
     .create-data-page.is-stacked .create-data-plots.has-spectrum { height: 260px; }
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   The dataset model: the time axis first, the list of signals, the pair
+   control, the formula locked and unlocked.
+   ════════════════════════════════════════════════════════════════════════ */
+
+.create-data-page [hidden] {
+    display: none !important;
+}
+
+/* ── 1. The time axis: the first block of the page ──────────────────────── */
+
+.create-data-axis {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 20px 12px;
+    border-bottom: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--cd-accent) 5%, var(--cd-surface));
+}
+
+.create-data-axis-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+
+.create-data-axis .create-data-group-title {
+    margin: 0;
+}
+
+.create-data-axis-hint {
+    color: var(--text-secondary);
+    font-size: 0.86rem;
+}
+
+.create-data-axis-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px 22px;
+}
+
+.create-data-axis-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.create-data-axis-label,
+.create-data-axis .create-data-control-label {
+    font-size: 0.8rem;
+    font-weight: 650;
+    color: var(--text-secondary);
+}
+
+.create-data-kinds {
+    padding: 3px;
+    background: var(--cd-surface);
+    border: 1px solid var(--border-color);
+}
+
+.create-data-kinds .create-data-segment {
+    min-height: 36px;
+    padding: 0 16px;
+    font-size: 0.95rem;
+}
+
+.create-data-amount {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.create-data-unit-select {
+    min-height: 36px;
+    max-width: 9.5em;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--cd-ground);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 550;
+    cursor: pointer;
+}
+
+.create-data-axis .create-data-number,
+.create-data-axis .create-data-unit-select,
+.create-data-axis .create-data-date {
+    background: var(--cd-surface);
+}
+
+.create-data-date {
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-twin {
+    color: var(--text-secondary);
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.create-data-twin:empty {
+    display: none;
+}
+
+.create-data-points {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--cd-accent) 14%, var(--cd-surface));
+    color: color-mix(in srgb, var(--cd-accent) 70%, var(--text-primary));
+    font-size: 1.05rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-points.is-warning {
+    background: color-mix(in srgb, var(--warning-color) 22%, var(--cd-surface));
+    color: color-mix(in srgb, var(--warning-color) 55%, var(--text-primary));
+}
+
+.create-data-points.is-error {
+    background: color-mix(in srgb, var(--danger-color) 18%, var(--cd-surface));
+    color: var(--danger-color);
+}
+
+/* ── The pair control: period | frequency ───────────────────────────────── */
+
+.create-data-pair-modes {
+    flex: 0 0 auto;
+    padding: 3px;
+}
+
+.create-data-pair-modes .create-data-segment {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 0.84rem;
+}
+
+.create-data-pair-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
+}
+
+.create-data-control-hint {
+    min-height: 1.2em;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.create-data-control-hint:empty {
+    display: none;
+}
+
+/* In the axis block the pair is a field among fields: no card around it. */
+.create-data-pair.is-compact {
+    gap: 5px;
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.create-data-pair.is-compact .create-data-control-head {
+    justify-content: flex-start;
+    gap: 10px;
+}
+
+.create-data-pair.is-compact .create-data-pair-modes {
+    background: var(--cd-surface);
+    border: 1px solid var(--border-color);
+}
+
+.create-data-pair.is-compact .create-data-pair-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    margin-top: 0;
+}
+
+.create-data-axis-points {
+    margin-left: auto;
+    align-items: flex-end;
+    text-align: right;
+}
+
+.create-data-axis-points .create-data-points {
+    align-self: flex-end;
+}
+
+.create-data-axis .create-data-date {
+    width: 13.2em;
+}
+
+/* Controls keep their own height: a pair is taller than a plain number. */
+.create-data-controls .create-data-control-grid {
+    align-items: start;
+}
+
+.create-data-time .create-data-control-head {
+    flex-wrap: wrap;
+}
+
+/* ── 2. The list of signals ─────────────────────────────────────────────── */
+
+.create-data-list-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.create-data-list-section .create-data-group-title,
+.create-data-gallery .create-data-group-title {
+    margin: 0;
+}
+
+.create-data-gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.create-data-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.create-data-list-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--cd-surface);
+}
+
+.create-data-list-item.is-selected {
+    border-color: var(--cd-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--cd-accent) 20%, transparent);
+}
+
+.create-data-list-item.has-error,
+.create-data-list-item.has-name-problem {
+    border-color: var(--danger-color);
+}
+
+.create-data-list-pick {
+    flex: 0 0 auto;
+    width: 62px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--cd-accent) 8%, var(--cd-ground));
+}
+
+.create-data-list-pick svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.create-data-list-pick .art-line {
+    stroke: var(--signal-color, var(--cd-accent));
+    stroke-width: 1.6;
+}
+
+.create-data-list-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+}
+
+.create-data-list-name:hover,
+.create-data-list-name:focus {
+    border-color: var(--border-color);
+    background: var(--cd-ground);
+}
+
+.create-data-list-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.create-data-page .create-data-list-btn {
+    color: var(--text-secondary);
+}
+
+.create-data-list-btn svg {
+    width: 17px;
+    height: 17px;
+}
+
+.create-data-list-btn:disabled {
+    opacity: 0.3;
+}
+
+@media (hover: hover) {
+    .create-data-list-btn:hover:not(:disabled) {
+        background: var(--hover-bg);
+        color: var(--text-primary);
+    }
+    .create-data-list-remove:hover:not(:disabled) {
+        color: var(--danger-color);
+    }
+}
+
+.create-data-list-error {
+    margin: 0;
+    color: var(--danger-color);
+    font-size: 0.86rem;
+    font-weight: 550;
+}
+
+.create-data-list-error:empty {
+    display: none;
+}
+
+.create-data-add-signal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    border: 1.5px dashed color-mix(in srgb, var(--cd-accent) 60%, var(--border-color));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--cd-accent) 6%, var(--cd-surface));
+    font-weight: 650;
+}
+
+.create-data-page .create-data-add-signal {
+    color: color-mix(in srgb, var(--cd-accent) 75%, var(--text-primary));
+}
+
+.create-data-add-signal svg {
+    width: 18px;
+    height: 18px;
+}
+
+@media (hover: hover) {
+    .create-data-add-signal:hover {
+        border-style: solid;
+        background: color-mix(in srgb, var(--cd-accent) 14%, var(--cd-surface));
+    }
+}
+
+.create-data-list-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.35;
+}
+
+/* ── The preview's switches and legend ──────────────────────────────────── */
+
+.create-data-shape {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--cd-surface);
+}
+
+.create-data-shape .create-data-segment {
+    min-height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 0.86rem;
+}
+
+.create-data-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+}
+
+.create-data-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.create-data-legend-item::before {
+    content: "";
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--signal-color);
+}
+
+.create-data-legend-item.is-selected {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+
+/* ── The formula: locked, unlocked ──────────────────────────────────────── */
+
+.create-data-formula-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.create-data-lock-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px 2px 7px;
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.create-data-lock-state svg {
+    width: 13px;
+    height: 13px;
+}
+
+.create-data-lock-state.is-unlocked {
+    background: color-mix(in srgb, var(--warning-color) 22%, var(--cd-surface));
+    color: color-mix(in srgb, var(--warning-color) 55%, var(--text-primary));
+}
+
+.create-data-formula-wrap {
+    position: relative;
+}
+
+/* Locked: a line to read and copy, visibly not a field. */
+.create-data-formula-row.is-locked {
+    border-style: dashed;
+    background: var(--cd-ground);
+}
+
+.create-data-formula-row.is-locked .create-data-formula-input {
+    cursor: default;
+    caret-color: transparent;
+    color: var(--text-primary);
+}
+
+.create-data-page .create-data-copy {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--cd-surface);
+    color: var(--text-secondary);
+}
+
+.create-data-copy svg {
+    width: 17px;
+    height: 17px;
+}
+
+.create-data-page .create-data-copy.copied {
+    border-color: var(--success-color);
+    color: var(--success-color);
+}
+
+.create-data-page .create-data-copy.copy-failed {
+    border-color: var(--danger-color);
+    color: var(--danger-color);
+}
+
+.create-data-formula-foot {
+    align-items: center;
+}
+
+.create-data-formula-status {
+    flex: 1 1 260px;
+}
+
+.create-data-lock-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 14px 0 11px;
+    border: 1.5px solid var(--border-color);
+    border-radius: 9px;
+    background: var(--cd-surface);
+    font-weight: 600;
+}
+
+.create-data-lock-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+@media (hover: hover) {
+    .create-data-lock-btn:hover {
+        border-color: var(--cd-accent);
+        background: color-mix(in srgb, var(--cd-accent) 10%, var(--cd-surface));
+    }
+}
+
+/* Unlocked, the editor is the form: it takes the room the controls left. */
+.create-data-page.is-unlocked .create-data-formula-row {
+    border-color: color-mix(in srgb, var(--cd-accent) 55%, var(--border-color));
+}
+
+.create-data-page.is-unlocked .create-data-formula-input {
+    min-height: 52px;
+    font-size: 1.08rem;
+}
+
+.create-data-suggestions {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    min-width: min(320px, 100%);
+    max-width: 100%;
+    max-height: 280px;
+    padding: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--cd-surface);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.create-data-page .create-data-suggestion {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.95rem;
+    text-align: left;
+}
+
+.create-data-page .create-data-suggestion.active,
+.create-data-page .create-data-suggestion:hover {
+    background: color-mix(in srgb, var(--cd-accent) 16%, var(--cd-surface));
+}
+
+.create-data-suggestion .derived-suggestion-kind {
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.8rem;
+}
+
+.create-data-summary.is-error {
+    color: var(--danger-color);
+    font-weight: 600;
+}
+
+/* ── A laptop screen: everything the axis needs in two short rows ───────── */
+
+@media (max-height: 860px) {
+    .create-data-page:not(.is-stacked) .create-data-axis { padding-top: 7px; padding-bottom: 9px; gap: 4px; }
+    .create-data-page:not(.is-stacked) .create-data-side { padding-top: 12px; gap: 12px; }
+    .create-data-page:not(.is-stacked) .create-data-header { padding-top: 6px; padding-bottom: 6px; }
+    .create-data-page:not(.is-stacked) .create-data-footer { padding-top: 8px; padding-bottom: 8px; }
+    .create-data-page:not(.is-stacked) .create-data-axis-row { gap: 8px 18px; }
+}
+
+/* ── Stacked: the axis, the list, the shapes, then the signal ───────────── */
+
+.create-data-page.is-stacked .create-data-axis {
+    padding: 10px 12px 12px;
+}
+
+.create-data-page.is-stacked .create-data-axis-points {
+    margin-left: 0;
+    align-items: flex-start;
+    text-align: left;
+}
+
+.create-data-page.is-stacked .create-data-axis-points .create-data-points {
+    align-self: flex-start;
+}
+
+.create-data-page.is-stacked .create-data-axis-hint {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-stacked .create-data-axis-row {
+    gap: 12px 14px;
+}
+
+.create-data-page.is-stacked .create-data-axis-kind,
+.create-data-page.is-stacked .create-data-axis-sampling {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-stacked .create-data-kinds .create-data-segment {
+    min-height: 46px;
+    padding: 0 8px;
+}
+
+/* The pair with a thumb: the switch on its own line, the number and its unit
+   under it, the read-only twin beside or under them. */
+.create-data-page.is-stacked .create-data-pair .create-data-control-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+}
+
+.create-data-page.is-stacked .create-data-pair-modes {
+    flex: 1 1 100%;
+}
+
+.create-data-page.is-stacked .create-data-pair.is-compact .create-data-pair-modes {
+    flex: 0 1 auto;
+}
+
+.create-data-page.is-stacked .create-data-pair-modes .create-data-segment {
+    flex: 1 1 0;
+    min-height: 44px;
+    font-size: 0.95rem;
+}
+
+.create-data-page.is-stacked .create-data-unit-select,
+.create-data-page.is-stacked .create-data-date {
+    min-height: 46px;
+    font-size: 1rem;
+}
+
+.create-data-page.is-stacked .create-data-axis .create-data-number {
+    width: 5.6em;
+}
+
+.create-data-page.is-stacked .create-data-points {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-list-section {
+    padding: 0 12px;
+}
+
+.create-data-page.is-stacked .create-data-list-pick {
+    height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-list-name,
+.create-data-page.is-stacked .create-data-list-btn {
+    min-height: 44px;
+    height: 44px;
+}
+
+.create-data-page.is-stacked .create-data-list-btn {
+    width: 44px;
+}
+
+.create-data-page.is-stacked .create-data-add-signal {
+    min-height: 48px;
+}
+
+.create-data-page.is-stacked .create-data-lock-btn {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-copy {
+    width: 44px;
+    height: 44px;
+    order: 3;
+}
+
+/* The name on its own line; under it the formula, and Copy at its end. */
+.create-data-page.is-stacked .create-data-formula-name {
+    order: 1;
+    flex: 1 1 100%;
+    max-width: none;
+}
+
+.create-data-page.is-stacked .create-data-suggestion {
+    min-height: 46px;
+}
+
+.create-data-page.is-stacked .create-data-shape .create-data-segment {
+    min-height: 44px;
+    padding: 0 16px;
 }

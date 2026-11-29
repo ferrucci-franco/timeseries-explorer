@@ -1,46 +1,83 @@
-// The "Create data" page: a signal made in the app, for whoever has no file.
+// The "Create data" page: a dataset made in the app, for whoever has no file.
 //
-// One full page over the app, the same on a phone (stacked) and on a desktop
-// (gallery on the left). A card is a form that writes a formula
-// (src/generator/signals.js); the page shows the formula, a preview that
-// follows every control, and one button, Create, which makes a generated
-// dataset (generated-dataset-methods.js) and plots the signal.
+// The page builds a DATASET, top to bottom:
+//
+//   1. its time axis, common to every signal — the kind (seconds, duration,
+//      calendar), the sampling, the total duration, the number of points;
+//   2. the list of its signals: one to start with, "+ Add signal" for more.
+//      A signal may be written from the ones above it by name;
+//   3. for the signal selected in the list: the gallery of shapes, the quick
+//      starts, the preview, the controls and the formula they write;
+//   4. one Create.
+//
+// Two rules run through it.
+//
+// A RHYTHM IS A PAIR. Period and frequency are one quantity seen two ways, so
+// wherever one is asked — the sampling, the frequency of a wave, both ends of
+// a chirp — the control is the same: a switch Period | Frequency, a number and
+// a unit for the side chosen, and the other side beside it, computed and
+// read-only (src/generator/rhythm.js). The formula is written the way the
+// value was typed: `50*t`, or `t/(24*3600)`.
+//
+// THE FORMULA IS LOCKED, THEN UNLOCKED ON PURPOSE. While a signal's controls
+// are in use its formula is theirs: read-only, with Copy. "Unlock formula"
+// hands it over to the keyboard — the controls leave the page, an editor with
+// autocomplete takes their place — and "Back to the formula before unlocking"
+// puts both back exactly as they were. Nothing changes mode on a keystroke.
+//
+// Formulas read `t`, the seconds since the start of the dataset, the same in
+// the three axis kinds (src/generator/axis.js).
 //
 // The page holds no data of its own: everything it computes comes from
-// generateSignals (src/generator/generate.js), on the main thread for a short
-// signal and on the compute worker for a long one — the same function, the
+// generateSignals (src/generator/generate.js), on the main thread for a small
+// dataset and on the compute worker for a large one — the same function, the
 // same doubles — so no control can hold the page (CLAUDE.md, the 250 ms rule).
 //
-// A later family (the energy scenarios) adds a second group of cards to the
-// gallery and its own controls; the preview, the time axis, More options and
-// Create are shared. docs/data-generator.md.
+// Opened from a generated dataset's row ("Edit in Create data"), the page
+// shows that dataset's axis and signals, and Create becomes Update.
+// docs/data-generator.md.
 
 import i18n from '../../i18n/index.js';
-import { compileFormula } from '../../expr/compile.js';
+import Modal from '../../ui/modal.js';
+import { DERIVED_CONSTANTS, DERIVED_FUNCTIONS } from '../constants.js';
+import { HIDDEN_TIME_OPERAND } from '../../expr/parse.js';
 import { newNoiseSeed, isNoiseSeed } from '../../expr/noise.js';
 import { getAnalysisPool } from '../../core/analysis-pool.js';
-import { axisLength, normalizeAxis } from '../../generator/axis.js';
+import { axisLength, axisRate, normalizeAxis, sameAxis } from '../../generator/axis.js';
 import { GENERATED_TIME_NAME, generateSignals } from '../../generator/generate.js';
-import { GENERATE_INLINE_SAMPLES, generatedLimits } from '../../generator/limits.js';
+import { GENERATE_INLINE_SAMPLES, datasetValues, generatedLimits } from '../../generator/limits.js';
 import {
-    SIGNAL_CARDS, aliasedFrequencies, cardArtPath, defaultValues, formulaNumber, paramRange, presetValues,
-    signalCard, signalFormula, uniqueSignalName, zoomSamples,
+    DURATION_UNITS_BY_KIND, FREQUENCY_UNITS, TIME_UNITS, amountSeconds, flipPair, hzAsAmount, normalizePair, pairHz,
+    pairSeconds, pairTwin, rhythmFor, secondsAsAmount,
+} from '../../generator/rhythm.js';
+import {
+    SIGNAL_CARDS, aliasedFrequencies, cardArtPath, completeValues, defaultValues, formulaNumber, paramDefault,
+    paramRange, periodsInWindow, phaseDelay, presetValues, presetsFor, seriesPath, signalCard, signalFormula,
+    signalRhythms, uniqueSignalName, zoomSamples,
 } from '../../generator/signals.js';
+import { createCopyButton } from '../../ui/copy-button.js';
 import { createMiniPlot } from '../../ui/mini-plot.js';
-import { variableNameProblem } from './derived-methods.js';
-
-// The time axis strip: both sliders are logarithmic, three decades and more.
-const DURATION = { id: 'duration', label: 'createDataDuration', unit: 's', min: 0.01, max: 3600, scale: 'log', digits: 3 };
-const RATE = { id: 'rate', label: 'createDataSampleRate', unit: 'Hz', min: 1, max: 100000, scale: 'log', digits: 3 };
-const START = { id: 'start', label: 'createDataStart', unit: 's', min: -10, max: 10, step: 0.1, digits: 4 };
+import { amountText, unitText } from './generated-dataset-methods.js';
+import { derivedNameToken } from './derived-methods.js';
 
 // How many columns the preview draws a long signal in, and how many samples
 // its spectrum reads at most.
 const PREVIEW_COLUMNS = 1400;
 const PREVIEW_SPECTRUM_SAMPLES = 1 << 20;
-// A preview at or under this many samples is computed between two frames.
-const PREVIEW_INLINE_SAMPLES = 50_000;
+// A preview at or under this many values is computed between two frames.
+const PREVIEW_INLINE_VALUES = 50_000;
 const SLIDER_STEPS = 240;
+// The colours of the signals when they are drawn together.
+const OVERLAY_COLORS = ['#2196F3', '#e07a1f', '#2e9d5b', '#b0489f', '#c0392b', '#00838f', '#8d6e63', '#5c6bc0'];
+
+// The axis each kind opens with, as it is typed.
+const DEFAULT_AXES = {
+    seconds: { kind: 'seconds', start: 0, sampling: { mode: 'frequency', value: 1, unit: 'kHz' }, duration: { value: 1, unit: 's' } },
+    duration: { kind: 'duration', start: 0, sampling: { mode: 'period', value: 1, unit: 's' }, duration: { value: 1, unit: 'h' } },
+    calendar: { kind: 'calendar', start: Date.UTC(2025, 0, 1), sampling: { mode: 'period', value: 10, unit: 'min' }, duration: { value: 7, unit: 'day' } },
+};
+const KIND_LABELS = { seconds: 'createDataKindSeconds', duration: 'createDataKindDuration', calendar: 'createDataKindCalendar' };
+const KIND_HINTS = { seconds: 'createDataKindSecondsHint', duration: 'createDataKindDurationHint', calendar: 'createDataKindCalendarHint' };
 
 const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -48,78 +85,161 @@ const el = (tag, className, text) => {
     if (text !== undefined) node.textContent = text;
     return node;
 };
+const clone = value => JSON.parse(JSON.stringify(value));
 
 const ICON = {
     back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
-    close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     dice: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>',
     spectrum: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18"/><path d="M6 20V9M10 20V4M14 20v-8M18 20v-5"/></svg>',
     zoom: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg>',
+    layers: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-    wave: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.5-8 5-8 7.5 0s5 8 7.5 0 3.5-6 5-4"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    unlock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
 };
 
 // A slider position (0…steps) for a value, and back. A logarithmic slider
 // lands on values of two significant digits, a linear one on its step.
-function sliderGeometry(param, range) {
-    if (param.scale === 'log') {
-        const lo = Math.log(range.min);
-        const hi = Math.log(range.max);
-        return {
-            steps: SLIDER_STEPS,
-            toPosition: value => Math.round(((Math.log(Math.min(range.max, Math.max(range.min, value))) - lo) / (hi - lo)) * SLIDER_STEPS),
-            toValue: position => {
-                const raw = Math.exp(lo + (position / SLIDER_STEPS) * (hi - lo));
-                return Math.min(range.max, Math.max(range.min, Number(raw.toPrecision(2))));
-            },
-        };
-    }
-    const steps = Math.max(1, Math.round((range.max - range.min) / range.step));
+function logGeometry(min, max) {
+    const lo = Math.log(min);
+    const hi = Math.log(max);
+    return {
+        steps: SLIDER_STEPS,
+        toPosition: value => Math.round(((Math.log(Math.min(max, Math.max(min, value))) - lo) / (hi - lo || 1)) * SLIDER_STEPS),
+        toValue: position => Math.min(max, Math.max(min, Number(Math.exp(lo + (position / SLIDER_STEPS) * (hi - lo)).toPrecision(2)))),
+    };
+}
+function linearGeometry(min, max, step) {
+    const steps = Math.max(1, Math.round((max - min) / step));
     return {
         steps,
-        toPosition: value => Math.round((Math.min(range.max, Math.max(range.min, value)) - range.min) / range.step),
-        toValue: position => Number((range.min + position * range.step).toPrecision(10)),
+        toPosition: value => Math.round((Math.min(max, Math.max(min, value)) - min) / step),
+        toValue: position => Number((min + position * step).toPrecision(10)),
     };
+}
+
+// A number typed in a field: a comma is a decimal separator too.
+const typedNumber = text => Number(String(text).trim().replace(',', '.'));
+
+// The date and time of a calendar axis, as a `datetime-local` field holds it.
+// The field's value is read as UTC: what is typed is what the axis shows,
+// whatever time zone the browser is in.
+const startToField = ms => new Date(ms).toISOString().slice(0, 16);
+const fieldToStart = (text) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(text || ''));
+    if (!match) return NaN;
+    return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6] || 0));
+};
+
+/** The axis as the model holds it, from the axis as it is typed. */
+export function axisFromInput(input) {
+    const kind = input?.kind;
+    const sampling = normalizePair(input?.sampling, DEFAULT_AXES[kind]?.sampling || DEFAULT_AXES.seconds.sampling);
+    return normalizeAxis({
+        kind,
+        start: input?.start,
+        duration: amountSeconds(input?.duration),
+        ...(sampling.mode === 'period' ? { step: pairSeconds(sampling) } : { rate: pairHz(sampling) }),
+    });
+}
+
+/** The axis as it would be typed, from the axis the model holds. */
+export function inputFromAxis(axisIn, remembered = null) {
+    const axis = normalizeAxis(axisIn);
+    // What was typed, when it still says the same axis: 30 min stays 30 min.
+    if (remembered && sameAxis(axisFromInput({ ...remembered, kind: axis.kind, start: axis.start }), axis)) {
+        return { kind: axis.kind, start: axis.start, sampling: { ...remembered.sampling }, duration: { ...remembered.duration } };
+    }
+    const units = rhythmFor(axis.kind);
+    return {
+        kind: axis.kind,
+        start: axis.start,
+        sampling: axis.step
+            ? { mode: 'period', ...secondsAsAmount(axis.step, Object.keys(TIME_UNITS)) }
+            : { mode: 'frequency', ...hzAsAmount(axis.rate, Object.keys(FREQUENCY_UNITS)) },
+        duration: secondsAsAmount(axis.duration, [...new Set([...DURATION_UNITS_BY_KIND[axis.kind], ...units.period])].sort((a, b) => TIME_UNITS[a] - TIME_UNITS[b])),
+    };
+}
+
+/** What is wrong with a signal's name, as an i18n key, or ''. */
+export function signalNameProblem(name, others = []) {
+    const text = String(name ?? '').trim();
+    if (!text) return 'createDataNameEmpty';
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(text)) return 'createDataNameInvalid';
+    const lower = text.toLowerCase();
+    // `t` and `time` are the dataset's own, `pi` and `e` numbers. A function's
+    // name is free: `step` is a variable wherever no bracket follows it.
+    if (text === HIDDEN_TIME_OPERAND || text === GENERATED_TIME_NAME || DERIVED_CONSTANTS.has(lower)) return 'createDataNameReserved';
+    if (others.includes(text)) return 'createDataNameTaken';
+    return '';
 }
 
 export function installCreateDataMethods(TargetClass) {
     const proto = TargetClass.prototype;
 
-    /** Open the page. `options.card`: the card to start on. */
+    /**
+     * Open the page.
+     * @param {{ card?: string, fileId?: string }} [options] the card to start
+     *   on, or the generated dataset to open again
+     */
     proto.openCreateData = function(options = {}) {
         if (this._createData) return;
         this._closeExtraMenu?.();
-        const compact = !!this._compactIsActive?.();
-        // Opened with a generated dataset active: its time axis is the page's,
-        // so a second signal can join it straight away.
-        const activeRecipe = this._generatedRecipe?.(this.activeFileId);
-        const axis = normalizeAxis(activeRecipe?.family === 'signals' ? activeRecipe.axis : (this._createDataLast?.axis || {}));
-        const card = signalCard(options.card) || signalCard(this._createDataLast?.card) || SIGNAL_CARDS[0];
+        const editRecipe = options.fileId ? this._generatedRecipe?.(options.fileId) : null;
+        const last = this._createDataLast || {};
         const state = {
-            compact,
-            card,
-            axis: { ...axis },
-            values: defaultValues(card, axis),
-            formula: '',
-            edited: false,
-            seed: newNoiseSeed(),
-            name: '',
-            nameEdited: false,
-            showSpectrum: !!this._createDataLast?.showSpectrum,
+            editFileId: editRecipe ? options.fileId : null,
+            axis: null,
+            axisByKind: {},
+            signals: [],
+            selected: 0,
+            nextId: 1,
+            showSpectrum: !!last.showSpectrum,
             zoomed: false,
-            usesSeed: false,
-            error: '',
+            overlay: false,
             run: 0,
             timer: 0,
             abort: null,
             busy: false,
+            pending: false,
             controls: new Map(),
-            axisControls: new Map(),
             opener: document.activeElement,
         };
         this._createData = state;
+        if (editRecipe) {
+            state.axis = inputFromAxis(editRecipe.axis, editRecipe.input);
+            for (const entry of this.derivedByFile.get(options.fileId)?.values() || []) {
+                if (!entry.formula) continue;
+                // The card that wrote the formula, while it still writes it.
+                const memo = editRecipe.cards?.find(item => item.name === entry.name);
+                const card = memo ? signalCard(memo.card) : null;
+                let values = null;
+                if (card && !card.custom) {
+                    try {
+                        const complete = completeValues(card, memo.values, editRecipe.axis);
+                        if (signalFormula(card.id, complete, editRecipe.axis) === entry.formula) values = complete;
+                    } catch (_) { /* a card this version does not have */ }
+                }
+                const shown = editRecipe.display?.find(item => item.name === entry.name);
+                state.signals.push(this._createDataSignal(state, values ? card.id : 'custom', {
+                    name: entry.name, formula: entry.formula, values, seed: entry.seed, nameEdited: true, original: entry.name,
+                    stairs: shown?.stairs, points: shown?.points,
+                }));
+            }
+        } else {
+            state.axis = clone(last.axis || DEFAULT_AXES.seconds);
+        }
+        state.axisByKind[state.axis.kind] = state.axis;
+        if (!state.signals.length) {
+            state.signals.push(this._createDataSignal(state, signalCard(options.card)?.id || signalCard(last.card)?.id || 'sine'));
+        }
         this._buildCreateDataPage(state);
-        this._createDataSelectCard(card.id, { keepAxis: true });
+        this._createDataSyncAxis();
+        this._createDataRenderList();
+        this._createDataShowSignal();
         // The app under the page is out of reach while it is open: Tab stays
         // in the page, and a screen reader does not read what is behind it.
         state.inert = [...document.body.children].filter(node => !node.inert && node.tagName !== 'SCRIPT');
@@ -129,7 +249,7 @@ export function installCreateDataMethods(TargetClass) {
         state.onKey = (event) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return;
             // A dialog above the page takes its own Escape.
-            if (document.querySelector('.modal-backdrop, .modal-overlay')) return;
+            if (document.querySelector('.modal-overlay')) return;
             event.preventDefault();
             this.closeCreateData();
         };
@@ -138,13 +258,16 @@ export function installCreateDataMethods(TargetClass) {
         state.onStack = () => state.root.classList.toggle('is-stacked', state.stackQuery.matches || !!this._compactIsActive?.());
         state.stackQuery.addEventListener?.('change', state.onStack);
         state.onStack();
-        requestAnimationFrame(() => state.els.cards.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true }));
+        requestAnimationFrame(() => state.els.kinds.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }));
     };
 
     proto.closeCreateData = function() {
         const state = this._createData;
         if (!state) return;
-        this._createDataLast = { card: state.card.id, axis: { ...state.axis }, showSpectrum: state.showSpectrum };
+        const selected = state.signals[state.selected];
+        if (!state.editFileId) {
+            this._createDataLast = { card: selected?.card, axis: clone(state.axis), showSpectrum: state.showSpectrum };
+        }
         clearTimeout(state.timer);
         state.abort?.abort();
         state.createAbort?.abort();
@@ -157,6 +280,42 @@ export function installCreateDataMethods(TargetClass) {
         document.documentElement.classList.remove('create-data-open');
         this._createData = null;
         if (state.opener?.isConnected) state.opener.focus?.({ preventScroll: true });
+    };
+
+    // ── The model ───────────────────────────────────────────────────────────
+
+    // A signal of the dataset being built.
+    proto._createDataSignal = function(state, cardId, given = {}) {
+        const card = signalCard(cardId) || SIGNAL_CARDS[0];
+        const axis = axisFromInput(state.axis);
+        const names = state.signals.map(signal => signal.name);
+        const signal = {
+            id: state.nextId++,
+            card: card.id,
+            name: given.name || uniqueSignalName(card.name, names),
+            nameEdited: !!given.nameEdited,
+            original: given.original || null,
+            values: given.values || defaultValues(card, axis),
+            // A card with no controls starts unlocked: its formula is the form.
+            locked: !card.custom,
+            formula: '',
+            backup: null,
+            seed: Number.isInteger(given.seed) ? given.seed : newNoiseSeed(),
+            error: '',
+            usesSeed: false,
+            art: '',
+            // How it is drawn, here and in the plot it lands in: a line or
+            // stairs, with or without a point at each sample.
+            stairs: !!given.stairs,
+            points: !!given.points,
+        };
+        signal.formula = given.formula ?? (card.custom ? card.formula({}, { axis }) : signalFormula(card.id, signal.values, axis));
+        return signal;
+    };
+
+    proto._createDataSelected = function() {
+        const state = this._createData;
+        return state.signals[state.selected];
     };
 
     // ── The page ────────────────────────────────────────────────────────────
@@ -178,15 +337,37 @@ export function installCreateDataMethods(TargetClass) {
         back.setAttribute('aria-label', i18n.t('createDataBack'));
         back.addEventListener('click', () => this.closeCreateData());
         const heading = el('div', 'create-data-heading');
-        const title = el('h1', 'create-data-title', i18n.t('createDataTitle'));
+        const editedName = state.editFileId ? this.files.get(state.editFileId)?.name : '';
+        const title = el('h1', 'create-data-title', state.editFileId
+            ? i18n.t('createDataEditTitle').replace('{name}', editedName)
+            : i18n.t('createDataTitle'));
         title.id = 'create-data-title';
         heading.append(title, el('p', 'create-data-lead', i18n.t('createDataLead')));
         header.append(back, heading);
 
-        // Gallery.
+        // 1. The time axis.
+        els.axis = this._buildCreateDataAxis(state);
+
+        // 2. The signals of the dataset, and the shapes one can take.
+        const side = el('aside', 'create-data-side');
+        const listSection = el('section', 'create-data-list-section');
+        listSection.appendChild(el('h2', 'create-data-group-title', i18n.t('createDataSignals')));
+        els.list = el('ol', 'create-data-list');
+        els.list.setAttribute('aria-label', i18n.t('createDataSignals'));
+        els.listError = el('p', 'create-data-list-error');
+        els.listError.setAttribute('role', 'alert');
+        els.add = el('button', 'create-data-add-signal');
+        els.add.type = 'button';
+        els.add.innerHTML = `${ICON.plus}<span>${i18n.t('createDataAddSignal')}</span>`;
+        els.add.title = i18n.t('createDataAddSignalTitle');
+        els.add.addEventListener('click', () => this._createDataAddSignal());
+        els.listHint = el('p', 'create-data-list-hint', i18n.t('createDataListHint'));
+        listSection.append(els.list, els.listError, els.add, els.listHint);
+
         const gallery = el('nav', 'create-data-gallery');
-        gallery.setAttribute('aria-label', i18n.t('createDataGroupSignals'));
-        gallery.appendChild(el('h2', 'create-data-group-title', i18n.t('createDataGroupSignals')));
+        gallery.setAttribute('aria-label', i18n.t('createDataShape'));
+        els.shapeTitle = el('h2', 'create-data-group-title');
+        gallery.appendChild(els.shapeTitle);
         els.cards = el('div', 'create-data-cards');
         els.cards.setAttribute('role', 'group');
         for (const card of SIGNAL_CARDS) {
@@ -197,7 +378,7 @@ export function installCreateDataMethods(TargetClass) {
             const art = el('span', 'create-data-card-art');
             art.innerHTML = `<svg viewBox="0 0 96 56" aria-hidden="true" focusable="false"><path class="art-axis" d="M6 28h84"/><path class="art-line" d="${cardArtPath(card.id)}"/></svg>`;
             button.append(art, el('span', 'create-data-card-name', i18n.t(card.label)));
-            button.addEventListener('click', () => this._createDataSelectCard(card.id));
+            button.addEventListener('click', () => this._createDataSetCard(card.id));
             els.cards.appendChild(button);
         }
         // Arrow keys walk the cards, as they do a toolbar.
@@ -213,8 +394,9 @@ export function installCreateDataMethods(TargetClass) {
             buttons[next].focus();
         });
         gallery.appendChild(els.cards);
+        side.append(listSection, gallery);
 
-        // Main column.
+        // 3. The selected signal.
         const main = el('div', 'create-data-main');
         els.presets = el('div', 'create-data-presets');
         els.presets.setAttribute('role', 'group');
@@ -236,6 +418,10 @@ export function installCreateDataMethods(TargetClass) {
         els.previewMessage = el('div', 'create-data-preview-message');
         els.previewMessage.hidden = true;
         els.plots.append(els.pill, els.previewMessage);
+        els.legend = el('div', 'create-data-legend');
+        els.legend.hidden = true;
+        els.previewNote = el('span', 'create-data-preview-note');
+        preview.append(els.plots, els.legend, els.previewNote);
 
         const tools = el('div', 'create-data-preview-tools');
         const toggle = (icon, labelKey, titleKey, on, onChange) => {
@@ -260,15 +446,46 @@ export function installCreateDataMethods(TargetClass) {
             state.zoomed = on;
             this._createDataDrawPreview();
         });
+        els.overlayToggle = toggle(ICON.layers, 'createDataOverlay', 'createDataOverlayTitle', false, (on) => {
+            state.overlay = on;
+            this._createDataDrawPreview();
+        });
+        // How the selected signal is drawn: a line or stairs, and its samples.
+        els.shape = el('div', 'create-data-segments create-data-shape');
+        els.shape.setAttribute('role', 'radiogroup');
+        els.shape.setAttribute('aria-label', i18n.t('createDataDrawAs'));
+        const shapeButtons = [['line', 'createDataLine'], ['stairs', 'createDataStairs']].map(([shape, key]) => {
+            const button = el('button', 'create-data-segment', i18n.t(key));
+            button.type = 'button';
+            button.setAttribute('role', 'radio');
+            button.dataset.shape = shape;
+            button.addEventListener('click', () => {
+                this._createDataSelected().stairs = shape === 'stairs';
+                this._createDataSyncDisplay();
+                this._createDataDrawPreview();
+            });
+            els.shape.appendChild(button);
+            return button;
+        });
+        els.shape.addEventListener('keydown', (event) => {
+            if (!['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            event.preventDefault();
+            const other = shapeButtons.find(button => button.getAttribute('aria-checked') !== 'true');
+            other.focus();
+            other.click();
+        });
+        els.pointsToggle = toggle('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="15" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="19" cy="13" r="2"/></svg>',
+            'createDataMarkers', 'createDataMarkersTitle', false, (on) => {
+                this._createDataSelected().points = on;
+                this._createDataDrawPreview();
+            });
         els.realization = el('button', 'create-data-toggle create-data-realization');
         els.realization.type = 'button';
         els.realization.innerHTML = `${ICON.dice}<span>${i18n.t('createDataNewRealization')}</span>`;
         els.realization.title = i18n.t('createDataNewRealizationTitle');
         els.realization.hidden = true;
         els.realization.addEventListener('click', () => this._createDataSetSeed(newNoiseSeed()));
-        els.previewNote = el('span', 'create-data-preview-note');
-        tools.append(els.spectrumToggle, els.zoomToggle, els.realization);
-        preview.append(els.plots, els.previewNote);
+        tools.append(els.shape, els.pointsToggle, els.spectrumToggle, els.zoomToggle, els.overlayToggle, els.realization);
         // Wide, the quick starts and the preview's switches share one row
         // above the preview; stacked, the switches sit under it (the
         // stylesheet reorders them), where the thumb is.
@@ -276,33 +493,21 @@ export function installCreateDataMethods(TargetClass) {
         topbar.append(els.presets, tools);
 
         els.controls = el('section', 'create-data-controls');
+        els.controls.setAttribute('aria-label', i18n.t('createDataControls'));
         els.notice = el('p', 'create-data-notice');
         els.notice.hidden = true;
         els.notice.setAttribute('role', 'status');
 
-        // The time axis, common to every card.
-        const axis = el('section', 'create-data-axis');
-        axis.setAttribute('aria-label', i18n.t('createDataTimeAxis'));
-        const axisHead = el('div', 'create-data-axis-head');
-        axisHead.appendChild(el('h3', 'create-data-section-title', i18n.t('createDataTimeAxis')));
-        els.points = el('span', 'create-data-points');
-        els.points.setAttribute('role', 'status');
-        axisHead.appendChild(els.points);
-        const axisGrid = el('div', 'create-data-control-grid');
-        for (const param of [DURATION, RATE]) {
-            const control = this._createDataControl(param, param, state.axis[param.id], value => this._createDataSetAxis(param.id, value));
-            state.axisControls.set(param.id, control);
-            axisGrid.appendChild(control.node);
-        }
-        els.pointsWarning = el('p', 'create-data-points-warning');
-        els.pointsWarning.hidden = true;
-        els.pointsWarning.setAttribute('role', 'alert');
-        axis.append(axisHead, axisGrid, els.pointsWarning);
-
-        // The formula: one line, written by the controls, editable.
+        // The formula: the controls' while locked, the keyboard's once unlocked.
         const formula = el('section', 'create-data-formula');
+        const formulaHead = el('div', 'create-data-formula-head');
         const formulaLabel = el('label', 'create-data-section-title', i18n.t('createDataFormula'));
         formulaLabel.htmlFor = 'create-data-formula-input';
+        els.lockState = el('span', 'create-data-lock-state');
+        formulaHead.append(formulaLabel, els.lockState);
+        const formulaRow = el('div', 'create-data-formula-row');
+        els.formulaRow = formulaRow;
+        els.formulaName = el('span', 'create-data-formula-name');
         els.formula = el('input', 'create-data-formula-input');
         els.formula.id = 'create-data-formula-input';
         els.formula.type = 'text';
@@ -311,24 +516,38 @@ export function installCreateDataMethods(TargetClass) {
         els.formula.setAttribute('autocapitalize', 'off');
         els.formula.setAttribute('autocorrect', 'off');
         els.formula.setAttribute('aria-describedby', 'create-data-formula-status');
+        els.formula.setAttribute('role', 'combobox');
+        els.formula.setAttribute('aria-autocomplete', 'list');
+        els.formula.setAttribute('aria-controls', 'create-data-suggestions');
+        els.formula.setAttribute('aria-expanded', 'false');
         els.formula.addEventListener('input', () => this._createDataFormulaTyped());
+        els.formula.addEventListener('keydown', event => this._createDataFormulaKey(event));
+        els.formula.addEventListener('click', () => this._createDataSuggest());
+        els.formula.addEventListener('blur', () => setTimeout(() => this._createDataHideSuggestions(), 120));
+        els.copy = createCopyButton(() => this._createDataSelected()?.formula || '', { title: i18n.t('createDataCopyFormula'), className: 'create-data-copy' });
+        formulaRow.append(els.formulaName, els.formula, els.copy);
+        els.suggestions = el('div', 'create-data-suggestions');
+        els.suggestions.id = 'create-data-suggestions';
+        els.suggestions.setAttribute('role', 'listbox');
+        els.suggestions.hidden = true;
+        const formulaWrap = el('div', 'create-data-formula-wrap');
+        formulaWrap.append(formulaRow, els.suggestions);
         els.formulaStatus = el('p', 'create-data-formula-status');
         els.formulaStatus.id = 'create-data-formula-status';
         els.formulaStatus.setAttribute('role', 'status');
-        els.formulaReset = el('button', 'create-data-link', i18n.t('createDataFormulaReset'));
-        els.formulaReset.type = 'button';
-        els.formulaReset.hidden = true;
-        els.formulaReset.addEventListener('click', () => {
-            state.edited = false;
-            this._createDataRewrite();
-        });
-        const formulaRow = el('div', 'create-data-formula-row');
-        const equals = el('span', 'create-data-formula-name');
-        els.formulaName = equals;
-        formulaRow.append(equals, els.formula);
         const formulaFoot = el('div', 'create-data-formula-foot');
-        formulaFoot.append(els.formulaStatus, els.formulaReset);
-        formula.append(formulaLabel, formulaRow, formulaFoot);
+        els.unlock = el('button', 'create-data-lock-btn');
+        els.unlock.type = 'button';
+        els.unlock.innerHTML = `${ICON.unlock}<span>${i18n.t('createDataUnlock')}</span>`;
+        els.unlock.title = i18n.t('createDataUnlockTitle');
+        els.unlock.addEventListener('click', () => this._createDataUnlock());
+        els.relock = el('button', 'create-data-lock-btn');
+        els.relock.type = 'button';
+        els.relock.innerHTML = `${ICON.undo}<span>${i18n.t('createDataRelock')}</span>`;
+        els.relock.title = i18n.t('createDataRelockTitle');
+        els.relock.addEventListener('click', () => this._createDataRelock());
+        formulaFoot.append(els.formulaStatus, els.unlock, els.relock);
+        formula.append(formulaHead, formulaWrap, formulaFoot);
 
         // Everything else, behind one disclosure.
         const more = el('details', 'create-data-more');
@@ -341,17 +560,6 @@ export function installCreateDataMethods(TargetClass) {
             if (hint) wrap.appendChild(hint);
             return wrap;
         };
-        els.name = el('input', 'create-data-text');
-        els.name.type = 'text';
-        els.name.spellcheck = false;
-        els.name.autocomplete = 'off';
-        els.name.setAttribute('autocapitalize', 'off');
-        els.name.addEventListener('input', () => {
-            state.name = els.name.value;
-            state.nameEdited = true;
-            this._createDataSyncFooter();
-        });
-        els.nameError = el('span', 'create-data-field-error');
         els.seed = el('input', 'create-data-text');
         els.seed.type = 'text';
         els.seed.inputMode = 'numeric';
@@ -359,18 +567,26 @@ export function installCreateDataMethods(TargetClass) {
         els.seed.addEventListener('change', () => {
             const value = Number(els.seed.value.trim());
             if (isNoiseSeed(value)) this._createDataSetSeed(value);
-            else els.seed.value = String(state.seed);
+            else els.seed.value = String(this._createDataSelected().seed);
         });
         els.seedHint = el('span', 'create-data-field-hint', i18n.t('createDataSeedHint'));
-        const start = this._createDataControl(START, START, state.axis.start, value => this._createDataSetAxis('start', value));
-        state.axisControls.set('start', start);
-        moreBody.append(field('createDataName', els.name, els.nameError), field('createDataSeed', els.seed, els.seedHint), start.node);
+        els.startOffset = el('input', 'create-data-text');
+        els.startOffset.type = 'text';
+        els.startOffset.inputMode = 'decimal';
+        els.startOffset.autocomplete = 'off';
+        els.startOffset.addEventListener('change', () => {
+            const value = typedNumber(els.startOffset.value);
+            if (Number.isFinite(value)) { state.axis.start = value; this._createDataAxisChanged(); }
+            els.startOffset.value = formulaNumber(state.axis.start);
+        });
+        els.startField = field('createDataStart', els.startOffset, el('span', 'create-data-field-hint', i18n.t('createDataStartHint')));
+        moreBody.append(field('createDataSeed', els.seed, els.seedHint), els.startField);
         more.append(summary, moreBody);
         els.more = more;
 
-        main.append(topbar, preview, els.controls, els.notice, formula, axis, more);
+        main.append(topbar, preview, els.controls, els.notice, formula, more);
 
-        // Footer: one primary action.
+        // 4. One action.
         const footer = el('footer', 'create-data-footer');
         els.summary = el('span', 'create-data-summary');
         els.busy = el('span', 'create-data-busy');
@@ -382,30 +598,357 @@ export function installCreateDataMethods(TargetClass) {
         els.busyCancel.addEventListener('click', () => state.createAbort?.abort());
         els.busy.append(el('span', 'create-data-pill-spinner'), els.busyText, els.busyCancel);
         const actions = el('div', 'create-data-actions');
-        els.addTo = el('button', 'create-data-add');
-        els.addTo.type = 'button';
-        els.addTo.hidden = true;
-        els.addTo.title = i18n.t('createDataAddToTitle');
-        els.addTo.addEventListener('click', () => this._createDataCommit({ addTo: state.targetFileId }));
-        els.create = el('button', 'primary-btn create-data-create', i18n.t('createDataCreate'));
+        els.create = el('button', 'primary-btn create-data-create', i18n.t(state.editFileId ? 'createDataUpdate' : 'createDataCreate'));
         els.create.type = 'button';
-        els.create.title = i18n.t('createDataCreateTitle');
+        els.create.title = i18n.t(state.editFileId ? 'createDataUpdateTitle' : 'createDataCreateTitle');
         els.create.addEventListener('click', () => this._createDataCommit());
-        actions.append(els.addTo, els.create);
+        actions.append(els.create);
         footer.append(els.summary, els.busy, actions);
 
         const body = el('div', 'create-data-body');
-        body.append(gallery, main);
+        body.append(els.axis, side, main);
         root.append(header, body, footer);
     };
 
-    // One large control: a label, a number field with its unit, a slider.
-    proto._createDataControl = function(param, rangeSource, value, onChange) {
+    // The time-axis block: the first thing on the page, common to the dataset.
+    proto._buildCreateDataAxis = function(state) {
+        const { els } = state;
+        const block = el('section', 'create-data-axis');
+        block.setAttribute('aria-label', i18n.t('createDataTimeAxis'));
+        const head = el('div', 'create-data-axis-head');
+        head.appendChild(el('h2', 'create-data-group-title', i18n.t('createDataTimeAxis')));
+        els.kindHint = el('span', 'create-data-axis-hint');
+        head.appendChild(els.kindHint);
+
+        const row = el('div', 'create-data-axis-row');
+        // The kind: how time is shown.
+        const kindField = el('div', 'create-data-axis-field create-data-axis-kind');
+        kindField.appendChild(el('span', 'create-data-axis-label', i18n.t('createDataKind')));
+        els.kinds = el('div', 'create-data-segments create-data-kinds');
+        els.kinds.setAttribute('role', 'radiogroup');
+        els.kinds.setAttribute('aria-label', i18n.t('createDataKind'));
+        const kindButtons = Object.keys(KIND_LABELS).map((kind) => {
+            const button = el('button', 'create-data-segment', i18n.t(KIND_LABELS[kind]));
+            button.type = 'button';
+            button.setAttribute('role', 'radio');
+            button.dataset.kind = kind;
+            button.title = i18n.t(KIND_HINTS[kind]);
+            button.addEventListener('click', () => this._createDataSetKind(kind));
+            els.kinds.appendChild(button);
+            return button;
+        });
+        els.kinds.addEventListener('keydown', (event) => {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            const at = kindButtons.findIndex(button => button.getAttribute('aria-checked') === 'true');
+            const next = kindButtons[(at + step + kindButtons.length) % kindButtons.length];
+            next.focus();
+            next.click();
+        });
+        kindField.appendChild(els.kinds);
+
+        // The start, on a calendar axis: a date and a time.
+        els.startDateField = el('label', 'create-data-axis-field create-data-axis-start');
+        els.startDateField.appendChild(el('span', 'create-data-axis-label', i18n.t('createDataStartDate')));
+        els.startDate = el('input', 'create-data-text create-data-date');
+        els.startDate.type = 'datetime-local';
+        els.startDate.step = '60';
+        els.startDate.addEventListener('change', () => {
+            const value = fieldToStart(els.startDate.value);
+            if (Number.isFinite(value)) { state.axis.start = value; this._createDataAxisChanged(); }
+            else els.startDate.value = startToField(state.axis.start);
+        });
+        els.startDateField.appendChild(els.startDate);
+
+        // The sampling: the pair.
+        const samplingField = el('div', 'create-data-axis-field create-data-axis-sampling');
+        state.sampling = this._createDataPair({
+            id: 'sampling',
+            label: 'createDataSampling',
+            compact: true,
+            get: () => state.axis.sampling,
+            set: (pair) => { state.axis.sampling = pair; this._createDataAxisChanged(); },
+        });
+        samplingField.appendChild(state.sampling.node);
+
+        // The total duration: a number and a unit.
+        const durationField = el('div', 'create-data-axis-field create-data-axis-duration');
+        const durationLabel = el('label', 'create-data-axis-label', i18n.t('createDataDuration'));
+        durationLabel.htmlFor = 'create-data-duration';
+        els.duration = el('input', 'create-data-number');
+        els.duration.id = 'create-data-duration';
+        els.duration.type = 'text';
+        els.duration.inputMode = 'decimal';
+        els.duration.autocomplete = 'off';
+        els.durationUnit = el('select', 'create-data-unit-select');
+        els.durationUnit.setAttribute('aria-label', `${i18n.t('createDataDuration')}: ${i18n.t('createDataUnit')}`);
+        const commitDuration = (final) => {
+            const value = typedNumber(els.duration.value);
+            const valid = Number.isFinite(value) && value > 0;
+            els.duration.classList.toggle('is-invalid', !valid && !final);
+            if (!valid) { if (final) els.duration.value = formulaNumber(state.axis.duration.value); return; }
+            // Leaving a field that says what the page already has changes
+            // nothing: no new preview between a typed value and a press on Create.
+            if (value === state.axis.duration.value && els.durationUnit.value === state.axis.duration.unit) {
+                if (final) els.duration.value = formulaNumber(value);
+                return;
+            }
+            state.axis.duration = { value, unit: els.durationUnit.value };
+            this._createDataAxisChanged({ keepFields: !final });
+        };
+        els.duration.addEventListener('input', () => commitDuration(false));
+        els.duration.addEventListener('change', () => commitDuration(true));
+        els.duration.addEventListener('focus', () => els.duration.select());
+        // Another unit keeps the number: 1 s becomes 1 min, as typing would.
+        els.durationUnit.addEventListener('change', () => commitDuration(true));
+        const durationInputs = el('div', 'create-data-amount');
+        durationInputs.append(els.duration, els.durationUnit);
+        els.durationTwin = el('span', 'create-data-twin');
+        durationField.append(durationLabel, durationInputs, els.durationTwin);
+
+        // The number of points: always in sight.
+        const pointsField = el('div', 'create-data-axis-field create-data-axis-points');
+        pointsField.appendChild(el('span', 'create-data-axis-label', i18n.t('createDataPointsLabel')));
+        els.points = el('span', 'create-data-points');
+        els.points.setAttribute('role', 'status');
+        els.pointsTotal = el('span', 'create-data-twin');
+        pointsField.append(els.points, els.pointsTotal);
+
+        row.append(kindField, els.startDateField, samplingField, durationField, pointsField);
+        els.pointsWarning = el('p', 'create-data-points-warning');
+        els.pointsWarning.hidden = true;
+        els.pointsWarning.setAttribute('role', 'alert');
+        block.append(head, row, els.pointsWarning);
+        return block;
+    };
+
+    // ── Controls ────────────────────────────────────────────────────────────
+
+    // A unit drop-down: a native select, so a phone shows its own picker.
+    const fillUnits = (select, units, current) => {
+        const list = units.includes(current) ? units : [...units, current];
+        select.replaceChildren(...list.map((unit) => {
+            const option = el('option', '', unitText(unit));
+            option.value = unit;
+            return option;
+        }));
+        select.value = current;
+    };
+
+    /**
+     * The pair control: a rhythm as a period or as a frequency.
+     * `get()` gives the pair, `set(pair)` takes a new one. With `slider`, a
+     * logarithmic slider over `range()` (in Hz) sits under the fields.
+     */
+    proto._createDataPair = function(options) {
+        const state = this._createData;
+        const node = el('div', `create-data-control create-data-pair${options.compact ? ' is-compact' : ''}`);
+        node.dataset.param = options.id;
+        const id = `create-data-${options.id}`;
+        const head = el('div', 'create-data-control-head');
+        const label = el('label', 'create-data-control-label', i18n.t(options.label));
+        label.htmlFor = id;
+        const modes = el('div', 'create-data-segments create-data-pair-modes');
+        modes.setAttribute('role', 'radiogroup');
+        modes.setAttribute('aria-label', `${i18n.t(options.label)}: ${i18n.t('createDataPeriod')} / ${i18n.t('createDataFrequencyWord')}`);
+        const modeButtons = ['period', 'frequency'].map((mode) => {
+            const button = el('button', 'create-data-segment', i18n.t(mode === 'period' ? 'createDataPeriod' : 'createDataFrequencyWord'));
+            button.type = 'button';
+            button.setAttribute('role', 'radio');
+            button.dataset.mode = mode;
+            button.addEventListener('click', () => control.setMode(mode));
+            modes.appendChild(button);
+            return button;
+        });
+        modes.addEventListener('keydown', (event) => {
+            if (!['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            event.preventDefault();
+            const other = modeButtons.find(button => button.getAttribute('aria-checked') !== 'true');
+            other.focus();
+            other.click();
+        });
+        head.append(label, modes);
+        const fields = el('div', 'create-data-amount');
+        const number = el('input', 'create-data-number');
+        number.id = id;
+        number.type = 'text';
+        number.inputMode = 'decimal';
+        number.autocomplete = 'off';
+        const unit = el('select', 'create-data-unit-select');
+        unit.setAttribute('aria-label', `${i18n.t(options.label)}: ${i18n.t('createDataUnit')}`);
+        fields.append(number, unit);
+        const twin = el('span', 'create-data-twin');
+        twin.setAttribute('role', 'status');
+        const line = el('div', 'create-data-pair-line');
+        line.append(fields, twin);
+        node.append(head, line);
+        let slider = null;
+        let geometry = null;
+        if (options.slider) {
+            slider = el('input', 'create-data-slider');
+            slider.type = 'range';
+            slider.min = '0';
+            slider.step = '1';
+            slider.max = String(SLIDER_STEPS);
+            slider.setAttribute('aria-label', i18n.t(options.label));
+            node.appendChild(slider);
+        }
+        const hint = el('span', 'create-data-control-hint');
+        node.appendChild(hint);
+
+        const control = {
+            node,
+            hint,
+            param: options.param || null,
+            // Shown again from the pair it stands for.
+            sync({ keepNumber = false } = {}) {
+                const pair = options.get();
+                const kind = state.axis.kind;
+                modeButtons.forEach((button) => {
+                    const on = button.dataset.mode === pair.mode;
+                    button.setAttribute('aria-checked', String(on));
+                    button.tabIndex = on ? 0 : -1;
+                });
+                node.dataset.mode = pair.mode;
+                fillUnits(unit, rhythmFor(kind)[pair.mode], pair.unit);
+                if (!keepNumber) number.value = formulaNumber(pair.value);
+                number.setAttribute('aria-label', `${i18n.t(options.label)}: ${i18n.t(pair.mode === 'period' ? 'createDataPeriod' : 'createDataFrequencyWord')}`);
+                twin.textContent = i18n.t(pair.mode === 'period' ? 'createDataTwinFrequency' : 'createDataTwinPeriod')
+                    .replace('{value}', amountText(pairTwin(pair)));
+                if (slider) {
+                    // One slider for both sides: it runs over the frequency,
+                    // from one period in the window up to the Nyquist
+                    // frequency, and the period side reads it the other way.
+                    const [low, high] = options.range();
+                    geometry = logGeometry(low, high);
+                    const frequency = pairHz(pair);
+                    const position = geometry.toPosition(frequency);
+                    slider.value = String(pair.mode === 'period' ? SLIDER_STEPS - position : position);
+                    slider.style.setProperty('--fill', `${(Number(slider.value) / SLIDER_STEPS) * 100}%`);
+                    slider.setAttribute('aria-valuetext', amountText(pair));
+                }
+            },
+            setMode(mode) {
+                const pair = options.get();
+                if (pair.mode === mode) return;
+                options.set(flipPair(pair, state.axis.kind), { modeChanged: true });
+                control.sync();
+            },
+            setDisabled(off) {
+                [number, unit, slider, ...modeButtons].forEach((item) => { if (item) item.disabled = off; });
+            },
+        };
+        const commit = (final) => {
+            const value = typedNumber(number.value);
+            const valid = Number.isFinite(value) && value > 0;
+            number.classList.toggle('is-invalid', !valid && !final);
+            if (!valid) { if (final) number.value = formulaNumber(options.get().value); return; }
+            if (value === options.get().value && unit.value === options.get().unit) {
+                if (final) number.value = formulaNumber(value);
+                return;
+            }
+            options.set({ ...options.get(), value, unit: unit.value });
+            control.sync({ keepNumber: !final });
+        };
+        number.addEventListener('input', () => commit(false));
+        number.addEventListener('change', () => commit(true));
+        number.addEventListener('focus', () => number.select());
+        unit.addEventListener('change', () => commit(true));
+        slider?.addEventListener('input', () => {
+            const pair = options.get();
+            const position = Number(slider.value);
+            const frequency = geometry.toValue(pair.mode === 'period' ? SLIDER_STEPS - position : position);
+            // The slider lands on round values of the side that is typed, in
+            // the unit that is shown.
+            const factor = pair.mode === 'period' ? TIME_UNITS[pair.unit] : FREQUENCY_UNITS[pair.unit];
+            const raw = pair.mode === 'period' ? 1 / frequency / factor : frequency / factor;
+            options.set({ ...pair, value: Number(raw.toPrecision(2)) });
+            control.sync();
+        });
+        control.sync();
+        return control;
+    };
+
+    // A length of time: a number, a unit, a slider over the dataset's duration.
+    proto._createDataTime = function(param, get, set) {
+        const state = this._createData;
+        const node = el('div', 'create-data-control create-data-time');
+        node.dataset.param = param.id;
+        const id = `create-data-${param.id}`;
+        const head = el('div', 'create-data-control-head');
+        const label = el('label', 'create-data-control-label', i18n.t(param.label));
+        label.htmlFor = id;
+        const fields = el('div', 'create-data-amount');
+        const number = el('input', 'create-data-number');
+        number.id = id;
+        number.type = 'text';
+        number.inputMode = 'decimal';
+        number.autocomplete = 'off';
+        const unit = el('select', 'create-data-unit-select');
+        unit.setAttribute('aria-label', `${i18n.t(param.label)}: ${i18n.t('createDataUnit')}`);
+        fields.append(number, unit);
+        head.append(label, fields);
+        const slider = el('input', 'create-data-slider');
+        slider.type = 'range';
+        slider.min = '0';
+        slider.max = '200';
+        slider.step = '1';
+        slider.setAttribute('aria-label', i18n.t(param.label));
+        const hint = el('span', 'create-data-control-hint');
+        node.append(head, slider, hint);
+        const units = () => [...new Set([...rhythmFor(state.axis.kind).period, ...DURATION_UNITS_BY_KIND[state.axis.kind]])]
+            .sort((a, b) => TIME_UNITS[a] - TIME_UNITS[b]);
+        const control = {
+            node,
+            hint,
+            param,
+            sync({ keepNumber = false } = {}) {
+                const amount = get();
+                fillUnits(unit, units(), amount.unit);
+                if (!keepNumber) number.value = formulaNumber(amount.value);
+                const duration = amountSeconds(state.axis.duration);
+                const share = Math.min(1, Math.max(0, amountSeconds(amount) / duration));
+                slider.value = String(Math.round(share * 200));
+                slider.style.setProperty('--fill', `${share * 100}%`);
+                slider.setAttribute('aria-valuetext', amountText(amount));
+            },
+            setDisabled(off) { [number, unit, slider].forEach((item) => { item.disabled = off; }); },
+        };
+        const commit = (final) => {
+            const value = typedNumber(number.value);
+            const valid = Number.isFinite(value) && value >= 0;
+            number.classList.toggle('is-invalid', !valid && !final);
+            if (!valid) { if (final) number.value = formulaNumber(get().value); return; }
+            if (value === get().value && unit.value === get().unit) {
+                if (final) number.value = formulaNumber(value);
+                return;
+            }
+            set({ value, unit: unit.value });
+            control.sync({ keepNumber: !final });
+        };
+        number.addEventListener('input', () => commit(false));
+        number.addEventListener('change', () => commit(true));
+        number.addEventListener('focus', () => number.select());
+        unit.addEventListener('change', () => commit(true));
+        slider.addEventListener('input', () => {
+            const amount = get();
+            const seconds = (Number(slider.value) / 200) * amountSeconds(state.axis.duration);
+            set({ value: Number((seconds / TIME_UNITS[amount.unit]).toPrecision(3)), unit: amount.unit });
+            control.sync();
+        });
+        control.sync();
+        return control;
+    };
+
+    // A number with its unit and a slider, or a choice between a few options.
+    proto._createDataNumber = function(param, get, set) {
         const state = this._createData;
         const node = el('div', 'create-data-control');
         node.dataset.param = param.id;
         const id = `create-data-${param.id}`;
-        const control = { node, param, set: null, setRange: null };
+        const hint = el('span', 'create-data-control-hint');
+        const control = { node, hint, param };
         if (param.type === 'choice') {
             node.classList.add('create-data-control-choice');
             node.appendChild(el('span', 'create-data-control-label', i18n.t(param.label)));
@@ -417,7 +960,7 @@ export function installCreateDataMethods(TargetClass) {
                 button.type = 'button';
                 button.setAttribute('role', 'radio');
                 button.dataset.value = choice.value;
-                button.addEventListener('click', () => { control.set(choice.value); onChange(choice.value); });
+                button.addEventListener('click', () => { set(choice.value); control.sync(); });
                 group.appendChild(button);
                 return button;
             });
@@ -430,14 +973,14 @@ export function installCreateDataMethods(TargetClass) {
                 next.focus();
                 next.click();
             });
-            control.set = (next) => buttons.forEach((button) => {
-                const on = button.dataset.value === next;
+            control.sync = () => buttons.forEach((button) => {
+                const on = button.dataset.value === get();
                 button.setAttribute('aria-checked', String(on));
                 button.tabIndex = on ? 0 : -1;
             });
             control.setDisabled = (off) => buttons.forEach((button) => { button.disabled = off; });
             node.appendChild(group);
-            control.set(value);
+            control.sync();
             return control;
         }
         const head = el('div', 'create-data-control-head');
@@ -458,259 +1001,656 @@ export function installCreateDataMethods(TargetClass) {
         slider.min = '0';
         slider.step = '1';
         let geometry = null;
-        let range = null;
-        const show = (next, { keepNumber = false } = {}) => {
-            slider.value = String(geometry.toPosition(next));
-            slider.style.setProperty('--fill', `${(Number(slider.value) / geometry.steps) * 100}%`);
-            slider.setAttribute('aria-valuetext', `${formulaNumber(next)}${param.unit ? ` ${param.unit}` : ''}`);
-            if (!keepNumber) number.value = formulaNumber(next);
-        };
-        control.setRange = () => {
-            range = paramRange(rangeSource, state.axis);
-            geometry = sliderGeometry(param, range);
+        control.sync = ({ keepNumber = false } = {}) => {
+            const range = paramRange(param, axisFromInput(state.axis));
+            geometry = linearGeometry(range.min, range.max, range.step);
             slider.max = String(geometry.steps);
+            const value = get();
+            slider.value = String(geometry.toPosition(value));
+            slider.style.setProperty('--fill', `${(Number(slider.value) / geometry.steps) * 100}%`);
+            slider.setAttribute('aria-valuetext', `${formulaNumber(value)}${param.unit ? ` ${param.unit}` : ''}`);
+            if (!keepNumber) number.value = formulaNumber(value);
         };
-        control.set = next => show(next);
         control.setDisabled = (off) => { slider.disabled = off; number.disabled = off; };
         slider.addEventListener('input', () => {
-            const next = geometry.toValue(Number(slider.value));
-            show(next);
-            onChange(next);
+            set(geometry.toValue(Number(slider.value)));
+            control.sync();
         });
-        const commitNumber = (final) => {
-            const next = Number(String(number.value).trim().replace(',', '.'));
-            if (!Number.isFinite(next) || (param.scale === 'log' && next <= 0) || (param.min >= 0 && next < 0)) {
-                number.classList.toggle('is-invalid', !final);
-                if (final) number.value = formulaNumber(control.value ?? value);
+        const commit = (final) => {
+            const next = typedNumber(number.value);
+            const valid = Number.isFinite(next) && !(paramRange(param, axisFromInput(state.axis)).min >= 0 && next < 0);
+            number.classList.toggle('is-invalid', !valid && !final);
+            if (!valid) { if (final) number.value = formulaNumber(get()); return; }
+            if (next === get()) {
+                if (final) number.value = formulaNumber(next);
                 return;
             }
-            number.classList.remove('is-invalid');
-            control.value = next;
-            show(next, { keepNumber: !final });
-            onChange(next);
+            set(next);
+            control.sync({ keepNumber: !final });
         };
-        number.addEventListener('input', () => commitNumber(false));
-        number.addEventListener('change', () => commitNumber(true));
+        number.addEventListener('input', () => commit(false));
+        number.addEventListener('change', () => commit(true));
         number.addEventListener('focus', () => number.select());
-        node.append(head, slider);
-        control.setRange();
-        control.value = value;
-        show(value);
+        node.append(head, slider, hint);
+        control.sync();
         return control;
     };
 
-    // ── State changes ───────────────────────────────────────────────────────
+    // ── The time axis ───────────────────────────────────────────────────────
 
-    proto._createDataSelectCard = function(cardId, options = {}) {
+    proto._createDataSetKind = function(kind) {
         const state = this._createData;
-        const card = signalCard(cardId);
-        if (!state || !card) return;
-        state.card = card;
-        state.values = defaultValues(card, state.axis);
-        state.edited = false;
-        if (!state.nameEdited) state.name = '';
-        for (const button of state.els.cards.querySelectorAll('.create-data-card')) {
-            button.setAttribute('aria-pressed', String(button.dataset.card === card.id));
-        }
-        state.root.dataset.card = card.id;
-        // Presets: one tap to a first result.
-        state.els.presets.replaceChildren();
-        card.presets.forEach((preset, index) => {
-            const chip = el('button', 'create-data-chip', i18n.t(preset.label));
-            chip.type = 'button';
-            chip.dataset.preset = String(index);
-            chip.addEventListener('click', () => this._createDataApplyPreset(preset));
-            state.els.presets.appendChild(chip);
-        });
-        this._createDataBuildControls();
-        if (!options.keepAxis) this._createDataSyncAxisControls();
-        this._createDataRewrite();
-    };
-
-    proto._createDataBuildControls = function() {
-        const state = this._createData;
-        const { card } = state;
-        state.controls.clear();
-        const grid = el('div', 'create-data-control-grid');
-        for (const param of card.params) {
-            const control = this._createDataControl(param, param, state.values[param.id], (value) => {
-                state.values[param.id] = value;
-                this._createDataRewrite();
-            });
-            if (param.shared) control.node.classList.add('create-data-control-shared');
-            state.controls.set(param.id, control);
-            grid.appendChild(control.node);
-        }
-        state.els.controls.replaceChildren(grid);
-        state.els.controls.hidden = !card.params.length;
-    };
-
-    proto._createDataApplyPreset = function(preset) {
-        const state = this._createData;
-        if (preset.axis) {
-            Object.assign(state.axis, preset.axis);
-            this._createDataSyncAxisControls();
-        }
-        state.edited = false;
-        if (preset.formula) {
-            state.formula = preset.formula;
-            state.els.formula.value = preset.formula;
-            this._createDataAfterFormula();
-            return;
-        }
-        state.values = presetValues(state.card, preset, state.axis);
-        for (const [id, control] of state.controls) {
-            control.setRange?.();
-            control.value = state.values[id];
-            control.set(state.values[id]);
-        }
-        this._createDataRewrite();
-    };
-
-    proto._createDataSyncAxisControls = function() {
-        const state = this._createData;
-        for (const [id, control] of state.axisControls) {
-            control.value = state.axis[id];
-            control.set(state.axis[id]);
-        }
-    };
-
-    proto._createDataSetAxis = function(id, value) {
-        const state = this._createData;
-        state.axis = normalizeAxis({ ...state.axis, [id]: value });
-        // Controls whose range is the duration follow it.
-        for (const [paramId, control] of state.controls) {
-            if (typeof control.param.max !== 'function') continue;
-            control.setRange();
-            const range = paramRange(control.param, state.axis);
-            state.values[paramId] = Math.min(range.max, Math.max(range.min, state.values[paramId]));
-            control.set(state.values[paramId]);
-        }
-        this._createDataRewrite();
-    };
-
-    proto._createDataSetSeed = function(seed) {
-        const state = this._createData;
-        state.seed = seed;
-        state.els.seed.value = String(seed);
-        this._createDataPreviewSoon(0);
-    };
-
-    // The controls write the formula — unless it was edited by hand, and then
-    // it stays as typed until "Back to the controls".
-    proto._createDataRewrite = function() {
-        const state = this._createData;
-        if (!state.edited && !state.card.custom) {
-            state.formula = signalFormula(state.card.id, state.values, state.axis);
-            state.els.formula.value = state.formula;
-        } else if (state.card.custom && !state.formula) {
-            state.formula = state.card.formula();
-            state.els.formula.value = state.formula;
-        }
-        this._createDataAfterFormula();
-    };
-
-    proto._createDataFormulaTyped = function() {
-        const state = this._createData;
-        state.formula = state.els.formula.value;
-        if (!state.card.custom) {
-            state.edited = state.formula.trim() !== signalFormula(state.card.id, state.values, state.axis);
-        }
-        this._createDataAfterFormula({ typed: true });
-    };
-
-    // After any change to the formula or the axis: check it, say what is
-    // wrong, and ask for a new preview.
-    proto._createDataAfterFormula = function({ typed = false } = {}) {
-        const state = this._createData;
-        const { els } = state;
-        const detached = state.edited && !state.card.custom;
-        els.controls.classList.toggle('is-detached', detached);
-        for (const control of state.controls.values()) control.setDisabled?.(detached);
-        els.formulaReset.hidden = !detached;
-
-        // The engine's own check, and its own words when it fails.
-        state.error = '';
-        state.usesSeed = false;
-        const formula = state.formula.trim();
-        if (!formula) {
-            state.error = i18n.t('createDataFormulaEmpty');
-        } else {
-            try {
-                const compiled = compileFormula(formula, { [GENERATED_TIME_NAME]: { data: [] } }, () => 'series');
-                state.usesSeed = compiled.usesSeed;
-            } catch (err) {
-                state.error = err?.message || String(err);
+        if (state.axis.kind === kind) return;
+        state.axisByKind[state.axis.kind] = state.axis;
+        state.axis = state.axisByKind[kind] || clone(DEFAULT_AXES[kind]);
+        state.axisByKind[kind] = state.axis;
+        // A rhythm that suits a second of samples suits no week of them: the
+        // signals still written by their controls take the new kind's
+        // defaults for their rhythms and times. A formula typed by hand is
+        // left as it is: it reads `t`, which means the same in every kind.
+        const axis = axisFromInput(state.axis);
+        for (const signal of state.signals) {
+            if (!signal.locked) continue;
+            const card = signalCard(signal.card);
+            for (const param of card.params) {
+                if (param.type === 'pair' || param.type === 'time' || typeof param.default === 'function') {
+                    signal.values[param.id] = paramDefault(param, axis);
+                }
             }
         }
-        els.formula.classList.toggle('is-invalid', !!state.error);
-        els.formula.setAttribute('aria-invalid', String(!!state.error));
-        els.formulaStatus.classList.toggle('is-error', !!state.error);
-        els.formulaStatus.textContent = state.error
-            || (detached ? i18n.t('createDataFormulaEdited') : i18n.t('createDataFormulaHint'));
-        els.realization.hidden = !state.usesSeed;
-        els.seed.value = String(state.seed);
-        els.seedHint.textContent = i18n.t(state.usesSeed || state.error ? 'createDataSeedHint' : 'createDataSeedUnused');
+        this._createDataSyncAxis();
+        this._createDataShowSignal();
+    };
 
-        // A frequency above Nyquist is worth a sentence: it is the classic trap.
-        const aliased = detached || state.card.custom ? [] : aliasedFrequencies(state.card.id, state.values, state.axis);
-        els.notice.hidden = !aliased.length;
-        if (aliased.length) {
-            els.notice.textContent = i18n.t('createDataAlias')
-                .replace('{f}', formulaNumber(Math.max(...aliased)))
-                .replace('{nyquist}', formulaNumber(state.axis.rate / 2));
+    // The axis block shown again from the axis as typed.
+    proto._createDataSyncAxis = function({ keepFields = false } = {}) {
+        const state = this._createData;
+        const { els } = state;
+        const { kind } = state.axis;
+        for (const button of els.kinds.querySelectorAll('.create-data-segment')) {
+            const on = button.dataset.kind === kind;
+            button.setAttribute('aria-checked', String(on));
+            button.tabIndex = on ? 0 : -1;
         }
+        state.root.dataset.kind = kind;
+        els.kindHint.textContent = i18n.t(KIND_HINTS[kind]);
+        els.startDateField.hidden = kind !== 'calendar';
+        els.startField.hidden = kind === 'calendar';
+        if (kind === 'calendar') els.startDate.value = startToField(state.axis.start);
+        else els.startOffset.value = formulaNumber(state.axis.start);
+        state.sampling.sync({ keepNumber: keepFields });
+        fillUnits(els.durationUnit, DURATION_UNITS_BY_KIND[kind], state.axis.duration.unit);
+        if (!keepFields) els.duration.value = formulaNumber(state.axis.duration.value);
+        this._createDataSyncPoints();
+    };
 
-        // The number of points, and the limits.
-        const points = axisLength(state.axis);
+    // The number of points, the end of a calendar axis, and the limits.
+    proto._createDataSyncPoints = function() {
+        const state = this._createData;
+        const { els } = state;
+        const axis = axisFromInput(state.axis);
+        const points = axisLength(axis);
+        const values = datasetValues(points, state.signals.length);
         const limits = generatedLimits(!!this._compactIsActive?.());
         state.points = points;
-        state.tooLong = points > limits.max;
-        els.points.textContent = i18n.t('createDataPoints').replace('{n}', i18n.formatNumber(points));
-        els.points.classList.toggle('is-warning', points > limits.warn && !state.tooLong);
+        state.values = values;
+        state.tooLong = values > limits.max;
+        els.points.textContent = i18n.formatNumber(points);
+        els.points.classList.toggle('is-warning', values > limits.warn && !state.tooLong);
         els.points.classList.toggle('is-error', state.tooLong);
-        els.pointsWarning.hidden = points <= limits.warn;
+        els.pointsTotal.textContent = state.signals.length > 1
+            ? i18n.t('createDataPointsTotal').replace('{signals}', String(state.signals.length)).replace('{values}', i18n.formatNumber(values))
+            : '';
+        els.pointsWarning.hidden = values <= limits.warn;
         els.pointsWarning.classList.toggle('is-error', state.tooLong);
         els.pointsWarning.textContent = state.tooLong
             ? i18n.t('createDataPointsMax').replace('{max}', i18n.formatNumber(limits.max))
             : i18n.t('createDataPointsWarn');
+        // Beside the duration: when a calendar axis ends, or the same duration
+        // in the unit that reads best when the one typed does not.
+        if (axis.kind === 'calendar') {
+            els.durationTwin.textContent = i18n.t('createDataEnds')
+                .replace('{end}', new Date(axis.start + axis.duration * 1000).toISOString().replace('T', ' ').slice(0, 16));
+        } else {
+            const best = secondsAsAmount(axis.duration);
+            els.durationTwin.textContent = best.unit === state.axis.duration.unit ? '' : `= ${amountText(best)}`;
+        }
+    };
 
-        this._createDataSyncFooter();
-        if (!state.error && !state.tooLong) this._createDataPreviewSoon(typed ? 220 : undefined);
+    // The axis changed: the formulas that depend on it are written again, the
+    // controls whose range it sets follow, the preview is asked for.
+    proto._createDataAxisChanged = function({ keepFields = false } = {}) {
+        const state = this._createData;
+        state.axisByKind[state.axis.kind] = state.axis;
+        this._createDataSyncAxis({ keepFields: true });
+        if (!keepFields) {
+            els_sync: {
+                state.els.duration.value = formulaNumber(state.axis.duration.value);
+            }
+        }
+        this._createDataRewriteAll();
+        for (const control of state.controls.values()) control.sync?.();
+        this._createDataAfterChange();
+    };
+
+    // ── The list of signals ─────────────────────────────────────────────────
+
+    proto._createDataRenderList = function() {
+        const state = this._createData;
+        const { els } = state;
+        els.list.replaceChildren();
+        state.signals.forEach((signal, index) => {
+            const item = el('li', 'create-data-list-item');
+            item.dataset.signal = String(signal.id);
+            item.classList.toggle('is-selected', index === state.selected);
+            const pick = el('button', 'create-data-list-pick');
+            pick.type = 'button';
+            pick.setAttribute('aria-pressed', String(index === state.selected));
+            pick.setAttribute('aria-label', i18n.t('createDataSelectSignal').replace('{name}', signal.name));
+            pick.innerHTML = `<svg viewBox="0 0 64 32" aria-hidden="true" focusable="false"><path class="art-line" d="${signal.art || ''}"/></svg>`;
+            pick.style.setProperty('--signal-color', OVERLAY_COLORS[index % OVERLAY_COLORS.length]);
+            pick.addEventListener('click', () => this._createDataSelect(index));
+            const name = el('input', 'create-data-list-name');
+            name.type = 'text';
+            name.value = signal.name;
+            name.spellcheck = false;
+            name.autocomplete = 'off';
+            name.setAttribute('autocapitalize', 'off');
+            name.setAttribute('aria-label', i18n.t('createDataName'));
+            name.addEventListener('focus', () => { if (state.selected !== index) this._createDataSelect(index, { keepFocus: true }); });
+            name.addEventListener('input', () => {
+                signal.name = name.value.trim();
+                signal.nameEdited = true;
+                this._createDataAfterChange({ list: false });
+            });
+            const duplicate = el('button', 'create-data-list-btn');
+            duplicate.type = 'button';
+            duplicate.innerHTML = ICON.copy;
+            duplicate.title = i18n.t('createDataDuplicate');
+            duplicate.setAttribute('aria-label', `${i18n.t('createDataDuplicate')}: ${signal.name}`);
+            duplicate.addEventListener('click', () => this._createDataDuplicate(index));
+            const remove = el('button', 'create-data-list-btn create-data-list-remove');
+            remove.type = 'button';
+            remove.innerHTML = ICON.trash;
+            remove.title = i18n.t('createDataRemove');
+            remove.setAttribute('aria-label', `${i18n.t('createDataRemove')}: ${signal.name}`);
+            remove.disabled = state.signals.length < 2;
+            remove.addEventListener('click', () => this._createDataRemove(index));
+            item.append(pick, name, duplicate, remove);
+            els.list.appendChild(item);
+        });
+    };
+
+    proto._createDataSelect = function(index, { keepFocus = false } = {}) {
+        const state = this._createData;
+        if (index === state.selected || !state.signals[index]) return;
+        state.selected = index;
+        for (const [at, item] of [...state.els.list.children].entries()) {
+            item.classList.toggle('is-selected', at === index);
+            item.querySelector('.create-data-list-pick').setAttribute('aria-pressed', String(at === index));
+        }
+        this._createDataShowSignal({ keepFocus });
+    };
+
+    proto._createDataAddSignal = function() {
+        const state = this._createData;
+        // The same shape as the one selected, with its defaults: one more tap
+        // on a card changes it.
+        const current = this._createDataSelected();
+        state.signals.push(this._createDataSignal(state, current?.card || 'sine'));
+        state.selected = state.signals.length - 1;
+        this._createDataRenderList();
+        this._createDataSyncPoints();
+        this._createDataShowSignal();
+        state.els.list.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
+    };
+
+    proto._createDataDuplicate = function(index) {
+        const state = this._createData;
+        const source = state.signals[index];
+        const copy = this._createDataSignal(state, source.card, { values: clone(source.values), formula: source.formula });
+        copy.locked = source.locked;
+        copy.stairs = source.stairs;
+        copy.points = source.points;
+        copy.backup = source.backup ? clone(source.backup) : null;
+        copy.name = uniqueSignalName(source.name, state.signals.map(signal => signal.name));
+        state.signals.splice(index + 1, 0, copy);
+        state.selected = index + 1;
+        this._createDataRenderList();
+        this._createDataSyncPoints();
+        this._createDataShowSignal();
+    };
+
+    proto._createDataRemove = function(index) {
+        const state = this._createData;
+        if (state.signals.length < 2) return;
+        state.signals.splice(index, 1);
+        state.selected = Math.min(state.selected > index ? state.selected - 1 : state.selected, state.signals.length - 1);
+        this._createDataRenderList();
+        this._createDataSyncPoints();
+        this._createDataShowSignal();
+    };
+
+    // ── The selected signal ─────────────────────────────────────────────────
+
+    // Everything below the list, shown again for the signal selected.
+    proto._createDataShowSignal = function({ keepFocus = false } = {}) {
+        const state = this._createData;
+        const { els } = state;
+        const signal = this._createDataSelected();
+        const card = signalCard(signal.card);
+        for (const button of els.cards.querySelectorAll('.create-data-card')) {
+            button.setAttribute('aria-pressed', String(button.dataset.card === card.id));
+        }
+        state.root.dataset.card = card.id;
+        els.shapeTitle.textContent = i18n.t('createDataShapeOf').replace('{name}', signal.name || '…');
+        // Presets: one tap to a first result, for this kind of axis.
+        els.presets.replaceChildren();
+        if (signal.locked || card.custom) {
+            presetsFor(card, state.axis.kind).forEach((preset, index) => {
+                const chip = el('button', 'create-data-chip', i18n.t(preset.label));
+                chip.type = 'button';
+                chip.dataset.preset = String(index);
+                chip.addEventListener('click', () => this._createDataApplyPreset(preset));
+                els.presets.appendChild(chip);
+            });
+        }
+        this._createDataBuildControls();
+        this._createDataRewriteAll();
+        this._createDataSyncFormula();
+        this._createDataSyncDisplay();
+        this._createDataAfterChange();
+        if (!keepFocus) this._createDataHideSuggestions();
+    };
+
+    // The two display switches, shown again for the signal selected.
+    proto._createDataSyncDisplay = function() {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        for (const button of state.els.shape.querySelectorAll('.create-data-segment')) {
+            const on = (button.dataset.shape === 'stairs') === !!signal.stairs;
+            button.setAttribute('aria-checked', String(on));
+            button.tabIndex = on ? 0 : -1;
+        }
+        state.els.pointsToggle.setAttribute('aria-pressed', String(!!signal.points));
+    };
+
+    proto._createDataBuildControls = function() {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        const card = signalCard(signal.card);
+        state.controls.clear();
+        const grid = el('div', 'create-data-control-grid');
+        const changed = () => {
+            this._createDataRewriteAll();
+            this._createDataSyncFormula();
+            this._createDataAfterChange();
+        };
+        if (signal.locked) {
+            for (const param of card.params) {
+                const get = () => signal.values[param.id];
+                let control;
+                if (param.type === 'pair') {
+                    control = this._createDataPair({
+                        id: param.id,
+                        label: param.label,
+                        param,
+                        slider: true,
+                        get,
+                        // One period in the window up to the Nyquist frequency.
+                        range: () => {
+                            const axis = axisFromInput(state.axis);
+                            const low = 1 / axis.duration;
+                            return [low, Math.max(low * 2, axisRate(axis) / 2)];
+                        },
+                        set: (pair, { modeChanged = false } = {}) => {
+                            signal.values[param.id] = pair;
+                            // Both ends of a sweep follow one switch.
+                            if (modeChanged && param.link && signal.values[param.link].mode !== pair.mode) {
+                                signal.values[param.link] = flipPair(signal.values[param.link], state.axis.kind);
+                                state.controls.get(param.link)?.sync();
+                            }
+                            changed();
+                        },
+                    });
+                } else if (param.type === 'time') {
+                    control = this._createDataTime(param, get, (amount) => { signal.values[param.id] = amount; changed(); });
+                } else {
+                    control = this._createDataNumber(param, get, (value) => { signal.values[param.id] = value; changed(); });
+                }
+                if (param.shared) control.node.classList.add('create-data-control-shared');
+                state.controls.set(param.id, control);
+                grid.appendChild(control.node);
+            }
+        }
+        state.els.controls.replaceChildren(grid);
+        state.els.controls.hidden = !signal.locked || !card.params.length;
+    };
+
+    proto._createDataSetCard = function(cardId) {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        const card = signalCard(cardId);
+        if (!card) return;
+        const axis = axisFromInput(state.axis);
+        signal.card = card.id;
+        signal.values = defaultValues(card, axis);
+        signal.locked = !card.custom;
+        signal.backup = null;
+        signal.formula = card.custom ? card.formula({}, { axis }) : signalFormula(card.id, signal.values, axis);
+        if (!signal.nameEdited) {
+            signal.name = uniqueSignalName(card.name, state.signals.filter(other => other !== signal).map(other => other.name));
+            this._createDataRenderList();
+        }
+        this._createDataShowSignal();
+    };
+
+    proto._createDataApplyPreset = function(preset) {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        const card = signalCard(signal.card);
+        if (preset.axis) {
+            // A preset that needs another window sets it, the way it would be
+            // typed on this kind of axis.
+            const axis = normalizeAxis({ ...axisFromInput(state.axis), step: undefined, rate: undefined, ...preset.axis });
+            state.axis = inputFromAxis(axis);
+            state.axisByKind[state.axis.kind] = state.axis;
+            this._createDataSyncAxis();
+        }
+        if (preset.formula) {
+            signal.formula = preset.formula;
+        } else {
+            signal.values = presetValues(card, preset, axisFromInput(state.axis));
+        }
+        this._createDataShowSignal();
+    };
+
+    proto._createDataSetSeed = function(seed) {
+        const state = this._createData;
+        this._createDataSelected().seed = seed;
+        state.els.seed.value = String(seed);
+        this._createDataPreviewSoon(0);
+    };
+
+    // The controls write the formula of every signal they still drive.
+    proto._createDataRewriteAll = function() {
+        const state = this._createData;
+        const axis = axisFromInput(state.axis);
+        for (const signal of state.signals) {
+            if (signal.locked) signal.formula = signalFormula(signal.card, signal.values, axis);
+        }
+    };
+
+    // The formula block shown again: locked or unlocked, and what it says.
+    proto._createDataSyncFormula = function() {
+        const state = this._createData;
+        const { els } = state;
+        const signal = this._createDataSelected();
+        const card = signalCard(signal.card);
+        els.formula.value = signal.formula;
+        els.formula.readOnly = signal.locked;
+        els.formula.tabIndex = 0;
+        els.formulaRow.classList.toggle('is-locked', signal.locked);
+        els.lockState.innerHTML = signal.locked
+            ? `${ICON.lock}<span>${i18n.t('createDataLocked')}</span>`
+            : `${ICON.unlock}<span>${i18n.t('createDataUnlocked')}</span>`;
+        els.lockState.classList.toggle('is-unlocked', !signal.locked);
+        els.unlock.hidden = !signal.locked;
+        // A signal that never had controls has nothing to go back to.
+        els.relock.hidden = signal.locked || !signal.backup;
+        els.formulaName.textContent = `${signal.name || '…'} =`;
+        state.root.classList.toggle('is-unlocked', !signal.locked);
+        state.root.classList.toggle('is-custom', !!card.custom);
+    };
+
+    proto._createDataUnlock = function() {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        if (!signal.locked) return;
+        // What "Back" puts back: the controls and the formula they wrote.
+        signal.backup = { card: signal.card, values: clone(signal.values), formula: signal.formula };
+        signal.locked = false;
+        this._createDataShowSignal();
+        state.els.formula.focus({ preventScroll: true });
+        state.els.formula.setSelectionRange(signal.formula.length, signal.formula.length);
+    };
+
+    proto._createDataRelock = async function() {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        if (signal.locked || !signal.backup) return;
+        // What was typed by hand goes: said first, when anything was typed.
+        if (signal.formula.trim() !== signal.backup.formula) {
+            const ok = await Modal.confirm(i18n.t('createDataRelockConfirm'), {
+                title: i18n.t('createDataRelock'),
+                confirmText: i18n.t('createDataRelockDiscard'),
+                icon: '↩',
+            });
+            if (!ok || this._createData !== state) return;
+        }
+        signal.card = signal.backup.card;
+        signal.values = clone(signal.backup.values);
+        signal.formula = signal.backup.formula;
+        signal.locked = true;
+        signal.backup = null;
+        this._createDataShowSignal();
+    };
+
+    proto._createDataFormulaTyped = function() {
+        const state = this._createData;
+        const signal = this._createDataSelected();
+        if (signal.locked) { state.els.formula.value = signal.formula; return; }
+        signal.formula = state.els.formula.value;
+        this._createDataAfterChange({ typed: true });
+        this._createDataSuggest();
+    };
+
+    // ── Autocomplete, while the formula is unlocked ─────────────────────────
+
+    // What can follow the letters before the cursor: the engine's functions
+    // and constants, `t`, and the signals above this one.
+    proto._createDataSuggestions = function(prefix) {
+        const state = this._createData;
+        const needle = String(prefix || '').toLowerCase();
+        if (!needle) return [];
+        const functions = DERIVED_FUNCTIONS
+            .filter(fn => fn.name.startsWith(needle))
+            .map(fn => ({ type: 'function', name: fn.name, kind: 'fn', complete: fn.arity === 0 }));
+        const constants = [...DERIVED_CONSTANTS.keys()]
+            .filter(name => !name.startsWith('math.') && name.startsWith(needle))
+            .map(name => ({ type: 'constant', name, kind: 'const' }));
+        const above = state.signals.slice(0, state.selected).map(signal => signal.name).filter(Boolean);
+        const variables = [
+            ...(HIDDEN_TIME_OPERAND.startsWith(needle) ? [{ type: 'variable', name: HIDDEN_TIME_OPERAND, kind: i18n.t('createDataSuggestTime') }] : []),
+            ...above.filter(name => name.toLowerCase().includes(needle))
+                .map(name => ({ type: 'variable', name, kind: i18n.t('createDataSuggestSignal') })),
+        ];
+        return [...variables, ...functions, ...constants].slice(0, 9);
+    };
+
+    proto._createDataSuggest = function() {
+        const state = this._createData;
+        const { els } = state;
+        const signal = this._createDataSelected();
+        if (signal.locked) { this._createDataHideSuggestions(); return; }
+        const input = els.formula;
+        const left = input.value.slice(0, input.selectionStart ?? input.value.length);
+        const token = derivedNameToken(left);
+        const suggestions = this._createDataSuggestions(token);
+        if (!suggestions.length) {
+            this._createDataHideSuggestions();
+            return;
+        }
+        state.suggestions = suggestions;
+        state.suggestionIndex = 0;
+        state.suggestionToken = token;
+        els.suggestions.replaceChildren(...suggestions.map((suggestion, index) => {
+            const option = el('button', 'derived-suggestion create-data-suggestion');
+            option.type = 'button';
+            option.id = `create-data-suggestion-${index}`;
+            option.setAttribute('role', 'option');
+            option.dataset.name = suggestion.name;
+            option.append(el('span', 'derived-suggestion-name', suggestion.type === 'function' ? `${suggestion.name}()` : suggestion.name),
+                el('span', 'derived-suggestion-kind', suggestion.kind));
+            // mousedown, not click: the field keeps its focus and its cursor.
+            option.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                this._createDataInsertSuggestion(suggestion);
+            });
+            return option;
+        }));
+        els.suggestions.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+        this._createDataMarkSuggestion();
+    };
+
+    proto._createDataMarkSuggestion = function() {
+        const state = this._createData;
+        [...state.els.suggestions.children].forEach((option, index) => {
+            const on = index === state.suggestionIndex;
+            option.classList.toggle('active', on);
+            option.setAttribute('aria-selected', String(on));
+        });
+        state.els.formula.setAttribute('aria-activedescendant', `create-data-suggestion-${state.suggestionIndex}`);
+    };
+
+    proto._createDataHideSuggestions = function() {
+        const state = this._createData;
+        if (!state?.els?.suggestions) return;
+        state.els.suggestions.hidden = true;
+        state.suggestions = null;
+        state.els.formula.setAttribute('aria-expanded', 'false');
+        state.els.formula.removeAttribute('aria-activedescendant');
+    };
+
+    proto._createDataInsertSuggestion = function(suggestion) {
+        const state = this._createData;
+        const input = state.els.formula;
+        const caret = input.selectionStart ?? input.value.length;
+        const start = caret - (state.suggestionToken || '').length;
+        const text = suggestion.type === 'function' ? `${suggestion.name}()` : suggestion.name;
+        input.value = input.value.slice(0, start) + text + input.value.slice(input.selectionEnd ?? caret);
+        // Inside the brackets of a function that takes operands; after
+        // anything that is complete as written.
+        const at = start + text.length - (suggestion.type === 'function' && !suggestion.complete ? 1 : 0);
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(at, at);
+        this._createDataHideSuggestions();
+        this._createDataSelected().formula = input.value;
+        this._createDataAfterChange({ typed: true });
+    };
+
+    proto._createDataFormulaKey = function(event) {
+        const state = this._createData;
+        const open = !!state.suggestions?.length && !state.els.suggestions.hidden;
+        if (!open) return;
+        const count = state.suggestions.length;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            state.suggestionIndex = (state.suggestionIndex + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
+            this._createDataMarkSuggestion();
+        } else if (event.key === 'Enter' || event.key === 'Tab') {
+            event.preventDefault();
+            this._createDataInsertSuggestion(state.suggestions[state.suggestionIndex]);
+        } else if (event.key === 'Escape') {
+            // The list closes; the page stays.
+            event.preventDefault();
+            this._createDataHideSuggestions();
+        }
+    };
+
+    // ── After any change ────────────────────────────────────────────────────
+
+    // The names are checked, the aids and the summary written, the preview
+    // asked for. `typed`: a keystroke in the formula, which waits a little
+    // longer before computing.
+    proto._createDataAfterChange = function({ typed = false, list = true } = {}) {
+        const state = this._createData;
+        const { els } = state;
+        const signal = this._createDataSelected();
+        const card = signalCard(signal.card);
+        const axis = axisFromInput(state.axis);
+
+        // Names: valid, and each one once.
+        state.nameProblem = '';
+        state.signals.forEach((item, index) => {
+            const problem = signalNameProblem(item.name, state.signals.filter((_, at) => at !== index).map(other => other.name));
+            item.nameProblem = problem;
+            const node = els.list.children[index];
+            node?.classList.toggle('has-name-problem', !!problem);
+            if (problem && !state.nameProblem) state.nameProblem = i18n.t(problem).replace('{name}', item.name);
+        });
+        els.listError.textContent = state.nameProblem;
+        els.formulaName.textContent = `${signal.name || '…'} =`;
+        els.shapeTitle.textContent = i18n.t('createDataShapeOf').replace('{name}', signal.name || '…');
+
+        // The read-only aids of the controls.
+        if (signal.locked) {
+            for (const [id, control] of state.controls) {
+                const param = control.param;
+                if (!param || !control.hint) continue;
+                let text = '';
+                if (param.type === 'pair') {
+                    const periods = periodsInWindow(signal.values[id], axis);
+                    text = i18n.t('createDataPeriodsInWindow').replace('{n}', i18n.formatNumber(Number(periods.toPrecision(4))));
+                } else if (param.delayOf && signal.values[id]) {
+                    // The phase with its equivalent delay: the pair rule again.
+                    const delay = phaseDelay(signal.values[id], signal.values[param.delayOf]);
+                    text = `${formulaNumber(signal.values[id])}° = ${delay < 0 ? '−' : ''}${amountText(secondsAsAmount(Math.abs(delay)))}`;
+                }
+                control.hint.textContent = text;
+            }
+        }
+        // Above Nyquist: said, not refused — a teacher may want to show it.
+        const aliased = signal.locked && !card.custom ? aliasedFrequencies(signal.card, signal.values, axis) : [];
+        els.notice.hidden = !aliased.length;
+        if (aliased.length) {
+            els.notice.textContent = i18n.t('createDataAlias')
+                .replace('{f}', amountText(hzAsAmount(Math.max(...aliased))))
+                .replace('{nyquist}', amountText(hzAsAmount(axisRate(axis) / 2)));
+        }
+
+        this._createDataSyncPoints();
+        this._createDataSyncStatus();
+        if (list) { /* the rows' names are their own fields: nothing to redraw */ }
+        if (!state.tooLong) this._createDataPreviewSoon(typed ? 220 : undefined);
         else this._createDataPreviewOff();
     };
 
-    // The name the signal will have, and where it can go.
-    proto._createDataSyncFooter = function() {
+    // The line under the formula, the seed, the summary and Create.
+    proto._createDataSyncStatus = function() {
         const state = this._createData;
         const { els } = state;
-        const target = this._generatedDatasetForAxis?.(state.axis, this.activeFileId) || null;
-        state.targetFileId = target;
-        const taken = target ? Object.keys(this.plotManager.files.get(target)?.data?.variables || {}) : [GENERATED_TIME_NAME];
-        if (!state.nameEdited) {
-            state.name = uniqueSignalName(state.card.name, taken);
-            els.name.value = state.name;
-        }
-        const name = state.name.trim();
-        const problem = variableNameProblem(name);
-        // A name of the dataset the signal would be added to is taken only
-        // there: Create makes a new dataset, where the name is free.
-        state.nameProblem = problem ? i18n.t(problem) : (name === GENERATED_TIME_NAME ? i18n.t('derivedNameTaken').replace('{name}', name) : '');
-        state.nameTakenInTarget = !!target && taken.includes(name);
-        els.nameError.textContent = state.nameProblem
-            || (state.nameTakenInTarget ? i18n.t('derivedNameTaken').replace('{name}', name) : '');
-        if (state.nameProblem) els.more.open = true;
-        els.formulaName.textContent = `${name || '…'} =`;
-        els.summary.textContent = i18n.t('createDataSummary')
-            .replace('{name}', name || '…')
-            .replace('{points}', i18n.t('createDataPoints').replace('{n}', i18n.formatNumber(state.points || 0)));
-        const blocked = !!state.error || !!state.tooLong || !!state.nameProblem || state.busy;
-        els.create.disabled = blocked;
-        els.addTo.hidden = !target;
-        if (target) {
-            els.addTo.textContent = i18n.t('createDataAddTo').replace('{name}', this.files.get(target)?.name || '');
-            els.addTo.disabled = blocked || state.nameTakenInTarget;
-        }
+        const signal = this._createDataSelected();
+        const empty = !signal.formula.trim();
+        const error = empty ? i18n.t('createDataFormulaEmpty') : signal.error;
+        els.formula.classList.toggle('is-invalid', !!error);
+        els.formula.setAttribute('aria-invalid', String(!!error));
+        els.formulaStatus.classList.toggle('is-error', !!error);
+        els.formulaStatus.textContent = error
+            || i18n.t(signal.locked ? 'createDataFormulaLockedHint' : 'createDataFormulaUnlockedHint');
+        els.realization.hidden = !signal.usesSeed;
+        els.seed.value = String(signal.seed);
+        els.seedHint.textContent = i18n.t(signal.usesSeed || error ? 'createDataSeedHint' : 'createDataSeedUnused');
+        els.overlayToggle.hidden = state.signals.length < 2;
+
+        // A signal that is wrong is marked in the list, selected or not.
+        let broken = null;
+        state.signals.forEach((item, index) => {
+            const wrong = !!item.error || !item.formula.trim();
+            els.list.children[index]?.classList.toggle('has-error', wrong);
+            if (wrong && !broken) broken = item;
+        });
+        const points = i18n.t('createDataPoints').replace('{n}', i18n.formatNumber(state.points || 0));
+        els.summary.textContent = broken && broken !== signal
+            ? i18n.t('createDataSignalBroken').replace('{name}', broken.name || '…')
+            : (state.signals.length > 1
+                ? i18n.t('createDataSummaryMany').replace('{signals}', String(state.signals.length)).replace('{points}', points)
+                : i18n.t('createDataSummary').replace('{name}', signal.name || '…').replace('{points}', points));
+        els.summary.classList.toggle('is-error', !!broken && broken !== signal);
+        // Not disabled while a preview is on its way: a press then waits for it
+        // (_createDataCommit), where a disabled button would swallow the press.
+        els.create.disabled = !!broken || !!state.tooLong || !!state.nameProblem || state.busy;
     };
 
     // ── The preview ─────────────────────────────────────────────────────────
@@ -732,16 +1672,19 @@ export function installCreateDataMethods(TargetClass) {
         const message = state.tooLong ? state.els.pointsWarning.textContent : '';
         state.els.previewMessage.textContent = message;
         state.els.previewMessage.hidden = !message;
+        this._createDataSyncStatus();
     };
 
     proto._createDataPreviewSoon = function(delay) {
         const state = this._createData;
-        if (!state || state.error || state.tooLong) return;
+        if (!state || state.tooLong) return;
         clearTimeout(state.timer);
         // A preview is on its way until its drawing is on screen.
         state.pending = true;
-        const inline = state.points <= PREVIEW_INLINE_SAMPLES;
-        // A short signal follows the slider frame by frame; a long one waits
+        // Whatever changed, a Create pressed before it no longer stands.
+        state.commitQueued = false;
+        const inline = state.values <= PREVIEW_INLINE_VALUES;
+        // A small dataset follows the slider frame by frame; a large one waits
         // for the hand to stop.
         const wait = delay ?? (inline ? 16 : 200);
         state.timer = setTimeout(() => this._createDataRunPreview(), wait);
@@ -749,22 +1692,28 @@ export function installCreateDataMethods(TargetClass) {
 
     proto._createDataRunPreview = async function() {
         const state = this._createData;
-        if (!state || state.error || state.tooLong) return;
+        if (!state || state.tooLong) return;
         const run = ++state.run;
         state.abort?.abort();
+        const axis = axisFromInput(state.axis);
+        const signal = this._createDataSelected();
         const job = {
-            axis: { ...state.axis },
-            signals: [{ formula: state.formula.trim(), seed: state.seed }],
+            axis,
+            // Every signal of the dataset, in order: one may read the ones
+            // above it, and each row of the list draws its own.
+            signals: state.signals.map(item => ({ name: signalNameProblem(item.name) ? '' : item.name, formula: item.formula.trim(), seed: item.seed })),
             envelope: PREVIEW_COLUMNS,
-            zoom: { samples: zoomSamples(state.card.id, state.values, state.axis) },
+            detail: state.selected,
+            zoom: { samples: zoomSamples(signal.locked ? signal.card : 'custom', signal.values, axis) },
             spectrum: state.showSpectrum ? { maxSamples: PREVIEW_SPECTRUM_SAMPLES, points: 3000 } : null,
             keepValues: false,
+            tolerant: true,
         };
         this._createDataSyncPreviewLayout();
         state.els.previewMessage.hidden = true;
         let result;
         try {
-            const pool = state.points > PREVIEW_INLINE_SAMPLES ? getAnalysisPool() : null;
+            const pool = state.values > PREVIEW_INLINE_VALUES ? getAnalysisPool() : null;
             if (pool) {
                 const abort = new AbortController();
                 state.abort = abort;
@@ -779,44 +1728,95 @@ export function installCreateDataMethods(TargetClass) {
             state.els.pill.hidden = true;
             if (err?.name === 'AbortError') return;
             state.pending = false;
-            state.error = err?.message || String(err);
-            state.els.formulaStatus.textContent = state.error;
-            state.els.formulaStatus.classList.add('is-error');
-            state.els.formula.classList.add('is-invalid');
-            this._createDataSyncFooter();
+            signal.error = err?.message || String(err);
+            this._createDataSyncStatus();
             return;
         }
         if (this._createData !== state || run !== state.run) return;
         state.els.pill.hidden = true;
         state.pending = false;
-        state.preview = result.signals[0];
+        state.results = result.signals;
         state.els.plots.classList.remove('is-stale');
-        // A formula that parses and gives no number (log of a negative, 0/0).
-        if (!state.preview.stats.finite) {
-            state.error = i18n.t('createDataFormulaNotFinite');
-            state.els.formulaStatus.textContent = state.error;
-            state.els.formulaStatus.classList.add('is-error');
-            this._createDataSyncFooter();
-        }
+        const later = new Map(state.signals.map((item, index) => [item.name, index]));
+        state.signals.forEach((item, index) => {
+            const outcome = result.signals[index] || {};
+            item.usesSeed = !!outcome.usesSeed;
+            item.error = outcome.error || '';
+            // The engine's own words — except for the one case it cannot know:
+            // a signal further down the list.
+            const unknown = /^Unknown variable "(.+)"\.$/.exec(item.error);
+            if (unknown && later.get(unknown[1]) > index) item.error = i18n.t('createDataUsesLater').replace('{name}', unknown[1]);
+            else if (unknown && unknown[1] === item.name) item.error = i18n.t('createDataUsesItself').replace('{name}', unknown[1]);
+            // A formula that parses and gives no number (log of a negative, 0/0).
+            if (!item.error && outcome.stats && !outcome.stats.finite) item.error = i18n.t('createDataFormulaNotFinite');
+            // The row's little drawing is the signal itself.
+            item.art = outcome.envelope ? seriesPath(outcome.envelope.y, 64, 32, 4) : '';
+            state.els.list.children[index]?.querySelector('.art-line')?.setAttribute('d', item.art);
+        });
+        this._createDataSyncStatus();
         this._createDataDrawPreview();
+        if (state.commitQueued) {
+            state.commitQueued = false;
+            this._createDataCommit();
+        }
     };
 
     proto._createDataDrawPreview = function() {
         const state = this._createData;
-        const preview = state?.preview;
+        const results = state?.results;
+        const preview = results?.[state.selected];
         if (!preview) return;
+        const axis = axisFromInput(state.axis);
+        // The drawings are over t, in seconds: shown in the unit the window
+        // reads in — seconds, hours, days.
         const zoomed = state.zoomed && preview.zoom;
         const series = zoomed ? preview.zoom : preview.envelope;
+        // A signal that is wrong for now keeps its last drawing, dimmed: the
+        // plot is not emptied on every unfinished keystroke.
+        state.els.plots.classList.toggle('is-stale', !series);
+        if (!series) return;
+        const span = series.x.length ? series.x[series.x.length - 1] - series.x[0] : axis.duration;
+        const unit = secondsAsAmount(span || axis.duration, [...new Set([...rhythmFor(axis.kind).period, ...DURATION_UNITS_BY_KIND[axis.kind], 's'])].sort((a, b) => TIME_UNITS[a] - TIME_UNITS[b])).unit;
+        const scale = TIME_UNITS[unit];
+        const scaled = x => (scale === 1 ? x : Float64Array.from(x, value => value / scale));
+        const overlay = state.overlay && state.signals.length > 1 && !zoomed;
+        const others = overlay
+            ? state.signals.map((item, index) => ({ item, index, outcome: results[index] }))
+                .filter(({ index, outcome }) => index !== state.selected && outcome?.envelope)
+                .map(({ item, index, outcome }) => ({
+                    x: scaled(outcome.envelope.x), y: outcome.envelope.y, color: OVERLAY_COLORS[index % OVERLAY_COLORS.length],
+                    stairs: item.stairs && !outcome.envelope.reduced,
+                }))
+            : [];
+        const selectedSignal = this._createDataSelected();
+        // A drawing reduced to columns has no samples to hold or to mark.
+        const whole = zoomed || !preview.envelope.reduced;
+        const tooMany = selectedSignal.points && (!whole || series.x.length > 600);
         state.timePlot.draw({
-            x: series.x,
+            x: scaled(series.x),
             y: series.y,
-            xUnit: 's',
+            xUnit: unitText(unit),
+            color: overlay ? OVERLAY_COLORS[state.selected % OVERLAY_COLORS.length] : null,
+            others,
             title: zoomed
                 ? i18n.t('createDataPreviewZoomed').replace('{n}', i18n.formatNumber(series.x.length))
                 : i18n.t('createDataPreviewTime'),
             marks: true,
+            stairs: selectedSignal.stairs && whole,
+            points: selectedSignal.points && !tooMany,
         });
+        // Which line is which, when they are drawn together.
+        state.els.legend.hidden = !overlay;
+        if (overlay) {
+            state.els.legend.replaceChildren(...state.signals.map((item, index) => {
+                const entry = el('span', 'create-data-legend-item', item.name);
+                entry.style.setProperty('--signal-color', OVERLAY_COLORS[index % OVERLAY_COLORS.length]);
+                entry.classList.toggle('is-selected', index === state.selected);
+                return entry;
+            }));
+        }
         const notes = [];
+        if (tooMany) notes.push(i18n.t('createDataMarkersTooMany'));
         if (state.showSpectrum) {
             const spectrum = preview.spectrum;
             if (spectrum) {
@@ -827,19 +1827,21 @@ export function installCreateDataMethods(TargetClass) {
                 for (let i = 0; i < spectrum.amplitudes.length; i++) if (spectrum.amplitudes[i] > peak) peak = spectrum.amplitudes[i];
                 let last = 0;
                 for (let i = 0; i < spectrum.amplitudes.length; i++) if (spectrum.amplitudes[i] > peak * 0.02) last = i;
-                const top = Math.min(spectrum.nyquist, Math.max(spectrum.frequencies[last] * 1.6, spectrum.nyquist * 0.02));
+                const top = Math.min(spectrum.nyquist, Math.max(spectrum.frequencies[last] * 1.6, spectrum.nyquist * 0.02)) || spectrum.nyquist;
+                const frequencyUnit = hzAsAmount(top).unit;
+                const frequencyScale = FREQUENCY_UNITS[frequencyUnit];
                 state.spectrumPlot.draw({
-                    x: spectrum.frequencies,
+                    x: frequencyScale === 1 ? spectrum.frequencies : Float64Array.from(spectrum.frequencies, value => value / frequencyScale),
                     y: spectrum.amplitudes,
-                    xUnit: 'Hz',
-                    xRange: [0, top || spectrum.nyquist],
+                    xUnit: unitText(frequencyUnit),
+                    xRange: [0, top / frequencyScale],
                     includeZero: true,
                     fill: true,
                     title: i18n.t('createDataPreviewSpectrum'),
                 });
                 if (spectrum.capped) notes.push(i18n.t('createDataSpectrumCapped').replace('{n}', i18n.formatNumber(spectrum.samples)));
             } else {
-                state.spectrumPlot.draw({ x: [], y: [], xUnit: 'Hz', title: i18n.t('createDataSpectrumNone') });
+                state.spectrumPlot.draw({ x: [], y: [], title: i18n.t('createDataSpectrumNone') });
             }
         }
         state.els.previewNote.textContent = notes.join(' ');
@@ -847,73 +1849,168 @@ export function installCreateDataMethods(TargetClass) {
 
     // ── Create ──────────────────────────────────────────────────────────────
 
-    proto._createDataCommit = async function({ addTo = null } = {}) {
+    proto._createDataCommit = async function() {
         const state = this._createData;
-        if (!state || state.busy || state.error || state.tooLong || state.nameProblem) return;
-        const name = state.name.trim();
-        const formula = state.formula.trim();
-        const axis = normalizeAxis(state.axis);
+        if (!state || state.busy || state.tooLong || state.nameProblem) return;
+        // A preview still on its way says whether the formulas are right:
+        // Create waits for it, and goes ahead when it comes back clean.
+        if (state.pending) { state.commitQueued = true; return; }
+        if (state.signals.some(signal => signal.error || !signal.formula.trim())) return;
+        const axis = axisFromInput(state.axis);
         const points = axisLength(axis);
-        const seed = state.usesSeed ? state.seed : undefined;
-        let values = null;
+        const signals = state.signals.map(signal => ({
+            name: signal.name.trim(),
+            formula: signal.formula.trim(),
+            seed: signal.usesSeed ? signal.seed : undefined,
+        }));
+        const recipe = {
+            family: 'signals',
+            axis,
+            // The page's memory: the axis as typed, and the controls of every
+            // signal whose formula is still theirs.
+            input: { sampling: normalizePair(state.axis.sampling), duration: clone(state.axis.duration) },
+            cards: state.signals.filter(signal => signal.locked)
+                .map(signal => ({ name: signal.name.trim(), card: signal.card, values: completeValues(signalCard(signal.card), signal.values, axis) })),
+            display: state.signals.filter(signal => signal.stairs || signal.points)
+                .map(signal => ({ name: signal.name.trim(), stairs: signal.stairs, points: signal.points })),
+        };
+        const display = new Map(state.signals.map(signal => [signal.name.trim(), { stairs: signal.stairs, points: signal.points }]));
         let time = null;
         try {
-            // A long signal is computed off the main thread, with a way out.
-            const pool = points > GENERATE_INLINE_SAMPLES ? getAnalysisPool() : null;
+            // A large dataset is computed off the main thread, with a way out.
+            const pool = datasetValues(points, signals.length) > GENERATE_INLINE_SAMPLES ? getAnalysisPool() : null;
             if (pool) {
                 state.busy = true;
                 state.createAbort = new AbortController();
-                state.els.busyText.textContent = i18n.t('createDataCreating').replace('{name}', name);
+                state.els.busyText.textContent = i18n.t('createDataCreating').replace('{name}', signals.map(signal => signal.name).join(', '));
                 state.els.busy.hidden = false;
                 state.root.classList.add('is-busy');
-                this._createDataSyncFooter();
-                const result = await pool.run('generate:signals', { axis, signals: [{ formula, seed }] }, { signal: state.createAbort.signal });
-                values = result.signals[0].values;
+                this._createDataSyncStatus();
+                const result = await pool.run('generate:signals', { axis, signals }, { signal: state.createAbort.signal });
+                result.signals.forEach((outcome, index) => { signals[index].values = outcome.values; });
                 time = result.time;
             }
             if (this._createData !== state) return;
-            const existing = addTo && this.files.has(addTo) ? addTo : null;
-            const fileId = existing || this._registerGeneratedDataset({ family: 'signals', axis }, null, { deferUi: true, time });
-            try {
-                this._addGeneratedSignal(fileId, { name, formula, seed, values }, { deferUi: true });
-            } catch (err) {
-                if (!existing) this._discardGeneratedFile(fileId);
-                throw err;
+            const editing = state.editFileId && this.files.has(state.editFileId) ? state.editFileId : null;
+            let fileId = editing;
+            let fresh = signals.map(signal => signal.name);
+            let placed = false;
+            if (editing) {
+                const before = new Set(this.derivedByFile.get(editing)?.keys() || []);
+                fresh = fresh.filter(name => !before.has(name));
+                // The new signals join the panel that already draws the
+                // dataset: named there before the rewrite, so the one redraw
+                // the rewrite does draws them too (a trace added to a panel in
+                // the middle of its redraw races inside Plotly).
+                const home = [...this.plotManager.plots.values()]
+                    .find(plot => plot.mode === 'timeseries' && plot.traces.some(trace => trace.fileId === editing));
+                if (home && fresh.length) {
+                    for (const name of fresh) {
+                        home.traces.push({
+                            varName: name,
+                            color: this.plotManager._nextTraceColor(home.traces),
+                            fileId: editing,
+                            axis: 'y',
+                            ...(display.get(name)?.stairs ? { lineShape: 'hv' } : {}),
+                        });
+                        if (display.get(name)?.points && !home.timeseriesStacked) home.showSamples = true;
+                    }
+                    placed = true;
+                }
+                this._updateGeneratedDataset(editing, recipe, signals, { time });
+            } else {
+                fileId = this._registerGeneratedDataset(recipe, null, { deferUi: true, time });
+                try {
+                    for (const signal of signals) this._addGeneratedSignal(fileId, signal, { deferUi: true });
+                } catch (err) {
+                    this._discardGeneratedFile(fileId);
+                    throw err;
+                }
             }
-            const alongside = existing
-                ? [...(this.derivedByFile.get(fileId)?.keys() || [])].find(other => other !== name)
-                : null;
             this.closeCreateData();
             this._showGeneratedDataset(fileId);
-            this._plotGeneratedSignal(fileId, name, alongside);
+            // The new signals are drawn together, in one panel: beside a
+            // signal of the dataset that is already drawn, when there is one.
+            const drawn = editing
+                ? signals.map(signal => signal.name).find(name => !fresh.includes(name) && this._isVariablePlotted?.(fileId, name))
+                : null;
+            // A dataset just registered had its rebuild deferred; one rewritten
+            // in place has just had its panels redrawn.
+            if (!placed) this._plotGeneratedSignals(fileId, fresh, drawn || null, display, { rebuild: !editing });
         } catch (err) {
             if (this._createData !== state) return;
             state.busy = false;
             state.els.busy.hidden = true;
             state.root.classList.remove('is-busy');
             if (err?.name !== 'AbortError') {
-                state.els.formulaStatus.textContent = i18n.t('createDataFailed').replace('{error}', err?.message || String(err));
-                state.els.formulaStatus.classList.add('is-error');
+                state.els.summary.textContent = i18n.t('createDataFailed').replace('{error}', err?.message || String(err));
+                state.els.summary.classList.add('is-error');
             }
-            this._createDataSyncFooter();
+            state.els.create.disabled = false;
         }
     };
 
-    // The new signal is drawn: beside the dataset's other signal when it was
-    // added to one, else in the panel on screen (the phone layout's) or the
+    // The new signals drawn together in one panel, each the way the page
+    // showed it: beside a signal of the dataset that is already drawn when
+    // one is given, else in the panel on screen (the phone layout's) or the
     // first empty one, else in a new panel.
-    proto._plotGeneratedSignal = function(fileId, name, alongside = null) {
+    //
+    // The line shape is the trace's own — the field the View menu's Line shape
+    // sets — handed over before the curve is built (`traceStyle`). The points
+    // are the panel's Samples mark of the Marks menu, which belongs to the
+    // panel, not to a trace: it is turned on for the panel when any of the
+    // new signals asked for its points.
+    proto._plotGeneratedSignals = function(fileId, names, beside = null, display = new Map(), { rebuild = true } = {}) {
+        if (!names.length || typeof document === 'undefined') return;
+        const manager = this.plotManager;
+        let panelId = null;
         if (this._compactIsActive?.()) {
-            const panelId = this._compactActivePanelId?.();
-            const panelEl = panelId != null ? document.querySelector(`.layout-panel[data-id="${panelId}"]`) : null;
-            const plot = panelId != null ? this.plotManager.plots.get(panelId) : null;
-            if (panelEl && plot?.mode === 'timeseries') {
-                this.plotManager._rebuildAllPanels?.();
-                this.plotManager.withActiveFile(fileId, () => this.plotManager.addTrace(panelId, name, panelEl));
-                this._compactSyncPanels?.();
-                return;
+            const active = this._compactActivePanelId?.();
+            if (active != null && (manager.plots.get(active)?.mode || 'timeseries') === 'timeseries') panelId = active;
+        }
+        if (panelId === null && beside) {
+            for (const [id, plot] of manager.plots) {
+                if (plot.mode === 'timeseries' && plot.traces.some(trace => trace.fileId === fileId && trace.varName === beside)) { panelId = id; break; }
             }
         }
-        this._plotDerivedDatasetVariable(fileId, name, alongside ? { alongside: { fileId, name: alongside } } : {});
+        if (panelId === null) {
+            for (const [id, plot] of manager.plots) {
+                if (plot.mode === 'timeseries' && !plot.traces.length) { panelId = id; break; }
+            }
+        }
+        if (panelId !== null) {
+            // The dataset was registered with its rebuild deferred: now.
+            if (rebuild) manager._rebuildAllPanels?.();
+        } else {
+            panelId = this._openPanelForDataset();
+            if (panelId === null) {
+                manager._rebuildAllPanels?.();
+                panelId = document.querySelector('.layout-panel')?.dataset.id ?? null;
+            }
+        }
+        if (panelId === null) return;
+        const panelEl = document.querySelector(`.layout-panel[data-id="${panelId}"]`);
+        if (!panelEl) return;
+        if (names.some(name => display.get(name)?.points)) {
+            if (!manager.plots.has(panelId)) manager.plots.set(panelId, manager._makeState());
+            const plot = manager.plots.get(panelId);
+            if (plot.mode === 'timeseries' && !plot.timeseriesStacked) plot.showSamples = true;
+        }
+        manager.withActiveFile(fileId, () => {
+            for (const name of names) {
+                manager.addTrace(panelId, name, panelEl, display.get(name)?.stairs ? { traceStyle: { lineShape: 'hv' } } : {});
+            }
+        });
+        manager._syncMarksControls?.(panelId);
+        this._compactSyncPanels?.();
     };
+
+    // Whether a panel draws this signal.
+    proto._isVariablePlotted = function(fileId, name) {
+        for (const plot of this.plotManager.plots.values()) {
+            if (plot.traces?.some(trace => trace.fileId === fileId && trace.varName === name)) return true;
+        }
+        return false;
+    };
+
 }

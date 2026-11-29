@@ -383,7 +383,11 @@ proto._updateGeneratedDataset = function(fileId, recipeIn, signals, options = {}
     stage.files.data = stagedData;
     this._reapplyDataToolVariables?.(fileId, data);
     this._attachGeneratedMetadata(fileId, data);
-    this.plotManager.setFileTransform?.(fileId, entry.transform);
+    // The plot side's copy of the transform, set as it is: the one redraw is
+    // updateFileData's (setFileTransform would redraw the panels a first time,
+    // and two redraws in a row race inside Plotly).
+    stage.files.transform = entry.transform;
+    stage.files._transformCache = null;
     const dropped = this.plotManager.updateFileData(fileId, data);
     if (this.activeFileId === fileId) this.renderVariablesTree(data.tree);
     this._renderFilesList?.();
