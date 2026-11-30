@@ -2855,6 +2855,14 @@ estándar), y dos funciones más, `floor()` y `mod()`. Las cuatro tienen forma
 SQL, así que una variable calculada con ruido sobre un archivo lazy cubre
 **todas las filas**, y da **los mismos doubles** que en memoria.
 
+`floor()`, `mod()` y `step(a - b)` leen como entero (o como iguales) un valor
+que lo es con 14 cifras —`50*0.58` da 28.999999999999996 y cuenta como 29—,
+para que el salto de un diente de sierra o de una onda cuadrada caiga en su
+muestra (`docs/data-generator.md`, «A jump falls on the sample it was asked
+for»). La forma SQL escribe las mismas operaciones en el mismo orden: los
+mismos doubles, también en las filas que quedan a un pelo de un ciclo entero
+(`scripts/test-formula-sql.mjs`).
+
 - El ruido no es una secuencia sino una función de la posición: la muestra *i*
   depende solo de (semilla, flujo, *i*) — `src/expr/noise.js`. Un hash entero
   de 32 bits de la fila, luego 53 bits uniformes, y la normal por Box–Muller

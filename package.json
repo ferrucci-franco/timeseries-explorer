@@ -132,6 +132,7 @@
     "test:noise": "node scripts/test-noise.mjs",
     "test:lazy-noise": "node scripts/test-lazy-noise.mjs",
     "test:generator": "node scripts/test-generator.mjs",
+    "test:generator-breakpoints": "node scripts/test-generator-breakpoints.mjs",
     "test:generator-energy": "node scripts/test-generator-energy.mjs",
     "test:generator-loads": "node scripts/test-generator-loads.mjs",
     "test:share-link": "node scripts/test-share-link.mjs",

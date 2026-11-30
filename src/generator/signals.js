@@ -141,7 +141,17 @@ export const SIGNAL_CARDS = [
             NOISE,
         ],
         formula(v) {
-            const wave = `2 * step(${n(v.duty / 100)} - mod(${cyclesExpression(v.frequency)}, 1)) - 1`;
+            // The periods begun, less the periods begun a duty ago: 1 for the
+            // first `duty` of each period and 0 after it. Both edges are a
+            // floor() of the cycles, so both land on their sample when the
+            // frequency and the sampling have a whole ratio (floor() reads a
+            // product a hair short of a whole number as that number,
+            // src/expr/compile.js) — a test of mod(…) against the duty would
+            // not: its two sides are fractions, and the hair is the size of
+            // the cycle count. The edge sample belongs to what follows it: a
+            // duty of 50 % over 20 samples is 10 up and 10 down.
+            const cycles = cyclesExpression(v.frequency);
+            const wave = `2 * (floor(${cycles}) - floor(${cycles} - ${n(v.duty / 100)})) - 1`;
             return withNoise(v.amplitude === 1 ? wave : scaled(v.amplitude, wave, { atomic: false }), v);
         },
         presets: [

@@ -155,7 +155,7 @@ try {
     await settled(page);
     assert.deepEqual(await rows(page), ['square'], 'a shape card says what the selected signal is: the scenario leaves, a square takes its place');
     assert.deepEqual([await kind(page), await points(page), await samplingField(page).inputValue(), await samplingUnit(page).inputValue()], ['seconds', '2,000', '2', 'kHz'], 'back to a shape: the axis the shapes had');
-    assert.equal(await page.locator('.create-data-formula-input').inputValue(), '2 * step(0.5 - mod(50*t, 1)) - 1', 'with rhythms that suit it: 50 Hz, not a period of a day');
+    assert.equal(await page.locator('.create-data-formula-input').inputValue(), '2 * (floor(50*t) - floor(50*t - 0.5)) - 1', 'with rhythms that suit it: 50 Hz, not a period of a day');
     await scenarioCard(page, 'solar').click();
     await settled(page);
     assert.deepEqual([await kind(page), await points(page)], ['calendar', '10,080'], 'and back to the scenario: the week that was set for it');

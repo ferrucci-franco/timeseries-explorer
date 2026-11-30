@@ -62,7 +62,7 @@
 //     independent-index variable.
 
 import { parse, tokenize } from './parse.js';
-import { flattenLists, noiseCallKeys, numberNoises } from './compile.js';
+import { WHOLE_TOLERANCE, flattenLists, noiseCallKeys, numberNoises } from './compile.js';
 import { noiseSql } from './noise.js';
 import { quoteIdent, windowColumn } from '../data/lazy-tool-sql.js';
 
@@ -97,6 +97,7 @@ const REPEAT_INLINE_LIMIT = 600;
 const NAN = "CAST('NaN' AS DOUBLE)";
 const MINUS_ZERO = "CAST('-0.0' AS DOUBLE)";
 const PLUS_ZERO = "CAST('0' AS DOUBLE)";
+const ONE = "CAST('1' AS DOUBLE)";
 const NULL_DOUBLE = 'CAST(NULL AS DOUBLE)';
 const WINDOW_REF = /__omv_w_[0-9a-f]{16}/g;
 const RUNNING = 'OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)';
@@ -206,6 +207,12 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
     };
     // Back into the invariant: an operation that made a NaN hands on NULL.
     const settle = (sql) => `NULLIF(${sql}, ${NAN})`;
+    // How far a value is above the whole number below it, and how near counts
+    // as being one (compile.js, WHOLE_TOLERANCE): what floor() and mod() test.
+    const wholeParts = (q) => ({
+        d: settle(`(${q} - floor(${q}))`),
+        s: `(${literal(WHOLE_TOLERANCE)} * greatest(${ONE}, abs(${q})))`,
+    });
 
     const emit = (n) => {
         switch (n.type) {
@@ -284,10 +291,21 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
         if (name === 'power') return power(emit(n.args[0]), n.args[1]);
         if (name === 'root') return root(n);
         if (name === 'mod') {
-            // x − y·floor(x/y), the operations compile.js writes, in its
-            // order; each can make a NaN (∞/∞, 0·∞, ∞ − ∞).
-            return node(shareAll([emit(n.args[0]), emit(n.args[1])], ([x, y]) => (
-                settle(`(${x} - ${settle(`${y} * floor(${settle(`${x} / ${y}`)})`)})`))));
+            // tolerantMod of compile.js, its operations in its order: 0 where
+            // x/y is a whole number to WHOLE_TOLERANCE (unless x and y are
+            // whole themselves: exact arithmetic), x − y·floor(x/y) otherwise.
+            // Each operation can make a NaN (∞/∞, 0·∞, ∞ − ∞), which is NULL
+            // here; a NULL in the test falls to the ELSE, as a false does
+            // there. x and y are bound, so the quotient is written out where
+            // it is read rather than bound again (see REPEAT_INLINE_LIMIT on
+            // nesting lambdas).
+            return node(shareAll([emit(n.args[0]), emit(n.args[1])], ([x, y]) => {
+                const q = settle(`(${x} / ${y})`);
+                const { d, s } = wholeParts(q);
+                return `(CASE WHEN NOT (floor(${x}) = ${x} AND floor(${y}) = ${y}) AND (${d} <= ${s} OR ${ONE} - ${d} <= ${s})`
+                    + ` THEN ${settle(`(${y} - ${y})`)}`
+                    + ` ELSE ${settle(`(${x} - ${settle(`${y} * floor(${q})`)})`)} END)`;
+            }));
         }
         if (name === 'sum' || name === 'mean') {
             // The + chain it stands for, NULL (NaN) in, NULL out.
@@ -314,6 +332,17 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
                 },
             )));
         }
+        if (name === 'step' && n.args[0].type === 'binary' && n.args[0].op === '-') {
+            // tolerantStepOfDifference of compile.js: 1 from where a reaches b
+            // to WHOLE_TOLERANCE. A NaN (NULL) on either side leaves every
+            // test NULL, and the CASE with it.
+            return node(shareAll([emit(n.args[0].left), emit(n.args[0].right)], ([a, b]) => {
+                const x = settle(`(${a} - ${b})`);
+                const s = `(${literal(WHOLE_TOLERANCE)} * greatest(abs(${a}), abs(${b})))`;
+                return `(CASE WHEN ${x} >= 0 OR (-${x} <= ${s} AND NOT isinf(${s})) THEN ${ONE}`
+                    + ` WHEN ${x} < 0 THEN ${PLUS_ZERO} END)`;
+            }));
+        }
         const x = emit(n.args[0]);
         switch (name) {
             // Out-of-domain inputs become NULL before the function sees them,
@@ -335,7 +364,13 @@ export function formulaToSql(formula, variables, resolve, out = null, options = 
             case 'exp': return node(share(x, v => `(CASE WHEN ${v} > 709.782712893384 THEN ${literal(Infinity)} ELSE exp(${v}) END)`));
             // The whole number at or below: IEEE fixes it, zeros and
             // infinities included.
-            case 'floor': return node(`floor(${x.sql})`);
+            // tolerantFloor of compile.js: the whole number the operand is to
+            // WHOLE_TOLERANCE, else the one below. An infinity's distance to
+            // its floor is NaN, NULL here: the ELSE, the plain floor.
+            case 'floor': return node(share(x, q => {
+                const { d, s } = wholeParts(q);
+                return `(CASE WHEN ${d} > ${s} AND ${ONE} - ${d} <= ${s} THEN floor(${q}) + ${ONE} ELSE floor(${q}) END)`;
+            }));
             // log of zero is -Infinity in JavaScript, an error in DuckDB; log
             // of a negative is NaN in one and an error in the other.
             case 'log': case 'log10': {
