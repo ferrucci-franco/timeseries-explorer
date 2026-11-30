@@ -210,6 +210,9 @@ export function installCompactMethods(ViewerClass) {
         this._initCompactCursors();
         this.layoutManager.onAfterRender = () => this._compactAfterLayoutRender();
         onPlotDrawn(div => {
+            // The slow double tap's window is a finger's box zoom in either
+            // layout: a touch screen on a computer has no other.
+            this._installTouchWindowZoom(div);
             if (!this._compact.active) return;
             this._compactSyncFitButtons(div);
             this._compactSyncAnalyzeHalo();
@@ -714,24 +717,29 @@ export function installCompactMethods(ViewerClass) {
         }
     };
 
+    // A slow double tap draws a window — X, Y or both, by where the finger
+    // goes — and zooms to it: a finger's box zoom, where it otherwise pans.
+    // In the phone layout and in the full one on a touch screen alike. (A 3D
+    // scene pans after the same gesture in every layout: see
+    // PlotManager._installTouchScenePan.)
+    proto._installTouchWindowZoom = function(div) {
+        if (!div?.isConnected || div._touchWindowZoom || !this._compactPlotForDiv(div)) return;
+        div._touchWindowZoom = () => {
+            const current = this._compactPlotForDiv(div);
+            if (!current) return null;
+            // Each pane says whether a window means anything on it: the
+            // integral's bars are per period, the 2D fit's main pane is
+            // x against y, and neither is a time axis. A plot with no entry
+            // (a phase plot, the dashboard) has none.
+            if (!compactWindowZoom(compactAnalysisFor(current.plot), current.pane)) return null;
+            return { hint: i18n.t('compactWindowZoomHint') };
+        };
+    };
+
     proto._compactSyncFitButtons = function(div) {
         if (!div?.isConnected) return;
         const owner = this._compactPlotForDiv(div);
-        // A slow double tap draws a time (or frequency) window and zooms to
-        // it: the phone's box zoom, where a finger otherwise pans. (A 3D
-        // scene pans after the same gesture in every layout: see
-        // PlotManager._installTouchScenePan.)
-        if (owner && !div._touchWindowZoom) {
-            div._touchWindowZoom = () => {
-                const current = this._compactPlotForDiv(div);
-                if (!this._compact.active || !current) return null;
-                // Each pane says whether a window means anything on it: the
-                // integral's bars are per period, the 2D fit's main pane is
-                // x against y, and neither is a time axis.
-                if (!compactWindowZoom(compactAnalysisFor(current.plot), current.pane)) return null;
-                return { hint: i18n.t('compactWindowZoomHint') };
-            };
-        }
+        this._installTouchWindowZoom(div);
         let group = div._compactFitGroup;
         // The analysis pane this div is, when it is the one its mode draws now
         // (a div left over from another mode is nobody's).

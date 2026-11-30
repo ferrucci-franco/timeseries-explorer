@@ -111,7 +111,7 @@ const app = readFileSync(new URL('../src/app/viewer-app.js', import.meta.url), '
 assert.match(app, /this\._showTouchHintIfNeeded\?\.\(\)/, 'on startup');
 
 const translations = readFileSync(new URL('../src/i18n/translations.js', import.meta.url), 'utf8');
-for (const key of ['touchHintTitle', 'touchHintDrag', 'touchHintZoom', 'touchHintReset']) {
+for (const key of ['touchHintTitle', 'touchHintDrag', 'touchHintZoom', 'touchHintWindow', 'touchHintReset']) {
     assert.equal([...translations.matchAll(new RegExp(`\\b${key}:`, 'g'))].length, 5, `${key} in five languages`);
 }
 
