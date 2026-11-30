@@ -1656,6 +1656,10 @@ proto._enterDataToolEditing = function(fileId, name) {
 
 proto._exitDataToolEditing = function(options = {}) {
     if (!this._dataToolEditing) return;
+    // A live run still computing belongs to the edit being left: without this
+    // it lands after the restore below and writes the abandoned settings'
+    // values into the variable, with nothing left to put them back.
+    this._dataToolPreviewRun = (this._dataToolPreviewRun || 0) + 1;
     this._restoreEditedTraceValues();
     this._dataToolEditing = null;
     this._dataToolRenameUnlocked = false;
@@ -3691,6 +3695,8 @@ proto._runDataToolPreview = function() {
         targetMode: 'create',
     }, context.data).then(result => {
         if (run !== this._dataToolPreviewRun) return;
+        // The edit this run was computed for must still be the one open.
+        if (editing && this._dataToolEditing !== editing) return;
         if (editing) this._previewEditedVariable(context, editing, result);
         else this._drawDataToolPreviewTrace(context, result);
     }).catch(err => {
