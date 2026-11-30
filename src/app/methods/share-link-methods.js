@@ -28,7 +28,7 @@ import { newNoiseSeed } from '../../expr/noise.js';
 import { axisLength } from '../../generator/axis.js';
 import { blockSignals, firstPlot } from '../../generator/energy/scenarios.js';
 import { GENERATE_INLINE_SAMPLES, datasetValues, generatedLimits } from '../../generator/limits.js';
-import { SHARE_ERRORS, isShareLink, readShareLink, withStudentSeed, writeShareLink } from '../../generator/share-link.js';
+import { SHARE_ERRORS, isShareLink, readShareLink, shareFragmentWithSeed, withStudentSeed, writeShareLink } from '../../generator/share-link.js';
 import { ONLINE_VERSION_URL } from '../constants.js';
 import { opensOnFirstWeek } from './create-data-methods.js';
 import { normalizeGeneratedRecipe } from './generated-dataset-methods.js';
@@ -163,14 +163,18 @@ export function installShareLinkMethods(TargetClass) {
         const clearAddress = () => {
             try { globalThis.history?.replaceState?.(null, '', `${globalThis.location.pathname}${globalThis.location.search}`); } catch (_) { /* the address stays */ }
         };
-        const refuse = async (reason) => {
+        const refuse = async (reason, read = null) => {
             clearAddress();
-            const text = i18n.t(reason).replace('{max}', i18n.formatNumber(limits.max));
+            let text = i18n.t(reason).replace('{max}', i18n.formatNumber(limits.max));
+            // A link that lost a part says how much of it arrived.
+            if (Number.isFinite(read?.expected)) {
+                text += ` ${i18n.t('shareLinkDamagedCount').replace('{got}', i18n.formatNumber(read.received)).replace('{of}', i18n.formatNumber(read.expected))}`;
+            }
             await Modal.alert(i18n.t('shareLinkErrorTitle'), text, { icon: '🔗' });
             return null;
         };
         const read = readShareLink(hash, { maxValues: limits.max });
-        if (!read.ok) return refuse(read.reason);
+        if (!read.ok) return refuse(read.reason, read);
         let dataset = read.dataset;
         // A seed for each opening: drawn here, unless the address names one.
         const student = dataset.each ? (Number.isInteger(dataset.seed) ? dataset.seed : newNoiseSeed()) : null;
@@ -186,9 +190,8 @@ export function installShareLinkMethods(TargetClass) {
         // The address becomes the link of what was made: a reload gives the
         // same dataset, and the address bar is this student's own link.
         try {
-            const tail = student !== null ? `&seed=${student}` : '';
-            const first = hash.replace(/^#/, '').split('&')[0];
-            globalThis.history?.replaceState?.(null, '', `${globalThis.location.pathname}${globalThis.location.search}#${first}${tail}`);
+            // Written clean: whatever the carrier added to it is gone.
+            globalThis.history?.replaceState?.(null, '', `${globalThis.location.pathname}${globalThis.location.search}${shareFragmentWithSeed(hash, student)}`);
         } catch (_) { /* the address stays as it came */ }
         // The student's seed stays long enough to be written down; it is also
         // in the address, and in what hovering the dataset's badge says.
