@@ -137,24 +137,35 @@ export function isFollowUpTap(lastTap, touch) {
  * @param {(pixel: number) => number} pixelToLinear the axis's p2l
  * @returns {[number, number]|null} lowest first; null for a slip
  */
-// What a window drag means, read from the drag itself: the straight line from
-// where the finger came down to where it is now.
+// What a window drag means, read from the drag itself: how far the finger is
+// now from where it came down, sideways and up or down, in pixels. It is the
+// rule of Plotly's own box zoom with a mouse, with a threshold a finger's
+// size:
 //
-//   - within WINDOW_ZOOM_AXIS_ANGLE_DEG (30°) of the horizontal: 'x', a span of
-//     X (a band the plot's height);
-//   - within 30° of the vertical: 'y', a span of Y (a band the plot's width);
-//   - anything in between, the 30° around the diagonal: 'xy', a rectangle that
-//     zooms both.
+//   - less than WINDOW_ZOOM_AXIS_LOCK_PX (32 px) up or down: 'x', a span of X
+//     (a band the plot's height), however far it went sideways;
+//   - less than 32 px sideways: 'y', a span of Y (a band the plot's width);
+//   - 32 px or more both ways: 'xy', a rectangle of exactly what was dragged,
+//     which zooms both — tall and narrow, wide and flat, whatever its shape.
+//     (An angle, as this once was, asked for a box about as wide as tall.)
+//   - less than 32 px both ways, the drag is short and is read by its longer
+//     side: X unless it went further up or down than sideways.
+//
+// Why 32 px. Plotly gives a mouse 20. A fingertip on glass is 8 to 10 mm
+// across, 32 to 40 CSS pixels (a CSS pixel is 1/96 in), and a finger drawn
+// along a line strays from it by a part of its own width, where a mouse
+// strays by a few pixels: 32 px, one fingertip, is the least that keeps a
+// drag meant as a line a line, and the smallest side a rectangle can then
+// have is about the size of the finger that draws it.
 //
 // It is read again at every move and never remembered: the answer depends on
 // nothing but where the finger is now, so the window drawn is at every moment
 // the one a release would zoom to, and a hand that set off one way can still
-// swing to another. A drag shorter than a slip (WINDOW_ZOOM_MIN_WIDTH_PX, which
-// zooms nothing on release) has no direction yet and stays 'x', the window
-// zoom as it always was. With `allowY` false — nothing under the finger has a
-// y axis a window can zoom — it is 'x' whichever way the finger goes.
-export const WINDOW_ZOOM_AXIS_ANGLE_DEG = 30;
-const WINDOW_ZOOM_AXIS_SLOPE = Math.tan(WINDOW_ZOOM_AXIS_ANGLE_DEG * Math.PI / 180);
+// swing to another. A span shorter than a slip (WINDOW_ZOOM_MIN_WIDTH_PX)
+// zooms nothing on release, whatever its direction. With `allowY` false —
+// nothing under the finger has a y axis a window can zoom — it is 'x'
+// whichever way the finger goes.
+export const WINDOW_ZOOM_AXIS_LOCK_PX = 32;
 
 /**
  * @param {number} dx pixels moved sideways since the window started
@@ -165,9 +176,14 @@ const WINDOW_ZOOM_AXIS_SLOPE = Math.tan(WINDOW_ZOOM_AXIS_ANGLE_DEG * Math.PI / 1
 export function windowZoomAxis(dx, dy, { allowY = true } = {}) {
     const across = Math.abs(Number(dx) || 0);
     const along = Math.abs(Number(dy) || 0);
-    if (!allowY || Math.hypot(across, along) < WINDOW_ZOOM_MIN_WIDTH_PX) return 'x';
-    if (along <= across * WINDOW_ZOOM_AXIS_SLOPE) return 'x';
-    if (across <= along * WINDOW_ZOOM_AXIS_SLOPE) return 'y';
+    // Shorter than a slip both ways there is nothing to read yet: X, as the
+    // window always started, which zooms nothing.
+    if (!allowY || (across < WINDOW_ZOOM_MIN_WIDTH_PX && along < WINDOW_ZOOM_MIN_WIDTH_PX)) return 'x';
+    const flat = along < WINDOW_ZOOM_AXIS_LOCK_PX;
+    const narrow = across < WINDOW_ZOOM_AXIS_LOCK_PX;
+    if (flat && narrow) return along > across ? 'y' : 'x';
+    if (flat) return 'x';
+    if (narrow) return 'y';
     return 'xy';
 }
 

@@ -5,6 +5,7 @@ import italianLocale from 'plotly.js-locales/it.js';
 import chineseLocale from 'plotly.js-locales/zh-cn.js';
 import { installTouchPlotGestures } from '../ui/plot-touch-gestures.js';
 import { install3DSceneGestures } from '../ui/plot-3d-gestures.js';
+import { installZoomBoxLook } from '../ui/plot-zoom-box.js';
 import { compactPlotLayout, compactPlotRelayout } from '../utils/compact-plot-layout.js';
 import { keepOverlayLegendsFromPushing } from '../utils/overlay-legend-margins.js';
 import { fillHoverReadout, hoverReadoutRestyle } from '../utils/hover-readout.js';
@@ -35,6 +36,10 @@ for (const locale of [spanishLocale, frenchLocale, italianLocale, chineseLocale]
 // later switches to 3D is covered too.
 // Anything else that has to follow every plot as it is drawn — the phone
 // layout's fit buttons — listens here rather than in each of those calls.
+// A mouse's box zoom is drawn like a finger's window: one look for every
+// zoom box (ui/plot-zoom-box.js). For the whole document, once.
+installZoomBoxLook();
+
 const drawnListeners = new Set();
 export function onPlotDrawn(listener) {
     drawnListeners.add(listener);
