@@ -123,18 +123,32 @@ two pinch (side by side: the time axis only), two quick taps fit. The window
 zoom — tap, then touch again and drag — is `d.tap(point)` followed by
 `d.drag(point, to, { pause: 320 })`.
 
-## The demo that needs no data
+## The two demos that need no data
 
-"Create data: no file needed" (`create-data`) is the one demo with no `setup`:
-it starts on the welcome screen, presses **Create data**, builds a sum of two
-tones with noise from the form, creates it and finds the two tones again with
-the FFT; then, from the ☰ menu, a solar site for a week. The page draws a new
-seed for every noise, so the demo sets it (`app._createDataSetSeed`) right
-after choosing the card and the scenario: every run shows the same curves, as
-the other demos do. It waits on the page's own preview (`_createData.pending`),
-never on a fixed time, and points at the cards, the chips and the sliders by
-`data-card`, `data-scenario`, `data-preset` and `data-param`. It is a desktop
-demo: the phone demo is not lengthened for it.
+The two Create data demos have no `setup`: each starts on the welcome screen
+and presses **Create data**.
+
+- "Create data: signals for the FFT" (`create-data`) builds a sum of two tones
+  with noise from the form, shows the time axis — sampled as a frequency,
+  1 kHz, and a duration typed as 2 s, which is what gives the spectrum its
+  reach (500 Hz) and its step (0.5 Hz) — creates the dataset and ends on the
+  two peaks the FFT finds, 50 Hz and 120 Hz, the second half as high.
+- "Create data: a city's year, on a calendar" (`create-data-heatmap`) takes the
+  Energy card of a city, one year every 10 minutes (52,560 points, computed in
+  the worker), creates it and turns on the Calendar heatmap, in its Week × day
+  geometry: the Saturday and Sunday rows are darker all year, the winter
+  columns brighter than the summer ones, and the air temperature of the same
+  year is drawn under it. The city was chosen over the other scenarios because
+  its heatmap shows two things at once, the week and the seasons; a home's is
+  mostly noise at this scale and a solar site's shows the seasons only.
+
+The page draws a new seed for every noise and every weather, so each demo sets
+it (`app._createDataSetSeed`) right after choosing the card or the scenario:
+every run shows the same picture, as the other demos do. They wait on the
+page's own preview (`_createData.pending`) and on the analysis' status, never
+on a fixed time, and point at the cards, the chips, the fields and the sliders
+by `data-card`, `data-scenario`, `data-preset` and `data-param`. Both are
+desktop demos: the phone demo is not lengthened for them.
 
 ## Adding a demo
 
@@ -318,7 +332,7 @@ live path breaks.
 ## Opening one demo from elsewhere
 
 ```js
-app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'derived-variables', 'create-data', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
+app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
 ```
 
 opens the guide on that demo. A "tip of the day", or a "show me" link next to a

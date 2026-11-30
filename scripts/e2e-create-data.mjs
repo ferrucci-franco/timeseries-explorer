@@ -799,6 +799,123 @@ try {
     await page.waitForTimeout(300);
     await restoredMatches(page, 'reload');
 
+    // ── 10b. A generated signal edited outside the page, then the page again ──
+    // The formula is the truth. A signal whose formula was changed in the
+    // sidebar's editor opens in the page as a formula typed by hand, with that
+    // formula; one that was only renamed keeps its controls and its drawing;
+    // and an Update that would take a Data Tools output with it asks first.
+    {
+        const outside = await context.newPage();
+        const outsideErrors = [];
+        outside.on('pageerror', e => outsideErrors.push(e.message));
+        await outside.goto(baseUrl);
+        await outside.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+        await outside.evaluate(() => window.app.openCreateData({ card: 'tones' }));
+        await outside.waitForSelector(PAGE);
+        await outside.evaluate(() => {
+            const app = window.app; const state = app._createData;
+            Object.assign(state.signals[0], { name: 'x', nameEdited: true });
+            state.signals.push(app._createDataSignal(state, 'square', { name: 'sq', nameEdited: true, stairs: true }),
+                app._createDataSignal(state, 'custom', { name: 'y', formula: '0.8*x + 0.3*randn()', nameEdited: true }));
+            app._createDataRenderList(); app._createDataShowSignal(); app._createDataAfterChange();
+        });
+        await settled(outside);
+        await outside.locator('.create-data-create').click();
+        await outside.waitForSelector(PAGE, { state: 'detached' });
+        const dataset = () => outside.evaluate(() => {
+            const app = window.app; const id = app.activeFileId; const entry = app.files.get(id);
+            return {
+                variables: Object.keys(app.plotManager.files.get(id).data.variables),
+                formulas: Object.fromEntries([...(app.derivedByFile.get(id)?.values() || [])].map(item => [item.name, item.formula])),
+                tools: [...(app.dataToolVariablesByFile?.get(id)?.values() || [])].map(item => `${item.name} of ${item.sourceName}`),
+                cards: (entry.generated.cards || []).map(item => `${item.name}:${item.card}`),
+                display: entry.generated.display || [],
+                plotted: [...app.plotManager.plots.values()].flatMap(plot => plot.traces.map(trace => trace.varName)),
+            };
+        });
+        const inPage = () => outside.evaluate(() => window.app._createData.signals.map(signal => ({ name: signal.name, card: signal.card, locked: signal.locked, formula: signal.formula, stairs: !!signal.stairs })));
+        const editInSidebar = async (name, newName, text) => {
+            await outside.evaluate(([from, to, formulaText]) => {
+                window.app._editDerivedVariable(from);
+                document.getElementById('derived-name').value = to;
+                document.getElementById('derived-formula').value = formulaText ?? document.getElementById('derived-formula').value;
+                window.app.createDerivedVariable();
+            }, [name, newName, text]);
+            await outside.waitForTimeout(400);
+        };
+        const reopen = async () => {
+            await outside.locator('.file-entry-generated-edit').click();
+            await outside.waitForSelector(PAGE);
+            await settled(outside);
+        };
+        const SQUARE = '2 * (floor(50*t) - floor(50*t - 0.5)) - 1';
+        // The formula of x, changed in the sidebar's editor.
+        const edited = 'sin(2*pi*50*t) + 0.25 * sin(2*pi*200*t)';
+        await editInSidebar('x', 'x', edited);
+        assert.equal((await dataset()).formulas.x, edited, 'setup: the sidebar\'s editor changed the formula of a generated signal');
+        await reopen();
+        assert.deepEqual(await inPage(), [
+            { name: 'x', card: 'custom', locked: false, formula: edited, stairs: false },
+            { name: 'sq', card: 'square', locked: true, formula: SQUARE, stairs: true },
+            { name: 'y', card: 'custom', locked: false, formula: '0.8*x + 0.3*randn()', stairs: false },
+        ], 'the page opens the edited signal with its formula as it now is, typed by hand; the others as they were');
+        const valuesBefore = await outside.evaluate(() => Array.from(window.app.plotManager.files.get(window.app.activeFileId).data.variables.y.data.slice(0, 50)));
+        await outside.locator('.create-data-create').click();
+        await outside.waitForSelector(PAGE, { state: 'detached' });
+        let now = await dataset();
+        assert.equal(now.formulas.x, edited, 'Update keeps the edit');
+        assert.deepEqual(now.plotted, ['x', 'sq', 'y'], 'and the panel');
+        assert.deepEqual(await outside.evaluate(() => Array.from(window.app.plotManager.files.get(window.app.activeFileId).data.variables.y.data.slice(0, 50))), valuesBefore, 'and the noise of the signal built on it');
+        // A new name, and nothing else: the controls and the stairs follow it.
+        await editInSidebar('sq', 'pulse', null);
+        now = await dataset();
+        assert.deepEqual([now.cards, now.display], [['pulse:square'], [{ name: 'pulse', stairs: true }]], 'renamed in the sidebar, a signal keeps the page\'s memory of it');
+        await reopen();
+        assert.deepEqual((await inPage()).find(signal => signal.name === 'pulse'), { name: 'pulse', card: 'square', locked: true, formula: SQUARE, stairs: true },
+            'and opens in the page with its controls and its stairs');
+        await outside.keyboard.press('Escape');
+        await outside.waitForSelector(PAGE, { state: 'detached' });
+        // A Data Tools output built on x: an Update that drops x says what goes with it.
+        await outside.selectOption('#data-tool-select', 'derivative');
+        await outside.waitForTimeout(300);
+        await outside.selectOption('#outlier-variable', 'x');
+        await outside.waitForTimeout(200);
+        await outside.click('#data-tool-create');
+        await outside.waitForFunction(() => window.app.dataToolVariablesByFile?.get(window.app.activeFileId)?.size === 1);
+        const toolName = (await dataset()).tools[0].replace(/ of x$/, '');
+        // Kept by an Update that keeps x, and computed again from it.
+        await reopen();
+        await outside.locator('.create-data-create').click();
+        await outside.waitForSelector(PAGE, { state: 'detached' });
+        assert.deepEqual((await dataset()).tools, [`${toolName} of x`], 'an Update that keeps the signal keeps what Data Tools made of it');
+        await reopen();
+        await outside.evaluate(() => {
+            const app = window.app; const state = app._createData;
+            app._createDataRemove(state.signals.findIndex(signal => signal.name === 'y'));
+            app._createDataRemove(state.signals.findIndex(signal => signal.name === 'x'));
+        });
+        await settled(outside);
+        await outside.locator('.create-data-create').click();
+        await outside.waitForSelector('.modal-overlay');
+        const question = await outside.locator('.modal-overlay').innerText();
+        assert.match(question, /These signals are no longer in the dataset: x\. What Data tools computed from them will be deleted too:/, 'the Update says what it would take with it');
+        assert.ok(question.includes(toolName), `and names it (${toolName})`);
+        // No: the page stays, and the dataset is as it was.
+        await outside.locator('.modal-overlay .modal-btn-cancel, .modal-overlay button', { hasText: 'Cancel' }).first().click();
+        await outside.waitForFunction(() => !document.querySelector('.modal-overlay'));
+        assert.equal(await outside.locator(PAGE).count(), 1, 'refused, the page stays open');
+        now = await dataset();
+        assert.ok(now.variables.includes('x') && now.variables.includes(toolName) && now.tools.length === 1, 'and nothing was touched');
+        // Yes: the signal goes, and the output with it — no transformation is left of a signal that is not there.
+        await outside.locator('.create-data-create').click();
+        await outside.waitForSelector('.modal-overlay');
+        await outside.locator('.modal-overlay button', { hasText: 'Update' }).first().click();
+        await outside.waitForSelector(PAGE, { state: 'detached' });
+        now = await dataset();
+        assert.deepEqual([now.variables, now.tools, Object.keys(now.formulas)], [['time', 'pulse'], [], ['pulse']], 'accepted: the dataset is what the page listed, and Data Tools holds nothing of the signal that went');
+        assert.deepEqual(outsideErrors, [], 'edited outside the page: no page error');
+        await outside.close();
+    }
     // ── 11. A large dataset: off the main thread, and counted in values ──
     await page.evaluate(() => window.app.openCreateData({ card: 'tones' }));
     await page.locator('.create-data-kinds [data-kind="seconds"]').click();
