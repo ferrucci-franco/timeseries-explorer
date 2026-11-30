@@ -233,6 +233,31 @@ try {
     }, before, { timeout: 8000 });
     assert.equal(await page.evaluate(() => window.app._dataToolEditing), null, 'Back abandons the edit, and the values are what they were');
 
+    // Back while a live run is still computing: the run belongs to the edit that
+    // was left, and must not land on the restored values.
+    await page.locator('#variables-tree .tree-item[data-var-name="voltage avg"] .tree-derived-edit.is-tool').tap();
+    await toolPage(page);
+    // The run is held back, so that it is still out when Back is pressed.
+    await page.evaluate(() => {
+        const app = window.app;
+        const build = app._buildDataToolResultOffThread;
+        window.__slowRuns = 0;
+        app._buildDataToolResultOffThread = function(...args) {
+            window.__slowRuns++;
+            return build.apply(this, args).then(result => new Promise(resolve => setTimeout(() => resolve(result), 900)));
+        };
+        window.__restoreBuild = () => { app._buildDataToolResultOffThread = build; };
+    });
+    for (let i = 0; i < 6; i++) await page.locator('.compact-tool-step-up').tap();
+    await page.waitForFunction(() => window.__slowRuns > 0, null, { timeout: 8000 });
+    await page.goBack();
+    await page.waitForSelector('.compact-page-data:not([hidden])');
+    await page.waitForTimeout(1800);
+    await page.evaluate(() => window.__restoreBuild());
+    assert.deepEqual(
+        await page.evaluate(() => Array.from(window.app.plotManager.files.get(window.app.activeFileId).data.variables['voltage avg'].data.slice(100, 110))),
+        before, 'a run in flight when Back is pressed does not write into the variable');
+
     // ── Update from the card ──
     await openHub(page);
     await hub(page);
