@@ -325,7 +325,7 @@ try {
             await page.waitForTimeout(420);
             await touch('touchStart', yx, yy); await page.waitForTimeout(60); await touch('touchEnd');
             await page.waitForSelector('.touch-window-zoom-hint');
-            assert.match(await page.locator('.touch-window-zoom-hint').innerText(), /sideways to zoom on X, up or down on Y, diagonally on both/, 'the hint names the three');
+            assert.match(await page.locator('.touch-window-zoom-hint').innerText(), /sideways to zoom on X, up or down on Y, or draw a box for both/, 'the hint names the three');
             await touch('touchStart', yx, yy);
             for (let i = 1; i <= 8; i++) { await touch('touchMove', yx + i * 2, yy + i * 18); await page.waitForTimeout(16); }
             assert.equal(await page.locator('.touch-window-zoom-band.is-vertical').count(), 1, 'dragged down, the window is a band across');
@@ -341,9 +341,10 @@ try {
             await page.waitForTimeout(300);
         }
         // ── The window's direction: X, Y, or a rectangle of both ────────────
-        // Read from the drag so far at every move: within 30° of an axis it is
-        // that axis, in between a rectangle; what is drawn is what a release
-        // does.
+        // Read from the drag so far at every move, in pixels: less than 32 px
+        // up or down it is a span of X, less than 32 px sideways a span of Y,
+        // more both ways a rectangle of exactly what was dragged — whatever
+        // its shape; what is drawn is what a release does.
         {
             const ranges = () => page.evaluate(() => {
                 const layout = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div._fullLayout;
@@ -414,7 +415,7 @@ try {
                 const to = { x: from.x + 130, y: from.y + 22 };
                 const want = await expected(from, to);
                 const [drawn] = await drawWindow(from, [to]);
-                assert.equal(drawn.axis, 'x', 'ten degrees off the level is still a span of X');
+                assert.equal(drawn.axis, 'x', 'a wobble of 22 px off the level is still a span of X');
                 assert.equal(drawn.box || drawn.vertical, false);
                 assert.ok(Math.abs(drawn.top - area.top) <= 1 && Math.abs(drawn.height - area.height) <= 1, 'drawn the height of the plot');
                 assert.ok(Math.abs(drawn.width - 130) <= 1, 'and as wide as the drag');
@@ -442,6 +443,52 @@ try {
                 const after = await ranges();
                 near(after.xaxis, want.xaxis, 'X is the rectangle’s width');
                 near(after.yaxis, want.yaxis, 'Y is its height');
+            }
+            // A rectangle of any shape. Tall and narrow (11° off the vertical,
+            // which an angle read as a span of Y): both axes, to what was drawn.
+            {
+                await fitAll();
+                const from = at(0.3, 0.15);
+                const to = { x: from.x + 44, y: from.y + 230 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'xy', 'a tall narrow drag is a rectangle');
+                assert.equal(drawn.box, true);
+                assert.ok(Math.abs(drawn.width - 44) <= 1 && Math.abs(drawn.height - 230) <= 1, 'as narrow and as tall as it was dragged');
+                await shot(page, 'window-zoom-tall');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X is its narrow width');
+                near(after.yaxis, want.yaxis, 'Y is its height');
+            }
+            // Wide and flat (13° off the level, which an angle read as a span of X).
+            {
+                await fitAll();
+                const from = at(0.1, 0.4);
+                const to = { x: from.x + 190, y: from.y + 44 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'xy', 'a wide flat drag is a rectangle');
+                assert.ok(Math.abs(drawn.width - 190) <= 1 && Math.abs(drawn.height - 44) <= 1, 'as wide and as flat as it was dragged');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X is its width');
+                near(after.yaxis, want.yaxis, 'Y is its small height');
+            }
+            // Nearly vertical, with a finger's wobble: a span of Y, and X untouched.
+            {
+                await fitAll();
+                const before = await ranges();
+                const from = at(0.5, 0.2);
+                const to = { x: from.x - 24, y: from.y + 210 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'y', 'a wobble of 24 px off the vertical is still a span of Y');
+                assert.equal(drawn.vertical, true);
+                await release();
+                const after = await ranges();
+                near(after.yaxis, want.yaxis, 'Y is the band drawn');
+                assert.deepEqual(after.xaxis, before.xaxis, 'and X is left as it was');
             }
             // A drag that starts across and ends up or down is a span of Y.
             {

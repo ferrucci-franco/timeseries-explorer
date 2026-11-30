@@ -3792,6 +3792,15 @@ body.cursor-box-dragging {
     border-right: 2px solid var(--primary-color);
 }
 
+/* A mouse's box zoom is drawn with the same band (ui/plot-zoom-box.js), so
+ * Plotly's own drawing of it — the plot greyed around the box, the corner
+ * marks — is not shown. Only while that is installed: without it, Plotly's
+ * box is the box. */
+.zoom-box-look .js-plotly-plot .zoomlayer .zoombox,
+.zoom-box-look .js-plotly-plot .zoomlayer .zoombox-corners {
+    visibility: hidden;
+}
+
 /* Dragged up or down, the window is a span of Y: a band across the plot. */
 .touch-window-zoom-band.is-vertical {
     border-left: none;
