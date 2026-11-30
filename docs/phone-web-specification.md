@@ -654,9 +654,10 @@ covers. The phone has pages of its own:
   plot and the main pane of its fit, the dashboard, 3D. The gridded map's
   Region tool asks for a box and gets one whatever the direction.
 
-  The window belongs to the phone layout: in the desktop layout on a touch
-  device a slow double tap arms nothing (only the map's Region box and the 3D
-  pan use it there).
+  The window is the same in the desktop layout on a touch screen (a computer
+  or a tablet in the full layout), where a finger has no other box zoom:
+  `_installTouchWindowZoom` in `src/app/methods/compact-methods.js` gives
+  every plot the same opt-in, pane by pane, in either layout.
 - A touch that starts on a sheet's handle moves the sheet. Inside a sheet, vertical
   drag scrolls its content.
 - **No edge-swipe gestures.** Android's gesture navigation and Safari both reserve

@@ -1029,6 +1029,7 @@ proto._showTouchHintIfNeeded = function() {
     const body = `<ul>${[
         i18n.t('touchHintDrag'),
         i18n.t('touchHintZoom'),
+        i18n.t('touchHintWindow'),
         i18n.t('touchHintReset'),
     ].map(line => `<li>${escape(line)}</li>`).join('')}</ul>`;
     Modal.alert(i18n.t('touchHintTitle'), body, { html: true, icon: '\u261d', className: 'modal-dialog-wide' });

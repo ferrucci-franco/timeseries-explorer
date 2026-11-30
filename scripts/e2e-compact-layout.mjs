@@ -2044,9 +2044,9 @@ try {
         await tabletPage.waitForFunction(() => document.getElementById('fullscreen-btn').getAttribute('aria-pressed') === 'true');
         await fsButton.tap();
         await tabletPage.waitForFunction(() => !document.fullscreenElement);
-        // The window a slow double tap draws belongs to the phone layout. In
-        // the desktop layout a finger is left what it had: the same taps arm
-        // nothing, and the drag after them zooms nothing.
+        // The window a slow double tap draws is a finger's box zoom in the
+        // desktop layout too: a touch screen on a computer has no other. The
+        // same taps arm it, and a diagonal drag zooms X and Y together.
         {
             await tabletPage.setInputFiles('#file-input', [makeCsv()]);
             await tabletPage.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
@@ -2067,21 +2067,43 @@ try {
                 return { x: layout.xaxis.range.map(Number), y: layout.yaxis.range.map(Number) };
             });
             const before = await view();
+            // The one-time "Using this on a touch screen" dialog names the gesture,
+            // and is closed before the plot is touched.
+            const hintDialog = tabletPage.locator('.modal-overlay.show');
+            if (await hintDialog.count()) {
+                assert.match(await hintDialog.innerText(), /touch again and drag: a window/, 'the touch screen dialog names the window');
+                await hintDialog.locator('button').last().tap();
+                await tabletPage.waitForFunction(() => !document.querySelector('.modal-overlay.show'));
+            }
             const tcdp = await tablet.newCDPSession(tabletPage);
             const touch = (type, x, y) => tcdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
             await touch('touchStart', spot.x, spot.y); await tabletPage.waitForTimeout(60); await touch('touchEnd');
             await tabletPage.waitForTimeout(420);
             await touch('touchStart', spot.x, spot.y); await tabletPage.waitForTimeout(60); await touch('touchEnd');
             await tabletPage.waitForTimeout(200);
-            assert.equal(await tabletPage.locator('.touch-window-zoom-hint').count(), 0, 'no window is offered in the desktop layout');
+            assert.equal(await tabletPage.locator('.touch-window-zoom-hint').count(), 1, 'the desktop layout offers the window too');
             await touch('touchStart', spot.x, spot.y);
             for (let i = 1; i <= 8; i++) { await touch('touchMove', spot.x + i * 12, spot.y + i * 10); await tabletPage.waitForTimeout(16); }
-            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 0, 'and none is drawn');
+            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 1, 'and draws it under the finger');
+            await touch('touchEnd');
+            await tabletPage.waitForFunction((b) => {
+                const layout = document.querySelector('.layout-panel .js-plotly-plot')._fullLayout;
+                return (layout.xaxis.range[1] - layout.xaxis.range[0]) < 0.5 * (b.x[1] - b.x[0]);
+            }, before, { timeout: 5000 });
+            const after = await view();
+            assert.ok((after.x[1] - after.x[0]) < 0.5 * (before.x[1] - before.x[0]), 'a diagonal drag zooms X');
+            assert.ok((after.y[1] - after.y[0]) < 0.5 * (before.y[1] - before.y[0]), 'and Y');
+            assert.equal(await tabletPage.locator('.touch-window-zoom-hint, .touch-window-zoom-band').count(), 0, 'the hint and the window are gone');
+            // A single finger still pans; it does not draw a window without the taps.
+            await tabletPage.waitForTimeout(700);
+            const panned = await view();
+            await touch('touchStart', spot.x, spot.y);
+            for (let i = 1; i <= 6; i++) { await touch('touchMove', spot.x + i * 10, spot.y); await tabletPage.waitForTimeout(30); }
+            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 0, 'one finger alone draws no window');
             await touch('touchEnd');
             await tabletPage.waitForTimeout(300);
-            const after = await view();
-            assert.ok(Math.abs((after.x[1] - after.x[0]) - (before.x[1] - before.x[0])) < 1e-9, 'X is not zoomed');
-            assert.ok(Math.abs((after.y[1] - after.y[0]) - (before.y[1] - before.y[0])) < 1e-9, 'nor Y');
+            const moved = await view();
+            assert.ok(Math.abs((moved.x[1] - moved.x[0]) - (panned.x[1] - panned.x[0])) < 1e-6 * Math.abs(panned.x[1] - panned.x[0]), 'and keeps the span: a pan');
             await tcdp.detach();
         }
         await tablet.close();
