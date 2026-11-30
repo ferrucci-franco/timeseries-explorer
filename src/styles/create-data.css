@@ -2323,7 +2323,9 @@ html.create-data-open body {
     position: sticky;
     top: 0;
     z-index: 3;
-    box-shadow: 0 0 0 16px var(--cd-ground), 0 22px 18px -14px rgba(0, 0, 0, 0.28);
+    /* The ground above and beside it hides what scrolls past; none below,
+       where the row that follows starts 12 px under the preview. */
+    box-shadow: 0 -8px 0 8px var(--cd-ground), 0 22px 18px -14px rgba(0, 0, 0, 0.28);
 }
 
 /* The time axis, the list and the link: blocks of the column like the others. */

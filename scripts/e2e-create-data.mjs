@@ -170,6 +170,20 @@ try {
     assert.ok(blocks.preview.top >= blocks.header.bottom && blocks.preview.top < 120 && blocks.controls.top < 768, 'the preview at the top of the column, the controls of the signal on the first screen');
     assert.deepEqual(blocks.footer, ['Create'], 'the footer keeps one action: Create');
     assert.equal(await page.locator('.create-data-card[aria-pressed="true"]').evaluate(node => node === document.activeElement), true, 'the page opens on its first control: the card of the signal');
+    // Nothing of the pinned preview lies over the row under it: its top edge
+    // is the row's own (the preview's ground once covered its first pixels).
+    {
+        const over = await page.evaluate(() => {
+            const row = document.querySelector('.create-data-topbar');
+            const item = row.querySelector('button');
+            const r = item.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 1);
+            const shadow = getComputedStyle(document.querySelector('.create-data-main > .create-data-preview')).boxShadow;
+            return { own: !!hit && row.contains(hit), shadow };
+        });
+        assert.ok(over.own, 'the first row under the preview is hit at its top edge');
+        assert.ok(!/0px 0px 0px 16px/.test(over.shadow), 'and the preview paints no ground below itself');
+    }
     // The time axis is further down, and the preview stays in sight above it.
     await page.evaluate(() => {
         const main = document.querySelector('.create-data-main');
