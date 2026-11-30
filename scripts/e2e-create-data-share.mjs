@@ -9,7 +9,7 @@
 //     dataset as it is now, name included;
 //   · "A different seed for each student": two openings of the same link get
 //     two seeds and two weathers; each page shows its seed, its address ends
-//     with `&seed=…`, a reload keeps the data, and the teacher's link with
+//     with `s` and the seed, a reload keeps the data, and the teacher's link with
 //     that seed gives the student's dataset;
 //   · a link that cannot be read, one from a newer version, one too large for
 //     the device: one plain sentence each, and nothing is created;
@@ -88,8 +88,8 @@ try {
     await page.waitForFunction(() => !!window.app._lastShareLink);
     const link = await clipboard(page);
     assert.equal(link, await page.evaluate(() => window.app._lastShareLink), 'the link is on the clipboard');
-    assert.match(link, new RegExp(`^${baseUrl.replace(/[.]/g, '\\.')}#data=1\\.[A-Za-z0-9_-]+$`), 'the recipe is in the fragment: nothing is sent to a server');
-    assert.ok(link.length < 1500, `a link of ${link.length} characters`);
+    assert.match(link, new RegExp(`^${baseUrl.replace(/[.]/g, '\\.')}#d2[0-9A-Za-z]+$`), 'the recipe is in the fragment — nothing is sent to a server — and the fragment is letters and digits: nothing a messenger touches');
+    assert.ok(link.length < 700, `a link of ${link.length} characters`);
     assert.equal(await status(page), 'Link copied: whoever opens it gets this dataset.');
     await shot(page, 'desktop-copy-link');
     await page.locator('.create-data-create').click();
@@ -119,6 +119,57 @@ try {
     assert.deepEqual(first.errors, [], 'opened from the link: no page error');
     await shot(first.page, 'desktop-opened-from-link');
     await first.context.close();
+
+    // ── What a messenger does to the link on its way ──
+    // WhatsApp, Teams, Moodle, e-mail: each does something to a long address.
+    // The link opens to the same dataset, and the address bar shows it clean.
+    {
+        const fragment = link.slice(baseUrl.length);
+        // The link of version 1 for the same dataset: the format of the links
+        // already sent, written here as the app wrote them.
+        const shared = await page.evaluate(() => window.app._shareDatasetOf(window.app.activeFileId));
+        const long = { a: shared.recipe.axis, n: shared.name, i: shared.recipe.input, g: shared.signals.map(signal => (Number.isInteger(signal.seed) ? [signal.name, signal.formula, signal.seed] : [signal.name, signal.formula])), c: shared.recipe.cards, y: shared.recipe.display };
+        for (const key of Object.keys(long)) if (long[key] === undefined || (Array.isArray(long[key]) && !long[key].length)) delete long[key];
+        const old = `#data=1.${Buffer.from(JSON.stringify(long), 'utf8').toString('base64url')}`;
+        const rowFragment = await page.evaluate(() => window.app._shareLinkFor(window.app._shareDatasetOf(window.app.activeFileId)).url.replace(/^[^#]*/, ''));
+        const MANGLINGS = [
+            ['the fragment percent-encoded', f => `#${encodeURIComponent(f.slice(1))}`],
+            ['percent-encoded twice', f => `#${encodeURIComponent(encodeURIComponent(f.slice(1)))}`],
+            ['a full stop after it', f => `${f}.`],
+            ['a closing bracket after it', f => `${f})`],
+            ['a space after it', f => `${f}%20`],
+            ['wrapped in <…>', f => `${f}%3E`],
+            ['a line break in the middle', f => `${f.slice(0, 70)}%0A${f.slice(70)}`],
+            ['wrapped at every 60th character', f => f.replace(/(.{60})/g, '$1%0D%0A')],
+            ['= as %3D', f => f.replace(/=/g, '%3D')],
+            ['an underscore and a dash put in', f => `${f.slice(0, 40)}_${f.slice(40, 90)}-${f.slice(90)}`, 2],
+        ];
+        for (const [version, sent] of [[2, rowFragment], [1, old]]) {
+            for (const [name, mangle, only] of MANGLINGS) {
+                if (only && only !== version) continue;
+                const arrived = await newPage({}, `${baseUrl}${mangle(sent)}`);
+                await opened(arrived.page);
+                sameBits((await dataset(arrived.page)).variables, made.variables, `version ${version}, ${name}`);
+                assert.equal(await arrived.page.evaluate(() => location.hash), sent, `version ${version}, ${name}: the address bar shows the link as it was written`);
+                assert.equal(await arrived.page.locator('.modal-overlay').count(), 0);
+                assert.deepEqual(arrived.errors, [], `version ${version}, ${name}: no page error`);
+                await arrived.context.close();
+            }
+        }
+        // A link that lost a part says so, and how much of it arrived.
+        for (const [sent, text] of [
+            [fragment.slice(0, Math.floor(fragment.length * 0.6)), new RegExp(`This link arrived incomplete: a part of the address was cut off or changed on the way[^]*copy or open it whole[^]*\\(${Math.floor(fragment.length * 0.6) - 1} of its ${fragment.length - 1} characters arrived\\.\\)`)],
+            [fragment.slice(0, -1), /arrived incomplete/],
+            [`${fragment.slice(0, 80)}${fragment.slice(81)}`, /arrived incomplete/],
+            [old.slice(0, Math.floor(old.length / 2)), /arrived incomplete/],
+        ]) {
+            const bad = await newPage({}, `${baseUrl}${sent}`);
+            await bad.page.waitForSelector('.modal-overlay');
+            assert.match(await bad.page.locator('.modal-overlay').innerText(), text);
+            assert.equal(await bad.page.evaluate(() => window.app.files.size), 0, 'nothing is created from a link that lost a part');
+            await bad.context.close();
+        }
+    }
 
     // The row's button: the dataset as it is now, with its name.
     await page.locator('.file-entry-generated-link').click();
@@ -156,9 +207,10 @@ try {
         const student = await newPage({}, classLink);
         await opened(student.page);
         const href = await student.page.evaluate(() => location.href);
-        const seed = Number(/&seed=(\d+)$/.exec(href)?.[1]);
-        assert.ok(Number.isInteger(seed), `student ${i + 1}: the address ends with the seed (${href.slice(-20)})`);
-        assert.equal(href, `${classLink}&seed=${seed}`);
+        assert.ok(href.startsWith(`${classLink}s`), `student ${i + 1}: the address is the class link, then an s and the seed (${href.slice(-20)})`);
+        const seed = Number(href.slice(classLink.length + 1));
+        assert.ok(Number.isInteger(seed) && /^[0-9]+$/.test(href.slice(classLink.length + 1)), 'the seed, in digits');
+        assert.match(href.slice(baseUrl.length), /^#d2[0-9A-Za-z]+$/, 'still letters and digits');
         assert.equal(await status(student.page), `Your seed: ${seed}. Give this number to your teacher: it makes these same data again.`, 'the page shows the seed');
         assert.match(await student.page.evaluate(() => window.app._generatedTooltip(window.app.activeFileId)), new RegExp(`Seed of this copy: ${seed}`));
         const data = await dataset(student.page);
@@ -176,16 +228,17 @@ try {
     await ready(students[0].page);
     await opened(students[0].page);
     sameBits((await dataset(students[0].page)).variables, students[0].data.variables, 'a student reloads');
-    const check = await newPage({}, `${classLink}&seed=${students[1].seed}`);
+    const check = await newPage({}, `${classLink}s${students[1].seed}`);
     await opened(check.page);
     sameBits((await dataset(check.page)).variables, students[1].data.variables, 'the teacher opens the link with the student\'s seed');
     // A student's own link (from the row) is their dataset, with no drawing of seeds.
     await students[1].page.locator('.file-entry-generated-link').click();
     await students[1].page.waitForFunction(() => !!window.app._lastShareLink);
-    const own = await newPage({}, await students[1].page.evaluate(() => window.app._lastShareLink));
+    const ownLink = await students[1].page.evaluate(() => window.app._lastShareLink);
+    const own = await newPage({}, ownLink);
     await opened(own.page);
     sameBits((await dataset(own.page)).variables, students[1].data.variables, 'a student\'s own link');
-    assert.equal(/&seed=/.test(await own.page.evaluate(() => location.href)), false);
+    assert.equal(await own.page.evaluate(() => location.href), ownLink, 'a plain link: no seed is added to it');
     for (const item of [...students, check, own, teacher]) { assert.deepEqual(item.errors, [], 'no page error'); await item.context.close(); }
 
     // ── 3. Links that cannot be opened ──
@@ -201,7 +254,8 @@ try {
         await bad.context.close();
     };
     await refused('#data=1.not-a-recipe', /could not be read/);
-    await refused(classLink.slice(baseUrl.length).replace('data=1.', 'data=7.'), /newer version of the app/);
+    await refused(classLink.slice(baseUrl.length).replace('#d2', '#d7'), /newer version of the app/);
+    await refused('#data=7.eyJhIjp7fX0', /newer version of the app/);
     await refused(encode({ a: { kind: 'seconds', start: 0, duration: 1, rate: 1000 }, g: [['x', 'sin(t)']], evil: 1 }), /is not valid/);
     await refused(encode({ a: { kind: 'seconds', start: 0, duration: 1, rate: 1000 }, g: [['x', 'fetch("https://example.com")']] }), /is not valid/);
     await refused(encode({ a: { kind: 'seconds', start: 0, duration: 1, rate: 1000 }, g: [['x', 'y + 1'], ['y', 'x + 1']] }), /is not valid/);
@@ -234,7 +288,7 @@ try {
     await action.tap();
     await phone.page.waitForFunction(() => window.__shared.length === 1);
     const shared = await phone.page.evaluate(() => window.__shared[0]);
-    assert.match(shared.url, /#data=1\./, 'the phone\'s share sheet gets the address');
+    assert.match(shared.url, /#d2[0-9A-Za-z]+$/, 'the phone\'s share sheet gets the address');
     const viaPhone = await newPage({}, shared.url);
     await opened(viaPhone.page);
     sameBits((await dataset(viaPhone.page)).variables, made.variables, 'the link shared from the phone');
