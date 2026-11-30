@@ -192,3 +192,64 @@ jobs:
           )
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_args+=(--prerelease); fi
           gh "${release_args[@]}" "${assets[@]}"
+
+  # The user manual as a PDF, attached to the release once it exists. Two jobs,
+  # for the reason given at the top: the one that runs `npm ci` and a browser
+  # gets a read-only token, and the one with a writable token only uploads a
+  # file. They come after `publish`, so a failure here leaves the release and
+  # its twelve desktop assets as they are.
+  manual:
+    name: Build the user manual (PDF)
+    needs: validate
+    # The image the browser checks run on (ci.yml): Playwright's pinned version
+    # installs its Chromium there.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Print the manual
+        run: npm run manual:pdf
+
+      - name: Upload the manual
+        uses: actions/upload-artifact@v4
+        with:
+          name: time-series-explorer-manual
+          path: manual-dist/*.pdf
+          if-no-files-found: error
+
+  publish-manual:
+    name: Attach the user manual to the release
+    needs: [publish, manual]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the manual
+        uses: actions/download-artifact@v4
+        with:
+          name: time-series-explorer-manual
+          path: manual-dist
+
+      - name: Attach it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" manual-dist/*.pdf --repo "$GITHUB_REPOSITORY"
+
