@@ -858,15 +858,68 @@ the pencil (on a phone: in the file's page, and through the share sheet) —
 gives an address that opens the app with that dataset made: the same numbers
 on every device, since the recipe and its seeds are all it takes.
 
-    https://www.unditas.com/#data=1.<payload>[&seed=<n>]
+    https://www.unditas.com/#d2<length><check><payload>[s<seed>]
 
 - **In the fragment**, which a browser never sends to a server: the static
   site needs nothing new, and nobody is told what a link holds.
-- **Versioned and compact** (`src/generator/share-link.js`): `1`, then the
-  JSON of the recipe with short keys in base64url — the axis, how it was
-  typed, the formula signals `[name, formula, seed?]`, the page's controls,
-  how the signals are drawn, the scenarios `{ id, values, seed }`. A dataset of
-  two formulas is about 600 characters, three scenarios about 1 300.
+- **Letters and digits, and nothing else after the `#`.** A link is sent
+  through WhatsApp, Teams, Moodle, e-mail, and each does something to text
+  that looks like markup or punctuation: `_…_` is italics and the underscores
+  go, a `-`, `_` or `.` at the end is left out of the link, `&` comes back as
+  `&amp;`, `=` as `%3D`, a long line is wrapped. Letters and digits are what
+  none of them touches, so they are the whole alphabet, separators included
+  (`src/generator/share-link.js`):
+
+  | part | what it is |
+  | --- | --- |
+  | `d2` | the format and its version (`d3`… is a newer app's) |
+  | `<length>` | 3 characters: how many characters the payload has |
+  | `<check>` | 4 characters: a checksum (FNV-1a) of the length and the payload |
+  | `<payload>` | the JSON of the recipe, UTF-8, in base 62 (0-9, A-Z, a-z; 8 bytes → 11 characters, 3 % longer than base64) |
+  | `s<seed>` | optionally, the letter s and a student's seed in digits |
+
+  The length says where the payload ends — the seed needs no separator a
+  messenger could escape — and when a part is missing; the checksum, when
+  something in the middle was changed.
+- **Short.** The JSON has short keys and short forms: the axis is
+  `[kind, start, duration, rate or 0, step or 0]`, a rhythm
+  `[0 frequency | 1 period, value, unit]`, an amount `[value, unit]`, the
+  formula signals `[name, formula, seed?]`, the page's controls
+  `[name, card, values]`, the drawing `[name, 1 stairs + 2 points]`, the
+  scenarios `[id, seed, values]`. Values are written in full, defaults
+  included, so a link made today gives the same data after a default has
+  changed. No compression library. Measured, the fragment alone:
+
+  | dataset | version 1 | version 2 |
+  | --- | --- | --- |
+  | one sine, with its controls | 468 | 291 |
+  | two signals (tones, and a formula on them) | 696 | 412 |
+  | a solar site | 371 | 301 |
+  | one noisy formula, a seed for each student | 302 | 195 |
+
+- **A forgiving reader, where it is safe.** Since no other character can be
+  part of a link, the reader drops every character that is not a letter or a
+  digit before it reads — the spaces and line breaks of a wrapped link, the
+  brackets, quotes or full stop of the sentence it was in — after undoing
+  percent-escapes (twice at most) and `&amp;`. What it cannot repair it
+  names: a link shorter than its length says, or whose checksum does not
+  hold, **arrived incomplete** (`SHARE_ERRORS.damaged`: "a part of the
+  address was cut off or changed on the way… ask for the link again, and
+  copy or open it whole", and for version 2 how many of its characters
+  arrived, of how many), which is not the same as a link that was never
+  one. None of this weakens what follows: the recipe that comes out is
+  checked field by field as before.
+- **Version 1 is still read**: `#data=1.<base64url of the long-keyed
+  JSON>[&seed=<n>]`, the format of the links already sent. Its reader got the
+  same forgiveness as far as its alphabet allows (percent-escapes, `&amp;`,
+  spaces inside, what surrounds or follows the link), and a payload that
+  starts as one of ours and does not finish is "arrived incomplete". What it
+  cannot survive is what version 2 was made for: an underscore or a dash
+  taken out of the middle. A version-1 link of plain ASCII text has neither
+  (`scripts/test-share-link.mjs` checks it over every card and preset), and
+  most accented names have none either: they come from a few bytes only — a
+  `?`, a `>`, a `~`, some CJK characters — where those fall in a group of
+  three.
 - **Too long is said, not cut.** Past 6 000 characters the page's controls are
   left out (the data are the same without them: the signals then open
   unlocked in Create data); if that is not enough the app says the dataset
@@ -874,13 +927,14 @@ on every device, since the recipe and its seeds are all it takes.
 - **Untrusted input.** `readShareLink` parses the JSON and checks every field
   for its type and range; an unknown field, a name that is not a name, a
   formula over 2 000 characters, more than 64 signals, an unknown scenario or
-  scenario value, anything after the payload other than `&seed=<n>`: refused.
+  scenario value, anything after the payload other than `s<seed>`: refused.
   The size limit of the device applies before anything is allocated
   (`src/generator/limits.js`). The formulas are then compiled by the same
   parser as formulas typed by hand — nothing is ever evaluated as code — and
   a formula the engine refuses refuses the link. A refusal is one sentence in
-  a dialog (unreadable, made by a newer version, not valid, too large for
-  this device); nothing is created, and the address is cleared.
+  a dialog (not a link of the app, arrived incomplete, made by a newer
+  version, not valid, too large for this device); nothing is created, and the
+  address is cleared.
 - **Opening** goes through the functions Create uses (the worker above
   100 000 values), plots what Create plots, and leaves the link in the address
   bar: a reload gives the same dataset again.
@@ -889,9 +943,10 @@ on every device, since the recipe and its seeds are all it takes.
   recipe is mixed with it (`studentSeed`), so each student gets the same
   signals with their own noise and their own weather. The page shows S for
   twelve seconds, keeps it in what hovering the dataset's badge says, and
-  rewrites the address to `…&seed=S` — so a reload keeps the student's data,
-  and the teacher opens the class link with `&seed=S` to see exactly what
-  that student has. A student's own Copy link is a plain link to their copy.
+  rewrites the address to `…sS` (the letter s, then the seed) — so a reload
+  keeps the student's data, and the teacher opens the class link with `sS`
+  at its end to see exactly what that student has. (A link cut inside those
+  digits is another seed, not an error: the seed on screen is what tells.) A student's own Copy link is a plain link to their copy.
 - **Where it points.** Always the published site, from the desktop edition
   too: a link is something to send, and what it opens is the web app (the
   desktop edition registers no address of its own). Served from another host
