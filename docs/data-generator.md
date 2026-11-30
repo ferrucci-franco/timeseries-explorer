@@ -7,7 +7,7 @@ what a generated dataset is, where its recipe lives, what `t` is, why the same
 recipe always gives the same numbers, the limits and how they were measured,
 and the energy scenarios: their models, their references and what they are not.
 
-The user's description is the Help topic "Create data" (`helpSec17…`, with three figures in the manual: the page with a list of signals, a scenario after Create, the page on a phone); the animated guide has a demo of it (`create-data`).
+The user's description is the Help topic "Create data" (`helpSec17…`, with three figures in the manual: the page with a list of signals, a scenario after Create, the page on a phone); the animated guide has two demos of it (`create-data`, signals for the FFT; `create-data-heatmap`, a city's year on the Calendar heatmap).
 
 ## What a generated dataset is
 
@@ -424,6 +424,32 @@ page with the dataset's axis and signals. Update rewrites it in place
 keep drawing it, new signals join the panel that draws the dataset, a signal
 that is gone leaves its panels. A formula that fails leaves the dataset as it
 was.
+
+**A generated signal changed outside the page.** A formula signal of a
+generated dataset is an ordinary derived variable, so the sidebar's editor
+(the pencil on its row in the list of variables) can change its formula, give
+it another name, or delete it; a scenario's signals (GHI, demand…) are data,
+not formulas, and have no pencil. The page reads the dataset as it is when it
+opens (`openCreateData({ fileId })`), and the formula is the truth:
+
+| what was done outside the page | what the page shows when it opens again |
+| --- | --- |
+| the formula was edited | that formula, as one typed by hand: unlocked, no controls, and no "Back to the formula before unlocking" (the form's formula is not the signal's any more; the card it came from is one click away in the cards) |
+| the signal was renamed | the new name, with its controls and its stairs or points: the page's memory (`cards`, `display`) follows a rename (`_renameVariable`) |
+| the signal was deleted | no such signal |
+| a formula was added in the sidebar | one more signal, typed by hand |
+| a Data Tools output was built on a signal | nothing: an output is not a signal of the recipe, and is not listed |
+
+Update then rewrites the dataset from what the page lists. What Data Tools
+built on a signal that is still listed is computed again from its new values
+and stays in its panels; an analysis stays on its panel. When the list no
+longer has a signal a Data Tools output was built on — taken off the list, or
+given another name in the page, which is a new signal — nothing could compute
+that output again, so Update says which outputs would go and asks (the
+wording of deleting a variable from the list); refused, the page stays open
+and nothing is touched. A link copied afterwards carries the signals as they
+are — the edited formula, the new name — and no Data Tools output, as before.
+`scripts/e2e-create-data.mjs`, section 10b.
 
 **Layout.** Wide: the cards in a column on the left, which scrolls on its own;
 the rest in a column beside it, under the sticky preview. Under 900 px, and on

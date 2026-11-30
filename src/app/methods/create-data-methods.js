@@ -61,6 +61,7 @@ import { createCopyButton } from '../../ui/copy-button.js';
 import { createMiniPlot } from '../../ui/mini-plot.js';
 import { amountText, normalizeGeneratedRecipe, unitText } from './generated-dataset-methods.js';
 import { derivedNameToken } from './derived-methods.js';
+import { emphasizeList, emphasizedToHtml } from '../../ui/emphasis.js';
 
 // How many columns the preview draws a long signal in, and how many samples
 // its spectrum reads at most.
@@ -2517,6 +2518,37 @@ export function installCreateDataMethods(TargetClass) {
         // Create waits for it, and goes ahead when it comes back clean.
         if (state.pending) { state.commitQueued = true; return; }
         if (state.signals.some(signal => signal.error || (!signal.block && !signal.formula.trim()))) return;
+        // A dataset rewritten without a signal it had (taken off the list, or
+        // given another name) takes with it what Data Tools computed from that
+        // signal — a derivative, a filtered copy — which nothing can compute
+        // again. Deleting the signal from the list of variables says so and
+        // asks; so does this.
+        const rewritten = state.editFileId && this.files.has(state.editFileId) ? state.editFileId : null;
+        if (rewritten) {
+            const data = this.plotManager.files.get(rewritten)?.data;
+            const kept = new Set(state.signals.map(signal => signal.name.trim()));
+            const had = [...(this.derivedByFile.get(rewritten)?.values() || [])].filter(entry => entry.formula).map(entry => entry.name);
+            const gone = had.filter(name => !kept.has(name));
+            const tools = this.dataToolVariablesByFile?.get(rewritten);
+            const orphans = [...new Set(gone.flatMap(name => this._variableDependents(rewritten, data, name)))]
+                .filter(name => tools?.has(name));
+            if (orphans.length) {
+                const ok = await Modal.confirm(emphasizedToHtml(i18n.t('createDataUpdateDropsTools')
+                    .replace('{gone}', emphasizeList(gone.filter(name => this._variableDependents(rewritten, data, name).some(dependent => tools.has(dependent)))))
+                    .replace('{names}', emphasizeList(orphans))), {
+                    html: true,
+                    icon: '🗑️',
+                    title: i18n.t('createDataUpdate'),
+                    confirmText: i18n.t('createDataUpdate'),
+                });
+                if (!ok || this._createData !== state) return;
+                // Out of every registry and every panel, deepest first: none
+                // is left as a transformation of a signal that is not there.
+                for (const name of [...orphans].reverse()) this._removeGeneratedVariable(rewritten, data, name);
+                this._refreshPlotsAfterVariableRemoval?.(rewritten, data);
+                this._syncDataTools?.();
+            }
+        }
         const axis = axisFromInput(state.axis);
         const points = axisLength(axis);
         // The formulas; the scenarios' signals are the dataset's own data.
