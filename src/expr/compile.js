@@ -27,6 +27,76 @@
 import { parse, tokenize } from './parse.js';
 import { EXPLICIT_STREAM, NOISE_FUNCTIONS, isNoiseSeed, noiseKeys, randAt, randnAt, rowHash } from './noise.js';
 
+// ─── Whole numbers that a product missed by a hair ──────────────────────────
+//
+// floor() and mod() are where a formula breaks: a sawtooth, 2*mod(50*t, 1) - 1,
+// jumps where 50*t is a whole number. In doubles that product is not always
+// one. At 1 kHz, sample 580 is t = 0.58 and 50*t comes out
+// 28.999999999999996, one step of the double below 29: floor() of it is 28,
+// mod(…, 1) is 0.99999…, and one tooth of a thousand samples is a sample
+// longer than the others — whenever the frequency and the sampling have a
+// whole ratio, which is how a signal is usually asked for.
+//
+// So the two functions read their operand the way it was meant, to the digits
+// a double is sure of:
+//
+//   a number within WHOLE_TOLERANCE (1e-14, relative, at least 1e-14) of a
+//   whole number is that whole number.
+//
+//   floor(q)    the whole number q is, when it is one to that tolerance; the
+//               whole number below it otherwise
+//   mod(x, y)   0 when x/y is a whole number to that tolerance;
+//               x − y·floor(x/y) otherwise, as before
+//
+// Why 1e-14. A product like f·t, with t = i/rate or i·step, carries two or
+// three roundings: its relative error is a few times 1.1e-16 (2⁻⁵³), and a
+// formula that writes the angle out (mod(2*pi*f*t, 2*pi)) a few more. 1e-14
+// is some fifty of those steps: wide enough for any such formula, and as
+// narrow as that allows, because the same tolerance reads a file's values:
+// at 1e-14, a time in seconds since 1970 (1.7e9) is "a whole second" within
+// 17 µs of one, and a count below 1e14 is never taken for a neighbour.
+//
+// step() has the same hair to split when it is asked where one value reaches
+// another: step(a - b) is 1 from where a is b to that tolerance (relative to
+// the larger of the two). step(x) of anything else is the sign of x, as it was.
+//
+// What it does not touch: mod() of two whole numbers is exact arithmetic and
+// stays so (a count of microseconds since 1970 keeps its remainders); NaN and
+// the infinities come out as they did; and past 1e14, where a double has no
+// two digits left after the point and the tolerance is a whole unit, floor()
+// is the plain floor (and mod() of a quotient that large, 0: it had no
+// digits to give).
+//
+// The SQL form (src/expr/sql.js) writes the same operations in the same
+// order, so a file in memory-saving mode gets the same doubles
+// (scripts/test-formula-sql.mjs).
+export const WHOLE_TOLERANCE = 1e-14;
+
+/** floor(), as a formula means it: the reference the compiled code inlines. */
+export function tolerantFloor(q) {
+    const f = Math.floor(q);
+    const d = q - f;
+    const s = WHOLE_TOLERANCE * Math.max(1, Math.abs(q));
+    return d > s && 1 - d <= s ? f + 1 : f;
+}
+
+/** step(a - b), as a formula means it: 1 from where a reaches b. */
+export function tolerantStepOfDifference(a, b) {
+    const x = a - b;
+    const s = WHOLE_TOLERANCE * Math.max(Math.abs(a), Math.abs(b));
+    return x >= 0 || (-x <= s && s < Infinity) ? 1 : (x < 0 ? 0 : NaN);
+}
+
+/** mod(), as a formula means it: the reference the compiled code inlines. */
+export function tolerantMod(x, y) {
+    const q = x / y;
+    const f = Math.floor(q);
+    const d = q - f;
+    const s = WHOLE_TOLERANCE * Math.max(1, Math.abs(q));
+    const whole = Math.floor(x) === x && Math.floor(y) === y;
+    return !whole && (d <= s || 1 - d <= s) ? y - y : x - y * f;
+}
+
 export function nthRoot(value, degree) {
     const d = Number(degree);
     if (!Number.isFinite(d) || d === 0) return NaN;
@@ -65,7 +135,6 @@ const UNARY_MATH = {
     // sitting exactly on zero is neither positive nor negative, so it comes out
     // 0; `step` is the one to reach for when a value there has to pick a side.
     sign: 'Math.sign',
-    floor: 'Math.floor',
 };
 
 const ARITY = {
@@ -299,8 +368,27 @@ function makeEmitter(classify) {
                     // turn every hole in the signal into a 0. Inlined like
                     // square(), so the fused loop keeps its single pass and the
                     // operand is still evaluated once.
+                    const operand = node.args[0];
+                    if (operand.type === 'binary' && operand.op === '-') {
+                        // step(a - b), "from where a reaches b": the two are
+                        // compared to WHOLE_TOLERANCE, like the whole numbers
+                        // of floor() and mod(). The difference alone cannot
+                        // say how sure it is — t - 0.000005 is -8.5e-22 at the
+                        // fifth sample of a 1 µs period, where 5 * 0.000001
+                        // falls one step of the double short — its two sides
+                        // can. (Against an infinity nothing is near.)
+                        const a = `v${tempId++}`;
+                        const b = `v${tempId++}`;
+                        const x = `v${tempId++}`;
+                        const s = `v${tempId++}`;
+                        lines.push(`const ${a} = ${emit(operand.left, lines)};`);
+                        lines.push(`const ${b} = ${emit(operand.right, lines)};`);
+                        lines.push(`const ${x} = ${a} - ${b};`);
+                        lines.push(`const ${s} = ${WHOLE_TOLERANCE} * Math.max(Math.abs(${a}), Math.abs(${b}));`);
+                        return `(${x} >= 0 || (-${x} <= ${s} && ${s} < Infinity) ? 1 : (${x} < 0 ? 0 : NaN))`;
+                    }
                     const v = `v${tempId++}`;
-                    lines.push(`const ${v} = ${emit(node.args[0], lines)};`);
+                    lines.push(`const ${v} = ${emit(operand, lines)};`);
                     return `(${v} >= 0 ? 1 : (${v} < 0 ? 0 : NaN))`;
                 }
                 if (name === 'sum' || name === 'mean') {
@@ -315,15 +403,37 @@ function makeEmitter(classify) {
                     // NaN propagates, as it does through + and *.
                     return `Math.${name}(${node.args.map(arg => emit(arg, lines)).join(', ')})`;
                 }
+                if (name === 'floor') {
+                    // tolerantFloor, inlined: the whole number the operand is
+                    // to WHOLE_TOLERANCE, else the one below.
+                    const q = `v${tempId++}`;
+                    const f = `v${tempId++}`;
+                    const d = `v${tempId++}`;
+                    const s = `v${tempId++}`;
+                    lines.push(`const ${q} = ${emit(node.args[0], lines)};`);
+                    lines.push(`const ${f} = Math.floor(${q});`);
+                    lines.push(`const ${d} = ${q} - ${f};`);
+                    lines.push(`const ${s} = ${WHOLE_TOLERANCE} * Math.max(1, Math.abs(${q}));`);
+                    return `(${d} > ${s} && 1 - ${d} <= ${s} ? ${f} + 1 : ${f})`;
+                }
                 if (name === 'mod') {
-                    // x − y·floor(x/y): the sign of y, 0 ≤ mod(x, 1) < 1. The
-                    // same three operations the SQL form writes, so the two
-                    // agree to the bit. mod(x, 0) is NaN.
+                    // tolerantMod, inlined. x − y·floor(x/y): the sign of y,
+                    // 0 ≤ mod(x, 1) < 1 — and 0 where x/y is a whole number to
+                    // WHOLE_TOLERANCE. The operations the SQL form writes, in
+                    // its order, so the two agree to the bit. mod(x, 0) is NaN.
                     const x = `v${tempId++}`;
                     const y = `v${tempId++}`;
+                    const q = `v${tempId++}`;
+                    const f = `v${tempId++}`;
+                    const d = `v${tempId++}`;
+                    const s = `v${tempId++}`;
                     lines.push(`const ${x} = ${emit(node.args[0], lines)};`);
                     lines.push(`const ${y} = ${emit(node.args[1], lines)};`);
-                    return `(${x} - ${y} * Math.floor(${x} / ${y}))`;
+                    lines.push(`const ${q} = ${x} / ${y};`);
+                    lines.push(`const ${f} = Math.floor(${q});`);
+                    lines.push(`const ${d} = ${q} - ${f};`);
+                    lines.push(`const ${s} = ${WHOLE_TOLERANCE} * Math.max(1, Math.abs(${q}));`);
+                    return `(!(Math.floor(${x}) === ${x} && Math.floor(${y}) === ${y}) && (${d} <= ${s} || 1 - ${d} <= ${s}) ? ${y} - ${y} : ${x} - ${y} * ${f})`;
                 }
                 if (name === 'power') return `Math.pow(${emit(node.args[0], lines)}, ${emit(node.args[1], lines)})`;
                 if (name === 'root') return `R(${emit(node.args[0], lines)}, ${emit(node.args[1], lines)})`;

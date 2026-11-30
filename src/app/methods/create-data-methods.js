@@ -2424,7 +2424,8 @@ export function installCreateDataMethods(TargetClass) {
             title: zoomed
                 ? i18n.t('createDataPreviewZoomed').replace('{n}', i18n.formatNumber(series.x.length))
                 : i18n.t('createDataPreviewTime'),
-            marks: true,
+            // The Points switch decides, zoomed on the start or not: a line
+            // alone when it is off, however few the samples.
             stairs: selectedSignal.stairs && whole,
             points: selectedSignal.points && !tooMany,
         });
