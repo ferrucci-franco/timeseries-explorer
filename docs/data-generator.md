@@ -406,7 +406,10 @@ something was typed. "Your formula" is a signal that starts unlocked. Nothing
 changes mode on a keystroke.
 
 **Line or stairs, points.** Per signal; the preview draws accordingly (points
-are marked up to 600 samples on screen, and a note says so beyond). On Create
+are marked up to 600 samples on screen, and a note says so beyond). The
+switches decide in both views: zoomed on the start the signal is a line, or
+stairs, and its samples are marked only when Points is on — the zoom does not
+mark them on its own, however few they are. On Create
 the choice is carried to the plot by the app's own means: stairs is the
 trace's line shape (`trace.lineShape = 'hv'`, the field the View menu's Line
 shape sets, handed over through `traceStyle` before the curve is built);

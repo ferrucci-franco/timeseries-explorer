@@ -198,6 +198,28 @@ try {
         assert.deepEqual(await pressed(), ['true', 'true', true], 'the corner button turns the zoom on, and the switch follows');
         const shown = await page.evaluate(() => { const state = window.app._createData; return state.results[0].zoom.x.length; });
         assert.ok(shown < whole, `the start, sample by sample: ${shown} of ${whole} points`);
+        // The Points switch decides whether the samples are marked, zoomed on
+        // the start as on the whole signal: the zoom alone draws a line.
+        {
+            const points = page.locator('.create-data-preview-tools .create-data-toggle', { hasText: 'Points' });
+            const drawn = async () => {
+                await page.waitForTimeout(250);
+                return page.evaluate(() => {
+                    const canvas = document.querySelector('.create-data-plot-time canvas');
+                    return { marked: Number(canvas.dataset.marked), stairs: canvas.dataset.stairs };
+                });
+            };
+            assert.equal(await points.getAttribute('aria-pressed'), 'false', 'setup: Points is off');
+            assert.deepEqual(await drawn(), { marked: 0, stairs: 'false' }, 'zoomed on the start with Points off: a line, no sample is marked');
+            await points.click();
+            assert.deepEqual(await drawn(), { marked: shown, stairs: 'false' }, 'Points on: every sample of the zoom is marked');
+            await page.locator('.create-data-shape .create-data-segment', { hasText: 'Stairs' }).click();
+            assert.deepEqual(await drawn(), { marked: shown, stairs: 'true' }, 'stairs, and the points on them');
+            await points.click();
+            assert.deepEqual(await drawn(), { marked: 0, stairs: 'true' }, 'Points off again: the stairs alone');
+            await page.locator('.create-data-shape .create-data-segment', { hasText: 'Line' }).click();
+            assert.deepEqual(await drawn(), { marked: 0, stairs: 'false' }, 'and the line alone');
+        }
         await row.click();
         assert.deepEqual(await pressed(), ['false', 'false', false], 'the switch turns it off, and the corner button follows');
         await corner.click();

@@ -58,10 +58,12 @@ export function paddedRange(min, max, { includeZero = false, pad = 0.08 } = {}) 
 /**
  * @param {HTMLElement} host an element with a size; the canvas fills it
  * @returns {{ draw(series: object): void, redraw(): void, destroy(): void, canvas: HTMLCanvasElement }}
- *   `draw({ x, y, fill?, xUnit?, xRange?, yRange?, title?, includeZero?, marks?,
+ *   `draw({ x, y, fill?, xUnit?, xRange?, yRange?, title?, includeZero?,
  *   stairs?, points?, color?, others?, hideX? })` — `stairs` holds each value until
- *   the next sample; `points` marks every sample (`marks` does so only when
- *   they are few); `others` are further series, `{ x, y, color, stairs? }`,
+ *   the next sample; `points` marks every sample, and nothing else does: few
+ *   samples or many, the line is a line until it is asked for its points
+ *   (the canvas says what it drew: `data-marked`, the samples marked, and
+ *   `data-stairs`); `others` are further series, `{ x, y, color, stairs? }`,
  *   drawn under the main one on the same axes; `hideX` leaves the time labels
  *   to the plot below (small multiples on one time axis)
  */
@@ -216,9 +218,11 @@ export function createMiniPlot(host) {
             ctx.fill();
             ctx.globalAlpha = 1;
         }
-        // Each sample marked: asked for (`points`), or because they are so
-        // few that a sampled signal should look sampled (`marks`).
-        if ((series.points && n <= 600) || (series.marks && n <= 120)) {
+        // Each sample marked, where that was asked for (`points`).
+        const marked = !!series.points && n <= 600;
+        canvas.dataset.marked = String(marked ? n : 0);
+        canvas.dataset.stairs = String(!!series.stairs);
+        if (marked) {
             ctx.fillStyle = stroke;
             const radius = n > 250 ? 1.6 : (n > 120 ? 2 : 2.4);
             for (let i = 0; i < n; i++) {
