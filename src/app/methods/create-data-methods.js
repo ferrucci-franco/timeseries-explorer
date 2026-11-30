@@ -827,7 +827,16 @@ export function installCreateDataMethods(TargetClass) {
         els.pointsTotal = el('span', 'create-data-twin');
         pointsField.append(els.points, els.pointsTotal);
 
-        row.append(kindField, els.startDateField, samplingField, durationField, pointsField);
+        // Two groups, each a row of fields built alike — a label, a control,
+        // a line under it: how time is shown (the kind, and a calendar's
+        // start), and how much of it there is (sampling × duration = points).
+        // Wide, they are one row; narrower, the second goes under the first,
+        // whole: a field never ends up alone at the end of a row.
+        const shown = el('div', 'create-data-axis-group create-data-axis-shown');
+        shown.append(kindField, els.startDateField);
+        const size = el('div', 'create-data-axis-group create-data-axis-size');
+        size.append(samplingField, durationField, pointsField);
+        row.append(shown, size);
         els.pointsWarning = el('p', 'create-data-points-warning');
         els.pointsWarning.hidden = true;
         els.pointsWarning.setAttribute('role', 'alert');

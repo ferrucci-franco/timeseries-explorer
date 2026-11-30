@@ -1248,11 +1248,32 @@ html.create-data-open body {
     font-size: 0.86rem;
 }
 
+/* Every field of the block is built alike: a label line, a control, a line
+   under it. The label lines are one height (--axis-label, which is also the
+   height of the small Period | Frequency switch at the end of the Sampling
+   label) and the controls one height (--axis-control), so across a row the
+   labels, the controls and the lines under them are each on one level,
+   whatever the field holds. */
+.create-data-axis {
+    --axis-label: 24px;
+    --axis-control: 36px;
+}
+
 .create-data-axis-row {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 10px 22px;
+    gap: 12px 22px;
+}
+
+/* How time is shown | how much of it there is. A group wraps as a whole
+   under the other; inside, its fields stay side by side while they fit. */
+.create-data-axis-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px 18px;
+    min-width: 0;
 }
 
 .create-data-axis-field {
@@ -1264,8 +1285,12 @@ html.create-data-open body {
 
 .create-data-axis-label,
 .create-data-axis .create-data-control-label {
+    display: flex;
+    align-items: center;
+    min-height: var(--axis-label);
     font-size: 0.8rem;
     font-weight: 650;
+    line-height: 1.2;
     color: var(--text-secondary);
 }
 
@@ -1275,10 +1300,15 @@ html.create-data-open body {
     border: 1px solid var(--border-color);
 }
 
+/* As tall as the fields beside it, and each as wide as its word: shared
+   out in three equal parts, a short word took room from a long one, and a
+   word of two Chinese characters was written one over the other. */
 .create-data-kinds .create-data-segment {
-    min-height: 36px;
-    padding: 0 16px;
-    font-size: 0.95rem;
+    flex: 1 0 auto;
+    min-height: calc(var(--axis-control) - 8px);
+    padding: 0 11px;
+    font-size: 0.93rem;
+    white-space: nowrap;
 }
 
 .create-data-amount {
@@ -1316,12 +1346,17 @@ html.create-data-open body {
 .create-data-twin {
     color: var(--text-secondary);
     font-size: 0.84rem;
+    line-height: 1.3;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
 .create-data-twin:empty {
     display: none;
+}
+
+.create-data-axis .create-data-twin {
+    font-size: 0.82rem;
 }
 
 .create-data-points {
@@ -1389,14 +1424,30 @@ html.create-data-open body {
     background: none;
 }
 
+/* Its label line is a label line like the others, with the switch at its
+   end: Period | Frequency says how the field under it is read, so it belongs
+   with the label, small — and the field starts where the others start. */
 .create-data-pair.is-compact .create-data-control-head {
-    justify-content: flex-start;
-    gap: 10px;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: var(--axis-label);
 }
 
 .create-data-pair.is-compact .create-data-pair-modes {
+    gap: 2px;
+    padding: 1px;
+    border-radius: 7px;
     background: var(--cd-surface);
     border: 1px solid var(--border-color);
+}
+
+.create-data-pair.is-compact .create-data-pair-modes .create-data-segment {
+    min-height: calc(var(--axis-label) - 4px);
+    padding: 0 7px;
+    border-radius: 5px;
+    font-size: 0.74rem;
+    line-height: 1;
+    box-shadow: none;
 }
 
 .create-data-pair.is-compact .create-data-pair-line {
@@ -1406,18 +1457,29 @@ html.create-data-open body {
     margin-top: 0;
 }
 
-.create-data-axis-points {
-    margin-left: auto;
-    align-items: flex-end;
-    text-align: right;
+/* The points: a field of the row like the others — its label, the number
+   where a control would be, what it comes to for the dataset under it. */
+/* Where the row is short of room it is the line under the points that
+   gives: it folds in two before the field goes to a row of its own. */
+.create-data-page:not(.is-stacked) .create-data-axis-points {
+    flex: 1 1 8.5em;
+    min-width: 8.5em;
+}
+
+.create-data-page:not(.is-stacked) .create-data-axis-points .create-data-twin {
+    white-space: normal;
 }
 
 .create-data-axis-points .create-data-points {
-    align-self: flex-end;
+    align-self: flex-start;
+    min-height: var(--axis-control);
 }
 
+/* Wide enough for a date and a time as the browser writes them in any
+   language (01/01/2025, 12:00 AM), and its picker's button. */
 .create-data-axis .create-data-date {
-    width: 13.2em;
+    width: 14.4em;
+    max-width: 100%;
 }
 
 /* Controls keep their own height: a pair is taller than a plain number. */
@@ -1820,7 +1882,8 @@ html.create-data-open body {
     .create-data-page:not(.is-stacked) .create-data-side { padding-top: 12px; gap: 12px; }
     .create-data-page:not(.is-stacked) .create-data-header { padding-top: 6px; padding-bottom: 6px; }
     .create-data-page:not(.is-stacked) .create-data-footer { padding-top: 8px; padding-bottom: 8px; }
-    .create-data-page:not(.is-stacked) .create-data-axis-row { gap: 8px 18px; }
+    .create-data-page:not(.is-stacked) .create-data-axis-row { gap: 8px 22px; }
+    .create-data-page:not(.is-stacked) .create-data-axis-group { gap: 8px 18px; }
 }
 
 /* ── Stacked: the axis, the list, the shapes, then the signal ───────────── */
@@ -1829,14 +1892,36 @@ html.create-data-open body {
     padding: 10px 12px 12px;
 }
 
-.create-data-page.is-stacked .create-data-axis-points {
-    margin-left: 0;
-    align-items: flex-start;
-    text-align: left;
+/* One column of fields: the groups are no rows of their own. */
+.create-data-page.is-stacked .create-data-axis-group {
+    display: contents;
 }
 
-.create-data-page.is-stacked .create-data-axis-points .create-data-points {
-    align-self: flex-start;
+/* With a thumb the switch is a control in its own right, as it was. */
+.create-data-page.is-stacked .create-data-axis {
+    --axis-label: 0px;
+}
+
+/* Its label is on top, as every label of the block is: the switch has its
+   own line under it, the number and its unit under that. */
+.create-data-page.is-stacked .create-data-pair.is-compact .create-data-control-head {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 5px;
+}
+
+.create-data-page.is-stacked .create-data-pair.is-compact .create-data-pair-modes {
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+}
+
+.create-data-page.is-stacked .create-data-pair.is-compact .create-data-pair-modes .create-data-segment {
+    padding: 0 10px;
+    border-radius: 7px;
+    line-height: inherit;
 }
 
 .create-data-page.is-stacked .create-data-axis-hint {

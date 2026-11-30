@@ -369,6 +369,19 @@ for.) Top to bottom:
    of points and, with several signals, the values they add up to. Periods
    and durations reach days on every kind of axis (a slow process on a plain
    seconds axis: a point a minute for two days).
+   Every field of the block is built alike — a label line, a control, a line
+   under it — on shared heights, so across a row the labels, the controls and
+   the lines under them are each on one level. The sampling's Period |
+   Frequency switch is small, at the end of its label line: the field starts
+   where the others start. The points are a field of the row like the others.
+   The fields are two groups — how time is shown (the kind, a calendar's
+   start) and how much of it there is (sampling, duration, points): one row
+   at the block's full width, the second under the first, whole, when it is
+   narrower; a field does not end up alone at the end of a row (the line
+   under the points folds in two first). On the phone layout the block is
+   one column and the switch a control with a thumb's height, as it was.
+   `scripts/e2e-create-data.mjs`, section 1b, measures it for the three
+   kinds at three widths.
 5. **The signals of the dataset**: the list, "+ Add signal", and for each row
    its little drawing (the signal itself), its name, duplicate and remove.
    Selecting a row, or adding one, takes the page back to the top, where what
