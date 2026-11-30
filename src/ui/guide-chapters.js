@@ -857,14 +857,14 @@ export const GUIDE_CHAPTERS = [
     },
 
     {
-        id: 'create-data', g: 'signals', icon: '✎', est: 46000,
-        t: say('Create data: no file needed', 'Créer des données : sans fichier', 'Crear datos: sin archivo', 'Crea dati: senza file', '创建数据：无需文件'),
+        id: 'create-data', g: 'signals', icon: '✎', est: 40000,
+        t: say('Create data: signals for the FFT', 'Créer des données : des signaux pour la FFT', 'Crear datos: señales para la FFT', 'Crea dati: segnali per la FFT', '创建数据：供 FFT 分析的信号'),
         d: say(
-            '<b>Create data</b>, on the welcome screen and in the ☰ menu, makes a dataset in the app: choose a shape, move its controls, press <b>Create</b>. It opens like a file, so every plot and analysis works on it — here the FFT finds the two tones that were put in. The <b>Energy</b> cards give whole scenarios: a solar site, a home, a city, a wind site. Synthetic data, for learning the analyses.',
-            '<b>Créer des données</b>, sur l’écran d’accueil et dans le menu ☰, fabrique un jeu de données dans l’application : choisissez une forme, réglez ses commandes, appuyez sur <b>Créer</b>. Il s’ouvre comme un fichier, donc tous les tracés et analyses s’y appliquent — ici la FFT retrouve les deux tons qu’on y a mis. Les cartes <b>Énergie</b> donnent des scénarios entiers : site solaire, logement, ville, site éolien. Des données synthétiques, pour apprendre les analyses.',
-            '<b>Crear datos</b>, en la pantalla de inicio y en el menú ☰, genera un conjunto de datos en la aplicación: elija una forma, mueva sus controles, pulse <b>Crear</b>. Se abre como un archivo, así que todos los gráficos y análisis funcionan con él — aquí la FFT encuentra los dos tonos que se pusieron. Las tarjetas <b>Energía</b> dan escenarios completos: sitio solar, vivienda, ciudad, sitio eólico. Datos sintéticos, para aprender los análisis.',
-            '<b>Crea dati</b>, nella schermata iniziale e nel menu ☰, genera un set di dati nell’applicazione: scegli una forma, muovi i suoi controlli, premi <b>Crea</b>. Si apre come un file, quindi ogni grafico e analisi funziona su di esso — qui la FFT ritrova i due toni inseriti. Le schede <b>Energia</b> danno scenari completi: sito solare, abitazione, città, sito eolico. Dati sintetici, per imparare le analisi.',
-            '<b>创建数据</b>（在欢迎界面和 ☰ 菜单中）可在应用内生成数据集：选择一种形状，调节其控件，点击<b>创建</b>。它像文件一样打开，因此所有图表和分析都可用——这里 FFT 找出了放进去的两个频率。<b>能源</b>卡片给出完整的场景：光伏站点、住宅、城市、风电站点。这些是用于学习分析方法的合成数据。',
+            '<b>Create data</b>, on the welcome screen and in the ☰ menu, makes a dataset in the app, with no file: choose a shape, move its controls, set the time axis — a sampling frequency and a duration — and press <b>Create</b>. It opens like a file, so every plot and analysis works on it: here the FFT finds the two tones that were put in. Synthetic data, for learning the analyses.',
+            '<b>Créer des données</b>, sur l’écran d’accueil et dans le menu ☰, fabrique un jeu de données dans l’application, sans fichier : choisissez une forme, réglez ses commandes, fixez l’axe du temps — une fréquence d’échantillonnage et une durée — et appuyez sur <b>Créer</b>. Il s’ouvre comme un fichier, donc tous les tracés et analyses s’y appliquent : ici la FFT retrouve les deux tons qu’on y a mis. Des données synthétiques, pour apprendre les analyses.',
+            '<b>Crear datos</b>, en la pantalla de inicio y en el menú ☰, genera un conjunto de datos en la aplicación, sin archivo: elija una forma, mueva sus controles, fije el eje de tiempo — una frecuencia de muestreo y una duración — y pulse <b>Crear</b>. Se abre como un archivo, así que todos los gráficos y análisis funcionan con él: aquí la FFT encuentra los dos tonos que se pusieron. Datos sintéticos, para aprender los análisis.',
+            '<b>Crea dati</b>, nella schermata iniziale e nel menu ☰, genera un set di dati nell’applicazione, senza file: scegli una forma, muovi i suoi controlli, imposta l’asse del tempo — una frequenza di campionamento e una durata — e premi <b>Crea</b>. Si apre come un file, quindi ogni grafico e analisi funziona su di esso: qui la FFT ritrova i due toni inseriti. Dati sintetici, per imparare le analisi.',
+            '<b>创建数据</b>（在欢迎界面和 ☰ 菜单中）无需文件即可在应用内生成数据集：选择一种形状，调节其控件，设定时间轴——采样频率和时长——然后点击<b>创建</b>。它像文件一样打开，因此所有图表和分析都可用：这里 FFT 找出了放进去的两个频率。这些是用于学习分析方法的合成数据。',
         ),
         async run(d) {
             const page = () => d.$('.create-data-page');
@@ -904,7 +904,38 @@ export const GUIDE_CHAPTERS = [
             ));
             await d.slide(noise, Number(noise.max) * 0.25, { ms: 1400 });
             await d.until(previewed, 5000);
-            await d.wait(1500);
+            await d.wait(900);
+            // The time axis is what the spectrum's axis is made of: how fast
+            // it is sampled is how far the frequencies go, how long it lasts
+            // is how finely they are told apart.
+            const sampling = d.$('.create-data-axis .create-data-control[data-param="sampling"]');
+            await d.reveal(sampling);
+            // 1024 Hz for 2 s is 2048 samples, a power of two: the FFT then
+            // takes the record as it is, its lines are 0.5 Hz apart, and 50 Hz
+            // and 120 Hz each fall on one — the peaks read 1 and 0.5, the
+            // amplitudes that were put in. (At 1000 Hz the record is padded to
+            // 1024 or 2048, and a tone between two lines reads lower.)
+            d.say(say(
+                'The time axis: a sampling <b>frequency</b>, 1.024 kHz…',
+                'L’axe du temps : une <b>fréquence</b> d’échantillonnage, 1,024 kHz…',
+                'El eje de tiempo: una <b>frecuencia</b> de muestreo, 1,024 kHz…',
+                'L’asse del tempo: una <b>frequenza</b> di campionamento, 1,024 kHz…',
+                '时间轴：采样<b>频率</b> 1.024 kHz……',
+            ));
+            await d.tap(sampling.querySelector('.create-data-pair-modes [data-mode="frequency"]'));
+            await d.type(sampling.querySelector('.create-data-number'), '1.024', { speed: 110 });
+            await d.until(previewed, 5000);
+            await d.wait(700);
+            d.say(say(
+                '…for <b>2 s</b>: 2,048 points, a spectrum up to 512 Hz every 0.5 Hz',
+                '…pendant <b>2 s</b> : 2 048 points, un spectre jusqu’à 512 Hz tous les 0,5 Hz',
+                '…durante <b>2 s</b>: 2048 puntos, un espectro hasta 512 Hz cada 0,5 Hz',
+                '…per <b>2 s</b>: 2048 punti, uno spettro fino a 512 Hz ogni 0,5 Hz',
+                '……持续 <b>2 s</b>：2048 个点，频谱到 512 Hz，每 0.5 Hz 一条谱线',
+            ));
+            await d.type(d.$('.create-data-axis-duration .create-data-number'), '2', { speed: 160 });
+            await d.until(previewed, 5000);
+            await d.wait(1400);
             d.say(say(
                 'The controls write the formula. <b>Create</b>',
                 'Les commandes écrivent la formule. <b>Créer</b>',
@@ -913,7 +944,7 @@ export const GUIDE_CHAPTERS = [
                 '控件会写出公式。<b>创建</b>',
             ));
             await d.reveal(d.$('.create-data-formula'));
-            await d.wait(1500);
+            await d.wait(1000);
             await d.tap('.create-data-create');
             await d.until(() => !page() && d.$('.layout-panel .js-plotly-plot'), 8000);
             d.say(say(
@@ -923,76 +954,173 @@ export const GUIDE_CHAPTERS = [
                 'Si apre come un file. Cosa contiene?',
                 '它像文件一样打开。里面有什么？',
             ));
-            await d.wait(1700);
+            await d.wait(1200);
             await d.analysis('fft');
             if (!await d.until(() => d.$('.fft-spectrum-pane .js-plotly-plot')?._fullLayout && /ready/.test(d.$('.fft-status')?.className || ''), 8000)) {
                 throw new Error('the spectrum of the created signal was not drawn');
             }
             const spectrum = d.$('.fft-spectrum-pane .js-plotly-plot');
             await d.cam(spectrum, 1.2, 800);
+            // The legend sits on the tip of the first line: folded away, so
+            // the pointer can go to the tip and the label read the line itself.
+            const legendToggle = spectrum.querySelector('.legend-toggle-btn') || spectrum.parentElement?.querySelector('.legend-toggle-btn');
+            if (legendToggle) await d.tap(legendToggle, { after: 300 });
             d.say(say(
-                'The FFT finds the two tones: <b>50 Hz</b> and <b>120 Hz</b>',
-                'La FFT retrouve les deux tons : <b>50 Hz</b> et <b>120 Hz</b>',
-                'La FFT encuentra los dos tonos: <b>50 Hz</b> y <b>120 Hz</b>',
-                'La FFT ritrova i due toni: <b>50 Hz</b> e <b>120 Hz</b>',
-                'FFT 找出了两个频率：<b>50 Hz</b> 和 <b>120 Hz</b>',
+                'The FFT finds the two tones: <b>50 Hz</b>…',
+                'La FFT retrouve les deux tons : <b>50 Hz</b>…',
+                'La FFT encuentra los dos tonos: <b>50 Hz</b>…',
+                'La FFT ritrova i due toni: <b>50 Hz</b>…',
+                'FFT 找出了两个频率：<b>50 Hz</b>……',
             ));
-            await d.move(plotPoint(spectrum, 50, 0.5));
-            await d.wait(1300);
-            await d.move(plotPoint(spectrum, 120, 0.25));
-            await d.wait(1500);
+            await d.move(plotPoint(spectrum, 50, 0.95));
+            await d.wait(1700);
+            d.say(say(
+                '…and <b>120 Hz</b>, half as high: as they were put in',
+                '…et <b>120 Hz</b>, moitié moins haut : comme on les a mis',
+                '…y <b>120 Hz</b>, la mitad de alto: como se pusieron',
+                '…e <b>120 Hz</b>, alto la metà: come sono stati inseriti',
+                '……和 <b>120 Hz</b>，幅值一半：与设定一致',
+            ));
+            await d.move(plotPoint(spectrum, 120, 0.48));
+            await d.wait(2000);
             await d.cam(null, null, 800);
+            await d.park(600);
+            await d.wait(1200);
+        },
+    },
 
-            // A whole scenario, from the menu this time.
+    {
+        id: 'create-data-heatmap', g: 'signals', icon: '▦', est: 40000,
+        t: say('Create data: a city’s year, on a calendar', 'Créer des données : l’année d’une ville, en calendrier', 'Crear datos: el año de una ciudad, en calendario', 'Crea dati: l’anno di una città, in calendario', '创建数据：一座城市的一年，按日历查看'),
+        d: say(
+            'The <b>Energy</b> cards of <b>Create data</b> give whole scenarios on a calendar axis: a solar site, a home, a city, a wind site. Here the electricity demand of a city over one year, every ten minutes. The <b>Calendar heatmap</b> then lays it out week by week: working days against weekends, winter against summer — and the air temperature under it, which explains the seasons. Synthetic data, for learning the analyses.',
+            'Les cartes <b>Énergie</b> de <b>Créer des données</b> donnent des scénarios entiers sur un axe calendaire : site solaire, logement, ville, site éolien. Ici la demande d’électricité d’une ville sur un an, toutes les dix minutes. La <b>Heatmap calendrier</b> la range ensuite semaine par semaine : jours ouvrés contre week-ends, hiver contre été — et la température de l’air en dessous, qui explique les saisons. Des données synthétiques, pour apprendre les analyses.',
+            'Las tarjetas <b>Energía</b> de <b>Crear datos</b> dan escenarios completos sobre un eje de calendario: sitio solar, vivienda, ciudad, sitio eólico. Aquí la demanda eléctrica de una ciudad durante un año, cada diez minutos. El <b>Heatmap calendario</b> la ordena luego semana a semana: días laborables frente a fines de semana, invierno frente a verano — y debajo la temperatura del aire, que explica las estaciones. Datos sintéticos, para aprender los análisis.',
+            'Le schede <b>Energia</b> di <b>Crea dati</b> danno scenari completi su un asse di calendario: sito solare, abitazione, città, sito eolico. Qui la domanda elettrica di una città in un anno, ogni dieci minuti. La <b>Heatmap calendario</b> la dispone poi settimana per settimana: giorni feriali contro fine settimana, inverno contro estate — e sotto la temperatura dell’aria, che spiega le stagioni. Dati sintetici, per imparare le analisi.',
+            '<b>创建数据</b>的<b>能源</b>卡片给出日历时间轴上的完整场景：光伏站点、住宅、城市、风电站点。这里是一座城市一年的用电需求，每十分钟一个点。<b>日历热力图</b>随后按周排列：工作日对比周末，冬季对比夏季——下方的气温则解释了季节变化。这些是用于学习分析方法的合成数据。',
+        ),
+        async run(d) {
+            const page = () => d.$('.create-data-page');
+            const previewed = () => { const state = d.app._createData; return !!state && !state.pending && !!state.results; };
             d.say(say(
-                'Again, from the <b>☰</b> menu: an <b>Energy</b> scenario',
-                'De nouveau, depuis le menu <b>☰</b> : un scénario <b>Énergie</b>',
-                'De nuevo, desde el menú <b>☰</b>: un escenario de <b>Energía</b>',
-                'Di nuovo, dal menu <b>☰</b>: uno scenario <b>Energia</b>',
-                '再来一次，从 <b>☰</b> 菜单：一个<b>能源</b>场景',
+                '<b>Create data</b> also makes whole scenarios',
+                '<b>Créer des données</b> fabrique aussi des scénarios entiers',
+                '<b>Crear datos</b> también genera escenarios completos',
+                '<b>Crea dati</b> genera anche scenari completi',
+                '<b>创建数据</b>还能生成完整的场景',
             ));
-            await d.tap('#extra-menu-btn');
-            await d.wait(500);
-            await d.tap('#extra-menu [data-action="extraCreateData"]');
+            await d.wait(900);
+            await d.tap('#welcome-create-btn');
             await d.until(() => page(), 5000);
-            const solar = d.$('.create-data-card[data-scenario="solar"]');
-            await d.reveal(solar);
+            await d.wait(600);
+            const city = d.$('.create-data-card[data-scenario="city"]');
+            await d.reveal(city);
+            d.say(say(
+                'An <b>Energy</b> card: the electricity demand of a <b>city</b>',
+                'Une carte <b>Énergie</b> : la demande d’électricité d’une <b>ville</b>',
+                'Una tarjeta de <b>Energía</b>: la demanda eléctrica de una <b>ciudad</b>',
+                'Una scheda <b>Energia</b>: la domanda elettrica di una <b>città</b>',
+                '一张<b>能源</b>卡片：一座<b>城市</b>的用电需求',
+            ));
             await d.wait(500);
-            await d.tap(solar);
+            await d.tap(city);
+            // The same weather and the same demand at every run of the demo.
             d.app._createDataSetSeed(7);
             await d.until(previewed, 8000);
+            await d.wait(1100);
             d.say(say(
-                'A <b>solar site</b>: irradiance, temperature, PV power',
-                'Un <b>site solaire</b> : rayonnement, température, puissance PV',
-                'Un <b>sitio solar</b>: irradiancia, temperatura, potencia FV',
-                'Un <b>sito solare</b>: irraggiamento, temperatura, potenza FV',
-                '<b>光伏站点</b>：辐照度、气温、光伏功率',
+                '<b>One year</b>, a value every 10 minutes',
+                '<b>Un an</b>, une valeur toutes les 10 minutes',
+                '<b>Un año</b>, un valor cada 10 minutos',
+                '<b>Un anno</b>, un valore ogni 10 minuti',
+                '<b>一年</b>，每 10 分钟一个值',
             ));
-            await d.wait(1800);
-            d.say(say(
-                'A city, a climate… one week at one minute',
-                'Une ville, un climat… une semaine à une minute',
-                'Una ciudad, un clima… una semana a un minuto',
-                'Una città, un clima… una settimana a un minuto',
-                '选城市、选气候……一周、每分钟一个点',
-            ));
-            await d.tap('.create-data-chip[data-preset="createDataCityPapeete"]');
-            await d.wait(900);
-            await d.tap('.create-data-chip[data-preset="createDataAxisWeek1Min"]');
-            await d.until(previewed, 8000);
-            await d.wait(1800);
+            const year = d.$('.create-data-chip[data-preset="createDataAxisYear10Min"]');
+            await d.reveal(year);
+            await d.tap(year);
+            await d.until(previewed, 15000);
+            await d.wait(1500);
             await d.tap('.create-data-create');
-            await d.until(() => !page() && d.app.files.size === 2, 10000);
-            await d.until(() => d.$$('.layout-panel .js-plotly-plot').some(gd => (gd.data || []).some(trace => /GHI/.test(trace.name || ''))), 8000);
+            if (!await d.until(() => !page() && d.app.files.size === 1
+                && d.$$('.layout-panel .js-plotly-plot').some(gd => (gd.data || []).some(trace => /demand/.test(trace.name || ''))), 20000)) {
+                throw new Error('the year of the city was not created');
+            }
             d.say(say(
-                'A week of sun and of PV power — synthetic, for learning',
-                'Une semaine de soleil et de puissance PV — synthétique, pour apprendre',
-                'Una semana de sol y de potencia FV — sintética, para aprender',
-                'Una settimana di sole e di potenza FV — sintetica, per imparare',
-                '一周的日照与光伏功率——合成数据，用于学习',
+                'The plot opens on the first week. And the whole <b>year</b>?',
+                'Le tracé s’ouvre sur la première semaine. Et l’<b>année</b> entière ?',
+                'El gráfico se abre en la primera semana. ¿Y el <b>año</b> entero?',
+                'Il grafico si apre sulla prima settimana. E l’<b>anno</b> intero?',
+                '图表先显示第一周。那<b>整年</b>呢？',
             ));
-            await d.park(600);
+            await d.wait(1700);
+            await d.analysis('heatmap');
+            const heatmap = () => d.app.plotManager.plots.get(d.panel(0).dataset.id)?.heatmapDiv;
+            if (!await d.until(() => heatmap()?._fullLayout?.yaxis?._length > 0 && (heatmap().data || []).length >= 2
+                && !/loading|muted/.test(d.$('.heatmap-status')?.className || ''), 20000)) {
+                throw new Error('the calendar heatmap of the created year was not drawn');
+            }
+            await d.wait(600);
+            d.say(say(
+                'The <b>Calendar heatmap</b>: a column a week, a row a weekday',
+                'La <b>Heatmap calendrier</b> : une colonne par semaine, une ligne par jour',
+                'El <b>Heatmap calendario</b>: una columna por semana, una fila por día',
+                'La <b>Heatmap calendario</b>: una colonna per settimana, una riga per giorno',
+                '<b>日历热力图</b>：每周一列，每个星期几一行',
+            ));
+            const gd = heatmap();
+            await d.cam(gd, 1.15, 800);
+            await d.wait(1400);
+            // The pointer goes beside the cells, not over them: over a cell
+            // the heatmap shows its label, a box as large as what is pointed
+            // at. The first subplot's rows are Monday (0) to Sunday (6).
+            const beside = (row) => {
+                const r = gd.getBoundingClientRect();
+                const xa = gd._fullLayout.xaxis;
+                const ya = gd._fullLayout.yaxis;
+                return [r.left + xa._offset - 26, r.top + ya._offset + ya._length * (row + 0.5) / 7];
+            };
+            const above = (fx, axis = gd._fullLayout.yaxis) => {
+                const r = gd.getBoundingClientRect();
+                const xa = gd._fullLayout.xaxis;
+                return [r.left + xa._offset + xa._length * fx, r.top + axis._offset - 7];
+            };
+            d.say(say(
+                '<b>Saturday</b> and <b>Sunday</b> are darker all year: less demand',
+                '<b>Samedi</b> et <b>dimanche</b> sont plus sombres toute l’année : moins de demande',
+                '<b>Sábado</b> y <b>domingo</b> son más oscuros todo el año: menos demanda',
+                '<b>Sabato</b> e <b>domenica</b> sono più scuri tutto l’anno: meno domanda',
+                '<b>周六</b>和<b>周日</b>全年都更暗：需求更低',
+            ));
+            await d.move(beside(5), 900);
+            await d.wait(1000);
+            await d.move(beside(6), 700);
+            await d.wait(1500);
+            d.say(say(
+                'Winter is bright, summer dark: the <b>seasons</b>',
+                'L’hiver est clair, l’été sombre : les <b>saisons</b>',
+                'El invierno es claro, el verano oscuro: las <b>estaciones</b>',
+                'L’inverno è chiaro, l’estate scura: le <b>stagioni</b>',
+                '冬季亮、夏季暗：这是<b>季节</b>',
+            ));
+            await d.move(above(0.04), 900);
+            await d.wait(700);
+            await d.move(above(0.55), 1700);
+            await d.wait(700);
+            await d.move(above(0.97), 1300);
+            await d.wait(700);
+            d.say(say(
+                'Under it, the <b>air temperature</b>: cold weeks, high demand',
+                'En dessous, la <b>température de l’air</b> : semaines froides, forte demande',
+                'Debajo, la <b>temperatura del aire</b>: semanas frías, demanda alta',
+                'Sotto, la <b>temperatura dell’aria</b>: settimane fredde, domanda alta',
+                '下方是<b>气温</b>：寒冷的几周，需求更高',
+            ));
+            const second = gd._fullLayout.yaxis2;
+            if (second?._length) await d.move(above(0.04, second), 1200);
             await d.wait(2200);
+            await d.cam(null, null, 800);
+            await d.park(600);
+            await d.wait(1200);
         },
     },
 

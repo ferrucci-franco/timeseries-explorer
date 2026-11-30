@@ -1357,6 +1357,15 @@ proto._renameVariable = function(fileId, data, oldName, newName, options = {}) {
         }
     }
 
+    // A generated dataset remembers, by name, the controls that wrote a signal
+    // and how it is drawn (the "Create data" page's memory): they follow the
+    // name, or the page would open the signal as a formula typed by hand, a
+    // plain line, for no more than a new name.
+    const generated = this.files?.get(fileId)?.generated;
+    for (const list of [generated?.cards, generated?.display]) {
+        for (const item of list || []) if (item.name === oldName) item.name = newName;
+    }
+
     const inverted = this.plotManager.files?.get(fileId)?.invertedVariables;
     if (inverted?.delete(oldName)) inverted.add(newName);
     if (fileId === this.activeFileId && this.selectedVariables?.delete(oldName)) this.selectedVariables.add(newName);
