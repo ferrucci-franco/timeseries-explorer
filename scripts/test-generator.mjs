@@ -19,7 +19,7 @@ import { envelopeOf, generateSignals } from '../src/generator/generate.js';
 import { GENERATED_LIMITS, GENERATE_INLINE_SAMPLES, datasetValues, generatedLimits } from '../src/generator/limits.js';
 import {
     SIGNAL_CARDS, aliasedFrequencies, cardArtPath, completeValues, defaultValues, formulaNumber, paramRange,
-    periodsInWindow, phaseDelay, presetValues, presetsFor, seriesPath, signalCard, signalFormula, signalRhythms,
+    periodsInWindow, phaseDelay, presetValues, presetsFor, seriesPath, signalCard, signalFormula, signalNotices, signalRhythms,
     uniqueSignalName, zoomSamples,
 } from '../src/generator/signals.js';
 import { compileFormula } from '../src/expr/compile.js';
@@ -336,7 +336,7 @@ ok(Math.abs(evaluate(signalFormula('ramp', {}, WEEK), 1, WEEK).at(-1) - 1) < 2e-
         ok(card.custom ? sliders === 0 : sliders >= 2 && sliders <= 6, `${card.id}: ${sliders} controls of its own`);
         ok(presetsFor(card, 'seconds').length >= 2, `${card.id}: presets`);
     }
-    equal(SIGNAL_CARDS.map(card => card.id).join(','), 'sine,tones,square,triangle,sawtooth,step,ramp,chirp,noise,walk,custom', 'the signals family');
+    equal(SIGNAL_CARDS.map(card => card.id).join(','), 'sine,tones,square,triangle,sawtooth,step,ramp,chirp,spwm,noise,walk,custom', 'the signals family');
     ok(presetsFor(signalCard('sine'), 'calendar').length >= 2 && presetsFor(signalCard('sine'), 'duration').length >= 2, 'a sine has quick starts on every kind of axis');
     // The two read-only aids, and the Nyquist notice.
     deepEqualNumbers(aliasedFrequencies('sine', { frequency: hz(600) }, AXIS), [600], 'a tone above half the sampling frequency is reported');
@@ -766,6 +766,51 @@ ok(h._generatedTooltip(fileId).includes('2 s, sampled at 500 Hz, 1,000 points') 
         ok(Math.round(duration / fit.seconds) * signals <= max, `${kind}: at ${fit.value} ${fit.unit} the dataset fits`);
         ok(Math.round(duration / (fit.seconds / 2)) * signals > max * 0.5, `${kind}: and it is the nearest round step, not a far one`);
     }
+}
+
+// ── Sine PWM ─────────────────────────────────────────────────────────────
+// Pulses whose duty cycle follows D + ΔD·sin(2π·fm·t): each switching period
+// is high for the duty of its start, so the mean of a period is that duty.
+{
+    const fast = { kind: 'seconds', start: 0, duration: 0.1, rate: 50000 };
+    const values = { amplitude: 1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40, noise: 0 };
+    const formula = signalFormula('spwm', values, fast);
+    const y = evaluate(formula, 1, fast);
+    ok(y.every(v => v === 0 || v === 1), 'sine PWM: only 0 and the pulse height');
+    // A sample is high while the carrier's phase is below the duty of that
+    // instant (natural sampling).
+    let wrong = 0;
+    for (let i = 0; i < y.length; i++) {
+        const t = i / 50000;
+        const phase = (1000 * t) % 1;
+        const duty = 0.5 + 0.4 * Math.sin(2 * Math.PI * 50 * t);
+        if (Math.abs(phase - duty) > 1e-9 && y[i] !== (phase < duty ? 1 : 0)) wrong++;
+    }
+    ok(wrong === 0, `sine PWM: high while the carrier's phase is below the duty (${wrong} samples otherwise)`);
+    // Its mean over one switching period follows the sine: what a low-pass
+    // filter would give back.
+    let worst = 0;
+    for (let start = 0; start + 50 <= y.length; start += 50) {
+        let high = 0;
+        for (let i = start; i < start + 50; i++) high += y[i];
+        const duty = 0.5 + 0.4 * Math.sin(2 * Math.PI * 50 * ((start + 25) / 50000));
+        worst = Math.max(worst, Math.abs(high / 50 - duty));
+    }
+    ok(worst < 0.05, `sine PWM: the mean of a switching period is the duty at its middle, within 5 % (${worst.toFixed(3)})`);
+    ok(signalNotices('spwm', values, fast).length === 0, 'sine PWM: 50 samples a period, a slow modulation, no overmodulation: nothing to say');
+
+    const few = signalNotices('spwm', values, AXIS);
+    ok(few.length === 1 && few[0].key === 'createDataPwmFewSamples' && few[0].samples === 1 && few[0].suggestHz === 20000, 'sampled at 1 kHz, a 1 kHz carrier: too few samples, and 20 kHz suggested');
+    const quick = signalNotices('spwm', { ...values, modulation: hz(200) }, fast);
+    ok(quick.some(notice => notice.key === 'createDataPwmModulationFast'), 'a modulation not ten times below the carrier is said');
+    const over = signalNotices('spwm', { ...values, duty: 70, depth: 40 }, fast);
+    ok(over.some(notice => notice.key === 'createDataPwmClipped'), 'a duty past 100 % is said');
+    const clipped = signalFormula('spwm', { ...values, duty: 70, depth: 40 }, fast);
+    ok(/min\(/.test(clipped) && !/max\(/.test(clipped), 'and held at 100 % in the formula');
+    const peak = evaluate(clipped, 1, fast);
+    ok(peak.every(v => v === 0 || v === 1), 'still pulses');
+    ok(signalFormula('spwm', { ...values, depth: 0 }, fast).indexOf('sin(') < 0, 'no deviation: a plain PWM');
+    ok(signalNotices('spwm', defaultValues(signalCard('spwm'), AXIS), AXIS).length === 0, 'the defaults on the default axis say nothing');
 }
 
 console.log(`generator: ${checks} checks passed`);

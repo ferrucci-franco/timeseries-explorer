@@ -2666,3 +2666,11 @@ html.create-data-open body {
     background: var(--cd-accent);
     opacity: 0.95;
 }
+
+/* A notice of several lines: the aliasing, a PWM's samples, its modulation. */
+.create-data-notice-line {
+    display: block;
+}
+.create-data-notice-line + .create-data-notice-line {
+    margin-top: 6px;
+}

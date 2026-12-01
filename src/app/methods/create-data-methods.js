@@ -53,7 +53,7 @@ import {
 import {
     SIGNAL_CARDS, aliasedFrequencies, cardArtPath, completeValues, defaultValues, formulaNumber, paramDefault,
     paramRange, periodsInWindow, phaseDelay, presetValues, presetsFor, seriesPath, signalCard, signalFormula,
-    signalRhythms, uniqueSignalName, zoomSamples,
+    signalNotices, signalRhythms, uniqueSignalName, zoomSamples,
 } from '../../generator/signals.js';
 import { SCENARIOS, SCENARIO_AXES, SCENARIO_AXIS, generateScenario, SCENARIO_ORDER, blockSignals, firstPlot, scenario as scenarioOf, scenarioContext, scenarioValues, scenarioValuesAfter } from '../../generator/energy/scenarios.js';
 import { dayLength, defaultTilt } from '../../generator/energy/solar.js';
@@ -1274,6 +1274,42 @@ export function installCreateDataMethods(TargetClass) {
     };
 
     // The number of points, the end of a calendar axis, and the limits.
+    // One line of a card's notice (signalNotices in src/generator/signals.js).
+    proto._createDataNoticeLine = function(notice) {
+        const state = this._createData;
+        const hzText = hz => amountText(hzAsAmount(hz));
+        const round = (value, digits = 2) => i18n.formatNumber(Number(Number(value).toPrecision(digits)));
+        const line = el('span', 'create-data-notice-line');
+        if (notice.key === 'createDataPwmFewSamples') {
+            line.textContent = `${i18n.t('createDataPwmFewSamples')
+                .replace('{samples}', round(notice.samples))
+                .replace('{resolution}', round(notice.resolution))
+                .replace('{rate}', hzText(notice.suggestHz))} `;
+            // The sampling that gives the PWM its 20 samples a period, typed
+            // the way the axis types its sampling now.
+            const kind = axisFromInput(state.axis).kind;
+            const units = rhythmFor(kind);
+            const sampling = state.axis.sampling?.mode === 'period'
+                ? { mode: 'period', ...secondsAsAmount(1 / notice.suggestHz, units.period) }
+                : { mode: 'frequency', ...hzAsAmount(notice.suggestHz, units.frequency) };
+            const apply = el('button', 'create-data-fit-btn', i18n.t('createDataUseStep').replace('{step}', amountText(sampling)));
+            apply.type = 'button';
+            apply.addEventListener('click', () => {
+                state.axis.sampling = sampling;
+                this._createDataSyncAxis();
+                this._createDataAxisChanged();
+            });
+            line.append(apply);
+        } else if (notice.key === 'createDataPwmModulationFast') {
+            line.textContent = i18n.t('createDataPwmModulationFast')
+                .replace('{modulation}', hzText(notice.modulation))
+                .replace('{carrier}', hzText(notice.carrier));
+        } else {
+            line.textContent = i18n.t(notice.key);
+        }
+        return line;
+    };
+
     proto._createDataSyncPoints = function() {
         const state = this._createData;
         const { els } = state;
@@ -2208,13 +2244,21 @@ export function installCreateDataMethods(TargetClass) {
             }
         }
         // Above Nyquist: said, not refused — a teacher may want to show it.
-        const aliased = signal.locked && !signal.block && !card.custom ? aliasedFrequencies(signal.card, signal.values, axis) : [];
-        els.notice.hidden = !aliased.length;
+        // And what a card says of its own settings on this axis (a PWM with
+        // too few samples a period), each on a line, with the sampling that
+        // fixes it one tap away.
+        const formWritten = signal.locked && !signal.block && !card.custom;
+        const aliased = formWritten ? aliasedFrequencies(signal.card, signal.values, axis) : [];
+        const notices = formWritten ? signalNotices(signal.card, signal.values, axis) : [];
+        const lines = [];
         if (aliased.length) {
-            els.notice.textContent = i18n.t('createDataAlias')
+            lines.push(el('span', 'create-data-notice-line', i18n.t('createDataAlias')
                 .replace('{f}', amountText(hzAsAmount(Math.max(...aliased))))
-                .replace('{nyquist}', amountText(hzAsAmount(axisRate(axis) / 2)));
+                .replace('{nyquist}', amountText(hzAsAmount(axisRate(axis) / 2)))));
         }
+        for (const notice of notices) lines.push(this._createDataNoticeLine(notice));
+        els.notice.hidden = !lines.length;
+        els.notice.replaceChildren(...lines);
 
         this._createDataSyncPoints();
         this._createDataSyncStatus();

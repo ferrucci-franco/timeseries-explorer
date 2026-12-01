@@ -252,9 +252,21 @@ over `t`.
 | Step | `step(t - 0.2)` | `step(t - 1.4*24*3600)` |
 | Ramp | `t` | `t/(7*24*3600)`: it reaches its height at the end of the window |
 | Chirp | `sin(2*pi*(5*t + 47.5*t^2))` | from 2 days to 6 h |
+| Sine PWM | `floor(50*t) - floor(50*t - (0.5 + 0.4*sin(2*pi*2*t)))` | switching every 4 h, modulated every 2 days |
 | White noise | `randn()`, or `2*rand() - 1` | |
 | Random walk | `cumsum(randn())` | |
 | Your formula | anything the engine takes | |
+
+**Sine PWM** (SPWM): pulses of the switching frequency whose duty cycle is
+`D + ΔD·sin(2π·fm·t)`, compared at every sample (natural sampling), held
+inside 0–100 % where `D ± ΔD` reaches past it. Its edges are the square's,
+two `floor()` of the cycles, so they land on their samples. The page warns —
+a card's `notices(values, axis)`, `signalNotices` — when a switching period
+has fewer than 20 samples (the duty would move in steps of more than 5 %; a
+button sets 20 samples a period), when the modulation is not ten times below
+the switching frequency, and when the duty is clipped. Its defaults keep 20
+samples a period on each kind's default axis (50 Hz at 1 kHz); its quick
+starts bring a faster sampling (1 kHz switching at 50 kHz).
 
 A control is a number with a slider, a choice, a pair, or a length of time
 (a number, a unit, a slider over the window). A rhythm's default is given per
