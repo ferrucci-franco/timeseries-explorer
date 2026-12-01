@@ -104,7 +104,7 @@ function times(n, kind) {
     let checks = 0;
     for (const n of [0, 1, 2, 60, 1500, 6000]) {
         const values = series(n);
-        for (const sensitivity of [1, 3, 6, 9, 10]) {
+        for (const sensitivity of [1, 3, 6, 9, 10, 14, 20]) {
             const params = { sensitivity };
             const indexes = detectSpikeOutliers(values, params);
             const asNaN = replaceOutliersWithNaN(values, indexes);

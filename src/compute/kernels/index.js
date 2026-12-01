@@ -148,7 +148,7 @@ export function runDataToolStep(values, time, step) {
         }
         case 'removeOutliers':
         default: {
-            const outlierIndexes = detectOutlierIndexes(values, step.method, params);
+            const outlierIndexes = detectOutlierIndexes(values, step.method, params, time);
             const out = step.replacement === 'interpolate'
                 ? interpolateOutliers(values, outlierIndexes)
                 : replaceOutliersWithNaN(values, outlierIndexes);

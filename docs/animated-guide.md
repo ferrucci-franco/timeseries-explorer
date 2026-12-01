@@ -332,7 +332,7 @@ live path breaks.
 ## Opening one demo from elsewhere
 
 ```js
-app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
+app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'remove-outliers', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
 ```
 
 opens the guide on that demo. A "tip of the day", or a "show me" link next to a

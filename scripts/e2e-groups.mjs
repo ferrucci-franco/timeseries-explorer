@@ -46,6 +46,7 @@ const GROUPS = [
         ['e2e:gridded-netcdf', 119],
         ['e2e:live-update', 12],
         ['e2e:pending-cancel-copy', 7],
+        ['e2e:outliers-manual', 12],
     ],
     [
         ['e2e:navigation-log', 6],

@@ -101,6 +101,28 @@ function shaftSpeedCsv() {
     return lines.join('\n');
 }
 
+// A pendulum's angle logged every 20 ms, with three kinds of trouble: two
+// spikes, two bursts where the sensor reads 180° (stuck, a value no swing
+// reaches), and a row the logger wrote out of place — the first row of the
+// file belongs at 31.3 s and reads 0°, a glitch inside a swing that neither
+// detector sees (it is next to the real sample of that instant once sorted).
+function pendulumLoggerCsv() {
+    const rnd = random(19);
+    const rows = [];
+    for (let i = 0; i < 2000; i++) {
+        const t = i / 50;
+        let a = 40 * Math.exp(-t / 60) * Math.sin((2 * Math.PI * t) / 1.85) + 0.3 * (rnd() - 0.5);
+        if (i === 260) a = 85;
+        if (i === 1210) a = -80;
+        if ((i >= 700 && i < 705) || (i >= 1600 && i < 1604)) a = 180;
+        rows.push([t.toFixed(2), a.toFixed(2)]);
+    }
+    // The out-of-place row: a sample in the middle of a rising swing.
+    let g = 1500;
+    while (!(Number(rows[g][1]) > -12 && Number(rows[g][1]) < -8 && Number(rows[g + 1][1]) > Number(rows[g][1]))) g++;
+    return ['time [s],angle [deg]', `${rows[g][0]},0.00`, ...rows.map((r) => r.join(','))].join('\n');
+}
+
 // Two hours of a thermal loop — a heat exchanger fed by a pump with stages —
 // logged every ten seconds: the volume flow, and the water temperature at the
 // inlet and at the outlet. The pump changes stage four times and is off for a
@@ -742,6 +764,191 @@ export const GUIDE_CHAPTERS = [
                 'La velocidad filtrada y su derivada — tres herramientas en cadena',
                 'La velocità filtrata e la sua derivata — tre strumenti in catena',
                 '滤波后的转速及其导数——三个工具串联而成',
+            ));
+            await d.park();
+            await d.wait(2400);
+        },
+    },
+
+    {
+        id: 'remove-outliers', g: 'signals', icon: '✂', est: 46000,
+        t: say('Remove outliers: automatically or by hand', 'Supprimer les valeurs aberrantes : automatiquement ou à la main', 'Eliminar valores atípicos: automáticamente o a mano', 'Rimuovere i valori anomali: in automatico o a mano', '去除离群值：自动或手动'),
+        d: say(
+            '<b>Data tools → Remove outliers</b> takes out the samples that do not belong to a signal, in three ways: <b>Spike/dropout</b> finds short excursions against a moving median (the sensitivity goes from 1 to 20), <b>Hard bounds</b> takes out what lies beyond a value the quantity cannot reach, and <b>Manual</b> lets you pick the points on the plot — a rectangle around them, Alt+drag to take some out, a click to select or take out one. The samples taken out become NaN or the line between their neighbours.',
+            '<b>Outils de données → Supprimer les valeurs aberrantes</b> retire les échantillons qui n’appartiennent pas au signal, de trois façons : <b>Pic/dropout</b> trouve les écarts brefs par rapport à une médiane glissante (la sensibilité va de 1 à 20), <b>Bornes strictes</b> retire ce qui dépasse une valeur que la grandeur ne peut pas atteindre, et <b>Manuelle</b> permet de choisir les points sur le graphique — un rectangle autour, Alt+glisser pour en retirer, un clic pour en sélectionner ou en retirer un. Les échantillons retirés deviennent NaN ou la droite entre leurs voisins.',
+            '<b>Herramientas de datos → Eliminar valores atípicos</b> quita las muestras que no pertenecen a la señal, de tres maneras: <b>Pico/dropout</b> encuentra desvíos breves frente a una mediana móvil (la sensibilidad va de 1 a 20), <b>Límites duros</b> quita lo que pasa de un valor que la magnitud no puede alcanzar, y <b>Manual</b> deja elegir los puntos en el gráfico — un rectángulo alrededor, Alt+arrastrar para quitar algunos, un clic para seleccionar o quitar uno. Las muestras quitadas pasan a NaN o a la recta entre sus vecinas.',
+            '<b>Strumenti dati → Rimuovi valori anomali</b> toglie i campioni che non appartengono al segnale, in tre modi: <b>Picco/dropout</b> trova le escursioni brevi rispetto a una mediana mobile (la sensibilità va da 1 a 20), <b>Limiti rigidi</b> toglie ciò che supera un valore che la grandezza non può raggiungere, e <b>Manuale</b> permette di scegliere i punti sul grafico — un rettangolo attorno, Alt+trascina per toglierne alcuni, un clic per selezionarne o toglierne uno. I campioni tolti diventano NaN o la retta tra i vicini.',
+            '<b>数据工具 → 去除离群值</b>用三种方式去掉不属于信号的样本：<b>尖峰/掉点</b>相对于滑动中位数寻找短暂偏离（灵敏度从 1 到 20），<b>硬边界</b>去掉超出该物理量不可能达到的数值，<b>手动</b>则可在图上选取点——围绕它们拖出矩形，按住 Alt 拖动可移出部分点，单击可选中或移出单个点。去掉的样本变为 NaN 或其相邻点之间的直线。',
+        ),
+        async setup(d) {
+            await d.loadText('pendulum_logger.csv', pendulumLoggerCsv());
+            d.app.plotManager._handleVariableDrop(d.panel(0).dataset.id, ['angle'], d.panel(0), { axis: 'y' });
+            await d.until(() => d.$('.layout-panel .js-plotly-plot')?._fullLayout, 6000);
+        },
+        async run(d) {
+            const tools = d.$('.data-tools-section');
+            const source = d.$('#outlier-variable');
+            const method = d.$('#outlier-method');
+            const gd = () => timePlot(d);
+            const app = d.app;
+            const preview = () => !!app.plotManager.files.values().next().value?.data?.variables?.__dataToolPreview__;
+            // The rows at the glitch: its time, and the sample after it.
+            const data = [...app.plotManager.files.values()][0].data;
+            const times = data.variables[data.metadata.timeName].data;
+            const angle = data.variables.angle.data;
+            const glitchRow = Array.from(angle).findIndex((v, i) => v === 0 && times[i] > 30);
+            const tg = times[glitchRow];
+            const next = { t: times[glitchRow + 2], v: angle[glitchRow + 2] };
+
+            d.say(say(
+                'A pendulum’s angle: two spikes, a stuck sensor, and a glitch hidden in a swing',
+                'L’angle d’un pendule : deux pics, un capteur bloqué, et un défaut caché dans une oscillation',
+                'El ángulo de un péndulo: dos picos, un sensor trabado y un glitch escondido en una oscilación',
+                'L’angolo di un pendolo: due picchi, un sensore bloccato e un difetto nascosto in un’oscillazione',
+                '摆的角度：两个尖峰、一段卡住的传感器读数，以及藏在摆动中的一个毛刺',
+            ));
+            await d.wait(1800);
+
+            await d.reveal(tools);
+            await d.cam(tools, 1.5, 700);
+            await d.tap('.data-tool-tile[data-tool="removeOutliers"]', { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === 'removeOutliers' && source.getClientRects().length, 4000)) {
+                throw new Error('guide: Remove outliers did not open');
+            }
+            await d.choose(source, 'angle', { after: 300 });
+
+            // ── 1. Spike/dropout ──
+            d.say(say(
+                '1 · <b>Spike/dropout</b>: short excursions against a moving median',
+                '1 · <b>Pic/dropout</b> : les écarts brefs par rapport à une médiane glissante',
+                '1 · <b>Pico/dropout</b>: desvíos breves frente a una mediana móvil',
+                '1 · <b>Picco/dropout</b>: escursioni brevi rispetto a una mediana mobile',
+                '1 · <b>尖峰/掉点</b>：相对于滑动中位数的短暂偏离',
+            ));
+            const slider = d.$('#outlier-spike-sensitivity');
+            await d.reveal(slider);
+            await d.slide(slider, 10, { ms: 1000 });
+            await d.until(preview, 4000);
+            await d.cam(null, null, 800);
+            d.say(say(
+                'Sensitivity 10: the spikes and the stuck bursts are gone from the preview',
+                'Sensibilité 10 : les pics et les blocages ont disparu de l’aperçu',
+                'Sensibilidad 10: los picos y las rachas trabadas desaparecen de la vista previa',
+                'Sensibilità 10: i picchi e i blocchi spariscono dall’anteprima',
+                '灵敏度 10：尖峰和卡住的读数都从预览中消失了',
+            ));
+            await d.wait(1800);
+
+            // ── 2. Hard bounds ──
+            await d.cam(tools, 1.5, 600);
+            d.say(say(
+                '2 · <b>Hard bounds</b>: what no swing can reach',
+                '2 · <b>Bornes strictes</b> : ce qu’aucune oscillation ne peut atteindre',
+                '2 · <b>Límites duros</b>: lo que ninguna oscilación puede alcanzar',
+                '2 · <b>Limiti rigidi</b>: ciò che nessuna oscillazione può raggiungere',
+                '2 · <b>硬边界</b>：任何摆动都达不到的数值',
+            ));
+            await d.choose(method, 'bounds', { after: 300 });
+            const upper = d.$('#outlier-upper-bound');
+            await d.reveal(upper);
+            await d.type(upper, '90');
+            await d.cam(null, null, 800);
+            d.say(say(
+                'Above 90°: the stuck sensor (180°) is taken out',
+                'Au-dessus de 90° : le capteur bloqué (180°) est retiré',
+                'Por encima de 90°: se quita el sensor trabado (180°)',
+                'Sopra 90°: il sensore bloccato (180°) viene tolto',
+                '高于 90°：卡住的传感器读数（180°）被去掉',
+            ));
+            await d.wait(1800);
+
+            // ── 3. By hand ──
+            d.say(say(
+                'At 31.3 s a sample reads 0° inside a swing: neither method sees it. Zoom on it',
+                'À 31,3 s un échantillon vaut 0° au milieu d’une oscillation : aucune méthode ne le voit. Zoomez dessus',
+                'A los 31,3 s una muestra vale 0° en medio de una oscilación: ningún método la ve. Haga zoom',
+                'A 31,3 s un campione vale 0° nel mezzo di un’oscillazione: nessun metodo lo vede. Zooma',
+                '在 31.3 秒处，一个样本在摆动中读数为 0°：两种方法都没发现它。放大查看',
+            ));
+            // (a box zoom: the gesture Plotly draws itself, which a demo's
+            // made-up pointer cannot start, so the view is set as it would set it)
+            await d.cam(gd(), 1.2, 600);
+            await d.W.Plotly.relayout(gd(), { 'xaxis.range': [tg - 0.3, tg + 0.3], 'yaxis.range': [-32, 28] });
+            if (!await d.until(() => gd()._fullLayout.xaxis.range[1] - gd()._fullLayout.xaxis.range[0] < 1, 4000)) {
+                throw new Error('guide: the plot did not zoom');
+            }
+            await d.wait(900);
+            await d.cam(tools, 1.5, 600);
+            d.say(say(
+                '3 · <b>Manual</b>: the points are picked on the plot (the samples are shown)',
+                '3 · <b>Manuelle</b> : les points se choisissent sur le graphique (les échantillons sont affichés)',
+                '3 · <b>Manual</b>: los puntos se eligen en el gráfico (se muestran las muestras)',
+                '3 · <b>Manuale</b>: i punti si scelgono sul grafico (i campioni sono mostrati)',
+                '3 · <b>手动</b>：在图上选取点（会显示采样点）',
+            ));
+            await d.choose(method, 'manual', { after: 300 });
+            const panelId = d.panel(0).dataset.id;
+            if (!await d.until(() => app.plotManager.plots.get(panelId)?.showSamples && gd()?._fullLayout?.xaxis?._length, 6000)) {
+                throw new Error('guide: Manual did not show the samples');
+            }
+            await d.wait(500);
+            await d.cam(null, null, 700);
+            d.say(say(
+                'Drag a rectangle around the glitch: it is selected, ringed in red',
+                'Tracez un rectangle autour du défaut : il est sélectionné, entouré de rouge',
+                'Arrastre un rectángulo alrededor del glitch: queda seleccionado, con un anillo rojo',
+                'Trascina un rettangolo attorno al difetto: viene selezionato, cerchiato in rosso',
+                '围绕毛刺拖出一个矩形：它被选中，并以红圈标出',
+            ));
+            await d.drag(plotPoint(gd(), tg - 0.03, 5), plotPoint(gd(), tg + 0.03, -5), { ms: 900 });
+            if (!await d.until(() => app._outlierManualOps?.length === 1 && gd().querySelectorAll('.outlier-manual-ring').length === 1, 4000)) {
+                throw new Error('guide: the rectangle did not select the glitch');
+            }
+            await d.wait(1400);
+            d.say(say(
+                'A click on a point selects it too… and a second click takes it out (Alt+drag takes out a rectangle)',
+                'Un clic sur un point le sélectionne aussi… et un second clic le retire (Alt+glisser retire un rectangle)',
+                'Un clic en un punto también lo selecciona… y un segundo clic lo quita (Alt+arrastrar quita un rectángulo)',
+                'Un clic su un punto lo seleziona… e un secondo clic lo toglie (Alt+trascina toglie un rettangolo)',
+                '单击某个点也能选中它……再单击一次即可移出（按住 Alt 拖动可移出一个矩形区域）',
+            ));
+            await d.tap(plotPoint(gd(), next.t, next.v), { after: 500 });
+            if (!await d.until(() => gd().querySelectorAll('.outlier-manual-ring').length === 2, 3000)) throw new Error('guide: the click did not select the point');
+            await d.wait(700);
+            await d.tap(plotPoint(gd(), next.t, next.v), { after: 500 });
+            if (!await d.until(() => gd().querySelectorAll('.outlier-manual-ring').length === 1, 3000)) throw new Error('guide: the second click did not take the point out');
+            await d.wait(600);
+
+            await d.cam(tools, 1.5, 600);
+            const interpolate = d.$('#outlier-replacement-wrap input[value="interpolate"]');
+            await d.reveal(interpolate);
+            d.say(say(
+                '<b>Interpolate</b>, then <b>Create and plot</b>: the glitch is bridged',
+                '<b>Interpoler</b>, puis <b>Créer et tracer</b> : le défaut est comblé',
+                '<b>Interpolar</b>, y luego <b>Crear y graficar</b>: el glitch queda salvado',
+                '<b>Interpola</b>, poi <b>Crea e traccia</b>: il difetto viene colmato',
+                '<b>插值</b>，然后<b>创建并绘图</b>：毛刺被补平',
+            ));
+            await d.tap(interpolate, { after: 300 });
+            const createAndPlot = d.$('#data-tool-create-plot');
+            await d.reveal(createAndPlot);
+            const made = () => d.$$('#data-tool-table .data-tool-row').length;
+            const count = made();
+            await d.tap(createAndPlot, { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === '' && made() > count, 8000)) {
+                throw new Error('guide: Remove outliers did not create its signal');
+            }
+            // (the plot drawn again with the new signal keeps its time window,
+            // and fits the values: back to the swing)
+            await d.until(() => gd()?._fullLayout?.yaxis?._length, 4000);
+            await d.W.Plotly.relayout(gd(), { 'xaxis.range': [tg - 0.3, tg + 0.3], 'yaxis.range': [-32, 28] });
+            await d.cam(null, null, 800);
+            d.say(say(
+                'The new signal follows the swing; the raw one keeps its glitch',
+                'Le nouveau signal suit l’oscillation ; le signal brut garde son défaut',
+                'La señal nueva sigue la oscilación; la original conserva su glitch',
+                'Il nuovo segnale segue l’oscillazione; quello grezzo conserva il difetto',
+                '新信号沿着摆动走；原始信号仍保留毛刺',
             ));
             await d.park();
             await d.wait(2400);

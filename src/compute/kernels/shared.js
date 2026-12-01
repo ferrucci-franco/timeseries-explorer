@@ -76,9 +76,15 @@ export function positiveNumber(value, fallback) {
     return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+// Ten levels at first; 11 to 20 were added for signals the moving median of
+// 51 samples cannot see a glitch on — a swing whose local spread is wider than
+// the glitch (a pendulum read every 20 ms). Levels 1–10 are unchanged, so a
+// definition saved with one of them gives the same rows.
+export const SENSITIVITY_MAX = 20;
+
 export function normalizeSensitivity(value) {
     const n = Number(value);
-    return Number.isFinite(n) ? Math.max(1, Math.min(10, Math.round(n))) : 6;
+    return Number.isFinite(n) ? Math.max(1, Math.min(SENSITIVITY_MAX, Math.round(n))) : 6;
 }
 
 export function normalizeMovingAverageWindow(value, maxLength = Infinity) {
@@ -91,12 +97,26 @@ export function normalizeMovingAverageWindow(value, maxLength = Infinity) {
 export function spikeParamsFromSensitivity(sensitivity) {
     const level = normalizeSensitivity(sensitivity);
     const maxRuns = [1, 2, 3, 4, 5, 6, 8, 10, 13, 16];
-    return {
-        window: 51,
-        threshold: Math.max(4, 12 - level),
-        maxRun: maxRuns[level - 1],
-    };
+    if (level <= 10) {
+        return {
+            window: 51,
+            threshold: Math.max(4, 12 - level),
+            maxRun: maxRuns[level - 1],
+        };
+    }
+    // Past 10 the window narrows and the threshold falls: a narrower window
+    // follows a fast signal, so its median stays on the curve and its spread
+    // stays small next to a glitch. The run a window can judge (it needs
+    // samples on both sides) shrinks with it.
+    const [window, threshold] = HIGH_SENSITIVITY_LEVELS[level - 11];
+    return { window, threshold, maxRun: Math.min(16, Math.max(1, Math.floor(Math.floor(window / 2) / 2))) };
 }
+
+// [window, threshold] for sensitivities 11 to 20.
+const HIGH_SENSITIVITY_LEVELS = [
+    [41, 4], [31, 3.5], [25, 3.5], [21, 3], [17, 3],
+    [15, 2.5], [13, 2.5], [11, 2], [9, 2], [9, 1.5],
+];
 
 export const DERIVATIVE_METHODS = new Set(['centered', 'forward', 'backward', 'difference']);
 export const INTEGRAL_METHODS = new Set(['trapezoidal', 'rectangular']);
