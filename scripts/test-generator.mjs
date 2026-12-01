@@ -773,10 +773,10 @@ ok(h._generatedTooltip(fileId).includes('2 s, sampled at 500 Hz, 1,000 points') 
 // is high for the duty of its start, so the mean of a period is that duty.
 {
     const fast = { kind: 'seconds', start: 0, duration: 0.1, rate: 50000 };
-    const values = { amplitude: 1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40, noise: 0 };
+    const values = { amplitude: 2, bias: -1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40, noise: 0 };
     const formula = signalFormula('spwm', values, fast);
     const y = evaluate(formula, 1, fast);
-    ok(y.every(v => v === 0 || v === 1), 'sine PWM: only 0 and the pulse height');
+    ok(y.every(v => v === -1 || v === 1), 'sine PWM: the bias and the bias plus the height, −1 and 1');
     // A sample is high while the carrier's phase is below the duty of that
     // instant (natural sampling).
     let wrong = 0;
@@ -784,7 +784,7 @@ ok(h._generatedTooltip(fileId).includes('2 s, sampled at 500 Hz, 1,000 points') 
         const t = i / 50000;
         const phase = (1000 * t) % 1;
         const duty = 0.5 + 0.4 * Math.sin(2 * Math.PI * 50 * t);
-        if (Math.abs(phase - duty) > 1e-9 && y[i] !== (phase < duty ? 1 : 0)) wrong++;
+        if (Math.abs(phase - duty) > 1e-9 && y[i] !== (phase < duty ? 1 : -1)) wrong++;
     }
     ok(wrong === 0, `sine PWM: high while the carrier's phase is below the duty (${wrong} samples otherwise)`);
     // Its mean over one switching period follows the sine: what a low-pass
@@ -792,7 +792,7 @@ ok(h._generatedTooltip(fileId).includes('2 s, sampled at 500 Hz, 1,000 points') 
     let worst = 0;
     for (let start = 0; start + 50 <= y.length; start += 50) {
         let high = 0;
-        for (let i = start; i < start + 50; i++) high += y[i];
+        for (let i = start; i < start + 50; i++) high += (y[i] + 1) / 2;
         const duty = 0.5 + 0.4 * Math.sin(2 * Math.PI * 50 * ((start + 25) / 50000));
         worst = Math.max(worst, Math.abs(high / 50 - duty));
     }
@@ -808,8 +808,12 @@ ok(h._generatedTooltip(fileId).includes('2 s, sampled at 500 Hz, 1,000 points') 
     const clipped = signalFormula('spwm', { ...values, duty: 70, depth: 40 }, fast);
     ok(/min\(/.test(clipped) && !/max\(/.test(clipped), 'and held at 100 % in the formula');
     const peak = evaluate(clipped, 1, fast);
-    ok(peak.every(v => v === 0 || v === 1), 'still pulses');
+    ok(peak.every(v => v === -1 || v === 1), 'still pulses');
     ok(signalFormula('spwm', { ...values, depth: 0 }, fast).indexOf('sin(') < 0, 'no deviation: a plain PWM');
+    const unipolar = evaluate(signalFormula('spwm', { ...values, amplitude: 1, bias: 0 }, fast), 1, fast);
+    ok(unipolar.every(v => v === 0 || v === 1), 'a height of 1 and no bias: 0 and 1');
+    ok(defaultValues(signalCard('spwm'), AXIS).bias === -1 && defaultValues(signalCard('spwm'), AXIS).amplitude === 2, 'by default from −1 to 1');
+    ok(presetsFor(signalCard('spwm'), 'seconds').every(preset => !preset.values.noise), 'no quick start with noise: the control is there for it');
     ok(signalNotices('spwm', defaultValues(signalCard('spwm'), AXIS), AXIS).length === 0, 'the defaults on the default axis say nothing');
 }
 

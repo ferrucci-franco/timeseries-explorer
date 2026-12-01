@@ -286,7 +286,10 @@ export const SIGNAL_CARDS = [
         // default axis (50 Hz at 1 kHz); the quick starts bring their own,
         // faster sampling.
         params: [
-            { id: 'amplitude', label: 'createDataPwmHigh', ...AMPLITUDE, default: 1 },
+            // Low level the bias, high level the bias plus the height: −1 and 1
+            // by default, a mean of zero at a duty of 50 %.
+            { id: 'amplitude', label: 'createDataPwmHigh', ...AMPLITUDE, default: 2 },
+            { id: 'bias', label: 'createDataPwmBias', unit: '', min: -10, max: 10, step: 0.1, default: -1 },
             { id: 'carrier', label: 'createDataPwmCarrier', labelPeriod: 'createDataPwmCarrierPeriod', type: 'pair', default: rhythm(hz(50), every(1, 'min'), every(4, 'h')) },
             { id: 'duty', label: 'createDataPwmDuty', unit: '%', min: 0, max: 100, step: 1, default: 50 },
             { id: 'modulation', label: 'createDataPwmModulation', labelPeriod: 'createDataPwmModulationPeriod', type: 'pair', default: rhythm(hz(2), every(20, 'min'), every(2, 'day')) },
@@ -305,8 +308,9 @@ export const SIGNAL_CARDS = [
             if (base + depth > 1) duty = `min(${duty}, 1)`;
             if (base - depth < 0) duty = `max(${duty}, 0)`;
             const cycles = cyclesExpression(v.carrier);
-            const wave = `floor(${cycles}) - floor(${cycles} - (${duty}))`;
-            return withNoise(v.amplitude === 1 ? wave : scaled(v.amplitude, wave, { atomic: false }), v);
+            const pulse = `floor(${cycles}) - floor(${cycles} - (${duty}))`;
+            const wave = v.amplitude === 1 ? pulse : scaled(v.amplitude, pulse, { atomic: false });
+            return withNoise(plus(wave, Number(v.bias) || 0), v);
         },
         // What the sampling and the settings make of the pulses.
         notices(v, axis) {
@@ -332,9 +336,8 @@ export const SIGNAL_CARDS = [
             return out;
         },
         presets: [
-            { label: 'createDataPresetSpwm', values: { amplitude: 1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40 }, axis: { duration: 0.1, rate: 50000 } },
-            { label: 'createDataPresetSpwmSlow', values: { amplitude: 1, carrier: hz(500), duty: 50, modulation: hz(5), depth: 45 }, axis: { duration: 1, rate: 20000 } },
-            { label: 'createDataPresetSpwmNoise', values: { amplitude: 1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40, noise: 0.05 }, axis: { duration: 0.1, rate: 50000 } },
+            { label: 'createDataPresetSpwm', values: { amplitude: 2, bias: -1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40 }, axis: { duration: 0.1, rate: 50000 } },
+            { label: 'createDataPresetSpwmSlow', values: { amplitude: 2, bias: -1, carrier: hz(500), duty: 50, modulation: hz(5), depth: 45 }, axis: { duration: 1, rate: 20000 } },
         ],
     },
     {

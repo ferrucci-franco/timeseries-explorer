@@ -252,12 +252,13 @@ over `t`.
 | Step | `step(t - 0.2)` | `step(t - 1.4*24*3600)` |
 | Ramp | `t` | `t/(7*24*3600)`: it reaches its height at the end of the window |
 | Chirp | `sin(2*pi*(5*t + 47.5*t^2))` | from 2 days to 6 h |
-| Sine PWM | `floor(50*t) - floor(50*t - (0.5 + 0.4*sin(2*pi*2*t)))` | switching every 4 h, modulated every 2 days |
+| Sine PWM | `2 * (floor(50*t) - floor(50*t - (0.5 + 0.4*sin(2*pi*2*t)))) - 1` | switching every 4 h, modulated every 2 days |
 | White noise | `randn()`, or `2*rand() - 1` | |
 | Random walk | `cumsum(randn())` | |
 | Your formula | anything the engine takes | |
 
-**Sine PWM** (SPWM): pulses of the switching frequency whose duty cycle is
+**Sine PWM** (SPWM): pulses of the switching frequency, from the bias to the
+bias plus the height (−1 to 1 by default), whose duty cycle is
 `D + ΔD·sin(2π·fm·t)`, compared at every sample (natural sampling), held
 inside 0–100 % where `D ± ΔD` reaches past it. Its edges are the square's,
 two `floor()` of the cycles, so they land on their samples. The page warns —
