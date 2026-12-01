@@ -1,0 +1,111 @@
+name: Archive on Zenodo
+
+# A release archived on Zenodo, as a new version of one record: a DOI for the
+# version, and the record's concept DOI for all of them
+# (scripts/zenodo-publish.mjs). Called by `Release Full Desktop` once the
+# GitHub Release exists; or by hand, for a tag already released, on Zenodo's
+# sandbox first.
+#
+# Secrets (repository settings → Secrets and variables → Actions):
+#   ZENODO_TOKEN          a zenodo.org personal token (deposit:write, deposit:actions)
+#   ZENODO_SANDBOX_TOKEN  the same from sandbox.zenodo.org, for the trial runs
+# Without the token for the target, the job says so and does nothing.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      target:
+        type: string
+        default: zenodo
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Released tag to archive (e.g. v1.0.0)
+        required: true
+      target:
+        description: Where to archive it
+        type: choice
+        options: [sandbox, zenodo]
+        default: sandbox
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Archive ${{ inputs.tag }} (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # The DOI is added to the GitHub Release's notes.
+      contents: write
+    steps:
+      # The script and CITATION.cff from the branch the workflow runs on (an
+      # older tag may not have the script); the files to archive from the tag.
+      - name: Checkout, with the tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: The files to archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="${TAG#v}"
+          mkdir -p zenodo-files
+          # The source of the tag, as GitHub's own archive of it would be.
+          git archive --format=zip --prefix="timeseries-explorer-${version}/" \
+            -o "zenodo-files/timeseries-explorer-${version}.zip" "$TAG"
+          # The user manual, when the release carries it.
+          gh release download "$TAG" --pattern '*.pdf' --dir zenodo-files || true
+          ls -l zenodo-files
+
+      - name: Publish on Zenodo
+        id: zenodo
+        env:
+          ZENODO_TOKEN: ${{ inputs.target == 'sandbox' && secrets.ZENODO_SANDBOX_TOKEN || secrets.ZENODO_TOKEN }}
+          ZENODO_URL: ${{ inputs.target == 'sandbox' && 'https://sandbox.zenodo.org' || 'https://zenodo.org' }}
+          ZENODO_RECORD_ID: ${{ inputs.target == 'zenodo' && vars.ZENODO_RECORD_ID || '' }}
+        run: node scripts/zenodo-publish.mjs --tag "${{ inputs.tag }}" zenodo-files/*
+
+      - name: Add the DOI to the release notes
+        if: inputs.target == 'zenodo' && steps.zenodo.outputs.status == 'published'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DOI: ${{ steps.zenodo.outputs.doi }}
+          CONCEPT: ${{ steps.zenodo.outputs.conceptdoi }}
+        run: |
+          gh release view "$TAG" --json body --jq .body > notes.md
+          {
+            echo
+            echo "## Citation"
+            echo
+            echo "This version: [doi:${DOI}](https://doi.org/${DOI}) · every version: [doi:${CONCEPT}](https://doi.org/${CONCEPT})"
+          } >> notes.md
+          gh release edit "$TAG" --notes-file notes.md
+
+      - name: Summary
+        if: always()
+        env:
+          STATUS: ${{ steps.zenodo.outputs.status }}
+          DOI: ${{ steps.zenodo.outputs.doi }}
+          CONCEPT: ${{ steps.zenodo.outputs.conceptdoi }}
+          URL: ${{ steps.zenodo.outputs.url }}
+        run: |
+          {
+            echo "### Zenodo (${{ inputs.target }})"
+            echo
+            echo "- Status: ${STATUS:-failed}"
+            [ -n "$DOI" ] && echo "- This version: ${DOI} (${URL})"
+            [ -n "$CONCEPT" ] && echo "- Every version: ${CONCEPT}"
+            true
+          } >> "$GITHUB_STEP_SUMMARY"

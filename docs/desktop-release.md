@@ -24,7 +24,38 @@ GitHub Releases is the distribution source. Generated binaries are never committ
 5. Smoke-test the setup/portable artifacts on their target platforms, including offline startup, local files, save/restore, Live Update and uninstall where applicable.
 6. Commit and push the release source to `main`.
 7. Create and push the matching `v<package-version>` annotated tag.
-8. Verify the release downloads, GitHub Pages Desktop link and release notes.
+8. Verify the release downloads, GitHub Pages Desktop link and release notes, and the Zenodo DOI the `zenodo` job adds to them (see below).
+
+## Zenodo archive and DOI
+
+Each stable release (a `v*` tag without `-`) is archived on Zenodo by the
+`zenodo` job of `Release Full Desktop` (`.github/workflows/zenodo.yml`,
+`scripts/zenodo-publish.mjs`), through Zenodo's REST API rather than its GitHub
+integration. All the releases are versions of one Zenodo record: each version
+gets a DOI of its own, and the record a concept DOI that always resolves to the
+latest. The archive holds the tag's source (`git archive`) and the user manual
+PDF when the release carries it; the metadata come from `CITATION.cff`, the
+version and date from the tag. The DOIs are then added to the GitHub Release's
+notes.
+
+Set up once, in the repository's *Settings → Secrets and variables → Actions*:
+
+1. **Try it on the sandbox.** Create a personal access token on
+   <https://sandbox.zenodo.org> (*Account → Applications → Personal access
+   tokens*, scopes `deposit:write` and `deposit:actions`) and save it as the
+   secret `ZENODO_SANDBOX_TOKEN`. Run *Actions → Archive on Zenodo → Run
+   workflow* with an existing tag and the target `sandbox`, and check the record
+   it creates there. Sandbox DOIs are not real ones.
+2. **The real one.** Create the same token on <https://zenodo.org> and save it as
+   the secret `ZENODO_TOKEN`. From then on every stable release is archived when
+   its tag is pushed.
+
+Without `ZENODO_TOKEN` the job says so and does nothing: a release is never
+blocked by its archive. The record is found among the token owner's uploads by
+its title; to add the versions to a record made another way (by hand, or by
+the GitHub integration), set the repository variable `ZENODO_RECORD_ID` to the
+id of any published version of it. Running the job again for a version already
+archived reports its DOI and makes no second one.
 
 ## Signing policy
 

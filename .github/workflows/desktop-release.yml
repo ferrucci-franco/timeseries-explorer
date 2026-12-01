@@ -192,3 +192,18 @@ jobs:
           )
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_args+=(--prerelease); fi
           gh "${release_args[@]}" "${assets[@]}"
+
+  # The release archived on Zenodo, a DOI for this version under the record's
+  # concept DOI (zenodo.yml). Not for a prerelease. Without the ZENODO_TOKEN
+  # secret it does nothing.
+  zenodo:
+    name: Archive on Zenodo
+    needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/zenodo.yml
+    with:
+      tag: ${{ github.ref_name }}
+      target: zenodo
+    secrets: inherit
