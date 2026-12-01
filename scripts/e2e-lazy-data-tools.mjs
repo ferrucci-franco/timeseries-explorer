@@ -6,7 +6,7 @@
 // one variable (derivative, detrend, integral, moving average, fill, filter
 // and outliers) and the file tools (resample, collapse, cross-correlation);
 // every outlier method and both replacements; every integral policy; every
-// detrend method. A derivative, an
+// detrend method. Points picked by hand are counted over the file. A derivative, an
 // integral bridging holes, a linear detrend, a moving average, a
 // moving-average detrend, a designed filter, a zero-phase one, a spike
 // removal replaced by interpolation and a fill of missing samples are created
@@ -93,7 +93,7 @@ try {
     await createAndPlot(page, 'removeOutliers', 'a', 'sa', async () => {
         const outlierMethods = await page.evaluate(() => Object.fromEntries(
             [...document.querySelectorAll('#outlier-method option')].map(o => [o.value, !o.disabled])));
-        assert.deepEqual(Object.keys(outlierMethods).filter(k => outlierMethods[k]).sort(), ['bounds', 'spike'], 'outliers: every method');
+        assert.deepEqual(Object.keys(outlierMethods).filter(k => outlierMethods[k]).sort(), ['bounds', 'manual', 'spike'], 'outliers: every method');
         await pick(page, 'outlier-method', 'spike');
         const replacements = await page.evaluate(() => [...document.querySelectorAll('input[name="outlier-replacement"]')].map(i => [i.value, !i.disabled]));
         assert.deepEqual(replacements, [['nan', true], ['interpolate', true]], 'both replacements are offered');
@@ -105,6 +105,21 @@ try {
     });
     assert.ok(spikes.count >= 80, `the spike detector found the spikes of the file (${spikes.count})`);
     assert.equal(spikes.replacement, 'interpolate', 'replaced by interpolation');
+
+    // Picked by hand: a rectangle over the first half of the file around the
+    // spikes (a = 90 every 5003 rows), as the panel stores one drawn on the
+    // plot. The job reads every row, not the overview: the count is the
+    // file's.
+    await createAndPlot(page, 'removeOutliers', 'a', 'pa', async () => {
+        await pick(page, 'outlier-method', 'manual');
+        await page.evaluate(() => window.app._setOutlierManualOps([{ op: 'add', t0: 0, t1: 2000, v0: 80, v1: 100 }]));
+        await page.locator('input[name="outlier-replacement"][value="nan"]').check();
+    });
+    const manual = await page.evaluate(() => [...window.app.plotManager.files.values()][0].data.variables.pa.dataTool);
+    let manualWant = 0;
+    for (let i = 0; i <= 200000; i++) if (i % 5003 === 7 && !(i % 1201 === 600 || (i > 200000 && i < 200030))) manualWant++;
+    assert.equal(manual.method, 'manual');
+    assert.equal(manual.outlierCount, manualWant, `picked by hand: every spike of the rectangle, counted over the file (${manual.outlierCount})`);
 
     await createAndPlot(page, 'integrate', 'a', 'ia', async () => {
         const policies = await page.evaluate(() => Object.fromEntries(

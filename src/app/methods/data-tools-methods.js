@@ -16,6 +16,7 @@ import {
     runDataToolPipeline,
 } from '../../compute/kernels/index.js';
 import * as kernelShared from '../../compute/kernels/shared.js';
+import { normalizeManualOps } from '../../compute/kernels/outliers.js';
 import {
     INTERPOLATE_MAX_GAP_UNLIMITED,
     missingRuns,
@@ -62,7 +63,7 @@ export const RESAMPLE_ALL_VARIABLES = '__all_variables__';
 // The reserved slot the dashed draft preview occupies in data.variables. Every
 // consumer of the variable map skips entries flagged `previewOnly`.
 export const DATA_TOOL_PREVIEW_NAME = '__dataToolPreview__';
-const OUTLIER_METHODS = new Set(['spike', 'bounds', 'iqr']);
+const OUTLIER_METHODS = new Set(['spike', 'bounds', 'iqr', 'manual']);
 // What a lazy file offers (see _isDataToolAvailableForData).
 // Every tool: the ones over one variable as SQL or in the chunked executor, and
 // the file tools as lazy datasets of their own (lazy-dataset-methods.js).
@@ -127,6 +128,7 @@ proto.initDataTools = function() {
     const liveChain = document.getElementById('data-tool-live-chain');
     const tableEl = document.getElementById('data-tool-table');
     if (!toolSelect || !sourceSelect || !outputInput || !methodSelect) return;
+    this._initOutlierManual?.();
 
     toolSelect.value = '';
     toolSelect.addEventListener('change', () => {
@@ -138,6 +140,8 @@ proto.initDataTools = function() {
     });
     sourceSelect.addEventListener('change', () => {
         outputInput.value = this._suggestDataToolOutputName(sourceSelect.value);
+        // Points picked by hand are points of the variable they were picked on.
+        this._setOutlierManualOps?.([], { silent: true });
         this._setOutlierMessage('', '');
         this._syncDataTools();
         this._handleDataToolPreviewChange({ immediate: true });
@@ -549,6 +553,7 @@ proto._syncDataTools = function() {
     this._syncDataToolActions(editing, blocker);
     this._syncDataToolLiveChainToggle(editing, fileId);
     this._renderDataToolTable();
+    this._syncOutlierManualMode?.();
 };
 
 // Why the commit buttons are disabled, as an i18n key — or '' when the draft is
@@ -580,7 +585,12 @@ proto._dataToolCommitBlocker = function({ hasSource, hasValidConfig, editing, fi
         const plan = this._filterPlan();
         if (!plan.ok) return plan.code;
     }
-    if (!hasValidConfig) return 'dataToolFixParameters';
+    if (!hasValidConfig) {
+        // Nothing picked yet, by hand: say how to pick, not "check the settings".
+        if (tool === 'removeOutliers' && this._getOutlierDetectorMethod() === 'manual'
+            && !this._outlierManualOps?.length) return 'outlierManualEmpty';
+        return 'dataToolFixParameters';
+    }
     const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
     if (!outputName) return 'dataToolOutputNameRequired';
     const sourceName = document.getElementById('outlier-variable')?.value || '';
@@ -1613,6 +1623,10 @@ proto._resetDataToolParameters = function() {
     document.querySelectorAll('input[name="outlier-replacement"]').forEach(input => {
         input.checked = input.defaultChecked;
     });
+    document.querySelectorAll('input[name="outlier-manual-mode"]').forEach(input => {
+        input.checked = input.defaultChecked;
+    });
+    this._setOutlierManualOps?.([], { silent: true });
     // Only the tool on screen. Both of these seed a field by MEASURING the time
     // axis, and a reset happens on every tool change: picking "Remove outliers"
     // was measuring the axis twice over for the resampler's Δt and the
@@ -1692,6 +1706,8 @@ proto._writeDataToolForm = function(definition, name) {
         if (definition.method === 'bounds') {
             set('outlier-lower-bound', params.lower ?? '');
             set('outlier-upper-bound', params.upper ?? '');
+        } else if (definition.method === 'manual') {
+            this._setOutlierManualOps?.(params.ops || [], { silent: true });
         } else {
             set('outlier-spike-sensitivity', params.sensitivity);
         }
@@ -2245,7 +2261,7 @@ proto._buildSingleDataToolResult = function(sourceValues, sourceVariable, config
     if (config.tool === 'detrend') return this._buildDetrendResult(sourceValues, sourceVariable, config, data, pre);
     if (config.tool === 'filter') return this._buildFilterResult(sourceValues, sourceVariable, config, data, pre);
     if (config.tool === 'interarrival') return this._buildInterarrivalResult(sourceValues, sourceVariable, config, data, pre);
-    return this._buildOutlierResult(sourceValues, sourceVariable, config, pre);
+    return this._buildOutlierResult(sourceValues, sourceVariable, config, pre, data);
 };
 
 proto._buildDataToolPipelineResult = function(sourceValues, sourceVariable, config, data, precomputed = null) {
@@ -2339,9 +2355,12 @@ proto._baseDataToolVariable = function(sourceValues, sourceVariable, config, val
     return variable;
 };
 
-proto._buildOutlierResult = function(sourceValues, sourceVariable, config, pre = null) {
+proto._buildOutlierResult = function(sourceValues, sourceVariable, config, pre = null, data = null) {
     const values = kernelShared.asFloat64(sourceValues);
-    const outlierIndexes = pre ? pre.meta.outlierIndexes : this._detectOutlierIndexes(values, config.method, config.params);
+    // The manual method names its rows by their time (manualRowX), so it reads
+    // the time axis the worker is handed too.
+    const time = config.method === 'manual' ? this._getDataToolTimeContext(data, values.length) : null;
+    const outlierIndexes = pre ? pre.meta.outlierIndexes : this._detectOutlierIndexes(values, config.method, config.params, time);
     const cleaned = pre
         ? pre.values
         : (config.replacement === 'interpolate'
@@ -2895,9 +2914,9 @@ proto._dataToolDelta = function(time, a, b) {
     return kernelShared.timeDelta(kernelShared.normalizeTimeContext(time), a, b);
 };
 
-proto._detectOutlierIndexes = function(values, method, params = {}) {
+proto._detectOutlierIndexes = function(values, method, params = {}, time = null) {
     try {
-        return detectOutlierIndexes(values, method, params);
+        return detectOutlierIndexes(values, method, params, time);
     } catch (err) {
         throw translateKernelError(err);
     }
@@ -3069,6 +3088,13 @@ proto._getOutlierParams = function(method) {
         return { lower, upper };
     }
     if (method === 'iqr') return { factor: this._getOutlierIqrFactor() };
+    if (method === 'manual') {
+        const ops = normalizeManualOps(this._outlierManualOps);
+        // Nothing picked yet is not a selection of no rows: there is nothing to
+        // create, and the panel says how to pick.
+        if (!ops.length) throw new Error(i18n.t('outlierManualEmpty'));
+        return { ops };
+    }
     return { sensitivity: this._getOutlierSensitivity() };
 };
 
@@ -3086,7 +3112,7 @@ proto._getOutlierIqrFactor = function() {
 proto._getOutlierSensitivity = function() {
     const value = Number(document.getElementById('outlier-spike-sensitivity')?.value);
     if (!Number.isFinite(value)) return 6;
-    return Math.max(1, Math.min(10, Math.round(value)));
+    return kernelShared.normalizeSensitivity(value);
 };
 
 proto._getOutlierReplacementMethod = function() {
@@ -3565,6 +3591,7 @@ proto._normalizeOutlierParams = function(method, params = {}) {
     if (method === 'iqr') {
         return { factor: this._positiveNumber(params.factor ?? params.iqrFactor, 1.5) };
     }
+    if (method === 'manual') return { ops: normalizeManualOps(params.ops) };
     if (Number.isFinite(Number(params.sensitivity))) return { sensitivity: this._normalizeSensitivity(params.sensitivity) };
     if (Number.isFinite(Number(params.threshold))) return { sensitivity: this._sensitivityFromLegacyThreshold(params.threshold) };
     return { sensitivity: 6 };
@@ -4012,6 +4039,10 @@ proto._outlierDetectorDescription = function(config) {
     }
     if (config.method === 'iqr') {
         return `IQR factor ${this._formatOutlierNumber(config.params.factor, 1)}`;
+    }
+    if (config.method === 'manual') {
+        const n = config.params?.ops?.length || 0;
+        return `picked by hand (${n} ${n === 1 ? 'action' : 'actions'})`;
     }
     return `spike/dropout sensitivity ${config.params.sensitivity}`;
 };

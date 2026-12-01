@@ -2893,6 +2893,40 @@ memoria empieza a hacer falta. Por eso `t` —los segundos desde el inicio del
 conjunto, el operando de sus fórmulas— no tiene ni necesita forma SQL; `exp()`,
 añadida con él, sí la tiene (y está en `scripts/test-formula-sql.mjs`).
 
+### Implementado: outliers elegidos a mano, y la sensibilidad de los picos hasta 20
+
+*Quitar outliers → Manual*: los puntos se eligen en el gráfico con
+rectángulos (añadir, o quitar con Alt o con *Deseleccionar*) y clics (un clic
+cambia un punto de lado). Lo que se guarda es la **lista de acciones, en
+orden, en coordenadas de los datos** — el tiempo de la fila tal como lo leen
+los kernels (el eje, o la posición de la fila si el archivo no tiene tiempo) y
+el valor de la variable —, no en las del gráfico
+(`src/compute/kernels/outliers.js`, `manualOutlierFlags`). Cada fila se juzga
+sola, así que en lazy es un núcleo sin estado más del ejecutor por trozos
+(`_lazyOutlierKernel`, rama `manual`: el tiempo de cada fila del stream, o su
+número entre las filas servidas), y el reemplazo por interpolación es el de
+siempre. Mismos bits que en memoria.
+
+Lo que el modo lazy muestra de otra forma, y la UI lo dice: antes de crear la
+variable, el panel no cuenta los puntos elegidos de un archivo lazy (dice
+cuántas acciones hay y que el conteo se hace sobre todas las filas al
+crearla); los anillos que marcan los puntos elegidos se dibujan sobre los
+puntos que el gráfico tiene en pantalla, que con el zoom son las filas del
+archivo. La selección, el conteo final y el resultado cubren todas las filas.
+
+La sensibilidad del detector de picos va ahora de 1 a 20: 1–10 sin cambios
+(ventana de 51), 11–20 con ventanas más estrechas y umbrales más bajos
+(`spikeParamsFromSensitivity`); el solape de los trozos lazy
+(`spikeOverlapRows`) sigue la ventana.
+
+Paridad: `scripts/test-lazy-window-tools.mjs` (elegidos a mano con NaN e
+interpolación, por el ejecutor en trozos de 1, 777 y 5000 filas, con filtro de
+filas y con eje generado; picos a las sensibilidades nuevas) y
+`scripts/test-window-chunks.mjs`; la semántica en
+`scripts/test-outliers-manual.mjs`; en el navegador,
+`scripts/e2e-outliers-manual.mjs` (en memoria, con el puntero) y
+`scripts/e2e-lazy-data-tools.mjs` (lazy, el conteo sobre el archivo).
+
 ### Implementado (fase 4b-5): los resultados en disco, conservados entre sesiones, y la continuación en vivo
 
 Lo que la 4b-4 dejó sin hacer, más dos cosas que su sección había apuntado

@@ -388,6 +388,7 @@
                             <select id="outlier-method" class="data-tool-select">
                                 <option value="spike" selected data-i18n="outlierMethodSpike">Spike/dropout</option>
                                 <option value="bounds" data-i18n="outlierMethodBounds">Hard bounds</option>
+                                <option value="manual" data-i18n="outlierMethodManual">Manual (pick on the plot)</option>
                             </select>
 
                             <div id="outlier-help-popover" class="derived-help-popover data-tool-help-popover data-tool-help-wide" role="dialog" aria-labelledby="outlier-help-title" hidden>
@@ -400,6 +401,10 @@
                                     <span class="derived-help-label" data-i18n="outlierHelpBoundsLabel">Bounds</span>
                                     <span data-i18n="outlierHelpBounds">Flags finite values outside the physical minimum or maximum you enter.</span>
                                 </div>
+                                <div class="derived-help-row">
+                                    <span class="derived-help-label" data-i18n="outlierHelpManualLabel">Manual</span>
+                                    <span data-i18n="outlierHelpManual">Drag a rectangle on the plot to select the points inside it; Alt+drag (or Deselect) takes them out; a click on a point selects it or takes it out.</span>
+                                </div>
                             </div>
                         </div>
 
@@ -409,7 +414,7 @@
                                 <span id="outlier-spike-sensitivity-value" class="data-tool-slider-value">6</span>
                             </div>
                             <div class="data-tool-slider-row single">
-                                <input id="outlier-spike-sensitivity" class="data-tool-slider" type="range" min="1" max="10" step="1" value="6">
+                                <input id="outlier-spike-sensitivity" class="data-tool-slider" type="range" min="1" max="20" step="1" value="6">
                             </div>
                         </div>
 
@@ -423,6 +428,27 @@
                                     <span data-i18n="outlierUpperBound">Maximum</span>
                                     <input id="outlier-upper-bound" class="derived-input" type="number" step="any" placeholder="No maximum" data-i18n-placeholder="outlierNoMaximum">
                                 </label>
+                            </div>
+                        </div>
+
+                        <div class="outlier-method-controls collapsed" data-outlier-method="manual">
+                            <div id="outlier-manual-hint" class="data-tool-resample-info" data-i18n="outlierManualHint">Drag a rectangle on the plot around the points to remove. Alt+drag takes points out of the selection; a click on a point selects it or takes it out. The wheel still zooms.</div>
+                            <div id="outlier-manual-mode-wrap" class="data-tool-radio-group outlier-manual-mode" role="group" aria-label="Selection mode" data-i18n-aria-label="outlierManualModeLabel">
+                                <label class="radio-label">
+                                    <input type="radio" name="outlier-manual-mode" value="select" checked>
+                                    <span data-i18n="outlierManualSelect">Select</span>
+                                </label>
+                                <label class="radio-label">
+                                    <input type="radio" name="outlier-manual-mode" value="deselect">
+                                    <span data-i18n="outlierManualDeselect">Deselect</span>
+                                </label>
+                            </div>
+                            <div class="outlier-manual-status">
+                                <span id="outlier-manual-count" class="outlier-manual-count" aria-live="polite"></span>
+                                <div class="outlier-manual-buttons">
+                                    <button id="outlier-manual-undo" class="derived-cancel-btn" type="button" data-i18n="outlierManualUndo" disabled>Undo</button>
+                                    <button id="outlier-manual-clear" class="derived-cancel-btn" type="button" data-i18n="outlierManualClear" disabled>Clear selection</button>
+                                </div>
                             </div>
                         </div>
 

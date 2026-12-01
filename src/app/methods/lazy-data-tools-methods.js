@@ -63,6 +63,8 @@ import {
     interpolatedQuantile,
     iqrFences,
     spikeOverlapRows,
+    manualOutlierFlags,
+    normalizeManualOps,
 } from '../../compute/kernels/outliers.js';
 
 // Detrend methods the lazy path computes as SQL. The moving-average baseline,
@@ -114,7 +116,8 @@ proto._isLazySinkToolConfig = function(config) {
     if (config.tool === 'integrate') return (config.params?.gapPolicy || 'zero') === 'interpolate';
     // The spike detector reads a window around each sample; interpolating an
     // outlier, whatever found it, reads the finite samples around it.
-    if (config.tool === 'removeOutliers') return config.method === 'spike' || (config.replacement || 'nan') === 'interpolate';
+    // The rows picked by hand are judged one by one against the time axis.
+    if (config.tool === 'removeOutliers') return config.method === 'spike' || config.method === 'manual' || (config.replacement || 'nan') === 'interpolate';
     return false;
 };
 
@@ -746,7 +749,9 @@ proto._lazySinkKernel = function(data, definition, { axis = null, stats = null }
     const sourceName = definition.sourceName;
     const column = chunk => chunk.yByVar.get(sourceName);
     const timed = !!axis?.timed;
-    if (definition.tool === 'removeOutliers') return this._lazyOutlierKernel(definition, { stats, column });
+    if (definition.tool === 'removeOutliers') {
+        return this._lazyOutlierKernel(definition, { stats, column, kind: this._lazyToolTimeAxis(data).kind });
+    }
     if (definition.tool === 'interpolate') {
         // A bridge is drawn in time when the whole axis allows it — finite and
         // never decreasing, measured over the file — and on row numbers else.
@@ -835,7 +840,7 @@ proto._lazySinkKernel = function(data, definition, { axis = null, stats = null }
 // flight; inline otherwise), or the bounds / IQR fences over each sample; then
 // NaN where they are, or — replacing by interpolation — the line between the
 // finite samples around each, which waits for the one ahead.
-proto._lazyOutlierKernel = function(definition, { stats = null, column }) {
+proto._lazyOutlierKernel = function(definition, { stats = null, column, kind = 'numeric' }) {
     const params = definition.params || {};
     const method = definition.method;
     const interpolate = (definition.replacement || 'nan') === 'interpolate';
@@ -892,6 +897,35 @@ proto._lazyOutlierKernel = function(definition, { stats = null, column }) {
             },
             report: () => ({ outlierCount }),
             withTime: false,
+        };
+    }
+
+    if (method === 'manual') {
+        // Each row judged alone against what was picked (manualOutlierFlags):
+        // its time from the stream, or its position among the rows served,
+        // numbered as the array in memory numbers them.
+        const ops = normalizeManualOps(params.ops);
+        const withTime = kind !== 'index';
+        let served = 0;
+        const pick = (chunk) => {
+            const values = column(chunk);
+            const aux = manualOutlierFlags(values, withTime ? chunk.x : null, served, ops);
+            served += values.length;
+            const cleaned = Float64Array.from(values);
+            for (let i = 0; i < aux.length; i++) if (aux[i]) cleaned[i] = NaN;
+            return replace(cleaned, aux);
+        };
+        return {
+            push: chunk => pick(chunk),
+            flush: () => finish(),
+            save: () => ({ stage2: stage2 ? stage2.save() : null, outlierCount, served }),
+            load: (state) => {
+                if (stage2) stage2.load(state.stage2);
+                outlierCount = state.outlierCount;
+                served = state.served || 0;
+            },
+            report: () => ({ outlierCount }),
+            withTime,
         };
     }
 

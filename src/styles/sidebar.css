@@ -2972,3 +2972,60 @@
         color: #1f1300;
     }
 }
+
+/* Remove outliers → Manual (src/app/methods/outlier-manual-methods.js) */
+.outlier-manual-mode {
+    flex-direction: row;
+    gap: 0.9rem;
+}
+
+.outlier-manual-status {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.outlier-manual-count {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.outlier-manual-buttons {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.outlier-manual-buttons button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* The layer over the plot: the rectangle being drawn and the rings around the
+   selected points. It takes no pointer: the plot keeps its hover. */
+svg.outlier-manual-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 5;
+}
+
+svg.outlier-manual-layer .outlier-manual-box {
+    fill: rgba(229, 72, 77, 0.12);
+    stroke: #e5484d;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+}
+
+svg.outlier-manual-layer .outlier-manual-box.deselect {
+    fill: rgba(60, 130, 230, 0.12);
+    stroke: #3c82e6;
+}
+
+svg.outlier-manual-layer .outlier-manual-ring {
+    fill: none;
+    stroke: #e5484d;
+    stroke-width: 2;
+}
