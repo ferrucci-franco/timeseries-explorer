@@ -378,6 +378,42 @@ try {
         }
     }
 
+    // ── 1c. A sine PWM: the sampling it needs, said and one tap away ──
+    {
+        const pwm = await context.newPage();
+        await pwm.goto(baseUrl);
+        await pwm.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+        await pwm.evaluate(() => window.app.openCreateData({ card: 'spwm' }));
+        await pwm.waitForSelector(PAGE);
+        await settled(pwm);
+        const said = () => pwm.evaluate(() => { const node = document.querySelector('.create-data-notice'); return node.hidden ? '' : node.innerText; });
+        assert.equal(await said(), '', 'the defaults keep 20 samples a switching period on the default axis: nothing to say');
+        assert.equal(await formula(pwm), 'floor(50*t) - floor(50*t - (0.5 + 0.4*sin(2*pi*2*t)))', 'pulses whose duty follows a sine');
+        await pwm.locator('.create-data-topbar button', { hasText: '1 kHz, modulated at 50 Hz' }).click();
+        await settled(pwm);
+        assert.equal(await said(), '', 'its quick start brings a sampling fast enough');
+        await pwm.evaluate(() => {
+            const app = window.app;
+            app._createData.axis.sampling = { mode: 'frequency', value: 5, unit: 'kHz' };
+            app._createDataSyncAxis(); app._createDataAxisChanged();
+        });
+        await settled(pwm);
+        assert.match(await said(), /Only 5 samples per switching period: the duty cycle moves in steps of 20 %/, 'too few samples a period is said');
+        await pwm.locator('.create-data-notice .create-data-fit-btn', { hasText: 'Use 20 kHz' }).click();
+        await settled(pwm);
+        assert.deepEqual(await pwm.evaluate(() => window.app._createData.axis.sampling), { mode: 'frequency', value: 20, unit: 'kHz' }, 'and the button gives it 20 samples a period');
+        assert.equal(await said(), '', 'after which there is nothing to say');
+        await pwm.evaluate(() => {
+            const app = window.app;
+            const signal = app._createDataSelected();
+            signal.values.duty = 80;
+            app._createDataShowSignal(); app._createDataAfterChange();
+        });
+        await settled(pwm);
+        assert.match(await said(), /overmodulation/, 'a duty pushed past 100 % is said');
+        await pwm.close();
+    }
+
     // ── 2. A card's rhythm is the same pair ──
     assert.equal(await card(page, 'sine').getAttribute('aria-pressed'), 'true');
     assert.equal(await formula(page), 'sin(2*pi*50*t)', 'the formula is over t');

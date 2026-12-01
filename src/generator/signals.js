@@ -72,6 +72,9 @@ const windowShare = share => (axis) => {
 };
 
 const ALL_KINDS = ['seconds', 'duration', 'calendar'];
+// A PWM period is read from its samples: below this many a period, the duty
+// is resolved in steps of more than 5 % and the pulses look uneven.
+export const PWM_SAMPLES_PER_PERIOD = 20;
 const SLOW_KINDS = ['duration', 'calendar'];
 
 export const SIGNAL_CARDS = [
@@ -273,6 +276,68 @@ export const SIGNAL_CARDS = [
         ],
     },
     {
+        // Sine PWM (SPWM): a pulse train whose duty cycle follows a sine. The
+        // carrier sets the pulses' rate, the duty their mean width, and the
+        // modulation moves that width up and down by the deviation.
+        id: 'spwm',
+        label: 'createDataCardSpwm',
+        name: 'pwm',
+        // The defaults keep 20 samples a switching period on each kind's
+        // default axis (50 Hz at 1 kHz); the quick starts bring their own,
+        // faster sampling.
+        params: [
+            { id: 'amplitude', label: 'createDataPwmHigh', ...AMPLITUDE, default: 1 },
+            { id: 'carrier', label: 'createDataPwmCarrier', labelPeriod: 'createDataPwmCarrierPeriod', type: 'pair', default: rhythm(hz(50), every(1, 'min'), every(4, 'h')) },
+            { id: 'duty', label: 'createDataPwmDuty', unit: '%', min: 0, max: 100, step: 1, default: 50 },
+            { id: 'modulation', label: 'createDataPwmModulation', labelPeriod: 'createDataPwmModulationPeriod', type: 'pair', default: rhythm(hz(2), every(20, 'min'), every(2, 'day')) },
+            { id: 'depth', label: 'createDataPwmDepth', unit: '%', min: 0, max: 50, step: 1, default: 40 },
+            NOISE,
+        ],
+        formula(v) {
+            // The duty d(t) = D + ΔD·sin(2π·fm·t), held inside 0…1 where the
+            // two reach past it; then the square's edges, with d(t) for the
+            // duty: 1 for the first d(t) of each carrier period, 0 after it.
+            const base = v.duty / 100;
+            const depth = v.depth / 100;
+            let duty = depth > 0
+                ? `${n(base)} + ${n(depth)}*sin(2*pi*${cyclesExpression(v.modulation)})`
+                : n(base);
+            if (base + depth > 1) duty = `min(${duty}, 1)`;
+            if (base - depth < 0) duty = `max(${duty}, 0)`;
+            const cycles = cyclesExpression(v.carrier);
+            const wave = `floor(${cycles}) - floor(${cycles} - (${duty}))`;
+            return withNoise(v.amplitude === 1 ? wave : scaled(v.amplitude, wave, { atomic: false }), v);
+        },
+        // What the sampling and the settings make of the pulses.
+        notices(v, axis) {
+            const out = [];
+            const rate = axisRate(axis);
+            const carrier = pairHz(v.carrier);
+            const modulation = pairHz(v.modulation);
+            const perPeriod = rate / carrier;
+            if (perPeriod < PWM_SAMPLES_PER_PERIOD) {
+                out.push({
+                    key: 'createDataPwmFewSamples',
+                    samples: perPeriod,
+                    resolution: 100 / perPeriod,
+                    suggestHz: carrier * PWM_SAMPLES_PER_PERIOD,
+                });
+            }
+            if (Number(v.depth) > 0 && modulation * 10 > carrier) {
+                out.push({ key: 'createDataPwmModulationFast', modulation, carrier });
+            }
+            if (Number(v.duty) + Number(v.depth) > 100 || Number(v.duty) - Number(v.depth) < 0) {
+                out.push({ key: 'createDataPwmClipped' });
+            }
+            return out;
+        },
+        presets: [
+            { label: 'createDataPresetSpwm', values: { amplitude: 1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40 }, axis: { duration: 0.1, rate: 50000 } },
+            { label: 'createDataPresetSpwmSlow', values: { amplitude: 1, carrier: hz(500), duty: 50, modulation: hz(5), depth: 45 }, axis: { duration: 1, rate: 20000 } },
+            { label: 'createDataPresetSpwmNoise', values: { amplitude: 1, carrier: hz(1, 'kHz'), duty: 50, modulation: hz(50), depth: 40, noise: 0.05 }, axis: { duration: 0.1, rate: 50000 } },
+        ],
+    },
+    {
         id: 'noise',
         label: 'createDataCardNoise',
         name: 'noise',
@@ -446,6 +511,13 @@ export function uniqueSignalName(base, taken) {
     }
 }
 
+/** What a card says about its settings on this axis: [{ key, … }]. */
+export function signalNotices(cardId, values, axis) {
+    const card = signalCard(cardId);
+    if (!card?.notices) return [];
+    return card.notices(completeValues(card, values, axis), normalizeAxis(axis));
+}
+
 /** The frequencies of the signal above half the sampling frequency, in Hz. */
 export function aliasedFrequencies(cardId, values, axis) {
     const nyquist = axisRate(axis) / 2;
@@ -478,6 +550,7 @@ const CARD_ART = {
     step: { values: { at: { value: 0.4, unit: 's' } } },
     ramp: { values: { at: { value: 0.25, unit: 's' }, rise: { value: 0.75, unit: 's' } } },
     chirp: { values: { f0: hz(1), f1: hz(12) } },
+    spwm: { values: { carrier: hz(16), modulation: hz(1), depth: 40 }, rate: 400 },
     noise: { values: {}, rate: 60 },
     walk: { values: {}, rate: 90 },
     custom: { formula: 'sin(2*pi*1*t) * sin(2*pi*9*t)' },
