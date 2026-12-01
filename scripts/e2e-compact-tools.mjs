@@ -281,9 +281,9 @@ try {
     await page.locator('.compact-sheet-back').tap();
     await toolPage(page);
     // Replace with NaN | Interpolate: a segmented choice.
-    const segments = await page.locator('.compact-tool-settings .data-tool-radio-group .radio-label').evaluateAll(nodes => nodes.map(n => Math.round(n.getBoundingClientRect().top)));
+    const segments = await page.locator('.compact-tool-settings #outlier-replacement-wrap .radio-label').evaluateAll(nodes => nodes.map(n => Math.round(n.getBoundingClientRect().top)));
     assert.equal(new Set(segments).size, 1, 'the two choices side by side');
-    await page.locator('.compact-tool-settings .data-tool-radio-group .radio-label').nth(1).tap();
+    await page.locator('.compact-tool-settings #outlier-replacement-wrap .radio-label').nth(1).tap();
     assert.equal(await page.locator('input[name="outlier-replacement"][value="interpolate"]').isChecked(), true, 'a tap chooses');
     await page.locator('.compact-tool-cancel').tap();
     await hub(page);
