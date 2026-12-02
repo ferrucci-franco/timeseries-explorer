@@ -3029,3 +3029,10 @@ svg.outlier-manual-layer .outlier-manual-ring {
     stroke: #e5484d;
     stroke-width: 2;
 }
+
+/* Points too close for a ring each: a dot each, so the stretch reads as the
+   curve drawn red instead of a band over it. */
+svg.outlier-manual-layer .outlier-manual-ring.dense {
+    fill: #e5484d;
+    stroke: none;
+}

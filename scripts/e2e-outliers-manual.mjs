@@ -12,7 +12,8 @@
 //     Create buttons are off;
 //   · a drag draws a rectangle and selects the points inside it, in time AND
 //     value: around the glitch, it holds the glitch and not the real sample at
-//     the same instant; the point is ringed; the wheel still zooms;
+//     the same instant; the point is ringed (where the selected points
+//     crowd, each is a small dot instead); the wheel still zooms;
 //   · Alt+drag takes points out, a click on a point flips it, "Deselect" makes
 //     a plain drag take out, Undo and Clear selection do what they say;
 //   · Create and plot with Interpolate: only that row changes, to the line
@@ -175,6 +176,20 @@ try {
     s = await state();
     const wide = Number((s.count.match(/^(\d+)/) || [])[1]);
     assert.ok(wide > 3, `a wider rectangle holds more (${s.count})`);
+    // Points a ring apart get rings; zoomed out, where they crowd, a small dot
+    // each, not rings merged into a band over the curve.
+    const ringLook = () => page.evaluate(id => [...window.app.plotManager.plots.get(id).div
+        .querySelectorAll('svg.outlier-manual-layer .outlier-manual-ring')]
+        .map(ring => ({ dense: ring.classList.contains('dense'), r: Number(ring.getAttribute('r')) })), panelId);
+    let look = await ringLook();
+    assert.ok(look.length > 3 && look.every(ring => !ring.dense && ring.r === 6), 'points far apart: rings');
+    await page.evaluate(id => Plotly.relayout(window.app.plotManager.plots.get(id).div, { 'xaxis.range': [20, 60] }), panelId);
+    await page.waitForTimeout(500);
+    await drag(await pixel(30, 19), await pixel(50, -39));
+    look = await ringLook();
+    assert.ok(look.length > 0 && look.every(ring => ring.dense && ring.r <= 3), `crowded points: dots (${look.length}, r ${look[0]?.r})`);
+    await page.evaluate(id => Plotly.relayout(window.app.plotManager.plots.get(id).div, { 'xaxis.range': [40.1, 40.42], 'yaxis.range': [-40, 20] }), panelId);
+    await page.waitForTimeout(400);
     await page.locator('#outlier-manual-clear').click();
     await page.waitForTimeout(200);
     s = await state();
