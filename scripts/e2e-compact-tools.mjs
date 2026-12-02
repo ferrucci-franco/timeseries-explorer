@@ -328,13 +328,26 @@ try {
     await page.waitForTimeout(300);
     assert.equal(await page.locator('.compact-nav-btn[data-sheet="analyze"].has-tool-draft').count(), 1, 'Analyze says a draft waits');
     assert.ok((await plotTraces(page)).includes('__dataToolPreview__'), 'its preview still on the plot, to be looked at');
+    // The sheet was hidden on the tool's page: Analyze opens on it again, not
+    // on the list where the tool would be one row among the others.
+    await page.locator('.compact-nav-btn[data-sheet="analyze"]').tap();
+    await toolPage(page);
+    assert.equal(await page.locator('.compact-sheet-title').innerText(), 'Digital filter', 'Analyze opens straight on the page left');
+    assert.equal(await page.locator('#filter-design-cutoff').inputValue(), '5', 'with what was set');
+    await page.locator('.compact-sheet-back').tap();
+    await hub(page);
+    // Back to the Analyze list, then hidden there: Analyze opens on the list,
+    // whose row says the draft waits and takes the page back.
+    await page.locator('.compact-sheet-back').tap();
+    await page.waitForSelector('.compact-page-analyze:not([hidden])');
+    await page.locator('.compact-sheet-close').tap();
+    await page.waitForTimeout(300);
     await page.locator('.compact-nav-btn[data-sheet="analyze"]').tap();
     await page.waitForSelector('.compact-page-analyze:not([hidden])');
     assert.match(await page.locator('.compact-tools-analyze-row').innerText(), /Digital filter, not created yet/);
     await page.locator('.compact-tools-analyze-row').tap();
     await toolPage(page);
-    assert.equal(await page.locator('.compact-sheet-title').innerText(), 'Digital filter', 'straight back to the page');
-    assert.equal(await page.locator('#filter-design-cutoff').inputValue(), '5', 'with what was set');
+    assert.equal(await page.locator('.compact-sheet-title').innerText(), 'Digital filter', 'the row goes straight back to the page');
     await page.locator('.compact-sheet-back').tap();
     await hub(page);
     assert.equal(await page.locator('.compact-tools-resume').isVisible(), true, 'Back leaves the draft; the hub offers it');

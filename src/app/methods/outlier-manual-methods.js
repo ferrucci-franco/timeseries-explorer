@@ -357,6 +357,15 @@ export function installOutlierManualMethods(TargetClass) {
     // ─── The gesture ───────────────────────────────────────────────────────
 
     proto._onOutlierManualPress = function(event) {
+        // A second finger: the hand means to move or zoom the plot, not to draw.
+        // The rectangle the first finger began is dropped, and the touch goes
+        // on to the plot's own gestures (src/ui/plot-touch-gestures.js), which
+        // read both fingers from this second finger's touchstart on: two
+        // fingers pan and pinch, as anywhere else.
+        if (this._outlierManualGesture && event.pointerId !== this._outlierManualGesture.pointerId) {
+            this._outlierManualGesture.cancel();
+            return;
+        }
         if (event.button !== undefined && event.button !== 0) return;
         if (event.isPrimary === false) return;
         const context = this._outlierManualContext();
@@ -399,16 +408,24 @@ export function installOutlierManualMethods(TargetClass) {
             box.setAttribute('width', String(Math.abs(x - startX)));
             box.setAttribute('height', String(Math.abs(y - startY)));
         };
+        const pointerId = event.pointerId;
+        const mine = (e) => e.pointerId === undefined || pointerId === undefined || e.pointerId === pointerId;
+        const stop = () => {
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onUp, true);
+            window.removeEventListener('pointercancel', onUp, true);
+            box.remove();
+            if (this._outlierManualGesture?.pointerId === pointerId) this._outlierManualGesture = null;
+        };
         const onMove = (e) => {
+            if (!mine(e)) return;
             if (Math.abs(e.clientX - startX) > CLICK_SLOP_PX || Math.abs(e.clientY - startY) > CLICK_SLOP_PX) moved = true;
             if (moved) draw(e.clientX, e.clientY);
             e.preventDefault();
         };
         const onUp = (e) => {
-            window.removeEventListener('pointermove', onMove, true);
-            window.removeEventListener('pointerup', onUp, true);
-            window.removeEventListener('pointercancel', onUp, true);
-            box.remove();
+            if (!mine(e)) return;
+            stop();
             // A release with no click after it (a drag): nothing left to swallow
             // but the mousedown that came with the press.
             if (moved) setTimeout(() => { this._outlierManualSwallow = null; }, 0);
@@ -419,6 +436,15 @@ export function installOutlierManualMethods(TargetClass) {
         window.addEventListener('pointermove', onMove, true);
         window.addEventListener('pointerup', onUp, true);
         window.addEventListener('pointercancel', onUp, true);
+        this._outlierManualGesture = {
+            pointerId,
+            cancel: () => {
+                stop();
+                // Nothing more of this press is swallowed: the touches that
+                // follow are the plot's.
+                this._outlierManualSwallow = null;
+            },
+        };
     };
 
     proto._outlierManualRectangle = function(context, geometry, ax, ay, bx, by, deselect) {

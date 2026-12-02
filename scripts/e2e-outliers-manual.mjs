@@ -16,7 +16,9 @@
 //   · Alt+drag takes points out, a click on a point flips it, "Deselect" makes
 //     a plain drag take out, Undo and Clear selection do what they say;
 //   · Create and plot with Interpolate: only that row changes, to the line
-//     between its neighbours; the pencil reopens the tool with the selection.
+//     between its neighbours; the pencil reopens the tool with the selection;
+//   · on a touch screen, one finger draws the rectangle and two fingers zoom
+//     the plot, leaving no rectangle behind.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:outliers-manual`.
 // Not part of test:release, which stays offline and browser-free.
@@ -213,8 +215,86 @@ try {
     assert.equal(s.ops, 1, 'editing reads the selection back');
     assert.match(s.count, /^1 point selected/);
 
+    // ── On a touch screen: one finger draws, two fingers move and zoom ──
+    {
+        const touchContext = await browser.newContext({ viewport: { width: 1400, height: 900 }, hasTouch: true });
+        // (the note a touch screen shows on a first visit, about the gestures)
+        await touchContext.addInitScript(() => localStorage.setItem('omv_touch_hint_seen', '1'));
+        const tp = await touchContext.newPage();
+        tp.on('pageerror', e => errors.push(e.message));
+        await tp.goto(baseUrl);
+        await tp.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+        await tp.setInputFiles('#file-input', [makeCsv()]);
+        await tp.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
+        const tid = await tp.evaluate(() => {
+            const app = window.app;
+            const panelEl = document.querySelector('.layout-panel');
+            app.setActiveFile([...app.plotManager.files.keys()][0]);
+            app.plotManager.addTrace(panelEl.dataset.id, 'Angle', panelEl);
+            return panelEl.dataset.id;
+        });
+        await tp.waitForFunction(id => window.app.plotManager.plots.get(id)?.div?._fullLayout?.xaxis?._length > 0, tid);
+        await tp.evaluate(id => Plotly.relayout(window.app.plotManager.plots.get(id).div, { 'xaxis.range': [40.1, 40.42], 'yaxis.range': [-40, 20] }), tid);
+        await tp.locator('#data-tool-select').selectOption('removeOutliers');
+        await tp.locator('#outlier-variable').selectOption('Angle');
+        await tp.locator('#outlier-method').selectOption('manual');
+        await tp.waitForFunction(id => window.app.plotManager.plots.get(id).showSamples, tid);
+        await tp.waitForFunction(id => window.app.plotManager.plots.get(id)?.div?._fullLayout?.xaxis?._length > 0, tid);
+        await tp.waitForTimeout(500);
+        const at = (t, v) => tp.evaluate(({ id, t, v }) => {
+            const div = window.app.plotManager.plots.get(id).div;
+            const r = div.getBoundingClientRect();
+            const xa = div._fullLayout.xaxis;
+            const ya = div._fullLayout.yaxis;
+            return { x: r.left + xa._offset + xa.c2p(t), y: r.top + ya._offset + ya.c2p(v) };
+        }, { id: tid, t, v });
+        const cdp = await touchContext.newCDPSession(tp);
+        const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {
+            type, touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: p.id ?? i })),
+        });
+        const touchState = () => tp.evaluate(id => ({
+            ops: window.app._outlierManualOps.length,
+            xRange: window.app.plotManager.plots.get(id).div._fullLayout.xaxis.range.slice(),
+            boxes: document.querySelectorAll('svg.outlier-manual-layer .outlier-manual-box').length,
+        }), tid);
+
+        // One finger: a rectangle around the glitch.
+        const a = await at(40.235, 6);
+        const b = await at(40.285, -6);
+        await touch('touchStart', [{ ...a, id: 1 }]);
+        for (let k = 1; k <= 6; k++) {
+            await touch('touchMove', [{ x: a.x + (b.x - a.x) * k / 6, y: a.y + (b.y - a.y) * k / 6, id: 1 }]);
+        }
+        await touch('touchEnd', []);
+        await tp.waitForTimeout(300);
+        let t = await touchState();
+        assert.equal(t.ops, 1, 'one finger draws a rectangle');
+        assert.match(await tp.locator('#outlier-manual-count').innerText(), /^1 point selected/, 'and selects the glitch');
+
+        // Two fingers spreading apart: a zoom, and no rectangle.
+        const centre = await at(40.26, -10);
+        const before = t.xRange[1] - t.xRange[0];
+        const f1 = { x: centre.x - 40, y: centre.y, id: 1 };
+        const f2 = { x: centre.x + 40, y: centre.y, id: 2 };
+        await touch('touchStart', [f1]);
+        await tp.waitForTimeout(30);
+        await touch('touchStart', [f1, f2]);
+        for (let k = 1; k <= 8; k++) {
+            await touch('touchMove', [{ ...f1, x: f1.x - 20 * k }, { ...f2, x: f2.x + 20 * k }]);
+            await tp.waitForTimeout(20);
+        }
+        await touch('touchEnd', []);
+        await tp.waitForTimeout(500);
+        t = await touchState();
+        const after = t.xRange[1] - t.xRange[0];
+        assert.ok(after < before * 0.7, `two fingers zoom in (${before.toFixed(3)} s → ${after.toFixed(3)} s)`);
+        assert.equal(t.ops, 1, 'and draw no rectangle');
+        assert.equal(t.boxes, 0, 'nothing left half drawn');
+        await touchContext.close();
+    }
+
     assert.deepEqual(errors, [], 'no page error');
-    console.log('outliers manual e2e: Samples on while picking, rectangles in time and value, Alt+drag, clicks, Undo, Clear, the wheel, Create with interpolation, edit — ok');
+    console.log('outliers manual e2e: Samples on while picking, rectangles in time and value, Alt+drag, clicks, Undo, Clear, the wheel, Create with interpolation, edit; by touch, one finger draws and two zoom — ok');
 } finally {
     await browser.close();
     await server.close();
