@@ -682,6 +682,18 @@ try {
         );
     }
 
+    // ── The order of the Plot sheet: the signals first, the plots and Clear last ──
+    {
+        const order = await page.evaluate(() => [...document.querySelectorAll('.compact-page-plot > *')].map(child =>
+            child.querySelector(':scope > .compact-section-title')?.textContent
+            || (child.classList.contains('compact-clear-plot-row') ? 'Clear' : child.className)));
+        assert.equal(order[0], 'Signals on this plot', `the signals open the sheet (${order.join(' | ')})`);
+        assert.equal(order[1], 'Plot type', 'then the plot type');
+        assert.equal(order[order.length - 1], 'Clear', 'Clear this plot is the last button');
+        assert.equal(order[order.length - 2], 'Plots', 'after the other plots');
+        assert.ok(order.indexOf('Statistics and export') < order.indexOf('Plots'), 'what is read off the plot before the other plots');
+    }
+
     // ── Σ and Export: the panel toolbar's last two buttons, in this sheet ───
     {
         const output = page.locator('.compact-page-plot .compact-section', { has: page.locator('.compact-export-btn') });
