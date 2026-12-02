@@ -1664,7 +1664,6 @@ export function installCompactMethods(ViewerClass) {
             plotActions.appendChild(removeBtn);
         }
         plots.appendChild(plotActions);
-        node.appendChild(plots);
 
         const typeSection = section(i18n.t('compactPlotType'));
         const typeRow = el('div', 'compact-list compact-radio-list compact-plot-types');
@@ -1686,7 +1685,6 @@ export function installCompactMethods(ViewerClass) {
             typeRow.appendChild(btn);
         }
         typeSection.appendChild(typeRow);
-        node.appendChild(typeSection);
 
         const hasContent = !!plot && pm._hasContent(plot);
         const view = section(i18n.t('compactView'));
@@ -1749,9 +1747,12 @@ export function installCompactMethods(ViewerClass) {
         }
 
         this._buildCompactCursorSection(node, plot);
-        this._buildCompactSoundSection(node, panelId, plot);
         this._buildCompactOutputSection(node, panelId, plot);
+        this._buildCompactSoundSection(node, panelId, plot);
 
+        // Clearing the plot is the sheet's last button, away from Add: a tap
+        // that misses Add must not empty the plot.
+        let clearRow = null;
         const signals = section(i18n.t('compactSignalsOnPlot'));
         const traces = plot?.traces || [];
         if (PAIR_MODES.has(mode)) {
@@ -1765,13 +1766,12 @@ export function installCompactMethods(ViewerClass) {
             if (summary.names.length) signals.appendChild(el('p', 'compact-plot-signals', summary.names.join(' · ')));
             signals.appendChild(el('p', 'compact-note', i18n.t('compactPlotModeNote')));
             if (hasContent) {
-                const clearRow = el('div', 'compact-action-row');
+                clearRow = el('div', 'compact-action-row compact-clear-plot-row');
                 clearRow.appendChild(button('compact-secondary-btn compact-danger-btn', i18n.t('clearPlot'), () => {
                     pm._clearPanel(panelId);
                     this._compactUpdateAppBar();
                     this._renderCompactSheetContent();
                 }));
-                signals.appendChild(clearRow);
             }
         } else if (!traces.length) {
             signals.appendChild(el('p', 'compact-note', i18n.t('compactNoSignals')));
@@ -1796,16 +1796,23 @@ export function installCompactMethods(ViewerClass) {
             const addRow = el('div', 'compact-action-row');
             addRow.appendChild(button('compact-primary-btn compact-add-signals-btn', '+ ' + i18n.t('compactAddMoreSignals'), () => this._openCompactSheet('data', { toggle: false, returnTo: 'plot' })));
             signals.appendChild(addRow);
-            const clearRow = el('div', 'compact-action-row');
+            clearRow = el('div', 'compact-action-row compact-clear-plot-row');
             clearRow.appendChild(button('compact-secondary-btn compact-danger-btn', i18n.t('clearPlot'), () => {
                 pm._clearPanel(panelId);
                 this._compactSyncTreeMarks();
                 this._compactUpdateAppBar();
                 this._renderCompactSheetContent();
             }));
-            signals.appendChild(clearRow);
         }
-        node.appendChild(signals);
+        // The order of the sheet: what is on this plot first — the sheet opens
+        // at half height, and the signals are what is changed most — then how
+        // it is drawn, what is read off it, and last the other plots (the bar
+        // above the plot also lists them) and Clear. The same order whether
+        // the plot is empty or not, so nothing moves under the thumb when the
+        // first signal arrives.
+        node.prepend(signals, typeSection);
+        node.appendChild(plots);
+        if (clearRow) node.appendChild(clearRow);
 
         return { title: i18n.t('compactNavPlot'), node };
     };
