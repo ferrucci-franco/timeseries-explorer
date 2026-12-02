@@ -37,27 +37,6 @@ const PICK_RADIUS_PX = 12;
 // How many rings are drawn at most. The rings only show where the selection
 // is; the count in the panel and the result cover every row.
 const MAX_RINGS = 20000;
-// A ring's radius, and the spacing (px) between selected points below which
-// they are drawn as dots instead.
-const RING_RADIUS_PX = 6;
-const RING_SPACING_PX = 2 * RING_RADIUS_PX + 4;
-
-/**
- * How the selected points are marked: rings where they stand apart, dots
- * where they crowd. The spacing is the median gap ACROSS between neighbours
- * in the order they are drawn: a signal seen from far off swings up and down
- * between samples a pixel apart, and its rings pile up on one another however
- * far each sample is from the one before.
- */
-export function ringSize(points) {
-    if (points.length < 2) return { radius: RING_RADIUS_PX, dense: false };
-    const gaps = [];
-    for (let k = 1; k < points.length; k++) gaps.push(Math.abs(points[k].px - points[k - 1].px));
-    gaps.sort((a, b) => a - b);
-    const spacing = gaps[Math.floor(gaps.length / 2)];
-    if (spacing >= RING_SPACING_PX) return { radius: RING_RADIUS_PX, dense: false };
-    return { radius: Math.max(1.5, Math.min(3, spacing * 0.45)), dense: true };
-}
 
 export function installOutlierManualMethods(TargetClass) {
     const proto = TargetClass.prototype;
@@ -528,27 +507,18 @@ export function installOutlierManualMethods(TargetClass) {
         const geometry = this._outlierManualGeometry(context);
         if (!geometry) return;
         const { xa, ya } = geometry;
-        const selected = [];
+        let drawn = 0;
+        const fragment = document.createDocumentFragment();
         for (const point of this._outlierManualDrawnPoints(geometry)) {
             if (point.px < 0 || point.px > xa._length || point.py < 0 || point.py > ya._length) continue;
             if (!manualPointSelected(ops, point.t, point.v)) continue;
-            selected.push(point);
-            if (selected.length >= MAX_RINGS) break;
-        }
-        // A ring a point is for points a ring apart. Where the selected points
-        // are closer than that — a smooth stretch of a densely sampled signal
-        // — rings of 6 px merged into a red band that hid the curve and the
-        // preview under it. There each point is a dot as small as the spacing
-        // allows: the stretch reads as the curve drawn red.
-        const { radius, dense } = ringSize(selected);
-        const fragment = document.createDocumentFragment();
-        for (const point of selected) {
             const ring = document.createElementNS(SVG_NS, 'circle');
-            ring.setAttribute('class', `outlier-manual-ring${dense ? ' dense' : ''}`);
+            ring.setAttribute('class', 'outlier-manual-ring');
             ring.setAttribute('cx', String(point.px + xa._offset));
             ring.setAttribute('cy', String(point.py + ya._offset));
-            ring.setAttribute('r', String(radius));
+            ring.setAttribute('r', '6');
             fragment.appendChild(ring);
+            if (++drawn >= MAX_RINGS) break;
         }
         layer.appendChild(fragment);
     };
