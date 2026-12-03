@@ -1271,7 +1271,7 @@ export function installPlotCurveFitMethods(TargetClass) {
     proto._showCurveFitHelp = function() {
         Modal.alert(
             i18n.t('curveFitHelpTitle'),
-            `<div class="help-doc">${i18n.t('curveFitHelp')}${i18n.t('fitExpFamilyHelp')}</div>`,
+            `<div class="help-doc">${i18n.t('curveFitHelp')}${i18n.t('fitExpFamilyHelp')}${i18n.t('fitDampedSineHelp')}</div>`,
             { html: true, icon: false, className: 'modal-dialog-help phase2d-fit-help-dialog' },
         );
     };
@@ -1544,7 +1544,10 @@ export function installPlotCurveFitMethods(TargetClass) {
             const coeffs = document.createElement('div');
             coeffs.className = 'phase2d-fit-coeffs';
             const rows = [['t₀', this._curveFitFormatTime(trace, r.result.t0)], ...parts.coeffs];
-            const rateNames = new Set(['α', 'b']);
+            // Per unit of time: the rates, the frequency; in it: τ and the
+            // period. ω is in rad per unit, φ in rad.
+            const oscillation = fit.model === 'damped-sine';
+            const rateNames = new Set(oscillation ? ['δ', 'f'] : ['α', 'b']);
             for (const [k, v] of rows) {
                 const row = document.createElement('div');
                 row.className = 'phase2d-fit-coeff';
@@ -1554,9 +1557,11 @@ export function installPlotCurveFitMethods(TargetClass) {
                 const vEl = document.createElement('span');
                 vEl.className = 'phase2d-fit-coeff-v';
                 let suffix = '';
-                const isRate = rateNames.has(k) && (fit.model.startsWith('exponential') || fit.model.startsWith('first-order'));
+                const isRate = rateNames.has(k) && (oscillation || fit.model.startsWith('exponential') || fit.model.startsWith('first-order'));
                 if (unit && isRate) suffix = ` 1/${unit}`;
-                if (unit && k === 'τ') suffix = ` ${unit}`;
+                if (unit && (k === 'τ' || (oscillation && k === 'T'))) suffix = ` ${unit}`;
+                if (oscillation && k === 'ω' && unit) suffix = ` rad/${unit}`;
+                if (oscillation && k === 'φ') suffix = ' rad';
                 vEl.textContent = `= ${v}${suffix}`;
                 row.append(kEl, vEl);
                 coeffs.appendChild(row);

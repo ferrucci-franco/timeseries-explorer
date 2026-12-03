@@ -19,7 +19,7 @@ import {
     PHASE2D_DISPLAY_MODES,
     PHASE2D_FIT_MODELS,
 } from '../phase2d-state.js';
-import { fitPair, buildFitCurve, EXP_FAMILY_MODELS } from '../../utils/regression.js';
+import { fitPair, buildFitCurve, ROW_FIT_MODELS } from '../../utils/regression.js';
 import {
     FIT_MODEL_OPTIONS,
     FIT_MODEL_SHORT_KEYS,
@@ -370,11 +370,12 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         const jobs = [...byFile.entries()].map(async ([fileId, pairs]) => {
             const data = this.files.get(fileId)?.data;
             const source = data?._duckdb?.source;
-            // The exponential family is not linear in its coefficients, so no
-            // SQL aggregate holds it: those pairs read their rows and are
-            // fitted here, by the same kernel as an eager file.
-            const sqlPairs = pairs.filter(p => !EXP_FAMILY_MODELS.has(this._phase2dPairModel(p)));
-            const rowPairs = pairs.filter(p => EXP_FAMILY_MODELS.has(this._phase2dPairModel(p)));
+            // The exponential family and the damped sine are not linear in
+            // their coefficients, so no SQL aggregate holds them: those pairs
+            // read their rows and are fitted here, by the same kernel as an
+            // eager file.
+            const sqlPairs = pairs.filter(p => !ROW_FIT_MODELS.has(this._phase2dPairModel(p)));
+            const rowPairs = pairs.filter(p => ROW_FIT_MODELS.has(this._phase2dPairModel(p)));
             const byPair = new Map();
             try {
                 if (!this._isLazyFile?.(fileId)) {
@@ -1308,7 +1309,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
     proto._showPhase2dFitHelp = function() {
         Modal.alert(
             i18n.t('phase2dFitAboutTitle'),
-            `<div class="help-doc">${i18n.t('phase2dFitOlsHelp')}${i18n.t('fitExpFamilyHelp')}</div>`,
+            `<div class="help-doc">${i18n.t('phase2dFitOlsHelp')}${i18n.t('fitExpFamilyHelp')}${i18n.t('fitDampedSineHelp')}</div>`,
             { html: true, icon: false, className: 'modal-dialog-help phase2d-fit-help-dialog' },
         );
     };

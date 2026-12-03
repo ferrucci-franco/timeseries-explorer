@@ -95,10 +95,10 @@ time series as a baseline.
 | Heatmap | week × day → day × hour | |
 | Temporal profile | period: day → week | |
 | Integral | trapezoidal → rectangular; on the calendar file, group by: none → day | |
-| Curve fit | model: linear → quadratic | quadratic → exponential |
+| Curve fit | model: linear → quadratic | quadratic → exponential; linear → damped sine |
 | Trend | value band on | exponential on |
 | Correlation (pairs) | — (one method) | |
-| 2D curve fit | model: linear → quadratic | quadratic → exponential |
+| 2D curve fit | model: linear → quadratic | quadratic → exponential; linear → damped sine |
 
 **What a row says.**
 
