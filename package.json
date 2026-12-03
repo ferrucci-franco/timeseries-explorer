@@ -346,6 +346,7 @@
     "e2e:data-tool-gallery": "node scripts/e2e-data-tool-gallery.mjs",
     "e2e:outliers-manual": "node scripts/e2e-outliers-manual.mjs",
     "e2e:fit-visible-traces": "node scripts/e2e-fit-visible-traces.mjs",
+    "e2e:load-batch-errors": "node scripts/e2e-load-batch-errors.mjs",
     "e2e:guide": "node scripts/e2e-guide.mjs",
     "e2e:analysis-gallery": "node scripts/e2e-analysis-gallery.mjs",
     "e2e:analysis-range-mode": "node scripts/e2e-analysis-range-mode.mjs",

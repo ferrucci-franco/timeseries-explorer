@@ -385,6 +385,13 @@ proto.loadFile = async function(file, options = {}) {
         }
         console.error('Error loading file:', err);
         if (options.throwOnError) throw err;
+        // In a batch of several files a failure is noted and the batch goes
+        // on: one dialog per failure stopped every file after it until it was
+        // closed. The batch says what happened at its end (loadFiles).
+        if (typeof options.onLoadError === 'function') {
+            options.onLoadError(err, currentFileNameForError(currentFile, file));
+            return null;
+        }
         await this._showLoadError(err, currentFileNameForError(currentFile, file));
         return null;
     }
@@ -443,6 +450,12 @@ proto.loadFiles = async function(items = []) {
     }
 
     const loaded = [];
+    // Several files: a file that cannot be opened is noted, the next one is
+    // opened, and a summary at the end says which opened and which did not.
+    // One file keeps its own error dialog, and no summary.
+    const batch = entries.length > 1;
+    const failures = [];
+    const opened = [];
     let preferredActiveId = null;
     this._showFileLoadingOverlay(entries.length, loadToken);
     await this._yieldToBrowser();
@@ -471,8 +484,10 @@ proto.loadFiles = async function(items = []) {
                 netcdfProbed: item?.netcdfProbed === true,
                 netcdfAsSeries: item?.netcdfAsSeries === true,
                 loadToken,
+                onLoadError: batch ? (error, name) => failures.push({ error, name: name || file?.name || fileHandle?.name || '' }) : undefined,
             });
             if (result) {
+                opened.push(file?.name || fileHandle?.name || this.files.get(result.fileId)?.name || '');
                 loaded.push(result);
                 // A later file in the batch takes the active place as usual;
                 // the rest of a workbook's sheets do not.
@@ -521,7 +536,38 @@ proto.loadFiles = async function(items = []) {
         this._showNetcdfPartialLoadNotice(result.fileId);
     }
 
+    if (batch && !loadToken.cancelled) await this._showLoadSummary(opened, failures);
+
     return loaded;
+};
+
+// The end of a batch of several files in which some could not be opened: which
+// opened, and which did not with the reason each gave. A batch with no failure
+// says nothing: the files are in the list.
+proto._showLoadSummary = async function(opened, failures) {
+    const real = failures
+        .map(f => ({ ...f, described: describeLoadError(f.error) }))
+        .filter(f => !f.described.cancelled);
+    if (!real.length) return;
+    const esc = (text) => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const total = opened.length + real.length;
+    const failedItems = real.map(f => {
+        const reason = f.described.key
+            ? formatLoadErrorMessage(i18n.t(f.described.key), { ...f.described.params, file: f.name })
+            : f.described.raw;
+        return `<li><b>${esc(f.name)}</b><br><span class="load-summary-reason">${esc(reason)}</span></li>`;
+    }).join('');
+    const openedItems = opened.map(name => `<li>${esc(name)}</li>`).join('');
+    const body = `<div class="load-summary">`
+        + `<p>${esc(i18n.t('loadSummaryIntro').replace('{ok}', String(opened.length)).replace('{total}', String(total)))}</p>`
+        + `<div class="load-summary-heading">${esc(i18n.t('loadSummaryFailed').replace('{n}', String(real.length)))}</div>`
+        + `<ul class="load-summary-list load-summary-failed">${failedItems}</ul>`
+        + (opened.length
+            ? `<div class="load-summary-heading">${esc(i18n.t('loadSummaryOpened').replace('{n}', String(opened.length)))}</div>`
+                + `<ul class="load-summary-list load-summary-opened">${openedItems}</ul>`
+            : '')
+        + `</div>`;
+    await Modal.alert(i18n.t('loadSummaryTitle'), body, { html: true, className: 'load-summary-modal' });
 };
 
 // Expands each spreadsheet in a load batch into one entry per selected sheet.
