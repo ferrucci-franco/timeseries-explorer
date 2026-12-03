@@ -669,8 +669,10 @@ covers. The phone has pages of its own:
   gets all three windows. The panes that offer no window at all are unchanged
   (`windowZoom` in `src/app/methods/compact-analyses.js`): the calendar
   heatmap (fixed rows), the integral's bars, the trend's table of segments,
-  the correlation's results pane (a row per pair, a fixed [-1, 1]), the 2D
-  plot and the main pane of its fit, the dashboard, 3D. The gridded map's
+  the correlation's results pane (a row per pair, a fixed [-1, 1]), the
+  dashboard, 3D. The 2D plot (x against y) and the main pane of its fit take
+  the window as a time series does — a span of x, of y, or a rectangle of
+  both (`COMPACT_WINDOW_ZOOM_MODES`). The gridded map's
   Region tool asks for a box and gets one whatever the direction.
 
   The window is the same in the desktop layout on a touch screen (a computer
