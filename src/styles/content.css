@@ -2903,6 +2903,79 @@
     background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
 }
 
+/* Several files: the panel never grows past the plot; the list of files
+   scrolls under the header and the block that sets them all. */
+.gaps-panel.gaps-panel-many {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100% - 56px);
+    width: min(360px, calc(100% - 24px));
+}
+
+.gaps-panel-all {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.gaps-panel-files {
+    min-height: 0;
+    overflow-y: auto;
+    margin-top: 6px;
+}
+
+.gaps-panel-file-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.gaps-panel-file-line:hover {
+    background: var(--hover-bg, color-mix(in srgb, var(--text-primary) 8%, transparent));
+}
+
+.gaps-panel-chevron {
+    flex: 0 0 auto;
+    transition: transform 0.15s;
+}
+
+.gaps-panel-file-line.open .gaps-panel-chevron {
+    transform: rotate(90deg);
+}
+
+.gaps-panel-file-line-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gaps-panel-file-line-meta {
+    flex: 0 0 auto;
+    color: var(--text-secondary, var(--text-primary));
+    opacity: 0.85;
+    white-space: nowrap;
+}
+
+.gaps-panel-file-line.has-gaps .gaps-panel-file-line-meta {
+    color: #b26a00;
+    opacity: 1;
+    font-weight: 600;
+}
+
+.gaps-panel-files .gaps-panel-file {
+    margin: 0 0 6px 18px;
+}
+
 .gaps-panel-file + .gaps-panel-file {
     margin-top: 8px;
     padding-top: 8px;

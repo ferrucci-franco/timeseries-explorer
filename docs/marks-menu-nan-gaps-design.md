@@ -183,6 +183,13 @@ Gaps ─────────────────────────
   cursor readout. It stays inside the plot panel and keeps its place (per panel) when
   its settings change or it is reopened.
 - One block per file on the panel: Δt is a property of each file's time axis.
+- **Several files** (since 2026-12): one block per file stacked ten identical forms
+  taller than the plot (ten runs of the same logger). With more than one file the panel
+  opens on a block **All n files** — Δt (when the files all measure time, or all count
+  rows), the threshold and Auto, applied to every file — and the total of gaps, then
+  **one line per file**: its name, its Δt and what it found, amber when it has gaps. A
+  line opens that file's own block under it, one at a time. The panel never grows past
+  the plot: the list scrolls under the header. One file: the block as before.
 - Calendar axes offer ms / s / min / h / d; other axes show a plain number in the axis
   units.
 - Editing Δt switches that file to *manual*; **Auto** re-runs the estimate and switches

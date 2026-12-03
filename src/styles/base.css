@@ -1852,8 +1852,11 @@ body.theme-dark .app-fullscreen-pill {
     z-index: 1310;
 }
 
-/* A menu open from the top bar drops over the pill, not under it. */
-.top-bar:has(.example-menu:not([hidden])) + .edge-toggle-rail-top {
+/* A menu open from the top bar drops over the pill, not under it — when it
+   reaches the pill (ui-methods.js, _syncTopBarPillUnderMenu). Lowered for any
+   open menu, the pill was half hidden by the bar while the menu was far off
+   on the right. */
+.edge-toggle-rail-top.is-under-menu {
     z-index: 1290;
 }
 
