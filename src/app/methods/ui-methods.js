@@ -3855,6 +3855,25 @@ proto.initTopBarToggle = function() {
         onToggle: () => this.toggleTopBar(),
     });
     topBar.insertAdjacentElement('afterend', this._topBarEdgeToggle);
+    // A menu of the bar that opens over the pill covers it; one that opens
+    // elsewhere leaves it whole.
+    const sync = () => requestAnimationFrame(() => this._syncTopBarPillUnderMenu());
+    new MutationObserver(sync).observe(topBar, { subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
+    window.addEventListener('resize', sync);
+};
+
+proto._syncTopBarPillUnderMenu = function() {
+    const rail = this._topBarEdgeToggle;
+    const pill = rail?.querySelector('.edge-toggle') || rail;
+    const topBar = document.querySelector('.top-bar');
+    if (!rail || !pill || !topBar) return;
+    const p = pill.getBoundingClientRect();
+    const covered = [...topBar.querySelectorAll('.example-menu')].some((menu) => {
+        if (menu.hidden || !menu.getClientRects().length) return false;
+        const m = menu.getBoundingClientRect();
+        return m.left < p.right + 4 && m.right > p.left - 4 && m.top < p.bottom + 4 && m.bottom > p.top - 4;
+    });
+    rail.classList.toggle('is-under-menu', covered);
 };
 
 // ─── Sidebar resize ────────────────────────────────────────────

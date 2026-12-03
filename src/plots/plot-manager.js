@@ -2229,17 +2229,25 @@ class PlotManager {
                 }, 0);
             });
             // Double-click isolates one trace (or restores all). Read _fullData after it settles.
+            // The trace's own state follows by the name the legend shows — as
+            // a single click does (toggleVisByName). It compared the variable
+            // name with the legend's ("[file] Angle", "a vs b"), so it never
+            // matched, and a 2D plot was not followed at all: after a double
+            // click the plot showed one trace while the app still counted them
+            // all, and Fit X / Fit Y / Fit all framed the hidden ones too.
             div.on('plotly_legenddoubleclick', () => {
                 setTimeout(() => {
                     if (!plot.div || !plot.div._fullData) return;
-                    const realTraces = plot.mode === 'timeseries' ? plot.traces : plot.phaseTraces;
+                    const named = plot.mode === 'timeseries'
+                        ? plot.traces.map(t => [this._traceName(t.varName, t.fileId), t])
+                        : (plot.phaseTraces || []).map(pt => [this._phaseTraceName(plot, pt), pt]);
+                    const byName = new Map(named);
                     plot.div._fullData.forEach(fd => {
-                        if (fd.name === '__hover__') return;
-                        const t = realTraces.find(rt =>
-                            plot.mode === 'timeseries' ? rt.varName === fd.name : false
-                        );
+                        if (!fd?.name || fd.name.startsWith('__')) return;
+                        const t = byName.get(fd.name);
                         if (t) t.visible = fd.visible ?? true;
                     });
+                    this._syncCursorDisplay?.(panelId, plot);
                     this._refreshMissingOverlayForVisibility(panelId, plot);
                 }, 50);
             });
@@ -4884,6 +4892,11 @@ class PlotManager {
         // (analysis-fit-methods.js). Fold the time series away and there is
         // one pane left, which is what the toolbar then fits, as it always did.
         const plan = this._analysisFitPlan?.(plot);
+        // A time pane drawn from something else than plot.traces (the pairs of
+        // the correlation) is fitted the way its entry says.
+        if (plan?.toolbarOwnsMain && plan.entry?.mainFit) {
+            return Promise.resolve(plan.entry.mainFit({ pm: this, panelId, plot }, axis));
+        }
         if (plan?.toolbarOwnsMain) {
             const update = this._autoScaleAxisUpdate(plot, axis, { treatAsTimeseries: true });
             if (!Object.keys(update).length) return Promise.resolve();
@@ -4909,6 +4922,9 @@ class PlotManager {
         // As for the per-axis buttons: while the time series is on screen this
         // is its button, and the analysis' pane has its own in its corner.
         const fitPlan = this._analysisFitPlan?.(plot);
+        if (fitPlan?.toolbarOwnsMain && fitPlan.entry?.mainFit) {
+            return Promise.resolve(fitPlan.entry.mainFit({ pm: this, panelId, plot }, 'all'));
+        }
         if (fitPlan?.toolbarOwnsMain) return Promise.resolve(this._autoScalePlotTimeOnly(plot));
 
         if (plot.mode === 'fft') {
