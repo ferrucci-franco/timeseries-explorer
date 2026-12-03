@@ -30,6 +30,8 @@ import {
 import {
     NAN_STRIP_HEIGHT_PX,
     NAN_STRIP_LEVEL_ALPHA,
+    NAN_STRIP_MAX_GUIDES,
+    NAN_STRIP_MIN_MARK_PX,
     gapIntervalsInRange,
     isNonDecreasing,
     nanBreakIntervals,
@@ -415,11 +417,22 @@ export function installPlotMarksMethods(TargetClass) {
         const offset = this._nanStripOffsetPx(plot);
         const shapes = [];
         const hover = [];
+        const guides = [];
         for (const region of regions) {
             if (region.t1 < view.lo || region.t0 > view.hi) continue;
             const alpha = NAN_STRIP_LEVEL_ALPHA[region.level] || NAN_STRIP_LEVEL_ALPHA[1];
-            const x0 = this._plotlyTimeValue(region.fileId, region.t0, region.timeVar);
-            const x1 = this._plotlyTimeValue(region.fileId, region.t1, region.timeVar);
+            // A mark narrower than NAN_STRIP_MIN_MARK_PX is widened about its
+            // centre: a lone NaN must be seen at the scale of the whole file.
+            let t0 = region.t0;
+            let t1 = region.t1;
+            const minSpan = view.width > 0 ? (NAN_STRIP_MIN_MARK_PX * (view.hi - view.lo)) / view.width : 0;
+            if (minSpan > 0 && t1 - t0 < minSpan) {
+                const centre = (t0 + t1) / 2;
+                t0 = centre - minSpan / 2;
+                t1 = centre + minSpan / 2;
+            }
+            const x0 = this._plotlyTimeValue(region.fileId, t0, region.timeVar);
+            const x1 = this._plotlyTimeValue(region.fileId, t1, region.timeVar);
             shapes.push({
                 type: 'rect', xref: 'x', yref: 'paper',
                 ysizemode: 'pixel', yanchor: 1,
@@ -430,6 +443,18 @@ export function installPlotMarksMethods(TargetClass) {
                 layer: 'above',
             });
             hover.push({ t0: region.t0, t1: region.t1, x0, x1, text: this._nanStripHoverText(region, names) });
+            guides.push(this._plotlyTimeValue(region.fileId, (region.t0 + region.t1) / 2, region.timeVar));
+        }
+        // A few marks: a dotted guide under each, behind the curves, so a lone
+        // NaN in a long record is found at a glance.
+        if (guides.length && guides.length <= NAN_STRIP_MAX_GUIDES) {
+            shapes.unshift(...guides.map(x => ({
+                type: 'line', xref: 'x', yref: 'paper',
+                x0: x, x1: x, y0: 0, y1: 1,
+                line: { color: this._nanStripColor(0.45), width: 1, dash: 'dot' },
+                layer: 'below',
+                nanGuide: true,
+            })));
         }
         return { shapes, hover, offset };
     };

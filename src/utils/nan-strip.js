@@ -16,9 +16,26 @@
 /** Width of the screen column the samples are grouped into, in pixels. */
 export const NAN_STRIP_COLUMN_PX = 2;
 /** Height of the strip, in pixels. */
-export const NAN_STRIP_HEIGHT_PX = 5;
-/** Opacity of each level (index = level). Level 0 is "nothing missing". */
-export const NAN_STRIP_LEVEL_ALPHA = [0, 0.35, 0.55, 0.8, 1];
+export const NAN_STRIP_HEIGHT_PX = 10;
+/**
+ * The narrowest a mark of the strip is drawn, in pixels, centred on what it
+ * marks: one NaN among thousands of samples is a 2 px column otherwise, which
+ * nobody sees (a glitch replaced by NaN, at the scale of the whole file).
+ */
+export const NAN_STRIP_MIN_MARK_PX = 8;
+/**
+ * Up to this many marks in view, each also gets a dotted guide line down the
+ * plot, behind the curves: a few NaN in a long record are found at a glance,
+ * where a mark on the top edge alone is easily missed. More than that, the
+ * strip by itself reads better than a fence of lines.
+ */
+export const NAN_STRIP_MAX_GUIDES = 12;
+/**
+ * Opacity of each level (index = level). Level 0 is "nothing missing". The
+ * floor is high enough that a column with a single NaN is plainly there; the
+ * levels above still tell scattered from dense from all.
+ */
+export const NAN_STRIP_LEVEL_ALPHA = [0, 0.6, 0.75, 0.9, 1];
 
 /** Level of a column from its non-finite fraction: 0 none … 4 all. */
 export function nanStripLevel(fraction) {

@@ -43,7 +43,8 @@ async function state(page, panelId) {
             marksText: marksBtn?.textContent,
             marksActive: marksBtn?.classList.contains('active'),
             strip: shapes.filter(s => s.ysizemode === 'pixel').map(s => ({ x0: s.x0, x1: s.x1, y0: s.y0, y1: s.y1 })),
-            bands: shapes.filter(s => s.ysizemode !== 'pixel' && s.y0 === 0 && s.y1 === 1).map(s => [s.x0, s.x1]),
+            bands: shapes.filter(s => s.type !== 'line' && s.ysizemode !== 'pixel' && s.y0 === 0 && s.y1 === 1).map(s => [s.x0, s.x1]),
+            guides: shapes.filter(s => s.type === 'line' && s.y0 === 0 && s.y1 === 1).map(s => s.x0),
             vBroken: plot.div.data[0].y.some(y => Number.isNaN(Number(y)) || y === null),
             wBroken: !!plot.div.data[1]?.y?.some(y => Number.isNaN(Number(y)) || y === null),
             lineShapes: plot.div.data.map(d => d.line?.shape),
@@ -114,6 +115,7 @@ try {
     assert.ok(s.strip.length >= 2, `the block and the single NaN are on the strip (${s.strip.length})`);
     assert.ok(s.strip.every(r => r.y1 <= 0 && r.y0 < r.y1), 'the strip hangs from the top, in pixels');
     assert.equal(s.bands.length, 0, 'NaN/Inf draws no full-height band');
+    assert.equal(s.guides.length, s.strip.length, 'a few NaN marks: a dotted guide line under each, to find them');
     const box = await page.evaluate((id) => {
         const div = window.app.plotManager.plots.get(id).div;
         const layout = div._fullLayout;
