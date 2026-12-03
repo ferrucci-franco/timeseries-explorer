@@ -4428,3 +4428,32 @@ body.sync-hover-active .plotly-mode-timeseries .hoverlayer .hovertext {
     color: #d64545;
     border-color: #d64545;
 }
+
+/* The summary of a batch of files in which some could not be opened
+   (file-methods.js, _showLoadSummary): the failures first, each with its
+   reason, then what opened; a long list scrolls inside the dialog. */
+.load-summary-modal .modal-message {
+    text-align: left;
+}
+
+.load-summary-heading {
+    margin-top: 10px;
+    font-weight: 600;
+}
+
+.load-summary-list {
+    max-height: 28vh;
+    overflow-y: auto;
+    margin: 4px 0 0;
+    padding-left: 1.2em;
+}
+
+.load-summary-list li {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+}
+
+.load-summary-reason {
+    color: var(--text-secondary, inherit);
+    font-size: 0.92em;
+}
