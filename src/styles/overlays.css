@@ -4431,9 +4431,18 @@ body.sync-hover-active .plotly-mode-timeseries .hoverlayer .hovertext {
 
 /* The summary of a batch of files in which some could not be opened
    (file-methods.js, _showLoadSummary): the failures first, each with its
-   reason, then what opened; a long list scrolls inside the dialog. */
+   reason, then what opened; a long list scrolls inside the dialog. On a
+   computer it takes some 60 % of the window — the alert's 400 px made a
+   narrow column with a scroll bar for nine file names — and the names that
+   opened are laid out in as many columns as fit. The phone layout keeps its
+   own alert width (compact.css), every list one column. */
 .load-summary-modal .modal-message {
     text-align: left;
+}
+
+html:not(.compact) .modal-dialog.load-summary-modal {
+    width: min(calc(100vw - 32px), max(60vw, 480px));
+    max-width: 1100px;
 }
 
 .load-summary-heading {
@@ -4446,6 +4455,17 @@ body.sync-hover-active .plotly-mode-timeseries .hoverlayer .hovertext {
     overflow-y: auto;
     margin: 4px 0 0;
     padding-left: 1.2em;
+}
+
+html:not(.compact) .load-summary-failed {
+    max-height: 30vh;
+}
+
+html:not(.compact) .load-summary-opened {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17em, 1fr));
+    column-gap: 2em;
+    max-height: 40vh;
 }
 
 .load-summary-list li {

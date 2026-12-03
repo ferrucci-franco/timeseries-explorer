@@ -71,6 +71,9 @@ try {
         assert.match(state.failed[0], /broken\.csv/, 'named');
         assert.match(state.failed[0], /at least one data row/i, 'with its reason');
         assert.deepEqual(state.opened, ['first.csv', 'third.csv'], 'and the files that opened are listed');
+        // On a computer it takes some 60 % of the window, not the alert's 400 px.
+        const width = await page.evaluate(() => document.querySelector('.load-summary-modal').getBoundingClientRect().width / innerWidth);
+        assert.ok(width > 0.5 && width < 0.75, `the summary is about 60 % of the window wide (${Math.round(width * 100)} %)`);
         await page.locator('.load-summary-modal .modal-btn, .load-summary-modal button').first().click();
         await page.waitForFunction(() => !document.querySelector('.load-summary-modal'));
         await context.close();
