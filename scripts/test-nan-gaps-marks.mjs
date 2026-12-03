@@ -18,6 +18,9 @@ import {
 } from '../src/utils/sampling-gaps.js';
 import {
     NAN_STRIP_HEIGHT_PX,
+    NAN_STRIP_LEVEL_ALPHA,
+    NAN_STRIP_MAX_GUIDES,
+    NAN_STRIP_MIN_MARK_PX,
     gapIntervalsInRange,
     isNonDecreasing,
     nanBreakIntervals,
@@ -324,6 +327,40 @@ const plotWith = (traces, extra = {}) => ({
     assert.equal(h._traceBreakIntervals(plotWith([t]), t), null, 'lazy traces carry their own rows');
 }
 
+// A lone NaN among thousands of samples is seen: its mark is widened to
+// NAN_STRIP_MIN_MARK_PX about where it is, and drawn at a plain opacity.
+{
+    const h = new Harness();
+    const n = 9500;
+    const times = Float64Array.from({ length: n }, (_, i) => i * 0.02);
+    const values = Float64Array.from({ length: n }, (_, i) => (i === 5213 ? NaN : Math.sin(i / 15)));
+    h.addFile('g', times, { v: values });
+    const plot = plotWith([{ fileId: 'g', varName: 'v' }], { showNaN: true });
+    plot.div._fullLayout.xaxis = { range: [0, 190], _length: 1500 };
+    h._updateTimeseriesMarks(plot);
+    const marks = plot._nanShapes.filter(shape => !shape.nanGuide);
+    assert.equal(marks.length, 1, 'one mark for the one NaN');
+    const mark = marks[0];
+    const px = (Number(mark.x1) - Number(mark.x0)) * (1500 / 190);
+    assert.ok(px >= NAN_STRIP_MIN_MARK_PX - 1e-9, `the mark is at least ${NAN_STRIP_MIN_MARK_PX} px wide (${px.toFixed(2)})`);
+    const centre = (Number(mark.x0) + Number(mark.x1)) / 2;
+    assert.ok(Math.abs(centre - times[5213]) < 2 * (190 / 1500), `centred on the NaN (${centre} vs ${times[5213]})`);
+    assert.ok(NAN_STRIP_LEVEL_ALPHA[1] >= 0.6, 'the faintest level is still plain');
+    assert.ok(NAN_STRIP_HEIGHT_PX >= 8, 'and the strip is tall enough to be seen');
+    const guides = plot._nanShapes.filter(shape => shape.nanGuide);
+    assert.equal(guides.length, 1, 'a lone NaN gets a guide line down the plot');
+    assert.ok(Math.abs(guides[0].x0 - times[5213]) <= 2 * (190 / 1500), `at its time, to a screen column (${guides[0].x0})`);
+    assert.deepEqual([guides[0].y0, guides[0].y1, guides[0].layer], [0, 1, 'below'], 'the whole height, behind the curves');
+    // Many NaN: the strip alone.
+    const many = Float64Array.from({ length: n }, (_, i) => (i % 400 === 7 ? NaN : 1));
+    h.addFile('m', times, { v: many });
+    const busy = plotWith([{ fileId: 'm', varName: 'v' }], { showNaN: true });
+    busy.div._fullLayout.xaxis = { range: [0, 190], _length: 1500 };
+    h._updateTimeseriesMarks(busy);
+    assert.ok(busy._nanShapes.filter(shape => !shape.nanGuide).length > NAN_STRIP_MAX_GUIDES, 'many marks');
+    assert.equal(busy._nanShapes.filter(shape => shape.nanGuide).length, 0, 'and no fence of guide lines');
+}
+
 // The overlays for the view: strip under the Repeated slot, gap bands, order.
 {
     const h = new Harness();
@@ -334,14 +371,14 @@ const plotWith = (traces, extra = {}) => ({
     const plot = plotWith([{ fileId: 'f', varName: 'v' }], { showNaN: true });
     h._updateTimeseriesMarks(plot);
     assert.ok(plot._nanShapes.length >= 1, 'the NaN block is on the strip');
-    const shape = plot._nanShapes[0];
+    const shape = plot._nanShapes.find(item => !item.nanGuide);
     assert.equal(shape.ysizemode, 'pixel', 'the strip has a fixed pixel height');
     assert.equal(shape.yanchor, 1, 'anchored to the top of the plot');
     assert.deepEqual([shape.y0, shape.y1], [-NAN_STRIP_HEIGHT_PX, 0], 'flush with the top while Repeated is off');
     assert.ok(plot._nanStripHover[0].text.includes('10'), 'the hover counts the NaN');
     plot.showRepeated = true;
     h._updateTimeseriesMarks(plot);
-    assert.ok(plot._nanShapes[0].y1 < 0, 'under the Repeated strip while Repeated is on');
+    assert.ok(plot._nanShapes.find(item => !item.nanGuide).y1 < 0, 'under the Repeated strip while Repeated is on');
     plot._repeatedShapes = [{ repeated: true }];
     plot.showGaps = true;
     h._updateTimeseriesMarks(plot);

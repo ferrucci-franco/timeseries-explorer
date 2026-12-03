@@ -97,10 +97,16 @@ full-height bands.
 
   | fraction | level | opacity |
   |---|---|---|
-  | (0, 10 %) | 1 | 0.35 |
-  | [10 %, 50 %) | 2 | 0.55 |
-  | [50 %, 100 %) | 3 | 0.8 |
+  | (0, 10 %) | 1 | 0.6 |
+  | [10 %, 50 %) | 2 | 0.75 |
+  | [50 %, 100 %) | 3 | 0.9 |
   | 100 % | 4 | 1.0 |
+
+  The strip is 8 px high (`NAN_STRIP_HEIGHT_PX`), and a mark is never narrower
+  than 6 px (`NAN_STRIP_MIN_MARK_PX`), widened about its centre. Until 2026-12
+  it was 5 px high, a mark as narrow as its 2 px column and level 1 at 0.35: one
+  glitch replaced by NaN in a pendulum logged for three minutes (one sample in
+  9 500) drew a 2 × 5 px mark at 35 % that nobody could find.
 
   Adjacent columns of the same level merge into one bar. This keeps the useful parts of
   the old amber levels (the "dense" wash that showed *where* scattered NaN sit, and the
