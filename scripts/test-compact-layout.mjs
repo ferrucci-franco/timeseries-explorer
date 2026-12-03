@@ -252,7 +252,11 @@ assert.equal(isLandscapeViewport(390, 844), false);
     assert.equal(compactWindowZoom(compactAnalysis('fft'), 'spectrum'), true);
     assert.equal(compactWindowZoom(compactAnalysis('integral'), 'integral'), false);
     assert.equal(compactWindowZoom(compactAnalysis('heatmap'), 'calendar'), false);
-    assert.equal(compactWindowZoom(null, 'main'), false, 'a plot with no analysis draws no window');
+    assert.equal(compactWindowZoom(null, 'main'), false, 'a plot with no analysis and no mode draws no window');
+    assert.equal(compactWindowZoom(null, 'main', 'phase2d'), true, 'the 2D plot takes the window, as a time series does');
+    for (const mode of ['dashboard', 'phase3d', 'phase2dt', 'state-anim']) {
+        assert.equal(compactWindowZoom(null, 'main', mode), false, `${mode}: no window`);
+    }
 
     // ── The analysis a plot carries ─────────────────────────────────────────
     // A mode answers for itself; the 2D fit is a workspace a 2D plot opens
@@ -265,7 +269,7 @@ assert.equal(isLandscapeViewport(390, 844), false);
         'the flag only counts on the plot the fit opens over');
     assert.equal(compactAnalysisFor(null), null);
     assert.equal(fit.onMode, 'phase2d');
-    assert.equal(fit.windowZoom, false, 'its main pane is the 2D plot: x against y');
+    assert.equal(compactWindowZoom(fit, 'main'), true, 'its main pane is the 2D plot, which takes the window');
     assert.equal(compactWindowZoom(fit, 'fit-time'), true, 'the pane beside it is the time one');
     assert.ok(COMPACT_FIT_MODES.has('phase2d'), 'a 2D plot under the fit still carries its fit buttons');
 

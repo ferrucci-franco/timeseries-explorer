@@ -728,10 +728,10 @@ export function installCompactMethods(ViewerClass) {
             const current = this._compactPlotForDiv(div);
             if (!current) return null;
             // Each pane says whether a window means anything on it: the
-            // integral's bars are per period, the 2D fit's main pane is
-            // x against y, and neither is a time axis. A plot with no entry
-            // (a phase plot, the dashboard) has none.
-            if (!compactWindowZoom(compactAnalysisFor(current.plot), current.pane)) return null;
+            // integral's bars are per period, the heatmap's rows are fixed.
+            // The 2D plot (x against y) takes one as a time series does; the
+            // dashboard, 3D and the animations have none.
+            if (!compactWindowZoom(compactAnalysisFor(current.plot), current.pane, current.plot.mode)) return null;
             return { hint: i18n.t('compactWindowZoomHint') };
         };
     };

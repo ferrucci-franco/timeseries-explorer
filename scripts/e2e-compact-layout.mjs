@@ -1333,6 +1333,50 @@ try {
     assert.equal(await page.locator('.compact-page-plot .compact-trace-name', { hasText: 'voltage / current' }).count(), 1, 'the Plot sheet lists the pair');
     await shot(page, '2d-plot-sheet');
 
+    // A slow double tap, then a drag, zooms the 2D plot to a window, as on a
+    // time series: a rectangle dragged across zooms x and y.
+    {
+        await page.locator('.compact-sheet-close').click();
+        await page.waitForFunction(() => window.app._compact.sheet === null);
+        await page.waitForTimeout(500);
+        const ranges = () => page.evaluate(() => {
+            const { xaxis, yaxis } = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div._fullLayout;
+            return { x: xaxis.range.map(Number), y: yaxis.range.map(Number) };
+        });
+        const area = await page.evaluate(() => {
+            const div = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div;
+            const r = div.getBoundingClientRect();
+            const { xaxis, yaxis } = div._fullLayout;
+            return { left: r.left + xaxis._offset, width: xaxis._length, top: r.top + yaxis._offset, height: yaxis._length };
+        });
+        const before = await ranges();
+        const cdp2d = await context.newCDPSession(page);
+        const touch = (type, x, y) => cdp2d.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        const x0 = area.left + area.width * 0.3;
+        const y0 = area.top + area.height * 0.3;
+        await touch('touchStart', x0, y0); await page.waitForTimeout(60); await touch('touchEnd');
+        await page.waitForTimeout(420);
+        await touch('touchStart', x0, y0); await page.waitForTimeout(60); await touch('touchEnd');
+        await page.waitForSelector('.touch-window-zoom-hint');
+        await touch('touchStart', x0, y0);
+        for (let i = 1; i <= 8; i++) { await touch('touchMove', x0 + i * 15, y0 + i * 15); await page.waitForTimeout(16); }
+        assert.equal(await page.locator('.touch-window-zoom-band').count(), 1, '2D: the drag draws the window');
+        await touch('touchEnd');
+        await page.waitForFunction(() => !document.querySelector('.touch-window-zoom-band'));
+        await page.waitForTimeout(300);
+        const after = await ranges();
+        const span = (r) => Math.abs(r[1] - r[0]);
+        assert.ok(span(after.x) < span(before.x) * 0.7, `2D: x zoomed into the window (${after.x} from ${before.x})`);
+        assert.ok(span(after.y) < span(before.y) * 0.7, `2D: and y too (${after.y} from ${before.y})`);
+        await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const id = window.app._compactActivePanelId();
+            pm._autoScalePlot(id, pm.plots.get(id));
+        });
+        await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+        await page.waitForFunction(() => window.app._compact.sheet === 'plot');
+    }
+
     // ── Correlation: the analysis made of those pairs ───────────────────────
     const corrPairs = () => page.evaluate(() => {
         const plot = window.app.plotManager.plots.get(window.app._compactActivePanelId());
