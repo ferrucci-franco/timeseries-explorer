@@ -302,6 +302,7 @@
     "e2e:damped-sine-fit": "node scripts/e2e-damped-sine-fit.mjs",
     "e2e:file-transform-red": "node scripts/e2e-file-transform-red.mjs",
     "e2e:formula-drag-name": "node scripts/e2e-formula-drag-name.mjs",
+    "e2e:help-popover-scroll": "node scripts/e2e-help-popover-scroll.mjs",
     "e2e:trend": "node scripts/e2e-trend.mjs",
     "e2e:analysis-cancel": "node scripts/e2e-analysis-cancel.mjs",
     "e2e:range-cursor": "node scripts/e2e-range-cursor.mjs",

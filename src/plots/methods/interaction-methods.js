@@ -11,6 +11,7 @@ import { movedBeyondSlop } from '../../utils/touch-plot-gestures.js';
 import { copyTextToClipboard, cursorReadoutText } from '../../utils/clipboard.js';
 import { cursorHandleAt, cursorHandleLayout } from '../../utils/cursor-handles.js';
 import { COPY_ICON as CURSOR_COPY_ICON, showCopyResult } from '../../ui/copy-button.js';
+import { fitPopoverToViewport, popoverTopLimit } from '../../ui/popover-fit.js';
 
 const PENDING_PAIR_MODES = new Set(['phase2d', 'phase2dt', 'phase3d', 'correlation']);
 
@@ -4401,16 +4402,21 @@ proto._positionCursorHelpPopover = function(box) {
     if (!btn || !popover || popover.hidden) return;
     const margin = 8;
     const btnRect = btn.getBoundingClientRect();
+    popover.style.maxHeight = '';
     const width = popover.offsetWidth;
     const height = popover.offsetHeight;
     let left = Math.min(btnRect.right - width, window.innerWidth - width - margin);
     left = Math.max(margin, left);
+    // Below the button; above it only where it fits better there. What does
+    // not fit either way scrolls inside the popover.
+    const minTop = popoverTopLimit(margin);
+    const below = window.innerHeight - margin - (btnRect.bottom + 6);
+    const above = btnRect.top - 6 - minTop;
     let top = btnRect.bottom + 6;
-    if (top + height > window.innerHeight - margin) {
-        top = Math.max(margin, btnRect.top - height - 6);
-    }
+    if (height > below && above > below) top = Math.max(minTop, btnRect.top - 6 - Math.min(height, above));
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
+    fitPopoverToViewport(popover, { margin });
 };
 
 // Copies what the box reads to the clipboard (#178), then shows a check mark

@@ -41,6 +41,7 @@ import {
 import { MICROCAP_SNIFF_BYTES, looksLikeMicroCapText } from '../../parsers/microcap-sniff.js';
 import { reloadNoticeSections } from '../../utils/reload-report.js';
 import { repeatedTimestampSummary, repeatedTimestampsWorthSaying } from '../../utils/repeated-timestamps.js';
+import { fitPopoverToViewport, popoverTopLimit } from '../../ui/popover-fit.js';
 
 const LOCAL_API_BASE = '/__omv_local__';
 const PARQUET_STRONG_HINT_BYTES = 2 * 1024 * 1024 * 1024;
@@ -5501,14 +5502,21 @@ proto._renderFileTransformPanel = function(fileId, entryData) {
         const positionPopover = () => {
             const rect = btn.getBoundingClientRect();
             const margin = 8;
+            popover.style.maxHeight = '';
             const w = popover.offsetWidth;
             const h = popover.offsetHeight;
             let left = Math.min(rect.left, window.innerWidth - w - margin);
             left = Math.max(margin, left);
+            // Below the button; above it only where it fits better there. What
+            // does not fit either way scrolls inside the popover.
+            const minTop = popoverTopLimit(margin);
+            const below = window.innerHeight - margin - (rect.bottom + 6);
+            const above = rect.top - 6 - minTop;
             let top = rect.bottom + 6;
-            if (top + h > window.innerHeight - margin) top = Math.max(margin, rect.top - h - 6);
+            if (h > below && above > below) top = Math.max(minTop, rect.top - 6 - Math.min(h, above));
             popover.style.left = `${left}px`;
             popover.style.top = `${top}px`;
+            fitPopoverToViewport(popover, { margin });
         };
         const onDocMouseDown = (event) => {
             if (!popover.contains(event.target) && event.target !== btn) close();

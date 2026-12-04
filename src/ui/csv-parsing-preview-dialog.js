@@ -29,6 +29,7 @@ import {
     resolveCsvGrouping,
     summarizeCsvGrouping,
 } from '../parsers/csv-tree-grouping.js';
+import { fitPopoverToViewport } from './popover-fit.js';
 
 const LINE_LIMITS = [10, 25, 50, 100, 150, 200, 1000];
 // The most rows the grid shows, "All" included: past this a browser table is
@@ -1365,6 +1366,7 @@ export default class CsvParsingPreviewDialog {
             popover.hidden = !willShow;
             helpButton.classList.toggle('active', willShow);
             helpButton.setAttribute('aria-expanded', String(willShow));
+            if (willShow) fitPopoverToViewport(popover);
         });
         wrap.append(select, helpButton, popover);
         return this._field(labelText, wrap);
