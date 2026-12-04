@@ -64,8 +64,7 @@ async function open(buffer, name, lazy) {
     await page.waitForTimeout(1000);
     await page.evaluate(id => window.app.plotManager._toggleTimeseriesAnalysisMode(id, 'curve-fit'), id);
     await page.waitForFunction(id => window.app.plotManager.plots.get(id)?.curveFitResidualDiv?._fullLayout, id, { timeout: 30000 });
-    // The whole record, as a selection of its own ends.
-    await page.evaluate(id => window.app.plotManager._updateCurveFitEntry(id, { model: 'damped-sine', rangeFull: false, x1: 0, x2: 3000 }), id);
+    await page.evaluate(id => window.app.plotManager._updateCurveFitEntry(id, { model: 'damped-sine', rangeFull: true }), id);
     await page.waitForFunction(id => window.app.plotManager.plots.get(id)?._curveFitResults?.[0]?.result?.fit?.status === 'ok', id, { timeout: 120000 });
     return { page, id };
 }
@@ -132,10 +131,11 @@ try {
         const { page, id } = await open(csv(300001, 0.01), 'pendulum-lazy.csv', true);
         const fit = await fitOf(page, id);
         assert.equal(fit.lazy, true, 'a lazy fit');
-        // Every row of its range — read from the file, not the overview's
-        // 300 points. (The range a lazy panel offers ends at the overview's
-        // first and last times, a few rows short of the file's ends.)
-        assert.ok(fit.n === fit.nScope && fit.n > 299000, `of every row in range, not the overview (${fit.n})`);
+        // Every row of the file — read from it, not from the overview, and
+        // Full reaching its first and last rows (not the overview's ends,
+        // which stopped 80 rows short).
+        assert.equal(fit.n, 300001, 'Full: every row of the file');
+        assert.equal(fit.nScope, 300001);
         near(fit, 'lazy');
         const saved = await savedSignal(page, id, true);
         assert.ok(saved.sql, 'the saved signal is SQL over the lazy file');
@@ -162,7 +162,7 @@ try {
             return { A, delta, omega, phi, B, n, lazy: r.lazy, model: r.model };
         }, id);
         assert.equal(f2.model, 'damped-sine');
-        assert.ok(f2.n > 299000, `the 2D fit reads every row of the lazy file (${f2.n})`);
+        assert.equal(f2.n, 300001, 'the 2D fit, Full: every row of the lazy file');
         near(f2, '2D, lazy');
         await page.context().close();
     }

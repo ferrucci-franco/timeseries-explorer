@@ -165,20 +165,33 @@ export function installPlotCurveFitMethods(TargetClass) {
     };
 
     // ── Domain and ranges ─────────────────────────────────────────
+    // The times a trace spans: its time data, and on a lazy file the file's
+    // own ends too.
+    proto._curveFitTraceTimeArrays = function(trace) {
+        const arrays = [];
+        const values = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
+        if (values?.length) arrays.push(values);
+        // A lazy file's overview is a sample of its rows: its ends are the
+        // file's, read from the metadata (as the FFT's and the histogram's
+        // domain), so "Full" reaches the first and last rows the fit reads.
+        if (this.files?.get(trace.fileId)?.data?._duckdb) {
+            const extent = this._lazyTimeExtent?.(trace.fileId);
+            if (extent?.length) arrays.push(extent);
+        }
+        return arrays;
+    };
+
     proto._curveFitDomain = function(plot) {
         const arrays = [];
-        for (const trace of plot?.traces || []) {
-            const values = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
-            if (values?.length) arrays.push(values);
-        }
+        for (const trace of plot?.traces || []) arrays.push(...this._curveFitTraceTimeArrays(trace));
         const extent = this._finiteSortedExtent(arrays);
         return extent ? { min: extent.min, max: extent.max } : null;
     };
 
     proto._curveFitTraceDomain = function(trace) {
         if (!trace) return null;
-        const values = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
-        const extent = values?.length ? this._finiteSortedExtent([values]) : null;
+        const arrays = this._curveFitTraceTimeArrays(trace);
+        const extent = arrays.length ? this._finiteSortedExtent(arrays) : null;
         return extent ? { min: extent.min, max: extent.max } : null;
     };
 

@@ -385,4 +385,41 @@ for (const { name, transform, inverted } of TRANSFORMS) {
     console.log('lazy curve fit: the rows collected for a worker fit are the rows of the single read');
 }
 
+// ── "Full" is the file's ends, not the overview's ──
+// The overview is a sample: its first and last times are not the file's, and
+// a range taken from them left the rows past them out of a Full fit (80 of
+// 300 001 in a browser check). The fits' domains add the file's own ends
+// (_lazyTimeExtent, from the scan's MIN and MAX), as the FFT's and the
+// histogram's do; over them, every row of the file is fitted.
+{
+    const hl = harness(lazy);
+    const extent = hl._lazyTimeExtent('f');
+    assert.ok(extent?.length === 2, 'a lazy file knows its own ends');
+    assert.equal(extent[0], 0, 'the first row');
+    assert.equal(extent[1], Number(((ROWS - 1) * 0.01).toFixed(2)), 'the last row');
+    const overview = hl._getTransformedTimeDataForVariable('f', 'a');
+    assert.ok(overview.length < ROWS / 10, 'the overview is a sample');
+    const fetched = await hl._fetchLazyFitRows('f', ['a'], [extent[0], extent[1]]);
+    assert.equal(fetched.ok, true);
+    assert.equal(fetched.time.length, ROWS, 'a fit over the file\'s ends reads every row');
+    // Each fit's domain takes them.
+    for (const [file, fn] of [
+        ['src/plots/methods/curve-fit-methods.js', '_curveFitTraceTimeArrays'],
+        ['src/plots/methods/phase2d-fit-methods.js', '_phase2dFitDomain'],
+        ['src/plots/methods/correlation-methods.js', '_correlationDomain'],
+    ]) {
+        const source = read(file);
+        const start = source.indexOf(`proto.${fn} = function`);
+        assert.ok(start >= 0, `${fn} is present`);
+        const body = source.slice(start, source.indexOf('\n    };', start));
+        assert.match(body, /this\._lazyTimeExtent\?\.\(/, `${fn} takes a lazy file's own ends`);
+    }
+    const curveFit = read('src/plots/methods/curve-fit-methods.js');
+    for (const fn of ['_curveFitDomain', '_curveFitTraceDomain']) {
+        const start = curveFit.indexOf(`proto.${fn} = function`);
+        assert.match(curveFit.slice(start, curveFit.indexOf('\n    };', start)), /_curveFitTraceTimeArrays/, `${fn} through it`);
+    }
+    console.log('lazy curve fit: Full reaches the file\'s first and last rows, not the overview\'s');
+}
+
 console.log('lazy curve fit: every row, the in-memory fit bit for bit');
