@@ -300,6 +300,7 @@
     "e2e:calendar-tick-seconds": "node scripts/e2e-calendar-tick-seconds.mjs",
     "e2e:curve-fit": "node scripts/e2e-curve-fit.mjs",
     "e2e:damped-sine-fit": "node scripts/e2e-damped-sine-fit.mjs",
+    "e2e:file-transform-red": "node scripts/e2e-file-transform-red.mjs",
     "e2e:trend": "node scripts/e2e-trend.mjs",
     "e2e:analysis-cancel": "node scripts/e2e-analysis-cancel.mjs",
     "e2e:range-cursor": "node scripts/e2e-range-cursor.mjs",

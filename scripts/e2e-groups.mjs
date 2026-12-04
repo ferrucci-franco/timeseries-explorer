@@ -78,6 +78,7 @@ const GROUPS = [
     ],
     [
         ['e2e:version-check', 39],
+        ['e2e:file-transform-red', 6],
         ['e2e:analysis-timezone', 187],
         ['e2e:zoom-block-index', 12],
         ['e2e:3d-display-pinch', 27],

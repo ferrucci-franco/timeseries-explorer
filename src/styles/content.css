@@ -882,6 +882,23 @@
     color: #b71c1c;
 }
 
+/* A transformed file keeps its red button on the selected row too, open or
+   closed: the selected row's white button rules above are more specific than
+   the red ones, so without these it turned red only under the pointer. */
+.file-entry.transformed.active .file-entry-transform,
+.file-entry.transformed.active .file-entry-transform[aria-expanded="true"] {
+    background: color-mix(in srgb, #d32f2f 18%, var(--bg-primary));
+    border-color: #d32f2f;
+    color: #d32f2f;
+}
+
+.file-entry.transformed.active .file-entry-transform:hover,
+.file-entry.transformed.active .file-entry-transform[aria-expanded="true"]:hover {
+    background: color-mix(in srgb, #d32f2f 24%, var(--bg-primary));
+    border-color: #b71c1c;
+    color: #b71c1c;
+}
+
 .live-update-path-input {
     width: 100%;
     margin: 0.4rem 0 0.2rem;
