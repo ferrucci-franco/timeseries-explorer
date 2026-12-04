@@ -126,6 +126,7 @@ const TIME_ANALYSES = [
         params: [
             { name: 'linear → quadratic', run: `pm._updateCurveFitEntry(id, { model: 'quadratic' });` },
             { name: 'quadratic → exponential', run: `pm._updateCurveFitEntry(id, { model: 'exponential' });`, after: `pm._updateCurveFitEntry(id, { model: 'linear' });` },
+            { name: 'linear → damped sine', run: `pm._updateCurveFitEntry(id, { model: 'damped-sine' });`, after: `pm._updateCurveFitEntry(id, { model: 'linear' });` },
         ],
     },
     {
@@ -148,6 +149,8 @@ const PAIR_ANALYSES = [
         params: [
             { name: 'linear → quadratic', run: `for (const pair of plot.phaseTraces) pair.fitModel = 'quadratic'; pm._schedulePhase2dFitRecompute(id, { immediate: true });` },
             { name: 'quadratic → exponential', run: `for (const pair of plot.phaseTraces) pair.fitModel = 'exponential'; pm._schedulePhase2dFitRecompute(id, { immediate: true });`,
+                after: `for (const pair of plot.phaseTraces) pair.fitModel = 'linear'; pm._schedulePhase2dFitRecompute(id, { immediate: true });` },
+            { name: 'linear → damped sine', run: `for (const pair of plot.phaseTraces) pair.fitModel = 'damped-sine'; pm._schedulePhase2dFitRecompute(id, { immediate: true });`,
                 after: `for (const pair of plot.phaseTraces) pair.fitModel = 'linear'; pm._schedulePhase2dFitRecompute(id, { immediate: true });` },
         ],
     },

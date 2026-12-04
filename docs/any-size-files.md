@@ -1849,6 +1849,18 @@ da **los mismos números, bit a bit**:
   residuos para el SSE exacto. Con `keepRows`, la segunda pasada guarda las
   filas escaladas y el resto se hace en memoria: es la forma del núcleo
   anterior, que en memoria sigue igual de rápido.
+- senoidal amortiguada con offset (`dampedSineFitSteps`,
+  `src/utils/damped-sine-fit.js`, y = A·e^(−δx)·sin(ωx − φ) + B):
+  estadísticas (con el ruido de las medias por bloques de 1, 4, 16… filas);
+  los cruces por la media de esos bloques, que dan las frecuencias candidatas
+  (y guardan las filas escaladas cuando `keepRows` lo permite); sin ellas, el
+  subconjunto espaciado donde se busca (al menos 40 filas por período); la
+  grilla (ω, δ), Brent sobre ω y Levenberg–Marquardt de los cinco coeficientes
+  sobre el subconjunto, en memoria; y Levenberg–Marquardt sobre todas las
+  filas, una pasada por paso (7–9 pasadas en total a 1,2 M filas). Entre dos
+  pasadas el núcleo entrega pasos *idle* (`{ idle: true }`): `runPassesOnChunks`
+  espera un tick en cada uno, así la búsqueda en memoria no tiene a la página
+  en una sola tarea larga (la más larga, ~130 ms a 1,2 M filas).
 
 En memoria, `fitPair` corre las pasadas sobre los arreglos. En lazy
 (`src/plots/methods/fit-lazy-methods.js`, sin Plotly para poder probarlo en
@@ -1892,7 +1904,7 @@ fila de memoria transitoria, y queda para cuando se mida en el navegador.
 
 Pruebas:
 
-- `scripts/test-fit-passes.mjs`: los siete modelos, con huecos e infinitos,
+- `scripts/test-fit-passes.mjs`: los ocho modelos, con huecos e infinitos,
   por debajo y por encima de las 20 000 filas, en arreglos y en trozos de
   tamaño al azar —leyendo en cada pasada, guardando las filas y guardándolas
   solo bajo un límite superado—: los mismos números con `Object.is`. El
@@ -1905,6 +1917,10 @@ Pruebas:
   desplazamiento, ganancia, offset y signo; en todo el archivo y en una
   selección; en un eje generado; el pulido realmente lee en cada pasada sin
   guardar; cancelar detiene; el cableado de los dos análisis.
+- `scripts/test-damped-sine-fit.mjs`: la senoidal amortiguada encuentra sus
+  cinco coeficientes sin valor inicial (pocos y muchos períodos, ruido que
+  cruza la media, seis filas por período, x lejos de 0), igual en arreglos y
+  en trozos, sin un paso propio largo a 1,2 M filas, y su fórmula guardada.
 - `scripts/e2e-curve-fit.mjs` (Chromium): sobre el CSV lazy de 300 000 filas,
   el ajuste por trozos en el navegador da el ajuste, los residuos y la curva
   que muestra el panel.

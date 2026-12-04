@@ -16,9 +16,15 @@
 
 import { createPairwiseMoments } from './correlation.js';
 import { EXP_FAMILY_MODELS, expFamilyFitSteps, predictExpFamily } from './exp-fit.js';
+import { DAMPED_SINE_MODEL, dampedSineFitSteps, predictDampedSine, dampedSineCurvePoints } from './damped-sine-fit.js';
 import { runPassesOnArrays } from './fit-passes.js';
 
 export { EXP_FAMILY_MODELS, expFamilyFit, expFamilyFitSteps, expFamilyMinN } from './exp-fit.js';
+export { DAMPED_SINE_MODEL, dampedSineFit, dampedSineFitSteps } from './damped-sine-fit.js';
+
+// The models no SQL aggregate holds (they are not linear in their
+// coefficients): a lazy file streams its rows through their passes instead.
+export const ROW_FIT_MODELS = new Set([...EXP_FAMILY_MODELS, DAMPED_SINE_MODEL]);
 
 export const FIT_CURVE_POINTS = 200;
 
@@ -340,6 +346,7 @@ export function predict(fit, x) {
     }
     if (fit.model === 'power') return x > 0 ? fit.a * x ** fit.b : NaN;
     if (EXP_FAMILY_MODELS.has(fit.model)) return predictExpFamily(fit, x);
+    if (fit.model === DAMPED_SINE_MODEL) return predictDampedSine(fit, x);
     return NaN;
 }
 
@@ -355,8 +362,9 @@ export function buildFitCurve(fit, count = FIT_CURVE_POINTS, options = {}) {
     if (!fit || fit.status !== 'ok' || !Number.isFinite(fit.minX) || !Number.isFinite(fit.maxX)) {
         return { x: [], y: [] };
     }
-    const n = Math.max(2, Math.floor(count));
     const { minX, maxX } = fit;
+    // An oscillation gets some 40 points a period, however many periods.
+    const n = Math.max(2, Math.floor(count), fit.model === DAMPED_SINE_MODEL ? dampedSineCurvePoints(fit, minX, maxX) : 0);
     if (minX === maxX) {
         return { x: [minX], y: [predict(fit, minX)] };
     }
@@ -386,6 +394,7 @@ export function fitSteps(model, { keepRows = false } = {}) {
     if (model === 'quadratic') return quadraticFitSteps();
     if (model === 'power') return powerFitSteps();
     if (EXP_FAMILY_MODELS.has(model)) return expFamilyFitSteps(model, { keepRows });
+    if (model === DAMPED_SINE_MODEL) return dampedSineFitSteps({ keepRows });
     return null;
 }
 

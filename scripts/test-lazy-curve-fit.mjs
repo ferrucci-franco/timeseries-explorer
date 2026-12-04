@@ -70,24 +70,27 @@ const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 214748
 // as passes over the stream.
 const ROWS = 60013;
 // a: a first-order step response with noise and holes; b: a decay to an
-// offset, with an `inf`; c: positive, for the power model.
-const lines = ['t,a,b,c'];
+// offset, with an `inf`; c: positive, for the power model; d: a damped sine
+// about an offset (some 16 periods), with holes.
+const lines = ['t,a,b,c,d'];
 for (let i = 0; i < ROWS; i++) {
     const t = i * 0.01;
     const a = 2 + 5 * (1 - Math.exp(-t / 90)) + (random() - 0.5) * 0.05;
     const b = 1 + 8 * Math.exp(-t / 140) + (random() - 0.5) * 0.02;
     const c = 0.5 + 3 * Math.pow(t + 1, 0.7) + random() * 0.01;
+    const d = 0.4 + 3 * Math.exp(-t / 300) * Math.sin(2 * Math.PI * t / 37 - 0.6) + (random() - 0.5) * 0.1;
+    const dText = i % 211 === 17 ? '' : String(Math.round(d * 1e6) / 1e6);
     const aText = i % 173 === 9 ? '' : String(Math.round(a * 1e6) / 1e6);
     const bText = i === 31337 ? 'inf' : String(Math.round(b * 1e6) / 1e6);
-    lines.push(`${t.toFixed(2)},${aText},${bText},${Math.round(c * 1e6) / 1e6}`);
+    lines.push(`${t.toFixed(2)},${aText},${bText},${Math.round(c * 1e6) / 1e6},${dText}`);
 }
 const generatedProfile = {
     delimiter: ',',
     decimalSeparator: '.',
-    rawHeaders: ['t', 'a', 'b', 'c'],
-    headers: [{ name: 't' }, { name: 'a' }, { name: 'b' }, { name: 'c' }],
+    rawHeaders: ['t', 'a', 'b', 'c', 'd'],
+    headers: [{ name: 't' }, { name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }],
     dataStartIndex: 1,
-    numericColumnIndexes: [1, 2, 3],
+    numericColumnIndexes: [1, 2, 3, 4],
     sampleRows: [],
     timeSource: { ok: true, strategy: 'generated-index', name: 'index' },
 };
@@ -151,11 +154,11 @@ function assertSame(got, want, label) {
     assert.equal(got, want, label);
 }
 
-const MODELS = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
+const MODELS = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
 // The signal each model is tried on: a has holes, b an `inf`, c is positive.
 const SIGNAL_FOR = {
     linear: 'a', quadratic: 'b', power: 'c', exponential: 'b',
-    'exponential-offset': 'b', 'first-order': 'a', 'first-order-offset': 'a',
+    'exponential-offset': 'b', 'first-order': 'a', 'first-order-offset': 'a', 'damped-sine': 'd',
 };
 const CHUNK = 7001;
 const TRANSFORMS = [
