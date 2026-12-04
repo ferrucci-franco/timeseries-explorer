@@ -1874,6 +1874,13 @@ encima, cada evaluación del pulido es una lectura más. El ajuste temporal hace
 una pasada más para los residuos, diezmados al vuelo
 (`createMinMaxDecimator`, igual a `decimateMinMax`).
 
+**"Completo" llega a los extremos del archivo.** El dominio de los dos
+ajustes —y el de la correlación— suma la extensión real del archivo lazy
+(`_lazyTimeExtent`, el MIN y MAX del escaneo), como el FFT, el histograma o la
+integral. Antes tomaba solo el resumen, cuyas primera y última filas no son
+las del archivo: un ajuste *Completo* de 300 001 filas dejaba afuera 80 de los
+extremos (`scripts/test-lazy-curve-fit.mjs`, `scripts/e2e-damped-sine-fit.mjs`).
+
 Mientras tanto la píldora de cálculo dice *"Ajustando todas las filas del
 archivo: pasada 3, 1 234 567 filas leídas…"*. Un pedido nuevo con otra clave cancela el
 que reemplaza (`AbortSignal` hasta el stream de DuckDB); el mismo pedido otra
