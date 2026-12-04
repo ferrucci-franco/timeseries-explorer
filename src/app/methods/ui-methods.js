@@ -46,6 +46,7 @@ import {
     sendFeedbackReport,
     shrinkScreenshot,
 } from '../feedback-transport.js';
+import { fitPopoverToViewport } from '../../ui/popover-fit.js';
 
 // Which sentence the user reads when the send did not go through. The kinds
 // come from FeedbackSendError; anything unforeseen reads as the server one,
@@ -1139,6 +1140,7 @@ proto.showDisplaySettings = function() {
         const show = helpPopover.hidden;
         helpPopover.hidden = !show;
         helpBtn.setAttribute('aria-expanded', String(show));
+        if (show) fitPopoverToViewport(helpPopover);
     });
 
     helpWrap.append(helpBtn, helpPopover);
@@ -1390,6 +1392,7 @@ proto.showDisplaySettings = function() {
         const show = compactPopover.hidden;
         compactPopover.hidden = !show;
         compactHelp.setAttribute('aria-expanded', String(show));
+        if (show) fitPopoverToViewport(compactPopover);
     });
 
     const applyFileSettings = () => {

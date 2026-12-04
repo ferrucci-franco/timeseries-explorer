@@ -24,6 +24,7 @@ import {
 } from '../../compute/kernels/iir.js';
 import { designedMagnitudeDb, normalizeFilterDesignOrder } from '../../compute/kernels/filter-design.js';
 import { TIME_UNITS } from '../../utils/time-unit-format.js';
+import { popoverTopLimit } from '../../ui/popover-fit.js';
 
 // The ids of the design fields, in the one list the parameter reset, the
 // disabled sweep and the listeners all read from.
@@ -298,15 +299,17 @@ proto._positionFilterHelpPopover = function(popover, button) {
     popover.style.width = `${width}px`;
     popover.style.left = `${left}px`;
     popover.style.right = 'auto';
-    if (viewportHeight) popover.style.maxHeight = `${Math.max(160, viewportHeight - 2 * margin)}px`;
-    else popover.style.maxHeight = '';
+    // Never above the bottom of the top bar, which is drawn over everything
+    // and would hide the popover's first lines.
+    const minTop = popoverTopLimit(margin);
+    popover.style.maxHeight = viewportHeight ? `${Math.max(160, viewportHeight - minTop - margin)}px` : '';
     // Measured only once it is laid out at its final width, so the clamp below
     // works on the real height rather than a guess.
-    popover.style.top = `${margin}px`;
+    popover.style.top = `${minTop}px`;
     const height = popover.offsetHeight || 0;
     const top = viewportHeight
-        ? Math.max(margin, Math.min(rect.top - 8, viewportHeight - height - margin))
-        : Math.max(margin, rect.top - 8);
+        ? Math.max(minTop, Math.min(rect.top - 8, viewportHeight - height - margin))
+        : Math.max(minTop, rect.top - 8);
     popover.style.top = `${top}px`;
     if (viewportHeight) popover.style.maxHeight = `${Math.max(160, viewportHeight - top - margin)}px`;
 };

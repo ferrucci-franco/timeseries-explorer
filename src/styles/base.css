@@ -147,6 +147,17 @@ html {
     background: transparent;
 }
 
+/* A floating help popover is capped to the room left below its top (its own
+   positioner, or fitPopoverToViewport in src/ui/popover-fit.js), so what does
+   not fit scrolls INSIDE it — with the bar above — instead of running off the
+   bottom of the window. A scroll that reaches its end stays in the popover
+   rather than moving the page behind it. */
+.derived-help-popover,
+.popover-fits-viewport {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 /* A swipe is a gesture this app wants, not a page navigation.
    On a touch screen, dragging left-to-right across the window is the browser's
    "back" gesture: dragging a variable towards a panel took the whole app with
