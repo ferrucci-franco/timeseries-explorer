@@ -2356,9 +2356,9 @@ export const GUIDE_CHAPTERS = [
         },
         async run(d) {
             const map = () => d.$('#gridded-view .gridded-map');
-            // The map view names an extraction's series in the order they are
-            // made, so the first point's series is this one.
-            const POINT_SERIES = 'grid:x1';
+            // The map view names an extraction's series after its place and
+            // variable: the first point's 2 m temperature.
+            const POINT_SERIES = 'P1_t2m';
             // The place of an extraction is written in coordinates, which no
             // language translates: the way to find its row, and its folder,
             // without naming them.

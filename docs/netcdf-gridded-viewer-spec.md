@@ -1282,7 +1282,10 @@ resumen de buscador):
     archivo y `entry.file` es null cuando hay varios.
   - **Cada lugar** (P1, R1…) con su tipo, su geometría, su tag, su color y su
     nota, y **cada set** con su variable y su nivel, sus roles (valor, media,
-    mín., máx.), los nombres `grid:x…`, el nombre de cada hoja del árbol, si
+    mín., máx.), los nombres de sus series (`P1_v10`, `R1_t_850_hPa_mean`…:
+    el tag del lugar y la variable, como en el árbol, para que una fórmula
+    se lea sola; una sesión anterior trae los `grid:x…` de entonces), el
+    nombre de cada hoja del árbol, si
     está marcado y **los valores**. Van en el JSON de la sesión, así que una
     sesión de vista (sin datos) también los restituye, y restaurar no vuelve
     a leer el archivo.
