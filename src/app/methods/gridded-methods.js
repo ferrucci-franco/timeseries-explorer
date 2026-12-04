@@ -3870,6 +3870,27 @@ export function installGriddedMethods(TargetClass) {
         return parts.length ? ` @ ${parts.join(', ')}` : '';
     };
 
+    /**
+     * The name a formula reads an extracted series by: its place's tag and
+     * its variable, then its level or other selection, then what an area
+     * series is (P1_v10, R2_t_850_hPa_mean). The tree shows the same place
+     * and variable, so `P1_v10 - P2_v10` reads as what it is. Letters, digits
+     * and _ only — no backticks needed — and free in the file: a name already
+     * there gets _2, _3… (Saved maps keep the names they were saved with,
+     * the `grid:x1`… of older sessions included.)
+     */
+    proto._griddedSeriesName = function(data, group, variable, suffix = '', role = 'value') {
+        const clean = text => String(text || '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+        const parts = [clean(group.tag) || 'X', clean(variable.name) || 'var'];
+        const level = clean(String(suffix || '').replace(/^ @ /, ''));
+        if (level) parts.push(level);
+        if (role && role !== 'value') parts.push(clean(role));
+        const base = parts.join('_');
+        let name = base;
+        for (let copy = 2; data.variables[name]; copy++) name = `${base}_${copy}`;
+        return name;
+    };
+
     /** The level axis of a variable, when it has more than one level. */
     proto._griddedLevelAxis = function(view, variable) {
         const index = variable ? variable.roles.indexOf('z') : -1;
@@ -4125,7 +4146,7 @@ export function installGriddedMethods(TargetClass) {
             };
             for (const item of set.items) {
                 view.extractionCount += 1;
-                const name = `grid:x${view.extractionCount}`;
+                const name = this._griddedSeriesName(data, group, variable, suffix, item.role);
                 const roleText = item.role === 'value' ? '' : i18n.t(item.role === 'mean' ? 'griddedMean' : item.role === 'min' ? 'griddedMin' : 'griddedMax');
                 // In the plots' legends the curve stands alone, so it says
                 // where it is from; in its folder, only what it is.
@@ -4406,8 +4427,8 @@ export function installGriddedMethods(TargetClass) {
     };
 
     /**
-     * Put a saved map back: its places and their series (the same `grid:x…`
-     * names, in the same folders of the tree, so the panels that plotted them
+     * Put a saved map back: its places and their series (the same names —
+     * P1_v10…, or the `grid:x…` of an older session — in the same folders of the tree, so the panels that plotted them
      * find them again) and what the map was showing. Called while a session is
      * applied, before the panels are rebuilt.
      */
@@ -4887,7 +4908,8 @@ export function installGriddedMethods(TargetClass) {
         this._griddedState().returnFileId = view.fileId;
         this._hideGriddedView();
         const manager = this.plotManager;
-        const own = trace => trace.fileId === view.fileId && String(trace.varName).startsWith('grid:x');
+        const extracted = new Set((view.groups || []).flatMap(group => group.sets.flatMap(set => set.names)));
+        const own = trace => trace.fileId === view.fileId && extracted.has(trace.varName);
         const panelId = [view.plotPanelId, ...manager.plots.keys()]
             .find(id => id !== undefined && manager.plots.get(id)?.mode === 'timeseries'
                 && manager.plots.get(id).traces.some(own));
