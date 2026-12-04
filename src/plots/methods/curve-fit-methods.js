@@ -174,7 +174,7 @@ export function installPlotCurveFitMethods(TargetClass) {
         // A lazy file's overview is a sample of its rows: its ends are the
         // file's, read from the metadata (as the FFT's and the histogram's
         // domain), so "Full" reaches the first and last rows the fit reads.
-        if (this.files.get(trace.fileId)?.data?._duckdb) {
+        if (this.files?.get(trace.fileId)?.data?._duckdb) {
             const extent = this._lazyTimeExtent?.(trace.fileId);
             if (extent?.length) arrays.push(extent);
         }

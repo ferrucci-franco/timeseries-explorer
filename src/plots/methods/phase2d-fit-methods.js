@@ -916,7 +916,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             // A lazy file's overview is a sample of its rows: its ends are
             // the file's, read from the metadata (as the FFT's and the
             // histogram's domain), so "Full" reaches its first and last rows.
-            if (this.files.get(pair.fileId)?.data?._duckdb) {
+            if (this.files?.get(pair.fileId)?.data?._duckdb) {
                 const extent = this._lazyTimeExtent?.(pair.fileId);
                 if (extent?.length) arrays.push(extent);
             }
