@@ -269,7 +269,7 @@ PyPI: avisarlo o no ofrecerlo) y en Pyodide de escritorio (bloqueado hoy).
 
 Requiere `SharedArrayBuffer`, es decir, las cabeceras COOP/COEP. GitHub Pages
 **no permite cabeceras propias**; el servidor local de Full Desktop
-(`electron/local-file-http.cjs`) sí podría enviarlas.
+(`handleStatic` en `electron/main.cjs`) sí podría enviarlas.
 **Decidir**: COOP/COEP en escritorio ([1] o [2]); en la web, aceptar que Detener
 reinicia el panel, o evaluar el truco de un service worker que añade las
 cabeceras (y su efecto en el resto de la app).
