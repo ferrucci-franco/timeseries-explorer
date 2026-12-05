@@ -225,7 +225,20 @@ Recommended smoke tests:
 ## Automated tests
 
 - `npm run test:release` runs the offline unit suite (every `test:*` script). It
-  runs the code against hand-made stubs and needs no browser.
+  runs the code against hand-made stubs and needs no browser. Adding a
+  `test:*` entry to `package.json` is the whole registration; the suite finds
+  it from there.
+  It runs four scripts at once (about 230 s for the 261 of them, against 811 s
+  one after the other) and runs them all even after one fails, so a run names
+  every failure rather than the first — with that script's own output printed
+  whole under its name. `-- --concurrency=1` goes back to one at a time, which
+  is what to use when a failure might come from two scripts running side by
+  side; `-- --verbose` prints the output of the ones that pass too, and
+  `-- --timings=times.json` writes how long each took.
+  `scripts/release-suite.mjs` holds the list of the slow scripts, which are
+  started first so that none is picked up at the end of a run; re-measure it
+  with `--timings` when it drifts, and `npm run test:release-runner` fails if
+  it names a script that no longer exists.
 - `npm run e2e` drives the real app in Chromium through Playwright. It covers
   what the stubs cannot show: Plotly's own behaviour and a browser clock in a
   time zone other than UTC (the A|B cursors on a date axis, #176; the time
