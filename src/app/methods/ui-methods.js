@@ -1727,7 +1727,7 @@ proto._initLanguageMenu = function() {
     document.querySelectorAll('.lang-btn').forEach(item => {
         item.addEventListener('click', (e) => {
             this._closeLanguageMenu?.();
-            this.setLanguage(e.currentTarget.getAttribute('data-lang'));
+            this.chooseLanguage(e.currentTarget.getAttribute('data-lang'));
         });
     });
     if (!btn || !menu) return;

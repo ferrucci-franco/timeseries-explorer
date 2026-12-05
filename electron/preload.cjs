@@ -7,8 +7,15 @@ const os = require('os');
 let username = '';
 try { username = os.userInfo().username || ''; } catch (_) { username = ''; }
 
+// The UI language picked by hand, as the main process remembers it (empty when
+// none was): read at startup so the first frame is already in it.
+const uiLanguageArg = process.argv.find(arg => arg.startsWith('--omv-ui-language='));
+const uiLanguage = uiLanguageArg ? uiLanguageArg.slice('--omv-ui-language='.length) : '';
+
 contextBridge.exposeInMainWorld('omvDesktop', {
   platform: process.platform,
+  uiLanguage,
+  setUiLanguage: language => ipcRenderer.send('omv:set-ui-language', String(language || '')),
   homedir: os.homedir(),
   tmpdir: os.tmpdir(),
   username,
