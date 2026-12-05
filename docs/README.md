@@ -39,6 +39,10 @@
   left as they are, each with its reason.
 - [pro-roadmap.md](pro-roadmap.md): the restructuring record and the roadmap
   items still open.
+- [python-scripting-spec.md](python-scripting-spec.md): the specification of
+  Python in the app (draft, in Spanish, no code yet), with its open decisions;
+  [python-scripting-review-brief.md](python-scripting-review-brief.md) is the
+  brief for reviewing it.
 
 ## Design notes
 
