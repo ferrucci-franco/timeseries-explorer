@@ -42,7 +42,9 @@
 - [python-scripting-spec.md](python-scripting-spec.md): the specification of
   Python in the app (draft, in Spanish, no code yet), with its open decisions;
   [python-scripting-review-brief.md](python-scripting-review-brief.md) is the
-  brief for reviewing it.
+  brief for reviewing it, and
+  [python-scripting-review-findings.md](python-scripting-review-findings.md)
+  the findings of that review (what must be decided before stage 1).
 
 ## Design notes
 
