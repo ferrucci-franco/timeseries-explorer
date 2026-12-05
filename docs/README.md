@@ -44,7 +44,10 @@
   [python-scripting-review-brief.md](python-scripting-review-brief.md) is the
   brief for reviewing it, and
   [python-scripting-review-findings.md](python-scripting-review-findings.md)
-  the findings of that review (what must be decided before stage 1).
+  the findings of that review (what must be decided before stage 1);
+  [python-scripting-scope-notes.md](python-scripting-scope-notes.md) records
+  the narrower version agreed with the owner afterwards, what was discarded
+  and what is still open.
 
 ## Design notes
 

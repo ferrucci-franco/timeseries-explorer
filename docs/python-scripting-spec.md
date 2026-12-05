@@ -6,6 +6,12 @@ código encontró después, y las decisiones que **faltan tomar** antes de
 programar (sección 14). Quien vaya a revisar este documento: lea primero
 [python-scripting-review-brief.md](python-scripting-review-brief.md).
 
+**Después de la revisión** ([python-scripting-review-findings.md](python-scripting-review-findings.md))
+se conversó una versión más acotada:
+[python-scripting-scope-notes.md](python-scripting-scope-notes.md). Donde esas
+notas y este documento dicen cosas distintas, valen las notas; este documento
+todavía no se actualizó.
+
 Mockup (cuatro pantallas: disposición normal, más espacio, panel angosto,
 galería de tipos de panel):
 <https://claude.ai/artifact/Ra1Hxd7gsJojGiL5wNAsa3> (privado mientras el dueño no
