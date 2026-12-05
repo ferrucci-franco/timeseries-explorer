@@ -40,7 +40,8 @@ import {
     plotlySeparators,
 } from '../utils/number-format.js';
 import { setPlotNumberSeparators } from '../vendor/plotly.js';
-import { DEMO_MODE, demoParam } from './demo-mode.js';
+import { DEMO_MODE, demoParam, readLocal, writeLocal } from './demo-mode.js';
+import { LANGUAGE_STORAGE_KEY, startupLanguage } from '../i18n/language-preference.js';
 
 class OpenModelicaViewer {
     constructor() {
@@ -108,8 +109,11 @@ class OpenModelicaViewer {
         this.initSidebarResize();
         this.initTopBarToggle();
         i18n.setLanguage('en');
-        // The guide's frame speaks the language of the app around it.
-        if (DEMO_MODE && demoParam('lang') && demoParam('lang') !== 'en') this.setLanguage(demoParam('lang'));
+        // The guide's frame speaks the language of the app around it, and
+        // neither reads nor leaves a preference. Otherwise: the language picked
+        // by hand, else the browser's, else English (language-preference.js).
+        const startLang = DEMO_MODE ? demoParam('lang') : this._startupLanguage();
+        if (startLang && startLang !== 'en') this.setLanguage(startLang);
         // After the language and the stored settings are both in place: the
         // language supplies the default the overrides sit on.
         this._applyNumberFormat();
@@ -172,6 +176,29 @@ class OpenModelicaViewer {
                 spellcheckNoSuggestions: i18n.t('spellcheckNoSuggestions'),
             },
         });
+    }
+
+    // The language to open in: a choice made by hand (the desktop's settings
+    // file first, whose origin does not move with the port, then the
+    // browser's storage), else the browser's languages, else English.
+    _startupLanguage() {
+        let browserLanguages = [];
+        try {
+            browserLanguages = navigator.languages?.length ? [...navigator.languages] : [navigator.language];
+        } catch (_) { /* no navigator: English */ }
+        return startupLanguage({
+            stored: [window.omvDesktop?.uiLanguage, readLocal(LANGUAGE_STORAGE_KEY)].filter(Boolean),
+            browserLanguages,
+        });
+    }
+
+    // A language picked by hand, from the language menu or the phone's
+    // settings: applied, and remembered for the next start. A session that
+    // brings its own language calls setLanguage alone, so it is not.
+    chooseLanguage(lang) {
+        this.setLanguage(lang);
+        writeLocal(LANGUAGE_STORAGE_KEY, this.language);
+        if (!DEMO_MODE) window.omvDesktop?.setUiLanguage?.(this.language);
     }
 
     setLanguage(lang) {

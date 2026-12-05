@@ -103,6 +103,33 @@ function writeSpellcheckLanguage(language) {
   }
 }
 
+// ─── UI language ────────────────────────────────────────────────────────────
+//
+// The language picked by hand in the app's menu, remembered here rather than
+// only in localStorage for the reason given at desktopSettingsPath(): the
+// renderer's origin moves with the port, and localStorage with it. Handed to
+// the preload as a startup argument so the first frame is already in it.
+const UI_LANGUAGES = new Set(['en', 'fr', 'es', 'it', 'zh']);
+
+function storedUiLanguage() {
+  const value = readDesktopSettings().uiLanguage;
+  return UI_LANGUAGES.has(value) ? value : '';
+}
+
+ipcMain.on('omv:set-ui-language', (_event, language) => {
+  if (!UI_LANGUAGES.has(language)) return;
+  try {
+    const settings = readDesktopSettings();
+    if (settings.uiLanguage === language) return;
+    settings.uiLanguage = language;
+    fs.mkdirSync(path.dirname(desktopSettingsPath()), { recursive: true });
+    fs.writeFileSync(desktopSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+  } catch (err) {
+    // A preference that cannot be remembered is not worth interrupting over.
+    console.error('[desktop] could not save the UI language', err?.message || err);
+  }
+});
+
 // The renderer pushes this on startup and on every language switch. It only
 // moves the spellchecker while the user has not chosen for themselves: an
 // explicit menu choice is a setting, and a setting does not follow the UI.
@@ -555,6 +582,8 @@ async function createWindow(url) {
       // Set here so the first frame is already at the right size: applying the
       // zoom only after the load would show the window at 100% and then jump.
       zoomFactor: startupZoomFactor,
+      // The UI language picked by hand, for the preload (see storedUiLanguage).
+      additionalArguments: [`--omv-ui-language=${storedUiLanguage()}`],
     },
   });
 
