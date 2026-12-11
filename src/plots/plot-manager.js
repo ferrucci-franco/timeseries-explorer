@@ -1709,6 +1709,7 @@ class PlotManager {
         // A band's lane goes with it, and bands left without a curve lose the
         // Y axis: either way the lanes are laid out again once it is gone.
         const relayLanes = this._isStateBandTrace?.(plot.traces[idx]) || this._stateBandTraces?.(plot)?.length > 0;
+        const removed = plot.traces[idx];
         plot.traces.splice(idx, 1);
         const markerWasAfterTrace = Number.isInteger(plot.markerTraceIdx) && idx < plot.markerTraceIdx;
         Plotly.deleteTraces(plot.div, idx).then(() => {
@@ -1717,6 +1718,7 @@ class PlotManager {
             if (plot.traces.length === 0) this._clearPanel(panelId);
             else {
                 this._syncCursorDisplay(panelId, plot);
+                this._turnOffEmptyTimeseriesY2(panelId, plot, removed);
                 if (relayLanes) {
                     Plotly.relayout(plot.div, this._stateBandLayoutUpdate(plot))
                         .then(() => this._refreshTimeseriesVisuals(panelId, plot))
@@ -2575,6 +2577,11 @@ class PlotManager {
             this._clearPanel(panelId);
             return;
         }
+        if (await this._turnOffEmptyTimeseriesY2(panelId, plot, trace)) {
+            this._syncCursorDisplay(panelId, plot);
+            this._refreshPanelDomOverlays(plot);
+            return;
+        }
         const layout = this._buildTimeLayout(plot);
         await Plotly.relayout(plot.div, {
             'yaxis.title': layout.yaxis.title,
@@ -2583,6 +2590,42 @@ class PlotManager {
         });
         this._syncCursorDisplay(panelId, plot);
         this._refreshPanelDomOverlays(plot);
+    }
+
+    /**
+     * Whether Plotly draws the right-hand Y axis of a time panel right now.
+     *
+     * `timeseriesY2Enabled` is what the panel wants; Plotly only lays out an
+     * overlaying axis that some curve is drawn on. Y2 turned on with no curve
+     * moved to it, or left behind by the curve that was on it, is in the layout
+     * the app built but not in `_fullLayout` — and a relayout of
+     * `yaxis2.range` (or `.autorange`) then throws inside Plotly
+     * ("reading '_inputDomain'"), taking the whole update with it: the Home
+     * button and the double-click did nothing.
+     */
+    _timeseriesY2Drawn(plot) {
+        return !!(plot?.timeseriesY2Enabled && plot.div?._fullLayout?.yaxis2);
+    }
+
+    /**
+     * After `removed` left a time panel: if it was the last curve on the
+     * right-hand axis, turn Y2 off, as moving that curve back to the left
+     * does. Resolves true when it did (the axis titles and margins are then
+     * laid out again here).
+     */
+    async _turnOffEmptyTimeseriesY2(panelId, plot, removed) {
+        if (!plot?.div || !plot.timeseriesY2Enabled || removed?.axis !== 'y2') return false;
+        if ((plot.traces || []).some(candidate => candidate.axis === 'y2')) return false;
+        plot.timeseriesY2Enabled = false;
+        const layout = this._buildTimeLayout(plot);
+        await Plotly.relayout(plot.div, {
+            yaxis2: null,
+            'yaxis.title': layout.yaxis.title,
+            margin: layout.margin,
+        });
+        this._refreshActionBtns(panelId);
+        this._syncMarksControls?.(panelId);
+        return true;
     }
 
     async _moveTimeseriesTraceToAxis(panelId, plot, trace, targetAxis) {
@@ -4868,7 +4911,7 @@ class PlotManager {
         const yLog = this._axisIsLog(plot, 'y');
         const yExtent = this._timeseriesYExtentForSeries(plot, series, yArrays, xRange);
         if (yExtent) update['yaxis.range'] = this._padAxisRange(yExtent, yLog);
-        if (fromTimeTraces && plot.timeseriesY2Enabled) {
+        if (fromTimeTraces && this._timeseriesY2Drawn(plot)) {
             const y2Extent = this._timeseriesYExtentForSeries({ ...plot, timeseriesStacked: false }, seriesY2, y2Arrays, xRange, 'y2');
             if (y2Extent) update['yaxis2.range'] = this._padAxisRange(y2Extent, this._axisIsLog(plot, 'y2'));
         }
@@ -5023,7 +5066,7 @@ class PlotManager {
                 update['yaxis.range'] = [-1, 1];
                 update['yaxis.autorange'] = false;
             }
-            if (plot.timeseriesY2Enabled) {
+            if (this._timeseriesY2Drawn(plot)) {
                 if (y2Extent) {
                     update['yaxis2.range'] = this._padAxisRange(y2Extent, this._axisIsLog(plot, 'y2'));
                     update['yaxis2.autorange'] = false;
@@ -5326,7 +5369,7 @@ class PlotManager {
         } else {
             update['yaxis.autorange'] = true;
         }
-        if (view.y2Range && plot.timeseriesY2Enabled) {
+        if (view.y2Range && this._timeseriesY2Drawn(plot)) {
             update['yaxis2.range'] = view.y2Range;
             update['yaxis2.autorange'] = false;
         }
@@ -5414,7 +5457,7 @@ class PlotManager {
         };
         setAxis('xaxis', view.xRange);
         setAxis('yaxis', view.yRange);
-        if (plot.timeseriesY2Enabled) setAxis('yaxis2', view.y2Range);
+        if (this._timeseriesY2Drawn(plot)) setAxis('yaxis2', view.y2Range);
 
         const drawn = this._refreshTimeseriesVisuals(panelId, plot, buildRange, { layoutUpdate });
         Promise.resolve(drawn).then(() => {
@@ -5773,7 +5816,7 @@ class PlotManager {
         } else {
             if (view.xRange) { update['xaxis.range'] = view.xRange; update['xaxis.autorange'] = false; }
             if (view.yRange) { update['yaxis.range'] = view.yRange; update['yaxis.autorange'] = false; }
-            if (view.y2Range && plot.timeseriesY2Enabled) { update['yaxis2.range'] = view.y2Range; update['yaxis2.autorange'] = false; }
+            if (view.y2Range && this._timeseriesY2Drawn(plot)) { update['yaxis2.range'] = view.y2Range; update['yaxis2.autorange'] = false; }
         }
         if (!Object.keys(update).length) return Promise.resolve();
         return Plotly.relayout(plot.div, update).then(() => this._updateCameraOverlay(plot));
