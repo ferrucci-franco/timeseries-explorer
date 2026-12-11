@@ -330,6 +330,7 @@
     "e2e:hover-readout": "node scripts/e2e-hover-readout.mjs",
     "e2e:zoom-block-index": "node scripts/e2e-zoom-block-index.mjs",
     "e2e:stacked-fit-y": "node scripts/e2e-stacked-fit-y.mjs",
+    "e2e:y2-empty-axis": "node scripts/e2e-y2-empty-axis.mjs",
     "e2e:3d-display-pinch": "node scripts/e2e-3d-display-pinch.mjs",
     "e2e:3d-view-gestures": "node scripts/e2e-3d-view-gestures.mjs",
     "e2e:compact-layout": "node scripts/e2e-compact-layout.mjs",

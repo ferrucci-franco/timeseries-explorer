@@ -31,6 +31,7 @@ const GROUPS = [
         ['e2e:nan-gaps', 22],
         ['e2e:hover-readout', 9],
         ['e2e:stacked-fit-y', 10],
+        ['e2e:y2-empty-axis', 12],
         ['e2e:lazy-data-tools', 41],
         ['e2e:data-tool-gallery', 13],
         ['e2e:analysis-gallery', 30],
