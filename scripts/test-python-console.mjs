@@ -1,0 +1,225 @@
+// What the Python panel decides from text alone (src/python/console-helpers.js):
+//
+//   node scripts/test-python-console.mjs
+//
+//   · whether Enter, in the console, runs what was typed or goes to a new line;
+//   · where the name under the caret starts, for completion;
+//   · Tab, Shift+Tab, Enter, Backspace and Ctrl+/ on the indentation;
+//   · which lines "run selection or line" runs, and how a piece of the editor
+//     reaches the engine so that a traceback counts the editor's lines;
+//   · the console's history;
+//   · the budget of characters a run may print.
+// The panel itself is checked in a browser: scripts/e2e-python-panel.mjs.
+
+import assert from 'node:assert/strict';
+
+import {
+    InputHistory,
+    backspaceEdit,
+    commentEdit,
+    commonPrefix,
+    completionTarget,
+    dedent,
+    enterEdit,
+    inputIsComplete,
+    openAtEnd,
+    outputBudget,
+    pieceOfScript,
+    runTarget,
+    tabEdit,
+} from '../src/python/console-helpers.js';
+
+let checks = 0;
+const check = (label, fn) => { fn(); checks++; };
+
+/** The text after an edit, with `|` where the caret is (or around the selection). */
+function after(value, edit) {
+    const text = value.slice(0, edit.from) + edit.insert + value.slice(edit.to);
+    if (edit.start === edit.end) return `${text.slice(0, edit.start)}|${text.slice(edit.start)}`;
+    return `${text.slice(0, edit.start)}«${text.slice(edit.start, edit.end)}»${text.slice(edit.end)}`;
+}
+/** `text` with `|` marking the caret, or `«`…`»` the selection → [value, start, end]. */
+function at(marked) {
+    if (marked.includes('«')) {
+        const start = marked.indexOf('«');
+        const end = marked.indexOf('»') - 1;
+        return [marked.replace('«', '').replace('»', ''), start, end];
+    }
+    const caret = marked.indexOf('|');
+    return [marked.replace('|', ''), caret, caret];
+}
+
+check('what is left open', () => {
+    assert.deepEqual(openAtEnd('f(1, [2'), { depth: 2, inString: false, continued: false });
+    assert.equal(openAtEnd('f(1, [2])').depth, 0);
+    assert.equal(openAtEnd('x = ")"  # (').depth, 0, 'a bracket in a string or a comment does not count');
+    assert.equal(openAtEnd("x = '''a\nb").inString, true);
+    assert.equal(openAtEnd("x = '''a\nb'''").inString, false);
+    assert.equal(openAtEnd('x = "a').inString, false, 'a one-line string left open is the run\'s syntax error');
+    assert.equal(openAtEnd('x = 1 + \\').continued, true);
+    assert.equal(openAtEnd('x = "\\""').depth, 0);
+    assert.equal(openAtEnd(')))').depth, 0, 'never below zero');
+});
+
+check('is the input complete', () => {
+    assert.equal(inputIsComplete(''), false);
+    assert.equal(inputIsComplete('   \n'), false);
+    assert.equal(inputIsComplete('x = 1'), true);
+    assert.equal(inputIsComplete('print("a:")'), true);
+    assert.equal(inputIsComplete('for i in range(3):'), false, 'a block is being opened');
+    assert.equal(inputIsComplete('for i in range(3):  # three'), false);
+    assert.equal(inputIsComplete('d = {"a": 1}'), true, 'a colon that ends nothing');
+    assert.equal(inputIsComplete('x = [1,'), false);
+    assert.equal(inputIsComplete('x = [1,\n2]'), true);
+    assert.equal(inputIsComplete('s = """one'), false);
+    assert.equal(inputIsComplete('x = 1 + \\'), false);
+    assert.equal(inputIsComplete('for i in range(3):\n    print(i)'), false, 'a block ends on an empty line');
+    assert.equal(inputIsComplete('for i in range(3):\n    print(i)\n'), true);
+    assert.equal(inputIsComplete('for i in range(3):\n    print(i)\n    '), true);
+    assert.equal(inputIsComplete('a = 1\nb = 2'), true, 'plain lines, pasted');
+    assert.equal(inputIsComplete('a = 1\nif a:\n    b = 2'), false);
+    assert.equal(inputIsComplete('for i in range(3): print(i)'), true, 'a block on one line');
+});
+
+check('the name under the caret', () => {
+    assert.deepEqual(completionTarget('np.ar', 5), { from: 0, to: 5, token: 'np.ar' });
+    assert.deepEqual(completionTarget('x = np.linalg.no', 16), { from: 4, to: 16, token: 'np.linalg.no' });
+    assert.deepEqual(completionTarget('print(sig', 9), { from: 6, to: 9, token: 'sig' });
+    assert.deepEqual(completionTarget('np.ar + other', 5), { from: 0, to: 5, token: 'np.ar' }, 'up to the caret only');
+    assert.deepEqual(completionTarget('señal.me', 8), { from: 0, to: 8, token: 'señal.me' }, 'a name is not only ASCII');
+    assert.deepEqual(completionTarget('df.', 3), { from: 0, to: 3, token: 'df.' });
+    assert.equal(completionTarget('x = ', 4), null);
+    assert.equal(completionTarget('3.14', 4), null, 'a number is not a name');
+    assert.equal(completionTarget('f(', 2), null);
+    assert.equal(completionTarget('', 0), null);
+    assert.deepEqual(completionTarget('2*x1', 4), { from: 2, to: 4, token: 'x1' });
+    assert.equal(commonPrefix(['np.arange', 'np.argmax', 'np.argmin']), 'np.ar');
+    assert.equal(commonPrefix(['abc']), 'abc');
+    assert.equal(commonPrefix(['abc', 'xyz']), '');
+    assert.equal(commonPrefix([]), '');
+});
+
+check('Tab', () => {
+    const tab = (marked, options) => { const [value, start, end] = at(marked); return after(value, tabEdit(value, start, end, options)); };
+    assert.equal(tab('|x'), '    |x');
+    assert.equal(tab('ab|'), 'ab  |', 'to the next stop, not four more');
+    assert.equal(tab('    x = 1|'), '    x = 1   |');
+    assert.equal(tab('a\n«b\nc»\nd'), 'a\n«    b\n    c»\nd', 'a selection of lines moves in');
+    assert.equal(tab('«a\n\nb»'), '«    a\n\n    b»', 'an empty line stays empty');
+    assert.equal(tab('a\n«    b\n      c»\nd', { shift: true }), 'a\n«b\n  c»\nd');
+    assert.equal(tab('    x|', { shift: true }), 'x|');
+    assert.equal(tab('  x|', { shift: true }), 'x|', 'what there is, when it is less than a stop');
+    assert.equal(tab('x|', { shift: true }), 'x|');
+    assert.equal(tab('«a\n»b'), '«    a»\nb', 'a selection that ends at the start of a line leaves that line');
+});
+
+check('Enter', () => {
+    const enter = marked => { const [value, start, end] = at(marked); return after(value, enterEdit(value, start, end)); };
+    assert.equal(enter('x = 1|'), 'x = 1\n|');
+    assert.equal(enter('    x = 1|'), '    x = 1\n    |', 'the new line starts where this one does');
+    assert.equal(enter('def f(v):|'), 'def f(v):\n    |');
+    assert.equal(enter('    if a:  # why|'), '    if a:  # why\n        |');
+    assert.equal(enter('    return v|'), '    return v\n|', 'after return, one stop back');
+    assert.equal(enter('        pass|'), '        pass\n    |');
+    assert.equal(enter('d = {"a":|'), 'd = {"a":\n    |');
+    assert.equal(enter('ab|cd'), 'ab\n|cd');
+    assert.equal(enter('x = [1]\n    y|z'), 'x = [1]\n    y\n    |z');
+});
+
+check('Backspace', () => {
+    const back = marked => { const [value, start, end] = at(marked); const edit = backspaceEdit(value, start, end); return edit ? after(value, edit) : null; };
+    assert.equal(back('        |x'), '    |x', 'a whole stop');
+    assert.equal(back('      |x'), '    |x', 'back to the stop');
+    assert.equal(back('    |'), '|');
+    assert.equal(back('x   |'), null, 'not in the indentation: the browser\'s own');
+    assert.equal(back('|x'), null);
+    assert.equal(back('  «ab»'), null, 'a selection: the browser\'s own');
+});
+
+check('Ctrl+/', () => {
+    const comment = marked => { const [value, start, end] = at(marked); return after(value, commentEdit(value, start, end)); };
+    assert.equal(comment('x = 1|'), '«# x = 1»');
+    assert.equal(comment('# x = 1|'), '«x = 1»');
+    assert.equal(comment('«    a = 1\n\n        b = 2»'), '«    # a = 1\n\n    #     b = 2»', 'at the depth of the shallowest line');
+    assert.equal(comment('«    # a = 1\n    #     b = 2»'), '«    a = 1\n        b = 2»');
+    assert.equal(comment('«# a\nb»'), '«# # a\n# b»', 'not all commented: all are');
+});
+
+check('run selection or line', () => {
+    const run = marked => { const [value, start, end] = at(marked); return { value, ...runTarget(value, start, end) }; };
+    assert.equal(run('a = 1\nb |= 2\nc = 3').code, 'b = 2');
+    assert.equal(run('a = 1\nb« = 2\nc =» 3').code, 'b = 2\nc = 3', 'whole lines, whatever part is selected');
+    assert.equal(run('def f():\n    x| = 1\n    return x').code, 'x = 1', 'without the indentation it had');
+    assert.equal(run('def f():\n«    x = 1\n    if x:\n        x = 2»\n').code, 'x = 1\nif x:\n    x = 2');
+    // A caret on the line that opens a block takes the block.
+    const block = run('a = 1\nfor i |in range(3):\n    print(i)\n\n    print(a)\nb = 2');
+    assert.equal(block.code, 'for i in range(3):\n    print(i)\n\n    print(a)');
+    assert.equal(block.value.slice(block.next), 'b = 2', 'and the caret goes to the next line with code');
+    assert.equal(run('if a|:\n    b = 1\nelif c:\n    b = 2\nelse:\n    b = 3\nd = 4').code, 'if a:\n    b = 1\nelif c:\n    b = 2\nelse:\n    b = 3');
+    assert.equal(run('try|:\n    f()\nexcept ValueError:\n    pass\nfinally:\n    g()\n\nh()').code, 'try:\n    f()\nexcept ValueError:\n    pass\nfinally:\n    g()');
+    // A bracket left open takes the lines up to where it closes.
+    assert.equal(run('x = |[\n    1,\n    2,\n]\ny = 3').code, 'x = [\n    1,\n    2,\n]');
+    assert.equal(run('def f(a,|\n      b):\n    return a\n\nz = 1').code, 'def f(a,\n      b):\n    return a');
+    // The last line: the caret stays at the end.
+    const last = run('a = 1\nb = 2|');
+    assert.equal(last.code, 'b = 2');
+    assert.equal(last.next, last.value.length);
+    // An empty line runs nothing and moves on.
+    const empty = run('a = 1\n|\n\nb = 2');
+    assert.equal(empty.code.trim(), '');
+    assert.equal(empty.value.slice(empty.next), 'b = 2');
+    assert.equal(dedent('    a\n\n      b'), 'a\n\n  b');
+    assert.equal(dedent('a\n    b'), 'a\n    b');
+});
+
+check('a piece of the script', () => {
+    const [value, start, end] = at('def f(v):\n    return v / 0\n\nif True:\n    y| = f(1)\n');
+    const piece = pieceOfScript(value, runTarget(value, start, end));
+    assert.equal(piece.code, '\n\n\n\ny = f(1)', 'empty lines in front: the traceback counts the editor\'s lines');
+    assert.equal(piece.firstLine, 5);
+    assert.equal(piece.lastLine, 5);
+    assert.equal(piece.shown, 'def f(v):\n    return v / 0\n\nif True:\ny = f(1)\n', 'the text the traceback reads, with the piece as it ran');
+    assert.equal(piece.shown.split('\n').length, value.split('\n').length);
+    const [text, from, to] = at('a = 1\n«b = 2\nc = 3»\nd = 4');
+    const two = pieceOfScript(text, runTarget(text, from, to));
+    assert.deepEqual([two.firstLine, two.lastLine, two.code], [2, 3, '\nb = 2\nc = 3']);
+});
+
+check('history', () => {
+    const history = new InputHistory(['a', 'b', '', 7, 'c']);
+    assert.deepEqual(history.items, ['a', 'b', 'c'], 'only text, and not the empty');
+    assert.equal(history.previous('typing'), 'c');
+    assert.equal(history.previous('c'), 'b');
+    assert.equal(history.previous('b'), 'a');
+    assert.equal(history.previous('a'), null, 'the top');
+    assert.equal(history.next(), 'b');
+    assert.equal(history.next(), 'c');
+    assert.equal(history.next(), 'typing', 'back to what was being typed');
+    assert.equal(history.next(), null);
+    history.add('c');
+    assert.deepEqual(history.items, ['a', 'b', 'c'], 'not twice in a row');
+    history.add('d  \n');
+    assert.deepEqual(history.items, ['a', 'b', 'c', 'd']);
+    assert.equal(history.previous(''), 'd', 'after a run, from the end again');
+    const short = new InputHistory([], 3);
+    for (const entry of ['1', '2', '3', '4', '5']) short.add(entry);
+    assert.deepEqual(short.items, ['3', '4', '5'], 'the oldest go first');
+});
+
+check('the output budget', () => {
+    const budget = outputBudget(10);
+    assert.equal(budget.take('12345'), '12345');
+    assert.equal(budget.cut, false);
+    assert.equal(budget.take('67890abc'), '67890');
+    assert.equal(budget.cut, true);
+    assert.equal(budget.take('more'), '');
+    const exact = outputBudget(4);
+    assert.equal(exact.take('abcd'), 'abcd');
+    assert.equal(exact.cut, false, 'what fits exactly is not cut');
+    assert.equal(exact.take(''), '');
+    assert.equal(exact.cut, false);
+    assert.equal(exact.take('e'), '');
+    assert.equal(exact.cut, true);
+});
+
+console.log(`python console: ${checks} checks passed`);

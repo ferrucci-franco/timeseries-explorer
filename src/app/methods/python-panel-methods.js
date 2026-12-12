@@ -1,0 +1,1141 @@
+// The Python panel: a dock under the plots with a script editor, a console
+// and the list of variables (docs/python-scripting-engine.md).
+//
+//   ☰ → Python            opens and closes it (togglePythonPanel)
+//
+// It talks to the app's one Python (src/python/python-engine.js, through
+// _pythonEngine): every run of the editor and every line of the console go to
+// the same namespace. Opening the panel starts Python; closing it does not
+// stop it, so the variables are there when it is opened again.
+//
+// What decides anything from text alone — is this input complete, where does
+// the name under the caret start, which lines does "run the line" mean — is in
+// src/python/console-helpers.js, checked without a page. This file is the DOM.
+//
+// The editor is a plain <textarea> with a gutter of line numbers. Every edit
+// the panel makes (Tab, the indentation of a new line, a completion) goes
+// through the browser's own "insert text", so Ctrl+Z undoes it like typing.
+import { canUseWorkers } from '../../core/worker-pool.js';
+import i18n from '../../i18n/index.js';
+import {
+    InputHistory,
+    backspaceEdit,
+    commentEdit,
+    commonPrefix,
+    completionTarget,
+    enterEdit,
+    inputIsComplete,
+    outputBudget,
+    pieceOfScript,
+    runTarget,
+    tabEdit,
+} from '../../python/console-helpers.js';
+import {
+    PYTHON_NOT_IN_BUILD,
+    PYTHON_NO_WORKERS,
+    PYTHON_START_FAILED,
+    PYTHON_STOPPED,
+    PYTHON_WORKER_LOST,
+} from '../../python/python-engine.js';
+import { readLocal, writeLocal } from '../demo-mode.js';
+
+const HEIGHT_KEY = 'omv.python.height';
+const COLUMNS_KEY = 'omv.python.columns';
+const DRAFT_KEY = 'omv.python.draft';
+const HISTORY_KEY = 'omv.python.history';
+
+const MIN_HEIGHT = 150;
+/** What stays of the plots above a dock dragged all the way up. */
+const MIN_ABOVE = 70;
+const MIN_COLUMN = 130;
+const DEFAULT_COLUMNS = [0.42, 0.36, 0.22];
+/** Characters one run may print before the rest is dropped (and said so). */
+const OUTPUT_LIMIT = 300_000;
+/** Entries the console keeps; the oldest go first. */
+const MAX_ENTRIES = 600;
+/** A draft longer than this is not kept between visits. */
+const MAX_DRAFT = 400_000;
+const DEFAULT_SCRIPT_NAME = 'script.py';
+
+function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+/** Applies an edit of console-helpers.js so that the browser's undo knows it. */
+function applyEdit(textarea, edit) {
+    if (!edit) return;
+    textarea.focus();
+    textarea.setSelectionRange(edit.from, edit.to);
+    let done = false;
+    try {
+        done = edit.insert === ''
+            ? (edit.from === edit.to || document.execCommand('delete'))
+            : document.execCommand('insertText', false, edit.insert);
+    } catch { /* below */ }
+    if (!done) {
+        textarea.setRangeText(edit.insert, edit.from, edit.to, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    textarea.setSelectionRange(edit.start, edit.end);
+}
+
+function replaceAll(textarea, text) {
+    applyEdit(textarea, { from: 0, to: textarea.value.length, insert: text, start: 0, end: 0 });
+    if (textarea.value !== text) {
+        // An empty replacement, or a browser without insertText.
+        textarea.value = text;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+}
+
+const fill = (key, values = {}) => Object.entries(values)
+    .reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), i18n.t(key));
+
+export function installPythonPanelMethods(ViewerApp) {
+    Object.assign(ViewerApp.prototype, {
+        /**
+         * Whether this page offers Python: it needs a worker (the portable
+         * page opened from a file has none for it) and room for a dock (the
+         * phone layout has none).
+         */
+        _pythonIsOffered() {
+            return canUseWorkers('python') && !this._compactIsActive?.();
+        },
+
+        /** Whether leaving the page now would lose something of Python's. */
+        _pythonIsBusy() {
+            return (!!this._python && this._python.state !== 'off') || !!this._pythonPanel?.open;
+        },
+
+        togglePythonPanel() {
+            if (this._pythonPanel?.open) this.closePythonPanel();
+            else this.openPythonPanel();
+        },
+
+        openPythonPanel() {
+            if (!this._pythonIsOffered()) return;
+            const panel = this._pythonEnsurePanel();
+            if (!panel.open) {
+                panel.open = true;
+                panel.root.hidden = false;
+                this._pythonApplyLayout();
+                this._pythonUpdateGutter();
+            }
+            panel.code.focus();
+            // The user asked for Python: it starts now, so the first run does
+            // not wait for it. A start that fails says why in the console.
+            this._pythonStart();
+        },
+
+        closePythonPanel() {
+            const panel = this._pythonPanel;
+            if (!panel?.open) return;
+            this._pythonHideCompletion();
+            panel.open = false;
+            panel.root.hidden = true;
+            this._pythonApplyLayout();
+        },
+
+        // ─── Building ─────────────────────────────────────────────────────
+
+        _pythonEnsurePanel() {
+            if (this._pythonPanel) return this._pythonPanel;
+            const host = document.querySelector('.content-area');
+            const root = element('section', 'python-dock');
+            root.id = 'python-dock';
+            root.hidden = true;
+
+            const resizer = element('div', 'python-dock-resizer');
+            resizer.setAttribute('role', 'separator');
+            resizer.setAttribute('aria-orientation', 'horizontal');
+            resizer.tabIndex = 0;
+
+            // Toolbar. `key` is the tooltip; `label`, when there is one, the
+            // text beside the icon.
+            const toolbar = element('div', 'python-toolbar');
+            const buttons = {};
+            const button = (name, icon, key, label = '') => {
+                const node = element('button', `python-btn python-btn-${name}`);
+                node.type = 'button';
+                node.dataset.act = name;
+                node.dataset.tip = key;
+                node.append(element('span', 'python-btn-icon', icon));
+                if (label) {
+                    const text = element('span', 'python-btn-label');
+                    text.dataset.text = label;
+                    node.append(text);
+                }
+                buttons[name] = node;
+                return node;
+            };
+            const title = element('span', 'python-title');
+            title.append(element('span', 'python-title-icon', '🐍'), element('span', '', 'Python'));
+            const status = element('span', 'python-status');
+            status.setAttribute('aria-live', 'polite');
+            toolbar.append(
+                title,
+                button('run', '▶', 'pythonRunTooltip', 'pythonRun'),
+                button('run-selection', '▷', 'pythonRunSelectionTooltip', 'pythonRunSelection'),
+                button('stop', '■', 'pythonStopTooltip', 'pythonStop'),
+                button('restart', '↻', 'pythonRestartTooltip'),
+                element('span', 'python-toolbar-sep'),
+                button('open', '📂', 'pythonOpenTooltip'),
+                button('save', '💾', 'pythonSaveTooltip'),
+                button('clear', '⌫', 'pythonClearTooltip'),
+                status,
+                button('maximise', '⤢', 'pythonMaximiseTooltip'),
+                button('close', '✕', 'pythonCloseTooltip'),
+            );
+
+            // Editor.
+            const editorPane = element('div', 'python-pane python-editor-pane');
+            const editor = element('div', 'python-editor');
+            const gutter = element('div', 'python-gutter');
+            gutter.setAttribute('aria-hidden', 'true');
+            const code = element('textarea', 'python-code');
+            code.spellcheck = false;
+            code.wrap = 'off';
+            code.autocapitalize = 'off';
+            code.autocomplete = 'off';
+            code.setAttribute('autocorrect', 'off');
+            editor.append(gutter, code);
+            editorPane.append(editor);
+
+            // Console.
+            const consolePane = element('div', 'python-pane python-console-pane');
+            const output = element('div', 'python-console-out');
+            output.setAttribute('role', 'log');
+            output.tabIndex = 0;
+            const inputRow = element('div', 'python-console-in');
+            const prompt = element('span', 'python-prompt', '>>>');
+            prompt.setAttribute('aria-hidden', 'true');
+            const input = element('textarea', 'python-input');
+            input.rows = 1;
+            input.spellcheck = false;
+            input.wrap = 'off';
+            input.autocapitalize = 'off';
+            input.autocomplete = 'off';
+            input.setAttribute('autocorrect', 'off');
+            inputRow.append(prompt, input);
+            consolePane.append(output, inputRow);
+
+            // Variables.
+            const varsPane = element('div', 'python-pane python-vars-pane');
+            const varsHead = element('div', 'python-vars-head');
+            const varsScroll = element('div', 'python-vars-scroll');
+            const table = element('table', 'python-vars-table');
+            const thead = element('thead');
+            const headRow = element('tr');
+            const headCells = ['pythonVarName', 'pythonVarType', 'pythonVarSize', 'pythonVarValue'].map(key => {
+                const cell = element('th');
+                cell.dataset.text = key;
+                return cell;
+            });
+            headRow.append(...headCells);
+            thead.append(headRow);
+            const tbody = element('tbody');
+            table.append(thead, tbody);
+            const varsEmpty = element('div', 'python-vars-empty');
+            varsScroll.append(table, varsEmpty);
+            varsPane.append(varsHead, varsScroll);
+
+            const splitters = [0, 1].map(index => {
+                const node = element('div', 'python-col-splitter');
+                node.dataset.split = String(index);
+                node.setAttribute('role', 'separator');
+                node.setAttribute('aria-orientation', 'vertical');
+                return node;
+            });
+
+            const body = element('div', 'python-body');
+            body.append(editorPane, splitters[0], consolePane, splitters[1], varsPane);
+
+            const completion = element('div', 'python-complete');
+            completion.setAttribute('role', 'listbox');
+            completion.hidden = true;
+
+            const fileInput = element('input');
+            fileInput.type = 'file';
+            fileInput.accept = '.py,.txt,text/x-python,text/plain';
+            fileInput.hidden = true;
+
+            root.append(resizer, toolbar, body, completion, fileInput);
+            host.append(root);
+
+            let columns = DEFAULT_COLUMNS;
+            try {
+                const kept = JSON.parse(readLocal(COLUMNS_KEY) || 'null');
+                if (Array.isArray(kept) && kept.length === 3 && kept.every(part => Number.isFinite(part) && part > 0)) columns = kept;
+            } catch { /* the defaults */ }
+            let history = [];
+            try {
+                const kept = JSON.parse(readLocal(HISTORY_KEY) || '[]');
+                if (Array.isArray(kept)) history = kept;
+            } catch { /* none */ }
+
+            const panel = {
+                root, host, resizer, toolbar, buttons, status, body, panes: [editorPane, consolePane, varsPane], splitters,
+                gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput,
+                open: false,
+                maximised: false,
+                height: Number(readLocal(HEIGHT_KEY)) || 0,
+                columns,
+                history: new InputHistory(history),
+                scriptName: DEFAULT_SCRIPT_NAME,
+                pending: [],       // output not yet on the page: [kind, text]
+                flushFrame: 0,
+                figureUrls: [],
+                figureCount: 0,
+                runningSince: 0,
+                timer: 0,
+                lastState: 'off',
+                lastEngineError: null,
+                complete: null,    // { textarea, items, index }
+                completeSeq: 0,
+                gutterLines: 0,
+            };
+            this._pythonPanel = panel;
+
+            const draft = readLocal(DRAFT_KEY);
+            if (draft) code.value = draft;
+
+            this._pythonWirePanel(panel);
+            this._pythonApplyColumns();
+            this._pythonRefreshTexts();
+            this._pythonRenderVariables(this._pythonEngine().variables);
+            this._pythonSyncState();
+            return panel;
+        },
+
+        _pythonWirePanel(panel) {
+            const engine = this._pythonEngine();
+            engine.subscribe(state => this._pythonOnEngineState(state));
+            engine.onVariables(list => this._pythonRenderVariables(list));
+
+            // What is typed here is Python, not a shortcut of the app's.
+            for (const type of ['keydown', 'keyup', 'keypress']) {
+                panel.root.addEventListener(type, event => event.stopPropagation());
+            }
+
+            panel.toolbar.addEventListener('click', event => {
+                const act = event.target.closest?.('button[data-act]')?.dataset.act;
+                if (!act) return;
+                if (act === 'run') this._pythonRunScript();
+                else if (act === 'run-selection') this._pythonRunSelection();
+                else if (act === 'stop') this._pythonStop();
+                else if (act === 'restart') this._pythonRestart();
+                else if (act === 'open') panel.fileInput.click();
+                else if (act === 'save') this._pythonSaveScript();
+                else if (act === 'clear') this._pythonClearConsole();
+                else if (act === 'maximise') this._pythonToggleMaximised();
+                else if (act === 'close') this.closePythonPanel();
+            });
+
+            panel.fileInput.addEventListener('change', async () => {
+                const file = panel.fileInput.files?.[0];
+                panel.fileInput.value = '';
+                if (!file) return;
+                try {
+                    const text = (await file.text()).replace(/\r\n?/g, '\n');
+                    replaceAll(panel.code, text);
+                    panel.scriptName = file.name || DEFAULT_SCRIPT_NAME;
+                    panel.code.setSelectionRange(0, 0);
+                    panel.code.scrollTop = 0;
+                    panel.code.focus();
+                } catch (err) {
+                    this._pythonAppend('error', `${err?.message || err}\n`);
+                }
+            });
+
+            // ── Editor ──
+            panel.code.addEventListener('input', () => {
+                this._pythonKeepLeft(panel.code);
+                this._pythonUpdateGutter();
+                this._pythonKeepDraft();
+                if (panel.complete?.textarea === panel.code) this._pythonComplete(panel.code, { typing: true });
+            });
+            panel.code.addEventListener('scroll', () => {
+                panel.gutter.scrollTop = panel.code.scrollTop;
+                this._pythonHideCompletion();
+            });
+            panel.code.addEventListener('keydown', event => this._pythonEditorKey(event));
+            panel.code.addEventListener('keyup', () => this._pythonKeepLeft(panel.code));
+            panel.code.addEventListener('blur', () => setTimeout(() => {
+                if (panel.complete?.textarea === panel.code && document.activeElement !== panel.code) this._pythonHideCompletion();
+            }, 150));
+
+            // ── Console ──
+            panel.input.addEventListener('input', () => {
+                this._pythonSizeInput();
+                if (panel.complete?.textarea === panel.input) this._pythonComplete(panel.input, { typing: true });
+            });
+            panel.input.addEventListener('keydown', event => this._pythonInputKey(event));
+            panel.input.addEventListener('blur', () => setTimeout(() => {
+                if (panel.complete?.textarea === panel.input && document.activeElement !== panel.input) this._pythonHideCompletion();
+            }, 150));
+            // A click on the console's empty space is a click on its input,
+            // unless it selected text to copy.
+            panel.output.addEventListener('click', event => {
+                if (event.target.closest?.('.python-figure')) return;
+                if (String(globalThis.getSelection?.() || '')) return;
+                panel.input.focus();
+            });
+
+            panel.completion.addEventListener('mousedown', event => {
+                // Keeps the focus where the text is.
+                event.preventDefault();
+                const item = event.target.closest?.('.python-complete-item');
+                if (item) this._pythonAcceptCompletion(Number(item.dataset.index));
+            });
+
+            panel.tbody.addEventListener('click', event => {
+                const name = event.target.closest?.('tr')?.dataset.name;
+                if (!name) return;
+                const at = panel.input.selectionStart;
+                applyEdit(panel.input, { from: at, to: panel.input.selectionEnd, insert: name, start: at + name.length, end: at + name.length });
+            });
+
+            // ── Sizes ──
+            this._pythonWireResizer(panel);
+            panel.splitters.forEach((splitter, index) => this._pythonWireSplitter(panel, splitter, index));
+            globalThis.addEventListener('resize', () => {
+                if (!panel.open) return;
+                this._pythonHideCompletion();
+                this._pythonApplyLayout({ resizePlots: false });
+            });
+        },
+
+        // ─── Layout ───────────────────────────────────────────────────────
+
+        _pythonMaxHeight() {
+            const host = this._pythonPanel.host;
+            return Math.max(MIN_HEIGHT, (host.clientHeight || 600) - MIN_ABOVE);
+        },
+
+        _pythonApplyLayout({ resizePlots = true } = {}) {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            const docked = panel.open && !panel.maximised;
+            if (panel.open) {
+                const hostHeight = panel.host.clientHeight || 600;
+                const wanted = panel.height || Math.round(hostHeight * 0.42);
+                const height = Math.round(Math.max(MIN_HEIGHT, Math.min(wanted, this._pythonMaxHeight())));
+                panel.root.style.setProperty('--python-dock-height', `${height}px`);
+                panel.host.style.setProperty('--python-dock-height', `${height}px`);
+            }
+            // What sits over the whole content area (the welcome page, a map)
+            // ends where the dock starts.
+            panel.host.classList.toggle('python-docked', docked);
+            panel.root.classList.toggle('python-dock-max', panel.open && panel.maximised);
+            panel.buttons.maximise.querySelector('.python-btn-icon').textContent = panel.maximised ? '⤡' : '⤢';
+            this._pythonSetTip(panel.buttons.maximise, panel.maximised ? 'pythonRestoreTooltip' : 'pythonMaximiseTooltip');
+            if (resizePlots) requestAnimationFrame(() => this.plotManager?.resizeAll?.());
+        },
+
+        _pythonToggleMaximised() {
+            const panel = this._pythonPanel;
+            panel.maximised = !panel.maximised;
+            this._pythonHideCompletion();
+            this._pythonApplyLayout();
+        },
+
+        _pythonWireResizer(panel) {
+            let drag = null;
+            let frame = 0;
+            const setHeight = height => {
+                panel.height = Math.round(Math.max(MIN_HEIGHT, Math.min(height, this._pythonMaxHeight())));
+                this._pythonApplyLayout({ resizePlots: false });
+            };
+            panel.resizer.addEventListener('pointerdown', event => {
+                if (event.button !== 0 || panel.maximised) return;
+                event.preventDefault();
+                drag = { y: event.clientY, height: panel.root.getBoundingClientRect().height };
+                panel.resizer.setPointerCapture?.(event.pointerId);
+                panel.root.classList.add('python-dock-resizing');
+            });
+            panel.resizer.addEventListener('pointermove', event => {
+                if (!drag) return;
+                setHeight(drag.height + (drag.y - event.clientY));
+                // The plots follow the drag a few times a second, not at
+                // every pixel: redrawing all of them is not free.
+                if (!frame) {
+                    frame = setTimeout(() => {
+                        frame = 0;
+                        this.plotManager?.resizeAll?.();
+                    }, 120);
+                }
+            });
+            const finish = event => {
+                if (!drag) return;
+                drag = null;
+                panel.resizer.releasePointerCapture?.(event.pointerId);
+                panel.root.classList.remove('python-dock-resizing');
+                writeLocal(HEIGHT_KEY, panel.height);
+                this.plotManager?.resizeAll?.();
+            };
+            panel.resizer.addEventListener('pointerup', finish);
+            panel.resizer.addEventListener('pointercancel', finish);
+            panel.resizer.addEventListener('dblclick', () => this._pythonToggleMaximised());
+            panel.resizer.addEventListener('keydown', event => {
+                const step = event.key === 'ArrowUp' ? 24 : event.key === 'ArrowDown' ? -24 : 0;
+                if (!step || panel.maximised) return;
+                event.preventDefault();
+                setHeight(panel.root.getBoundingClientRect().height + step);
+                writeLocal(HEIGHT_KEY, panel.height);
+                this.plotManager?.resizeAll?.();
+            });
+        },
+
+        _pythonApplyColumns() {
+            const panel = this._pythonPanel;
+            panel.panes.forEach((pane, index) => { pane.style.flex = `${panel.columns[index]} 1 0`; });
+        },
+
+        _pythonWireSplitter(panel, splitter, index) {
+            let drag = null;
+            splitter.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                const widths = panel.panes.map(pane => pane.getBoundingClientRect().width);
+                drag = { x: event.clientX, widths };
+                splitter.setPointerCapture?.(event.pointerId);
+                this._pythonHideCompletion();
+            });
+            splitter.addEventListener('pointermove', event => {
+                if (!drag) return;
+                const pair = drag.widths[index] + drag.widths[index + 1];
+                if (pair < 2 * MIN_COLUMN) return;
+                const left = Math.max(MIN_COLUMN, Math.min(drag.widths[index] + (event.clientX - drag.x), pair - MIN_COLUMN));
+                const widths = [...drag.widths];
+                widths[index] = left;
+                widths[index + 1] = pair - left;
+                const total = widths.reduce((sum, width) => sum + width, 0) || 1;
+                panel.columns = widths.map(width => width / total);
+                this._pythonApplyColumns();
+            });
+            const finish = event => {
+                if (!drag) return;
+                drag = null;
+                splitter.releasePointerCapture?.(event.pointerId);
+                writeLocal(COLUMNS_KEY, JSON.stringify(panel.columns.map(part => Number(part.toFixed(4)))));
+            };
+            splitter.addEventListener('pointerup', finish);
+            splitter.addEventListener('pointercancel', finish);
+        },
+
+        // ─── Texts ────────────────────────────────────────────────────────
+
+        _pythonSetTip(node, key) {
+            node.dataset.tip = key;
+            const text = i18n.t(key);
+            node.title = text;
+            node.setAttribute('aria-label', text);
+        },
+
+        /** Every text of the panel in the current language; also after a change of language. */
+        _pythonRefreshTexts() {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            panel.root.setAttribute('aria-label', i18n.t('extraPython'));
+            panel.root.querySelectorAll('[data-tip]').forEach(node => this._pythonSetTip(node, node.dataset.tip));
+            panel.root.querySelectorAll('[data-text]').forEach(node => { node.textContent = i18n.t(node.dataset.text); });
+            panel.resizer.title = i18n.t('pythonResizeTooltip');
+            panel.resizer.setAttribute('aria-label', i18n.t('pythonResizeTooltip'));
+            panel.code.placeholder = i18n.t('pythonEditorPlaceholder');
+            panel.code.setAttribute('aria-label', i18n.t('pythonEditorLabel'));
+            panel.input.placeholder = i18n.t('pythonInputPlaceholder');
+            panel.input.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
+            panel.output.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
+            panel.varsHead.textContent = i18n.t('pythonVariables');
+            panel.varsEmpty.textContent = i18n.t('pythonVarsEmpty');
+            panel.tbody.querySelectorAll('tr').forEach(row => { row.title = i18n.t('pythonVarInsertTooltip'); });
+            this._pythonSyncState();
+        },
+
+        _pythonErrorText(err) {
+            const code = err?.code;
+            if (code === PYTHON_NO_WORKERS) return i18n.t('pythonErrNoWorkers');
+            if (code === PYTHON_NOT_IN_BUILD) return i18n.t('pythonErrNotInBuild');
+            if (code === PYTHON_WORKER_LOST) return i18n.t('pythonErrWorkerLost');
+            if (code === PYTHON_START_FAILED) return fill('pythonErrStartFailed', { detail: String(err?.message || '').replace(/^Python did not start: /, '') });
+            return String(err?.message || err);
+        },
+
+        // ─── The engine's state ───────────────────────────────────────────
+
+        _pythonStart() {
+            const engine = this._pythonEngine();
+            if (engine.state !== 'off') return;
+            engine.start().catch(err => this._pythonSayEngineError(err));
+        },
+
+        /** One line per failure of the engine, however many runs it took with it. */
+        _pythonSayEngineError(err) {
+            const panel = this._pythonPanel;
+            if (!panel || err?.code === PYTHON_STOPPED || panel.lastEngineError === err) return;
+            panel.lastEngineError = err;
+            this._pythonAppend('error', `${this._pythonErrorText(err)}\n`);
+        },
+
+        _pythonOnEngineState(state) {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            const before = panel.lastState;
+            panel.lastState = state;
+            if (state === 'starting') {
+                this._pythonAppend('info', `${i18n.t('pythonInfoStarting')}\n`);
+            } else if (before === 'starting' && (state === 'ready' || state === 'running')) {
+                const info = this._pythonEngine().info || {};
+                this._pythonAppend('info', `${fill('pythonInfoReady', {
+                    python: info.python || '',
+                    seconds: i18n.formatNumber((info.ms || 0) / 1000, { maximumFractionDigits: 1 }),
+                })}\n`);
+            }
+            if (state === 'running') {
+                if (!panel.runningSince) panel.runningSince = Date.now();
+                if (!panel.timer) panel.timer = setInterval(() => this._pythonSyncState(), 1000);
+            } else {
+                panel.runningSince = 0;
+                clearInterval(panel.timer);
+                panel.timer = 0;
+            }
+            this._pythonSyncState();
+        },
+
+        _pythonSyncState() {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            const engine = this._pythonEngine();
+            const state = engine.state;
+            let text = i18n.t('pythonStatusOff');
+            if (state === 'starting') text = i18n.t('pythonStatusStarting');
+            else if (state === 'ready') text = fill('pythonStatusReady', { python: engine.info?.python || '' });
+            else if (state === 'running') {
+                const seconds = panel.runningSince ? Math.floor((Date.now() - panel.runningSince) / 1000) : 0;
+                text = seconds >= 1 ? fill('pythonStatusRunningFor', { seconds }) : i18n.t('pythonStatusRunning');
+            }
+            panel.status.textContent = text;
+            panel.root.dataset.state = state;
+            panel.buttons.stop.disabled = state !== 'starting' && state !== 'running';
+            panel.prompt.textContent = state === 'running' || state === 'starting' ? '···' : '>>>';
+        },
+
+        _pythonStop() {
+            if (!this._pythonEngine().stop()) return;
+            this._pythonAppend('info', `${i18n.t('pythonInfoStopped')}\n`);
+        },
+
+        _pythonRestart() {
+            const engine = this._pythonEngine();
+            if (engine.stop()) this._pythonAppend('info', `${i18n.t('pythonInfoStopped')}\n`);
+            this._pythonStart();
+        },
+
+        // ─── Running ──────────────────────────────────────────────────────
+
+        /**
+         * Runs `code` in the console's namespace and shows what it prints,
+         * its figures, and its value or its traceback. A whole script shows no
+         * value (`showValue: false`): a script is not a console, and its last
+         * line is as often `plt.plot(...)` as something worth reading.
+         */
+        async _pythonRunCode(code, { filename = '', shown = '', showValue = true } = {}) {
+            if (!String(code).trim()) return;
+            const budget = outputBudget(OUTPUT_LIMIT);
+            let cutSaid = false;
+            const onOutput = chunk => {
+                if (chunk.stream === 'figure') {
+                    this._pythonAppendFigure(chunk.png);
+                    return;
+                }
+                // Of what Pyodide says about packages ("Loading a, b", "Loaded
+                // a, b", "a already loaded", "No new packages to load"), only
+                // the first is news: it explains a wait.
+                if (chunk.stream === 'package' && !/^Loading /.test(chunk.text)) return;
+                const kind = chunk.stream === 'package' ? 'info' : chunk.stream;
+                const kept = budget.take(chunk.stream === 'package' ? `${chunk.text}\n` : chunk.text);
+                if (kept) this._pythonAppend(kind, kept);
+                if (budget.cut && !cutSaid) {
+                    cutSaid = true;
+                    this._pythonAppend('info', `\n${fill('pythonOutputCut', { limit: i18n.formatNumber(OUTPUT_LIMIT) })}\n`);
+                }
+            };
+            try {
+                const answer = await this._pythonEngine().run(code, { onOutput, filename, shown });
+                if (!answer.ok) this._pythonAppend('error', answer.error?.message || '');
+                else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
+            } catch (err) {
+                this._pythonSayEngineError(err);
+            }
+        },
+
+        _pythonRunScript() {
+            const panel = this._pythonPanel;
+            const code = panel.code.value;
+            if (!code.trim()) return;
+            this._pythonAppend('ran', `${panel.scriptName}\n`);
+            this._pythonRunCode(code, { filename: panel.scriptName, showValue: false });
+        },
+
+        _pythonRunSelection() {
+            const panel = this._pythonPanel;
+            const text = panel.code.value;
+            const target = runTarget(text, panel.code.selectionStart, panel.code.selectionEnd);
+            if (!target.code.trim()) {
+                // An empty line: on to the next one.
+                panel.code.setSelectionRange(target.next, target.next);
+                return;
+            }
+            const piece = pieceOfScript(text, target);
+            const key = piece.firstLine === piece.lastLine ? 'pythonRanLine' : 'pythonRanLines';
+            this._pythonAppend('ran', `${fill(key, { name: panel.scriptName, from: piece.firstLine, to: piece.lastLine })}\n`);
+            if (panel.code.selectionStart === panel.code.selectionEnd) {
+                panel.code.setSelectionRange(target.next, target.next);
+            }
+            panel.code.focus();
+            this._pythonRunCode(piece.code, { filename: panel.scriptName, shown: piece.shown });
+        },
+
+        _pythonRunInput() {
+            const panel = this._pythonPanel;
+            const code = panel.input.value.replace(/\s+$/, '');
+            if (!code) return;
+            panel.history.add(code);
+            writeLocal(HISTORY_KEY, JSON.stringify(panel.history.items.slice(-100)));
+            const echo = code.split('\n').map((line, index) => `${index ? '...' : '>>>'} ${line}`).join('\n');
+            this._pythonAppend('echo', `${echo}\n`, { force: true });
+            panel.input.value = '';
+            this._pythonSizeInput();
+            this._pythonHideCompletion();
+            this._pythonRunCode(code);
+        },
+
+        _pythonSaveScript() {
+            const panel = this._pythonPanel;
+            const text = panel.code.value;
+            this._downloadBlob(new Blob([text.endsWith('\n') || !text ? text : `${text}\n`], { type: 'text/x-python' }), panel.scriptName || DEFAULT_SCRIPT_NAME);
+        },
+
+        _pythonKeepDraft() {
+            const panel = this._pythonPanel;
+            clearTimeout(panel.draftTimer);
+            panel.draftTimer = setTimeout(() => {
+                const text = panel.code.value;
+                writeLocal(DRAFT_KEY, text.length <= MAX_DRAFT ? text : '');
+            }, 400);
+        },
+
+        // ─── The console's output ─────────────────────────────────────────
+
+        /**
+         * Adds text to the console. What a run prints can come in thousands of
+         * pieces a second; they reach the page once per frame, so a loop that
+         * prints for ever leaves the Stop button within reach.
+         */
+        _pythonAppend(kind, text, { force = false } = {}) {
+            const panel = this._pythonPanel;
+            if (!panel || !text) return;
+            const last = panel.pending[panel.pending.length - 1];
+            if (last && last[0] === kind && kind !== 'echo' && kind !== 'ran') last[1] += text;
+            else panel.pending.push([kind, text]);
+            if (force) panel.forceScroll = true;
+            if (!panel.flushFrame) {
+                panel.flushFrame = requestAnimationFrame(() => {
+                    panel.flushFrame = 0;
+                    this._pythonFlush();
+                });
+            }
+        },
+
+        _pythonFlush() {
+            const panel = this._pythonPanel;
+            if (!panel?.pending.length) return;
+            const out = panel.output;
+            const atEnd = panel.forceScroll || out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+            panel.forceScroll = false;
+            for (const entry of panel.pending) {
+                if (entry[0] === 'figure') {
+                    out.append(entry[1]);
+                    continue;
+                }
+                const [kind, text] = entry;
+                const lastNode = out.lastElementChild;
+                // What one stream prints in a row is one block of text.
+                if (lastNode && lastNode.dataset.kind === kind && (kind === 'stdout' || kind === 'stderr' || kind === 'info')) {
+                    lastNode.append(text);
+                } else {
+                    const node = element('pre', `python-out python-out-${kind}`, text);
+                    node.dataset.kind = kind;
+                    out.append(node);
+                }
+            }
+            panel.pending = [];
+            while (out.childElementCount > MAX_ENTRIES) {
+                const first = out.firstElementChild;
+                const url = first.querySelector?.('img')?.src;
+                if (url) this._pythonForgetFigure(url);
+                first.remove();
+            }
+            if (atEnd) out.scrollTop = out.scrollHeight;
+        },
+
+        _pythonAppendFigure(png) {
+            const panel = this._pythonPanel;
+            if (!panel || !png) return;
+            const number = ++panel.figureCount;
+            const url = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
+            panel.figureUrls.push(url);
+            const wrap = element('div', 'python-out python-figure');
+            wrap.dataset.kind = 'figure';
+            const image = element('img');
+            image.src = url;
+            image.alt = fill('pythonFigureAlt', { number });
+            image.title = i18n.t('pythonFigureTooltip');
+            image.addEventListener('click', async () => {
+                const blob = await fetch(url).then(response => response.blob());
+                this._downloadBlob(blob, `figure-${number}.png`);
+            });
+            // Its size is known only once it is read: stay at the end then.
+            image.addEventListener('load', () => {
+                const out = panel.output;
+                if (out.scrollHeight - out.scrollTop - out.clientHeight < image.height + 80) out.scrollTop = out.scrollHeight;
+            });
+            wrap.append(image);
+            panel.pending.push(['figure', wrap]);
+            if (!panel.flushFrame) {
+                panel.flushFrame = requestAnimationFrame(() => {
+                    panel.flushFrame = 0;
+                    this._pythonFlush();
+                });
+            }
+        },
+
+        _pythonForgetFigure(url) {
+            const panel = this._pythonPanel;
+            const at = panel.figureUrls.indexOf(url);
+            if (at >= 0) panel.figureUrls.splice(at, 1);
+            URL.revokeObjectURL(url);
+        },
+
+        _pythonClearConsole() {
+            const panel = this._pythonPanel;
+            panel.pending = [];
+            panel.output.replaceChildren();
+            for (const url of panel.figureUrls) URL.revokeObjectURL(url);
+            panel.figureUrls = [];
+            panel.input.focus();
+        },
+
+        // ─── Variables ────────────────────────────────────────────────────
+
+        _pythonRenderVariables(list) {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            const rows = (list || []).map(item => {
+                const row = element('tr');
+                row.dataset.name = item.name;
+                row.dataset.kind = item.kind;
+                row.title = i18n.t('pythonVarInsertTooltip');
+                const type = item.dtype ? `${item.type} · ${item.dtype}` : item.type;
+                row.append(
+                    element('td', 'python-var-name', item.name),
+                    element('td', 'python-var-type', type),
+                    element('td', 'python-var-size', item.size || ''),
+                    element('td', 'python-var-value', item.preview || ''),
+                );
+                return row;
+            });
+            panel.tbody.replaceChildren(...rows);
+            panel.varsEmpty.hidden = rows.length > 0;
+            panel.tbody.parentElement.hidden = rows.length === 0;
+        },
+
+        // ─── The editor ───────────────────────────────────────────────────
+
+        _pythonUpdateGutter() {
+            const panel = this._pythonPanel;
+            let lines = 1;
+            const text = panel.code.value;
+            for (let index = text.indexOf('\n'); index >= 0; index = text.indexOf('\n', index + 1)) lines++;
+            if (lines !== panel.gutterLines) {
+                panel.gutterLines = lines;
+                let numbers = '';
+                for (let line = 1; line <= lines; line++) numbers += `${line}\n`;
+                panel.gutter.textContent = numbers;
+            }
+            panel.gutter.scrollTop = panel.code.scrollTop;
+        },
+
+        _pythonEditorKey(event) {
+            const panel = this._pythonPanel;
+            const area = panel.code;
+            const mod = event.ctrlKey || event.metaKey;
+            if (this._pythonCompletionKey(event, area)) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                if (mod) this._pythonRunScript();
+                else if (event.shiftKey) this._pythonRunSelection();
+                else applyEdit(area, enterEdit(area.value, area.selectionStart, area.selectionEnd));
+                return;
+            }
+            if (event.key === 'Tab' && !mod && !event.altKey) {
+                event.preventDefault();
+                applyEdit(area, tabEdit(area.value, area.selectionStart, area.selectionEnd, { shift: event.shiftKey }));
+                return;
+            }
+            if (event.key === 'Backspace' && !mod && !event.altKey) {
+                const edit = backspaceEdit(area.value, area.selectionStart, area.selectionEnd);
+                if (edit) {
+                    event.preventDefault();
+                    applyEdit(area, edit);
+                }
+                return;
+            }
+            if (mod && event.key === '/') {
+                event.preventDefault();
+                applyEdit(area, commentEdit(area.value, area.selectionStart, area.selectionEnd));
+                return;
+            }
+            if (mod && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                this._pythonSaveScript();
+                return;
+            }
+            if (mod && event.code === 'Space') {
+                event.preventDefault();
+                this._pythonComplete(area);
+            }
+        },
+
+        // ─── The console's input ──────────────────────────────────────────
+
+        _pythonSizeInput() {
+            const input = this._pythonPanel.input;
+            input.rows = Math.max(1, Math.min(8, input.value.split('\n').length));
+        },
+
+        _pythonSetInput(text) {
+            const input = this._pythonPanel.input;
+            input.value = text;
+            this._pythonSizeInput();
+            input.setSelectionRange(text.length, text.length);
+        },
+
+        _pythonInputKey(event) {
+            const panel = this._pythonPanel;
+            const area = panel.input;
+            const mod = event.ctrlKey || event.metaKey;
+            if (this._pythonCompletionKey(event, area)) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const atEnd = area.selectionStart === area.value.length && area.selectionEnd === area.value.length;
+                if (mod || (!event.shiftKey && atEnd && inputIsComplete(area.value))) this._pythonRunInput();
+                else applyEdit(area, enterEdit(area.value, area.selectionStart, area.selectionEnd));
+                return;
+            }
+            if (event.key === 'Tab' && !mod && !event.altKey) {
+                event.preventDefault();
+                if (!event.shiftKey && area.selectionStart === area.selectionEnd && completionTarget(area.value, area.selectionStart)) {
+                    this._pythonComplete(area);
+                } else {
+                    applyEdit(area, tabEdit(area.value, area.selectionStart, area.selectionEnd, { shift: event.shiftKey }));
+                }
+                return;
+            }
+            if (event.key === 'ArrowUp' && !mod && !event.shiftKey && !event.altKey) {
+                if (area.value.slice(0, area.selectionStart).includes('\n')) return;
+                const entry = panel.history.previous(area.value);
+                if (entry === null) return;
+                event.preventDefault();
+                this._pythonSetInput(entry);
+                return;
+            }
+            if (event.key === 'ArrowDown' && !mod && !event.shiftKey && !event.altKey) {
+                if (area.value.slice(area.selectionEnd).includes('\n')) return;
+                const entry = panel.history.next();
+                if (entry === null) return;
+                event.preventDefault();
+                this._pythonSetInput(entry);
+                return;
+            }
+            if (event.key === 'Backspace' && !mod && !event.altKey) {
+                const edit = backspaceEdit(area.value, area.selectionStart, area.selectionEnd);
+                if (edit) {
+                    event.preventDefault();
+                    applyEdit(area, edit);
+                }
+                return;
+            }
+            if (mod && event.key.toLowerCase() === 'l') {
+                event.preventDefault();
+                this._pythonClearConsole();
+                return;
+            }
+            if (mod && event.code === 'Space') {
+                event.preventDefault();
+                this._pythonComplete(area);
+            }
+        },
+
+        // ─── Completion ───────────────────────────────────────────────────
+
+        /**
+         * Asks Python what can follow the name under the caret. One answer is
+         * written; several are listed, after writing what they all share.
+         * `typing` is the list following what is typed: it writes nothing.
+         */
+        async _pythonComplete(textarea, { typing = false } = {}) {
+            const panel = this._pythonPanel;
+            const asked = completionTarget(textarea.value, textarea.selectionStart);
+            const seq = ++panel.completeSeq;
+            if (!asked || textarea.selectionStart !== textarea.selectionEnd) {
+                this._pythonHideCompletion();
+                return;
+            }
+            const items = await this._pythonEngine().complete(asked.token);
+            if (seq !== panel.completeSeq) return;
+            const now = completionTarget(textarea.value, textarea.selectionStart);
+            if (!now || now.from !== asked.from || now.token !== asked.token) return;
+            if (!items.length || (items.length === 1 && items[0] === asked.token)) {
+                this._pythonHideCompletion();
+                return;
+            }
+            if (!typing) {
+                if (items.length === 1) {
+                    this._pythonHideCompletion();
+                    applyEdit(textarea, { from: asked.from, to: asked.to, insert: items[0], start: asked.from + items[0].length, end: asked.from + items[0].length });
+                    return;
+                }
+                const shared = commonPrefix(items);
+                if (shared.length > asked.token.length && shared.startsWith(asked.token)) {
+                    panel.complete = { textarea, items, index: 0 };
+                    applyEdit(textarea, { from: asked.from, to: asked.to, insert: shared, start: asked.from + shared.length, end: asked.from + shared.length });
+                    // The edit's own input event asks again, with the longer name.
+                    return;
+                }
+            }
+            panel.complete = { textarea, items, index: 0 };
+            this._pythonShowCompletion();
+        },
+
+        _pythonShowCompletion() {
+            const panel = this._pythonPanel;
+            const state = panel.complete;
+            if (!state) return;
+            const list = panel.completion;
+            list.replaceChildren(...state.items.map((item, index) => {
+                // Of "np.linalg.norm", the list shows "norm".
+                const node = element('div', 'python-complete-item', item.slice(item.lastIndexOf('.') + 1));
+                node.setAttribute('role', 'option');
+                node.dataset.index = String(index);
+                if (index === state.index) node.classList.add('is-selected');
+                return node;
+            }));
+            list.hidden = false;
+            // Under the caret, or over it when there is no room below.
+            const point = this._pythonCaretPoint(state.textarea);
+            const box = list.getBoundingClientRect();
+            const left = Math.max(4, Math.min(point.x, globalThis.innerWidth - box.width - 4));
+            const below = point.bottom + box.height + 4 <= globalThis.innerHeight;
+            list.style.left = `${Math.round(left)}px`;
+            list.style.top = `${Math.round(below ? point.bottom + 2 : Math.max(4, point.top - box.height - 2))}px`;
+            list.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
+        },
+
+        _pythonHideCompletion() {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            panel.complete = null;
+            panel.completion.hidden = true;
+        },
+
+        _pythonAcceptCompletion(index) {
+            const panel = this._pythonPanel;
+            const state = panel.complete;
+            if (!state) return;
+            const item = state.items[index ?? state.index];
+            const textarea = state.textarea;
+            const target = completionTarget(textarea.value, textarea.selectionStart);
+            this._pythonHideCompletion();
+            if (!item || !target) return;
+            applyEdit(textarea, { from: target.from, to: target.to, insert: item, start: target.from + item.length, end: target.from + item.length });
+        },
+
+        /** The keys the open list takes for itself. True when it took this one. */
+        _pythonCompletionKey(event, textarea) {
+            const panel = this._pythonPanel;
+            const state = panel.complete;
+            if (!state || state.textarea !== textarea || panel.completion.hidden) return false;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const count = state.items.length;
+                state.index = (state.index + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
+                panel.completion.querySelectorAll('.python-complete-item').forEach((node, index) => {
+                    node.classList.toggle('is-selected', index === state.index);
+                });
+                panel.completion.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
+                return true;
+            }
+            if (event.key === 'Enter' || event.key === 'Tab') {
+                event.preventDefault();
+                this._pythonAcceptCompletion();
+                return true;
+            }
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                this._pythonHideCompletion();
+                return true;
+            }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') {
+                this._pythonHideCompletion();
+            }
+            return false;
+        },
+
+        /** The width of one character of the panel's monospaced text. */
+        _pythonCharWidth(style) {
+            const panel = this._pythonPanel;
+            if (!panel.charWidth) {
+                const probe = element('span', 'python-char-probe', '0'.repeat(50));
+                probe.style.font = style.font;
+                panel.root.append(probe);
+                panel.charWidth = probe.getBoundingClientRect().width / 50 || 7.8;
+                probe.remove();
+            }
+            return panel.charWidth;
+        },
+
+        /**
+         * After a long line, the browser brings the caret of a new line back
+         * into view and no further: the first characters stay cut off at the
+         * left edge. When the caret's line fits up to the caret, the text
+         * goes back to the edge, as in any editor.
+         */
+        _pythonKeepLeft(textarea) {
+            if (!textarea.scrollLeft) return;
+            const style = getComputedStyle(textarea);
+            const before = textarea.value.slice(0, textarea.selectionEnd);
+            const column = before.length - (before.lastIndexOf('\n') + 1);
+            const caret = parseFloat(style.paddingLeft) + (column + 3) * this._pythonCharWidth(style);
+            if (caret <= textarea.clientWidth) textarea.scrollLeft = 0;
+        },
+
+        /** Where the caret of a textarea is on the screen (its text is monospaced and not wrapped). */
+        _pythonCaretPoint(textarea) {
+            const panel = this._pythonPanel;
+            const style = getComputedStyle(textarea);
+            const lineHeight = parseFloat(style.lineHeight) || 18;
+            this._pythonCharWidth(style);
+            const before = textarea.value.slice(0, textarea.selectionStart);
+            const lineStart = before.lastIndexOf('\n') + 1;
+            const line = before.split('\n').length - 1;
+            const rect = textarea.getBoundingClientRect();
+            const x = rect.left + parseFloat(style.paddingLeft) + (before.length - lineStart) * panel.charWidth - textarea.scrollLeft;
+            const top = rect.top + parseFloat(style.paddingTop) + line * lineHeight - textarea.scrollTop;
+            return { x, top, bottom: top + lineHeight };
+        },
+    });
+}

@@ -1,5 +1,5 @@
-// Python in the app: for now, only the engine (src/python/python-engine.js).
-// The page that uses it — editor, console, list of variables — comes next;
+// Python in the app: the engine (src/python/python-engine.js). The panel that
+// uses it — editor, console, list of variables — is python-panel-methods.js;
 // docs/python-scripting-engine.md says what is here and what is not.
 import { createPythonEngine } from '../../python/python-engine.js';
 

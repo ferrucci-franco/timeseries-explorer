@@ -95,6 +95,8 @@ proto._versionCheckBusy = function() {
     // the ones it replaces are already closed, and a silent load puts up no
     // overlay — so none of the above sees it (_withSessionLoad, #394).
     if (this._sessionLoadDepth > 0) return true;
+    // A Python that is running has variables, and its panel has a script.
+    if (this._pythonIsBusy?.()) return true;
     return !!document.querySelector(BUSY_SELECTORS);
 };
 

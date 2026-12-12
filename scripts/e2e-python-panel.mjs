@@ -1,0 +1,421 @@
+// The Python panel in a real browser (src/app/methods/python-panel-methods.js):
+// the dock under the plots, with its editor, its console and its variables.
+//
+//  1. ☰ offers Python; opening it gives the plots less room and they follow;
+//     Python starts, and the console says so. No host but the app's own is
+//     asked for anything.
+//  2. The editor: typing indents as Python does; Ctrl+Enter runs the script;
+//     what it prints, its matplotlib figure and its variables are shown.
+//  3. Shift+Enter runs the line under the caret, and a traceback counts the
+//     editor's lines — also inside a function defined further up.
+//  4. The console: Enter runs, a block waits for its empty line, ↑ brings back
+//     what was run, Tab completes a name (one answer is written, several are
+//     listed), and a click on a variable writes its name.
+//  5. A loop that prints for ever: the page keeps answering, the output is cut
+//     and says so, Stop stops it, and the next run starts a new Python.
+//  6. Closing the panel keeps Python and the script; the keys typed in it do
+//     not reach the app's shortcuts; a new deployment does not reload the page
+//     while Python is on.
+//  7. Sizes: the edge moves with the keyboard, the panel takes the whole
+//     window and gives it back.
+//  8. Every text follows the language; the phone layout has no panel; a build
+//     without Python says so in the console.
+//
+// Without public/pyodide/ (a checkout that never ran `npm run fetch:pyodide`)
+// only the last part runs. OMV_REQUIRE_PYODIDE=1 (CI) makes that a failure.
+//
+// Needs a Chromium for Playwright. Run with `npm run e2e:python-panel`.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import './support/e2e-navigation-log.mjs';
+import { createServer } from 'vite';
+
+import { PYODIDE_DIR, PYODIDE_MANIFEST, readPyodideManifest } from '../src/python/pyodide-assets.js';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const manifestPath = path.join(projectRoot, 'public', PYODIDE_DIR, PYODIDE_MANIFEST);
+const required = /^(1|true|yes)$/i.test(process.env.OMV_REQUIRE_PYODIDE || '');
+const manifest = existsSync(manifestPath) ? readPyodideManifest(JSON.parse(readFileSync(manifestPath, 'utf8'))) : null;
+assert.ok(manifest || !required, `${path.relative(projectRoot, manifestPath)} is missing: run npm run fetch:pyodide`);
+
+const server = await createServer({ root: projectRoot, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server.listen();
+const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}/`;
+const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+
+const csv = () => {
+    const rows = ['time,wave'];
+    for (let i = 0; i < 400; i++) rows.push(`${(i * 0.01).toFixed(2)},${Math.sin(i / 20).toFixed(5)}`);
+    return { name: 'signals.csv', mimeType: 'text/csv', buffer: Buffer.from(`${rows.join('\n')}\n`) };
+};
+
+async function openApp({ route = null } = {}) {
+    const context = await browser.newContext({ viewport: { width: 1400, height: 880 } });
+    const requests = [];
+    context.on('request', request => requests.push(request.url()));
+    if (route) await route(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    return { context, page, requests, errors };
+}
+
+const state = page => page.evaluate(() => window.app._pythonEngine().state);
+const idle = (page, timeout = 120000) => page.waitForFunction(() => window.app._pythonEngine().state === 'ready', null, { timeout });
+const consoleText = page => page.locator('.python-console-out').innerText();
+// The console is written once per frame: wait for what is expected, not for a time.
+const consoleHas = (page, text, timeout = 120000) => page.waitForFunction(
+    wanted => document.querySelector('.python-console-out')?.innerText.includes(wanted), text, { timeout });
+const variables = page => page.evaluate(() => [...document.querySelectorAll('.python-vars-table tbody tr')]
+    .map(row => [...row.children].map(cell => cell.textContent)));
+const openMenuItem = async page => {
+    await page.click('#extra-menu-btn');
+    return page.locator('#extra-menu [data-action="extraPython"]');
+};
+
+try {
+    if (manifest) {
+        const { context, page, requests, errors } = await openApp();
+        await page.setInputFiles('#file-input', [csv()]);
+        await page.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
+        const panelId = await page.evaluate(() => {
+            const app = window.app;
+            const panelEl = document.querySelector('.layout-panel');
+            app.setActiveFile([...app.plotManager.files.keys()][0]);
+            app.plotManager.addTrace(panelEl.dataset.id, 'wave', panelEl);
+            return panelEl.dataset.id;
+        });
+        const plotHeight = () => page.evaluate(id => window.app.plotManager.plots.get(id)?.div?._fullLayout?.height || 0, panelId);
+        await page.waitForFunction(id => window.app.plotManager.plots.get(id)?.div?._fullLayout?.xaxis?._length > 0, panelId);
+        await page.waitForLoadState('networkidle');
+        const opened = requests.length;
+        const heightBefore = await plotHeight();
+        // What the app itself would do with a key, to see that the panel keeps its own.
+        await page.evaluate(() => {
+            window.__keysSeen = [];
+            document.addEventListener('keydown', event => window.__keysSeen.push(event.key));
+        });
+
+        // ── 1. Opening ─────────────────────────────────────────────────────
+        assert.equal(await state(page), 'off');
+        assert.equal(await page.locator('#python-dock').count(), 0, 'nothing of the panel before it is asked for');
+        assert.equal(await page.evaluate(() => window.app._pythonIsBusy()), false);
+        await (await openMenuItem(page)).click();
+        await page.waitForSelector('#python-dock:not([hidden])');
+        await idle(page);
+        await consoleHas(page, 'ready in');
+        assert.match(await consoleText(page), /Starting Python….*\nPython 3\.\d+\.\d+ ready in [\d.]+ s\./s);
+        assert.match(await page.locator('.python-status').innerText(), /^Python 3\.\d+\.\d+ · ready$/);
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code', 'the editor has the focus');
+        await page.waitForFunction(([id, before]) => {
+            const height = window.app.plotManager.plots.get(id)?.div?._fullLayout?.height || 0;
+            return height > 0 && height < before - 100;
+        }, [panelId, heightBefore]);
+        const dock = await page.locator('#python-dock').boundingBox();
+        const plots = await page.locator('#plots-area').boundingBox();
+        assert.ok(Math.abs(plots.y + plots.height - dock.y) <= 1, 'the plots end where the dock starts');
+        assert.equal(await page.locator('.python-btn-stop').isDisabled(), true, 'nothing to stop');
+        assert.equal(await page.evaluate(() => window.app._pythonIsBusy()), true, 'a page with Python on is not reloaded for a new build');
+
+        // ── 2. The editor ──────────────────────────────────────────────────
+        const code = page.locator('.python-code');
+        await code.click();
+        // Typed as a person would: the indentation is the editor's.
+        await page.keyboard.type('import numpy as np\nimport matplotlib.pyplot as plt\n\ndef rms(v):\nif v is None:\nreturn 0.0\nreturn float(np.sqrt(np.mean(v ** 2)))\n');
+        await page.keyboard.type('t = np.linspace(0, 1, 1000)\nx = np.sin(2 * np.pi * 5 * t)\nprint("rms", round(rms(x), 4))\nplt.plot(t, x)\nplt.show()\n');
+        const script = [
+            'import numpy as np',
+            'import matplotlib.pyplot as plt',
+            '',
+            'def rms(v):',
+            '    if v is None:',
+            '        return 0.0',
+            '    return float(np.sqrt(np.mean(v ** 2)))',
+            't = np.linspace(0, 1, 1000)',
+            'x = np.sin(2 * np.pi * 5 * t)',
+            'print("rms", round(rms(x), 4))',
+            'plt.plot(t, x)',
+            'plt.show()',
+            '',
+        ].join('\n');
+        assert.equal(await code.inputValue(), script, 'a colon opens a block, a return closes it');
+        assert.equal((await page.locator('.python-gutter').innerText()).trim().split('\n').length, 13, 'one number per line');
+        // Tab and Shift+Tab on a selection, undone by the browser's own undo.
+        await page.keyboard.press('Control+A');
+        await page.keyboard.press('Tab');
+        assert.ok((await code.inputValue()).startsWith('    import numpy as np\n    import matplotlib'));
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await code.inputValue(), script);
+        await page.keyboard.press('Control+End');
+
+        await page.keyboard.press('Control+Enter');
+        await consoleHas(page, 'rms 0.7068');
+        await page.waitForSelector('.python-figure img');
+        await idle(page);
+        await page.waitForFunction(() => {
+            const image = document.querySelector('.python-figure img');
+            return image.complete && image.naturalWidth > 200;
+        });
+        assert.match(await consoleText(page), /script\.py\n.*Loading .*numpy.*\n.*rms 0\.7068/s, 'what ran, the packages it loaded, what it printed');
+        assert.doesNotMatch(await consoleText(page), /non-interactive|UserWarning/, 'plt.show() is not a warning here');
+        assert.doesNotMatch(await consoleText(page), /Loaded |already loaded|No new packages/, 'a package is announced once, when it is loaded');
+        const figure = await page.locator('.python-figure img').boundingBox();
+        const out = await page.locator('.python-console-out').boundingBox();
+        assert.ok(figure.height <= out.height, `a figure fits in the console (${figure.height} of ${out.height})`);
+        assert.deepEqual(await variables(page), [
+            ['t', 'ndarray · float64', '1000', '[0. 0.001 0.002 0.003 0.004 0.005]'],
+            ['x', 'ndarray · float64', '1000', '[0. 0.0314 0.0629 0.0942 0.1255 0.1566]'],
+        ], 'the data, not the modules or the function');
+
+        // A long line scrolls the editor sideways; a new line brings it back.
+        await page.keyboard.type(`long = [${'1000000, '.repeat(40)}]`);
+        assert.ok(await code.evaluate(area => area.scrollLeft) > 0);
+        await page.keyboard.press('Enter');
+        assert.equal(await code.evaluate(area => area.scrollLeft), 0, 'the start of the lines is not left cut off');
+        // The value of a script's last line is not echoed; a console's is.
+        await page.keyboard.type('rms(x)');
+        await page.keyboard.press('Control+Enter');
+        await page.waitForFunction(() => document.querySelectorAll('.python-figure img').length === 2);
+        await idle(page);
+        assert.doesNotMatch(await consoleText(page), /0\.70675/, 'a script is not a console');
+        assert.doesNotMatch(await consoleText(page), /already loaded|No new packages/, 'nor is a package announced again');
+        await code.evaluate((area, text) => {
+            area.value = text;
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+            area.setSelectionRange(text.length, text.length);
+        }, script);
+
+        // ── 3. Run the line; the traceback counts the editor's lines ───────
+        await page.keyboard.type('y = rms("text")');
+        await page.keyboard.press('Shift+Enter');
+        await consoleHas(page, 'TypeError');
+        await idle(page);
+        const failed = await consoleText(page);
+        assert.match(failed, /script\.py, line 13\n/, 'which line ran');
+        assert.match(failed, /File "script\.py", line 13, in <module>\n\s+y = rms\("text"\)/);
+        assert.match(failed, /File "script\.py", line 7, in rms\n\s+return float\(np\.sqrt\(np\.mean\(v \*\* 2\)\)\)/, 'the line of the function, defined by the earlier run');
+        assert.doesNotMatch(failed, /_pyodide|app-console-runner/);
+        // A caret on the line that opens a block runs the block.
+        await page.evaluate(() => {
+            const area = document.querySelector('.python-code');
+            const at = area.value.indexOf('def rms');
+            area.setSelectionRange(at + 2, at + 2);
+        });
+        await page.keyboard.press('Shift+Enter');
+        await consoleHas(page, 'script.py, lines 4–7');
+        await idle(page);
+        assert.equal(await page.evaluate(() => {
+            const area = document.querySelector('.python-code');
+            return area.value.slice(area.selectionStart).split('\n')[0];
+        }), 't = np.linspace(0, 1, 1000)', 'and the caret goes to the next line');
+
+        // ── 4. The console ─────────────────────────────────────────────────
+        const input = page.locator('.python-input');
+        await input.click();
+        await page.keyboard.type('x.shape');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, '(1000,)');
+        assert.match(await consoleText(page), />>> x\.shape\n+\(1000,\)/);
+        assert.equal(await input.inputValue(), '');
+        // A block waits for its empty line.
+        await page.keyboard.type('for i in range(3):');
+        await page.keyboard.press('Enter');
+        assert.equal(await input.inputValue(), 'for i in range(3):\n    ', 'not run yet, and indented');
+        await page.keyboard.type('print("step", i)');
+        await page.keyboard.press('Enter');
+        assert.equal(await state(page), 'ready');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, 'step 2');
+        await idle(page);
+        assert.match(await consoleText(page), />>> for i in range\(3\):\n\.\.\.     print\("step", i\)\n+step 0\nstep 1\nstep 2/);
+        // ↑ walks back through what was run, ↓ comes forward.
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await input.inputValue(), 'for i in range(3):\n    print("step", i)');
+        await page.keyboard.press('Control+A');
+        await page.keyboard.press('Delete');
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await input.inputValue(), 'x.shape');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await input.inputValue(), '', 'back to the empty line');
+        // Tab: one answer is written.
+        await page.keyboard.type('np.linsp');
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => document.querySelector('.python-input').value === 'np.linspace');
+        assert.equal(await page.locator('.python-complete').isHidden(), true);
+        await page.keyboard.press('Control+A');
+        await page.keyboard.press('Delete');
+        // Several: what they share is written and they are listed; typing narrows the list.
+        await page.keyboard.type('x.arg');
+        await page.keyboard.press('Tab');
+        await page.waitForSelector('.python-complete:not([hidden])');
+        const listed = () => page.locator('.python-complete-item').allInnerTexts();
+        assert.deepEqual(await listed(), ['argmax', 'argmin', 'argpartition', 'argsort'], 'an array answers, though one of its attributes raises when read');
+        await page.keyboard.type('m');
+        await page.waitForFunction(() => document.querySelectorAll('.python-complete-item').length === 2);
+        assert.deepEqual(await listed(), ['argmax', 'argmin']);
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+        assert.equal(await input.inputValue(), 'x.argmin', 'Enter takes the one chosen, and does not run');
+        assert.equal(await page.locator('.python-complete').isHidden(), true);
+        await page.keyboard.type('()');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, '>>> x.argmin()');
+        await idle(page);
+        // The list is under the caret or over it, inside the window.
+        await page.keyboard.type('np.');
+        await page.keyboard.press('Tab');
+        await page.waitForSelector('.python-complete:not([hidden])');
+        const list = await page.locator('.python-complete').boundingBox();
+        const field = await input.boundingBox();
+        assert.ok(list.y >= 0 && list.y + list.height <= 880, 'inside the window');
+        assert.ok(list.y + list.height <= field.y + 2 || list.y >= field.y + field.height - 2, 'not over the line being typed');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.python-complete').isHidden(), true);
+        assert.equal(await input.inputValue(), 'np.', 'Escape closes the list and keeps the text');
+        await page.keyboard.press('Control+A');
+        await page.keyboard.press('Delete');
+        // A click on a variable writes its name.
+        await page.click('.python-vars-table tbody tr[data-name="t"]');
+        assert.equal(await input.inputValue(), 't');
+        await page.keyboard.type('[-1]');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, 'np.float64(1.0)');
+        await idle(page);
+
+        // ── 5. A loop that prints for ever ─────────────────────────────────
+        await input.click();
+        await page.keyboard.type('while True: print("flood " * 20)');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => window.app._pythonEngine().state === 'running');
+        await consoleHas(page, 'the rest was dropped', 60000);
+        assert.equal(await page.locator('.python-btn-stop').isDisabled(), false);
+        // The page answers while Python floods it.
+        const beat = await page.evaluate(() => new Promise(resolve => {
+            const started = performance.now();
+            setTimeout(() => resolve(performance.now() - started), 50);
+        }));
+        assert.ok(beat < 1500, `the page answered in ${Math.round(beat)} ms during the flood`);
+        const shown = (await consoleText(page)).length;
+        assert.ok(shown < 400000, `the console holds what the budget allows, not the flood (${shown} characters)`);
+        await page.waitForFunction(() => /^Running… \d+ s$/.test(document.querySelector('.python-status').textContent), null, { timeout: 20000 });
+        await page.click('.python-btn-stop');
+        await page.waitForFunction(() => window.app._pythonEngine().state === 'off');
+        await consoleHas(page, 'Python stopped.');
+        assert.equal((await consoleText(page)).split('Python stopped.').length - 1, 1, 'said once');
+        assert.deepEqual(await variables(page), [], 'its variables are gone, and the list says so');
+        assert.equal(await page.locator('.python-vars-empty').isVisible(), true);
+        assert.equal(await page.locator('.python-status').innerText(), 'Python is not started');
+        // The next run starts a new one.
+        await input.click();
+        await page.keyboard.type('"again"');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, "'again'");
+        await idle(page);
+        await page.keyboard.type('x');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, "NameError: name 'x' is not defined");
+        await idle(page);
+
+        // ── 6. Closing keeps Python and the script; keys stay in the panel ──
+        assert.deepEqual(await page.evaluate(() => window.__keysSeen), [], 'no key typed in the panel reached the app');
+        await page.keyboard.type('kept = 41 + 1');
+        await page.keyboard.press('Enter');
+        await idle(page);
+        await page.click('.python-btn-close');
+        assert.equal(await page.locator('#python-dock').isHidden(), true);
+        await page.waitForFunction(([id, before]) => Math.abs((window.app.plotManager.plots.get(id)?.div?._fullLayout?.height || 0) - before) <= 2, [panelId, heightBefore]);
+        assert.equal(await state(page), 'ready', 'Python is still there');
+        await (await openMenuItem(page)).click();
+        await page.waitForSelector('#python-dock:not([hidden])');
+        assert.ok((await code.inputValue()).startsWith('import numpy as np\n'), 'and so is the script');
+        assert.ok((await variables(page)).some(row => row[0] === 'kept' && row[3] === '42'));
+        // The draft is there after the page is opened again.
+        await page.waitForFunction(() => (localStorage.getItem('omv.python.draft') || '').includes('y = rms("text")'));
+
+        // ── 7. Sizes ───────────────────────────────────────────────────────
+        const heightOf = async () => Math.round((await page.locator('#python-dock').boundingBox()).height);
+        const docked = await heightOf();
+        await page.locator('.python-dock-resizer').focus();
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await heightOf(), docked + 48, 'the edge moves with the keyboard');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await heightOf(), docked + 24);
+        // Dragged past the top, it leaves the plots a strip.
+        const edge = await page.locator('.python-dock-resizer').boundingBox();
+        await page.mouse.move(edge.x + 300, edge.y + edge.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(edge.x + 300, 0, { steps: 6 });
+        await page.mouse.up();
+        const area = await page.locator('.content-area').boundingBox();
+        assert.equal(await heightOf(), Math.round(area.height) - 70);
+        await page.click('.python-btn-maximise');
+        const full = await page.locator('#python-dock').boundingBox();
+        assert.ok(Math.abs(full.height - area.height) <= 1 && Math.abs(full.y - area.y) <= 1, 'the whole content area');
+        await page.click('.python-btn-maximise');
+        assert.equal(await heightOf(), Math.round(area.height) - 70, 'and back');
+
+        // ── 8. Languages; the phone layout ─────────────────────────────────
+        await page.evaluate(() => window.app.setLanguage('es'));
+        assert.equal(await page.locator('.python-btn-run .python-btn-label').innerText(), 'Ejecutar');
+        assert.match(await page.locator('.python-status').innerText(), /· listo$/);
+        assert.equal(await page.locator('.python-vars-head').innerText(), 'Variables');
+        assert.equal(await input.getAttribute('placeholder'), 'Escribe Python y pulsa Enter');
+        assert.equal(await page.locator('.python-btn-stop').getAttribute('title'), 'Detener Python ahora. Sus variables se pierden.');
+        for (const language of ['fr', 'it', 'zh', 'en']) {
+            await page.evaluate(lang => window.app.setLanguage(lang), language);
+            const texts = await page.evaluate(() => [
+                ...[...document.querySelectorAll('#python-dock [data-tip]')].map(node => node.title),
+                ...[...document.querySelectorAll('#python-dock [data-text]')].map(node => node.textContent),
+                document.querySelector('.python-code').placeholder,
+                document.querySelector('.python-status').textContent,
+            ]);
+            const missing = texts.filter(text => !text || /^(?:python|extra)[A-Z]\w+$/.test(text));
+            assert.deepEqual(missing, [], `${language}: every text has a translation`);
+        }
+        await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
+        await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
+        assert.equal(await page.locator('#python-dock').isHidden(), true, 'the phone layout has no dock');
+        assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false);
+        assert.equal(await state(page), 'ready', 'Python itself keeps running');
+        await page.evaluate(() => window.app._setCompactLayoutOverride('auto'));
+
+        assert.deepEqual(requests.slice(opened).filter(url => /^https?:/.test(url) && !url.startsWith(baseUrl)), [], 'no other host was asked for anything');
+        assert.deepEqual(errors, []);
+        await context.close();
+        console.log('the Python panel: editor, console, variables, figures, stop, sizes, languages');
+    } else {
+        console.log(`e2e python-panel: public/${PYODIDE_DIR}/ is not there (npm run fetch:pyodide), so only the missing-folder path was checked`);
+    }
+
+    // ── A build without Python says so, in the console ─────────────────────
+    {
+        const { context, page, errors } = await openApp({
+            route: context => context.route(`**/${PYODIDE_DIR}/**`, route => route.fulfill({ status: 404, body: 'Not found' })),
+        });
+        await (await openMenuItem(page)).click();
+        await page.waitForSelector('#python-dock:not([hidden])');
+        await consoleHas(page, 'This copy of the app was built without Python.');
+        assert.equal(await state(page), 'off');
+        await page.locator('.python-input').click();
+        await page.keyboard.type('1 + 1');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('.python-console-out').innerText.includes('>>> 1 + 1'));
+        await page.waitForTimeout(300);
+        assert.equal((await consoleText(page)).split('built without Python').length - 1, 2, 'each attempt says why');
+        assert.deepEqual(errors, []);
+        await context.close();
+        console.log('a build without Python says so in the panel');
+    }
+    console.log('e2e python-panel: ok');
+} finally {
+    await browser.close();
+    await server.close();
+}

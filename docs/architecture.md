@@ -213,8 +213,9 @@ Data made in the app, with no DOM and no translations:
 
 ### `src/python`
 
-Python in the app (Pyodide), as an engine with no interface yet;
-`docs/python-scripting-engine.md` has the measurements and what is next.
+Python in the app (Pyodide): an engine, and a panel that uses it (☰ →
+Python). `docs/python-scripting-engine.md` has the measurements, what the
+panel does and what is next.
 
 - `pyodide-assets.js` — what the build ships (the interpreter, and numpy,
   pandas, scipy and matplotlib with what they need) and where the app looks
@@ -222,14 +223,28 @@ Python in the app (Pyodide), as an engine with no interface yet;
   there at build time, each wheel checked against its published hash
 - `python-runtime.js` — one interpreter, one namespace, one run at a time:
   packages loaded when imported, the last expression's `repr()`, an exception
-  as an answer. No worker globals, so the tests run it in Node
+  as an answer, the figures a run left open as PNGs, the list of variables
+  after each run. No worker globals, so the tests run it in Node
+- `python-helpers.js` — the Python that runs beside the user's, in a namespace
+  of its own: what runs a piece of code, describes the variables, hands over
+  the figures and completes a name
 - `../workers/python-worker.js` — the worker around it. It imports Pyodide's
   loader at run time from `pyodide/`: Pyodide is not in the app's bundle, and
   a page that never uses Python downloads none of it
 - `python-engine.js` — the page's side: `run()`, `stop()` (terminates the
   worker, the only way to stop Python mid-computation; the variables go with
-  it), the states, and a code for each way there can be no Python.
-  `app._pythonEngine()` is the app's one engine
+  it), `complete()`, `variables`, the states, and a code for each way there
+  can be no Python. `app._pythonEngine()` is the app's one engine
+- `console-helpers.js` — what the panel decides from text alone, as plain
+  functions of strings and offsets: is the console's input complete, the name
+  under the caret, the edits of Tab, Enter and Backspace, which lines "run the
+  line" means, the console's history
+- `../app/methods/python-panel-methods.js` — the panel: a dock under the plots
+  (a sibling of `#plots-area` in `.content-area`, so the plots shrink and stay
+  visible) with a `<textarea>` editor, a console and the variables. Output
+  reaches the page once per frame and is capped per run, so a loop that prints
+  for ever leaves Stop within reach. Keys typed in it do not propagate to the
+  app's shortcuts, and `_versionCheckBusy` counts a running Python
 
 ### `src/i18n`
 

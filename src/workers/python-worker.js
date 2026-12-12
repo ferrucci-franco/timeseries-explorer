@@ -8,7 +8,8 @@
 // is asked of another host.
 //
 //   -> { type: 'init', indexURL }      once, before anything else
-//   -> { type: 'run', id, code, filename? }
+//   -> { type: 'run', id, code, filename?, shown? }
+//   -> { type: 'complete', id, text }
 //   <- the messages listed in python-runtime.js
 //
 // There is no "stop" message: Python running in this thread cannot hear one.
@@ -29,11 +30,13 @@ self.onmessage = event => {
                 const { loadPyodide } = await import(/* @vite-ignore */ `${indexURL}pyodide.mjs`);
                 return loadPyodide(options);
             },
-            post: reply => self.postMessage(reply),
+            post: (reply, transfer) => self.postMessage(reply, transfer || []),
         });
         // A failure is posted as a status; nothing here waits for the start.
         runtime.start().catch(() => {});
         return;
     }
-    if (message.type === 'run' && runtime) runtime.run(message.id, message.code, message.filename);
+    if (!runtime) return;
+    if (message.type === 'run') runtime.run(message.id, message.code, message.filename, message.shown);
+    else if (message.type === 'complete') runtime.complete(message.id, message.text);
 };

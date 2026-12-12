@@ -12,6 +12,10 @@
 //   · an exception is an answer, with a traceback of the user's code only,
 //     that shows the line it points at — also for a function an earlier run
 //     defined;
+//   · the list of variables after each run: the data, not the modules, the
+//     functions or the private names; a preview that stays short;
+//   · completion of names, attributes, keywords and builtins, asked of the
+//     live objects;
 //   · runs asked for together run one after the other;
 //   · the states the engine goes through;
 //   · stop() rejects what was waiting, and the next run starts a new
@@ -115,7 +119,9 @@ class StandInWorker {
             });
             this.runtime.start().catch(() => {});
         } else if (message.type === 'run') {
-            this.runtime.run(message.id, message.code, message.filename);
+            this.runtime.run(message.id, message.code, message.filename, message.shown);
+        } else if (message.type === 'complete') {
+            this.runtime.complete(message.id, message.text);
         }
     }
     terminate() { this.dead = true; }
@@ -267,12 +273,70 @@ await check('exceptions', async () => {
     const named = await run('raise ValueError("no")', { filename: 'analysis.py' });
     assert.match(named.error.message, /File "analysis\.py", line 1, in <module>\n {4}raise ValueError\("no"\)\nValueError: no\n$/);
 
+    // A piece of a longer text, run alone: the traceback counts the lines of
+    // the whole, and shows the line of a function that the piece did not carry.
+    const whole = 'def third(v):\n    return v / 0\n\nthird(1)\n';
+    await engine.run('def third(v):\n    return v / 0', { filename: 'script.py', shown: whole });
+    const piece = await run('\n\n\nthird(1)', { filename: 'script.py', shown: whole });
+    assert.match(piece.error.message, /File "script\.py", line 4, in <module>\n {4}third\(1\)\n/);
+    assert.match(piece.error.message, /File "script\.py", line 2, in third\n {4}return v \/ 0\n/);
+
     // Meant to end a program; in a console they end the run.
     assert.deepEqual((await run('import sys\nprint("before")\nsys.exit(3)\nprint("after")')),
         { ok: false, error: { type: 'SystemExit', message: 'SystemExit: 3\n' }, output: [{ stream: 'stdout', text: 'before\n' }] });
     assert.deepEqual((await engine.run('raise SystemExit')).error, { type: 'SystemExit', message: 'SystemExit\n' });
     assert.deepEqual((await engine.run('raise KeyboardInterrupt')).error, { type: 'KeyboardInterrupt', message: 'KeyboardInterrupt\n' });
     assert.equal(await value('x'), '5', 'and the console is still there');
+});
+
+await check('variables', async () => {
+    const seen = [];
+    const undo = engine.onVariables(list => seen.push(list.map(row => row.name)));
+    await value('speed = 2.5\nlabel = "motor"\nsamples = [1, 2, 3]\n_hidden = 1\nclass Kind: pass\nthing = Kind()');
+    undo();
+    assert.equal(seen.length, 1, 'told once per run');
+    const names = engine.variables.map(row => row.name);
+    // Not the modules imported, the functions and classes defined, or the
+    // names that start with an underscore.
+    assert.deepEqual(names, ['b', 'label', 'samples', 'speed', 'thing', 'x', 'y'], 'the data, sorted');
+    const row = name => engine.variables.find(item => item.name === name);
+    assert.deepEqual(row('speed'), { name: 'speed', type: 'float', kind: 'scalar', size: '', preview: '2.5' });
+    assert.deepEqual(row('label'), { name: 'label', type: 'str', kind: 'scalar', size: '', preview: "'motor'" });
+    assert.deepEqual(row('samples'), { name: 'samples', type: 'list', kind: 'other', size: '3', preview: '[1, 2, 3]' });
+    assert.equal(row('thing').type, 'Kind');
+    // A long value is cut short, and a repr that fails does not take the list with it.
+    await value('long = list(range(1000))\ntext = "a" * 500\nclass Bad:\n    def __repr__(self): raise RuntimeError("no")\nbad = Bad()');
+    assert.ok(row('long').preview.length <= 70 && row('long').preview.includes('...'), row('long').preview);
+    assert.equal(row('long').size, '1000');
+    assert.ok(row('text').preview.length <= 70, row('text').preview);
+    assert.match(row('bad').preview, /^<Bad instance at /);
+    // After a run that fails, the list is as the code left it.
+    await engine.run('fresh = 1\nraise ValueError("stop")');
+    assert.ok(row('fresh'), 'a variable made before the exception is listed');
+    await value('del long, text, bad, fresh, speed, label, samples, thing');
+});
+
+await check('completion', async () => {
+    const namesNow = () => value('sorted(k for k in globals() if not k.startswith("_"))');
+    const before = await namesNow();
+    assert.deepEqual(await engine.complete('tw'), ['twice'], 'a name of the user\'s, without the parenthesis');
+    const methods = await engine.complete('x.bit');
+    assert.deepEqual(methods, ['x.bit_count', 'x.bit_length'], 'asked of the live object');
+    assert.ok((await engine.complete('impo')).includes('import'), 'a keyword');
+    assert.ok((await engine.complete('pri')).includes('print'), 'a builtin');
+    assert.deepEqual(await engine.complete('zzzz'), []);
+    assert.deepEqual(await engine.complete('x.nothing_like_it'), []);
+    assert.deepEqual(await engine.complete('missing.attr'), [], 'what cannot be completed is nothing, not an error');
+    await value('half_life = 3\nhalf_done = True');
+    assert.deepEqual((await engine.complete('hal')).slice(0, 3), ['half', 'half_done', 'half_life'], 'the user\'s own names first');
+    await value('del half_life, half_done');
+    // While Python is busy there is nothing to ask it.
+    const busy = engine.run('import asyncio\nawait asyncio.sleep(0.05)');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(engine.state, 'running');
+    assert.deepEqual(await engine.complete('tw'), []);
+    await busy;
+    assert.equal(await namesNow(), before, 'completion leaves no name behind');
 });
 
 await check('runs wait for each other', async () => {
@@ -298,6 +362,9 @@ await check('stop', async () => {
     assert.equal(engine.info, null);
     assert.equal(workers[0].dead, true, 'the worker is terminated');
     assert.equal(engine.stop(), false, 'nothing left to stop');
+    assert.deepEqual(engine.variables, [], 'no interpreter, no variables');
+    assert.deepEqual(await engine.complete('x'), [], 'and nothing to complete: asking does not start Python');
+    assert.equal(engine.state, 'off');
 
     const fresh = await run('x');
     assert.equal(fresh.ok, false, 'a new interpreter');

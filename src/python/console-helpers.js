@@ -1,0 +1,378 @@
+// What the Python panel's editor and console decide from text alone: where a
+// name being typed starts, whether what was typed can run, how Tab, Enter and
+// Backspace move the indentation, which lines "run the line" means.
+//
+// Plain functions of strings and offsets, so scripts/test-python-console.mjs
+// checks them without a page. An edit is `{ from, to, insert, start, end }`:
+// replace value[from..to) with `insert`, then select [start, end).
+// src/app/methods/python-panel-methods.js applies it to the textarea.
+
+export const INDENT = '    ';
+
+// ─── Reading Python just enough ───────────────────────────────────────────
+
+/**
+ * What is left open at the end of `text`: brackets, a triple-quoted string, a
+ * line that ends with a backslash. Strings and comments are skipped, so a
+ * bracket inside one does not count.
+ * @param {string} text
+ * @returns {{ depth: number, inString: boolean, continued: boolean }}
+ */
+export function openAtEnd(text) {
+    const source = String(text ?? '');
+    let depth = 0;
+    let quote = '';      // the string being read: ' " ''' or """
+    let index = 0;
+    while (index < source.length) {
+        const char = source[index];
+        if (quote) {
+            if (char === '\\') { index += 2; continue; }
+            if (source.startsWith(quote, index)) { index += quote.length; quote = ''; continue; }
+            // A one-line string that reaches the end of its line was never
+            // closed: Python calls that a syntax error, and so will the run.
+            if (char === '\n' && quote.length === 1) quote = '';
+            index++;
+            continue;
+        }
+        if (char === '#') {
+            const end = source.indexOf('\n', index);
+            index = end < 0 ? source.length : end;
+            continue;
+        }
+        if (char === '"' || char === "'") {
+            const triple = char.repeat(3);
+            quote = source.startsWith(triple, index) ? triple : char;
+            index += quote.length;
+            continue;
+        }
+        if (char === '(' || char === '[' || char === '{') depth++;
+        else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1);
+        index++;
+    }
+    return {
+        depth,
+        inString: quote.length === 3,
+        continued: /\\[ \t]*$/.test(source),
+    };
+}
+
+/** `line` without its comment and the spaces before it. */
+function codeOf(line) {
+    let quote = '';
+    for (let index = 0; index < line.length; index++) {
+        const char = line[index];
+        if (quote) {
+            if (char === '\\') index++;
+            else if (char === quote) quote = '';
+        } else if (char === '"' || char === "'") {
+            quote = char;
+        } else if (char === '#') {
+            return line.slice(0, index).trimEnd();
+        }
+    }
+    return line.trimEnd();
+}
+
+const opensBlock = line => codeOf(line).endsWith(':');
+const leading = line => /^[ \t]*/.exec(line)[0];
+
+/**
+ * Whether Enter, in the console's input, runs what is there or goes to a new
+ * line — the rule of Python's own console:
+ *   · nothing typed: nothing to run;
+ *   · a bracket, a triple-quoted string or a backslash left open: a new line;
+ *   · one line: runs, unless it opens a block (`for x in y:`);
+ *   · several lines with a block among them: runs on an empty last line;
+ *   · several plain lines (pasted, say): runs.
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function inputIsComplete(text) {
+    const source = String(text ?? '');
+    if (!source.trim()) return false;
+    const open = openAtEnd(source);
+    if (open.depth > 0 || open.inString || open.continued) return false;
+    const lines = source.split('\n');
+    const last = lines[lines.length - 1];
+    if (lines.length === 1) return !opensBlock(last);
+    const hasBlock = lines.some(line => opensBlock(line) || (line.trim() && leading(line).length > 0));
+    if (!hasBlock) return true;
+    return last.trim() === '';
+}
+
+// ─── Completion ───────────────────────────────────────────────────────────
+
+/**
+ * The dotted name that ends at `caret`: what completion is asked about and
+ * what its answer replaces. Null when there is none (after a space, a
+ * bracket, a number).
+ * @param {string} text
+ * @param {number} caret
+ * @returns {{ from: number, to: number, token: string } | null}
+ */
+export function completionTarget(text, caret) {
+    const source = String(text ?? '');
+    const to = Math.max(0, Math.min(Number(caret) || 0, source.length));
+    let from = to;
+    while (from > 0 && /[\p{L}\p{N}_.]/u.test(source[from - 1])) from--;
+    // A name cannot start with a digit or a dot ("3.14", ".5").
+    while (from < to && /[\p{N}.]/u.test(source[from])) from++;
+    const token = source.slice(from, to);
+    if (!token || token.includes('..')) return null;
+    return { from, to, token };
+}
+
+/** What every one of `items` starts with. */
+export function commonPrefix(items) {
+    if (!items.length) return '';
+    let prefix = String(items[0]);
+    for (const item of items) {
+        const text = String(item);
+        let length = 0;
+        while (length < prefix.length && length < text.length && prefix[length] === text[length]) length++;
+        prefix = prefix.slice(0, length);
+        if (!prefix) break;
+    }
+    return prefix;
+}
+
+// ─── Editing ──────────────────────────────────────────────────────────────
+
+function lineBounds(value, start, end = start) {
+    const from = value.lastIndexOf('\n', start - 1) + 1;
+    // A selection that ends at the start of a line does not include that line.
+    const last = end > start && value[end - 1] === '\n' ? end - 1 : end;
+    const next = value.indexOf('\n', last);
+    return { from, to: next < 0 ? value.length : next };
+}
+
+/**
+ * Tab: on a caret, spaces up to the next indentation stop; on a selection of
+ * lines (or with Shift), the lines move in or out.
+ */
+export function tabEdit(value, start, end, { shift = false } = {}) {
+    const text = String(value ?? '');
+    const multiline = text.slice(start, end).includes('\n');
+    if (!shift && !multiline) {
+        const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+        const column = start - lineStart;
+        const insert = ' '.repeat(INDENT.length - (column % INDENT.length));
+        return { from: start, to: end, insert, start: start + insert.length, end: start + insert.length };
+    }
+    const { from, to } = lineBounds(text, start, end);
+    const lines = text.slice(from, to).split('\n');
+    let firstDelta = 0;
+    const moved = lines.map((line, index) => {
+        let next = line;
+        if (shift) {
+            const cut = /^(?: {1,4}|\t)/.exec(line)?.[0].length || 0;
+            next = line.slice(cut);
+        } else if (line.trim()) {
+            next = INDENT + line;
+        }
+        if (index === 0) firstDelta = next.length - line.length;
+        return next;
+    });
+    const insert = moved.join('\n');
+    if (start === end) {
+        const caret = Math.max(from, start + firstDelta);
+        return { from, to, insert, start: caret, end: caret };
+    }
+    return { from, to, insert, start: from, end: from + insert.length };
+}
+
+/** Enter: the new line starts where this one does, one stop further after a colon. */
+export function enterEdit(value, start, end) {
+    const text = String(value ?? '');
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    const before = text.slice(lineStart, start);
+    let indent = leading(before);
+    const code = codeOf(before);
+    if (code.endsWith(':')) indent += INDENT;
+    else if (/^[ \t]*(?:return|pass|break|continue|raise)\b/.test(code) && indent.length >= INDENT.length) {
+        indent = indent.slice(0, indent.length - INDENT.length);
+    }
+    const insert = `\n${indent}`;
+    return { from: start, to: end, insert, start: start + insert.length, end: start + insert.length };
+}
+
+/** Backspace in the indentation takes a whole stop; null leaves it to the browser. */
+export function backspaceEdit(value, start, end) {
+    if (start !== end) return null;
+    const text = String(value ?? '');
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    const before = text.slice(lineStart, start);
+    if (!before || /[^ ]/.test(before)) return null;
+    const cut = before.length % INDENT.length || INDENT.length;
+    return { from: start - cut, to: start, insert: '', start: start - cut, end: start - cut };
+}
+
+/** Ctrl+/ : comments the lines out, or back in when every one already is. */
+export function commentEdit(value, start, end) {
+    const text = String(value ?? '');
+    const { from, to } = lineBounds(text, start, end);
+    const lines = text.slice(from, to).split('\n');
+    const real = lines.filter(line => line.trim());
+    const all = real.length > 0 && real.every(line => /^[ \t]*#/.test(line));
+    const depth = real.reduce((least, line) => Math.min(least, leading(line).length), Infinity);
+    const insert = lines.map(line => {
+        if (!line.trim()) return line;
+        if (all) return line.replace(/^([ \t]*)# ?/, '$1');
+        return `${line.slice(0, depth)}# ${line.slice(depth)}`;
+    }).join('\n');
+    return { from, to, insert, start: from, end: from + insert.length };
+}
+
+// ─── What "run this" means ────────────────────────────────────────────────
+
+/** `code` without the indentation all its lines share. */
+export function dedent(code) {
+    const lines = String(code ?? '').split('\n');
+    const depth = lines.filter(line => line.trim()).reduce((least, line) => Math.min(least, leading(line).length), Infinity);
+    if (!Number.isFinite(depth) || depth === 0) return lines.join('\n');
+    return lines.map(line => line.slice(Math.min(depth, leading(line).length))).join('\n');
+}
+
+/**
+ * The code "run selection or line" runs, and where the caret goes after.
+ *   · a selection: the lines it touches, whole;
+ *   · a caret: its line — and, when that line opens a block or leaves a
+ *     bracket open, the lines that belong to it.
+ * In both cases without the indentation the lines share, so a piece of a
+ * function body runs on its own.
+ * @returns {{ code: string, from: number, to: number, next: number }}
+ */
+export function runTarget(value, start, end) {
+    const text = String(value ?? '');
+    let { from, to } = lineBounds(text, start, end);
+    if (start === end) {
+        const first = text.slice(from, to);
+        const depth = leading(first).length;
+        let cursor = to;
+        const takeLine = () => {
+            const next = text.indexOf('\n', cursor + 1);
+            const lineEnd = next < 0 ? text.length : next;
+            const line = text.slice(cursor + 1, lineEnd);
+            return { line, lineEnd };
+        };
+        // A bracket (or a triple-quoted string) left open: up to where it closes.
+        let open = openAtEnd(text.slice(from, cursor));
+        while ((open.depth > 0 || open.inString || open.continued) && cursor < text.length) {
+            cursor = takeLine().lineEnd;
+            open = openAtEnd(text.slice(from, cursor));
+        }
+        // A block: every line after it that is deeper, with the blank ones
+        // between them; and what continues it at the same depth (else, except).
+        if (opensBlock(text.slice(from, cursor))) {
+            let kept = cursor;
+            while (cursor < text.length) {
+                const { line, lineEnd } = takeLine();
+                const inside = leading(line).length > depth;
+                const continues = leading(line).length === depth && /^[ \t]*(?:elif|else|except|finally)\b/.test(line);
+                if (!line.trim()) { cursor = lineEnd; continue; }
+                if (!inside && !continues) break;
+                cursor = lineEnd;
+                kept = lineEnd;
+            }
+            cursor = kept;
+        }
+        to = cursor;
+    }
+    const code = dedent(text.slice(from, to));
+    // The next line that has something to run.
+    let next = to;
+    while (next < text.length) {
+        const lineStart = next + 1;
+        const lineEnd = text.indexOf('\n', lineStart);
+        const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+        next = lineStart;
+        if (line.trim() || lineEnd < 0) break;
+        next = lineEnd;
+    }
+    return { code, from, to, next: Math.min(next, text.length) };
+}
+
+// ─── The console's history ────────────────────────────────────────────────
+
+/** What was run from the input line, newest last; ↑ and ↓ walk it. */
+export class InputHistory {
+    constructor(items = [], limit = 200) {
+        this.limit = limit;
+        this.items = items.filter(item => typeof item === 'string' && item.trim()).slice(-limit);
+        this.position = this.items.length;
+        this.draft = '';
+    }
+
+    /** Remembers `text` (not twice in a row) and goes back to the end. */
+    add(text) {
+        const entry = String(text ?? '').replace(/\s+$/, '');
+        if (entry && this.items[this.items.length - 1] !== entry) {
+            this.items.push(entry);
+            if (this.items.length > this.limit) this.items.splice(0, this.items.length - this.limit);
+        }
+        this.position = this.items.length;
+        this.draft = '';
+    }
+
+    /** The entry before; `current` is kept to come back to. Null at the top. */
+    previous(current) {
+        if (this.position === 0) return null;
+        if (this.position === this.items.length) this.draft = String(current ?? '');
+        this.position--;
+        return this.items[this.position];
+    }
+
+    /** The entry after, the draft after the last one. Null when already there. */
+    next() {
+        if (this.position >= this.items.length) return null;
+        this.position++;
+        return this.position === this.items.length ? this.draft : this.items[this.position];
+    }
+}
+
+// ─── Output ───────────────────────────────────────────────────────────────
+
+/**
+ * A budget of characters for what one run prints: `take(text)` gives back the
+ * part that still fits, and `cut` says the rest was dropped. A loop that
+ * prints for ever must not fill the page's memory.
+ */
+export function outputBudget(limit) {
+    let left = limit;
+    return {
+        cut: false,
+        take(text) {
+            const value = String(text ?? '');
+            if (left <= 0) {
+                if (value) this.cut = true;
+                return '';
+            }
+            if (value.length <= left) {
+                left -= value.length;
+                return value;
+            }
+            const kept = value.slice(0, left);
+            left = 0;
+            this.cut = true;
+            return kept;
+        },
+    };
+}
+
+/**
+ * A piece of the editor as the engine runs it (`target` is runTarget's
+ * answer). `code` has empty lines in front, so a traceback counts the
+ * editor's lines; `shown` is the editor's text with the piece as it ran,
+ * which is what the traceback reads those lines from.
+ * @returns {{ code: string, shown: string, firstLine: number, lastLine: number }}
+ */
+export function pieceOfScript(value, target) {
+    const text = String(value ?? '');
+    const firstLine = text.slice(0, target.from).split('\n').length;
+    return {
+        code: '\n'.repeat(firstLine - 1) + target.code,
+        shown: text.slice(0, target.from) + target.code + text.slice(target.to),
+        firstLine,
+        lastLine: firstLine + target.code.split('\n').length - 1,
+    };
+}
