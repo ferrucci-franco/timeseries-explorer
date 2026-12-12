@@ -40,14 +40,18 @@
 - [pro-roadmap.md](pro-roadmap.md): the restructuring record and the roadmap
   items still open.
 - [python-scripting-spec.md](python-scripting-spec.md): the specification of
-  Python in the app (draft, in Spanish, no code yet), with its open decisions;
+  Python in the app (draft, in Spanish), with its open decisions;
   [python-scripting-review-brief.md](python-scripting-review-brief.md) is the
   brief for reviewing it, and
   [python-scripting-review-findings.md](python-scripting-review-findings.md)
   the findings of that review (what must be decided before stage 1);
   [python-scripting-scope-notes.md](python-scripting-scope-notes.md) records
   the narrower version agreed with the owner afterwards, what was discarded
-  and what is still open.
+  and what is still open;
+  [python-scripting-engine.md](python-scripting-engine.md) is the first code:
+  Pyodide packaged in the app and the engine that runs code in a worker (no
+  interface yet), with the measurements (download, start-up, memory) and the
+  study of the per-trace axis against the code.
 
 ## Design notes
 

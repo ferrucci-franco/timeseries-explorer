@@ -110,3 +110,6 @@
 
 # DuckDB's Parquet module, fetched at build time (scripts/fetch-duckdb-extensions.mjs).
 /public/duckdb-extensions/
+
+# Python (Pyodide and its wheels), fetched at build time (scripts/fetch-pyodide.mjs).
+/public/pyodide/

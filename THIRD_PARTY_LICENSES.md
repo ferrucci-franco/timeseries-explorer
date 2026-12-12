@@ -24,6 +24,38 @@ copyright and license notices must be preserved as required by each package.
 This overview is provided for convenience. The license text distributed with
 each dependency is authoritative for that component.
 
+## Python (`pyodide/` in the built app)
+
+Python in the app is [Pyodide](https://github.com/pyodide/pyodide): the CPython
+interpreter compiled to WebAssembly, and packages built for it. The build
+copies the interpreter from the npm package `pyodide` and downloads the
+packages from the folder Pyodide publishes for the same version, checking each
+against the hash Pyodide records for it (`scripts/fetch-pyodide.mjs`). All of
+it is distributed unchanged, and each package file (a wheel) carries its own
+licence texts inside it. The source of each is at the address given.
+
+| Package | Purpose | License |
+| --- | --- | --- |
+| Pyodide | The interpreter's port to WebAssembly and its loader: <https://github.com/pyodide/pyodide> | MPL-2.0 |
+| CPython | The Python interpreter and its standard library, inside Pyodide: <https://github.com/python/cpython> | PSF-2.0 |
+| numpy | Arrays: <https://numpy.org> | BSD-3-Clause, with bundled parts under 0BSD, MIT, Zlib and CC0-1.0 |
+| pandas | Tables and time series: <https://pandas.pydata.org> | BSD-3-Clause |
+| scipy | Signal processing, statistics, optimisation: <https://scipy.org> | BSD-3-Clause, with bundled parts under their own licences |
+| matplotlib | Figures: <https://matplotlib.org> | Matplotlib license (PSF-based) |
+| contourpy | Needed by matplotlib: <https://github.com/contourpy/contourpy> | BSD-3-Clause |
+| cycler | Needed by matplotlib: <https://matplotlib.org/cycler/> | BSD-3-Clause |
+| fonttools | Needed by matplotlib: <https://github.com/fonttools/fonttools> | MIT |
+| kiwisolver | Needed by matplotlib: <https://github.com/nucleic/kiwi> | BSD-3-Clause |
+| packaging | Needed by matplotlib: <https://github.com/pypa/packaging> | Apache-2.0 OR BSD-2-Clause |
+| pillow | Needed by matplotlib: <https://github.com/python-pillow/Pillow> | MIT-CMU |
+| pyparsing | Needed by matplotlib: <https://github.com/pyparsing/pyparsing> | MIT |
+| python-dateutil | Needed by pandas and matplotlib: <https://github.com/dateutil/dateutil> | Apache-2.0 OR BSD-3-Clause |
+| pytz | Needed by pandas: <https://pythonhosted.org/pytz> | MIT |
+| six | Needed by python-dateutil: <https://github.com/benjaminp/six> | MIT |
+
+`scripts/test-fetch-pyodide.mjs` fails for a package the build ships that this
+table does not list.
+
 ## Natural Earth coastlines and borders (`public/geo/natural-earth-*.json`)
 
 Coastline and country-border lines at 1:110m and 1:50m, derived from

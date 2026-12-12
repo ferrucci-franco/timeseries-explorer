@@ -106,6 +106,7 @@ const GROUPS = [
         ['e2e:state-band', 10],
         ['e2e:view-undo', 14],
         ['e2e:fit-visible-traces', 25],
+        ['e2e:python-engine', 28],
     ],
 ];
 

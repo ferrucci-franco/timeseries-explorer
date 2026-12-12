@@ -6,6 +6,10 @@ The Electron renderer loads the packaged application from a loopback-only HTTP s
 
 The application does not require Internet access after installation. There is no automatic updater in the beta channel. Local file reads, Live Update and CSV-to-Parquet conversion are performed on the user's computer.
 
+## Python
+
+The app carries a Python interpreter (Pyodide, WebAssembly) and runs it in a web worker of the renderer, from its own `dist/pyodide/` folder. It is the code the user types, running inside the same boundary as the page: a worker has no Node integration, no access to the file system beyond what the page hands it, and its requests go through the same filter, so it reaches no other origin. Nothing of it runs until the user asks for Python. The interpreter and its packages are fetched at build time, each package checked against the SHA-256 Pyodide publishes for it (`scripts/fetch-pyodide.mjs`); a release build fails without them (`OMV_REQUIRE_PYODIDE`).
+
 ## Dependency audit
 
 The v0.1.0-beta.2 source dependency audit reports no critical vulnerabilities. It reports high-severity `tar` advisories through `duckdb -> node-gyp` for which npm currently offers no fixed dependency path. These modules are installation/build tooling: the application never exposes tar extraction to user data. The known build-only packages (`node-gyp`, `cacache`, `make-fetch-happen` and `tar`) are explicitly excluded from the packaged application, and the packaged runtime is inspected during release validation.

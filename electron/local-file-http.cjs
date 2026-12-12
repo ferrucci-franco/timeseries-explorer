@@ -19,6 +19,10 @@ const AUDIO_FILE_EXTENSIONS = [
 const mimeTypes = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
+  // Pyodide's loader and interpreter glue are ES modules with this extension,
+  // imported by the Python worker: a browser refuses a module script that is
+  // not served as JavaScript.
+  ['.mjs', 'text/javascript; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
   ['.csv', 'text/csv; charset=utf-8'],
@@ -51,6 +55,9 @@ const mimeTypes = new Map([
   ['.webm', 'audio/webm'],
   ['.weba', 'audio/webm'],
   ['.wasm', 'application/wasm'],
+  // Python's standard library and its packages (dist/pyodide).
+  ['.zip', 'application/zip'],
+  ['.whl', 'application/zip'],
   ['.png', 'image/png'],
   ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'],
