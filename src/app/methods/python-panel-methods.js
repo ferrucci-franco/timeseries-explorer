@@ -39,6 +39,9 @@ import {
 } from '../../python/python-engine.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
 
+/** What a drag from the list of variables carries (src/app/methods/tree-methods.js). */
+const SIGNALS_DRAG_TYPE = 'application/x-openmodelica-variables';
+
 const HEIGHT_KEY = 'omv.python.height';
 const COLUMNS_KEY = 'omv.python.columns';
 const DRAFT_KEY = 'omv.python.draft';
@@ -181,6 +184,8 @@ export function installPythonPanelMethods(ViewerApp) {
                 button('run-selection', '▷', 'pythonRunSelectionTooltip', 'pythonRunSelection'),
                 button('stop', '■', 'pythonStopTooltip', 'pythonStop'),
                 button('restart', '↻', 'pythonRestartTooltip'),
+                element('span', 'python-toolbar-sep'),
+                button('load', '📥', 'pythonLoadTooltip', 'pythonLoad'),
                 element('span', 'python-toolbar-sep'),
                 button('open', '📂', 'pythonOpenTooltip'),
                 button('save', '💾', 'pythonSaveTooltip'),
@@ -327,6 +332,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 else if (act === 'run-selection') this._pythonRunSelection();
                 else if (act === 'stop') this._pythonStop();
                 else if (act === 'restart') this._pythonRestart();
+                else if (act === 'load') this._pythonLoadSignals();
                 else if (act === 'open') panel.fileInput.click();
                 else if (act === 'save') this._pythonSaveScript();
                 else if (act === 'clear') this._pythonClearConsole();
@@ -368,6 +374,23 @@ export function installPythonPanelMethods(ViewerApp) {
             }, 150));
 
             // ── Console ──
+            // A signal dragged from the list of variables is written as Python
+            // reads it: sig["name"], or df["name"] after a pandas load.
+            for (const textarea of [panel.code, panel.input]) {
+                textarea.addEventListener('dragover', event => {
+                    if (![...(event.dataTransfer?.types || [])].includes(SIGNALS_DRAG_TYPE)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'copy';
+                });
+                textarea.addEventListener('drop', event => {
+                    const text = this._pythonDroppedSignalsText?.(event.dataTransfer);
+                    if (!text) return;
+                    event.preventDefault();
+                    const at = textarea.selectionStart;
+                    applyEdit(textarea, { from: at, to: textarea.selectionEnd, insert: text, start: at + text.length, end: at + text.length });
+                });
+            }
+
             panel.input.addEventListener('input', () => {
                 this._pythonSizeInput();
                 if (panel.complete?.textarea === panel.input) this._pythonComplete(panel.input, { typing: true });
@@ -594,6 +617,8 @@ export function installPythonPanelMethods(ViewerApp) {
                     seconds: i18n.formatNumber((info.ms || 0) / 1000, { maximumFractionDigits: 1 }),
                 })}\n`);
             }
+            // What was loaded went with the interpreter.
+            if (state === 'off') this._pythonLoaded = null;
             if (state === 'running') {
                 if (!panel.runningSince) panel.runningSince = Date.now();
                 if (!panel.timer) panel.timer = setInterval(() => this._pythonSyncState(), 1000);
@@ -617,13 +642,28 @@ export function installPythonPanelMethods(ViewerApp) {
                 const seconds = panel.runningSince ? Math.floor((Date.now() - panel.runningSince) / 1000) : 0;
                 text = seconds >= 1 ? fill('pythonStatusRunningFor', { seconds }) : i18n.t('pythonStatusRunning');
             }
+            // A load of signals says how far it is (python-load-methods.js).
+            if (panel.load && state !== 'off') text = this._pythonLoadStatus(panel.load);
             panel.status.textContent = text;
             panel.root.dataset.state = state;
+            panel.root.dataset.loading = panel.load ? 'true' : 'false';
             panel.buttons.stop.disabled = state !== 'starting' && state !== 'running';
+            const stopTip = panel.load ? 'pythonStopLoadTooltip' : 'pythonStopTooltip';
+            if (panel.buttons.stop.dataset.tip !== stopTip) this._pythonSetTip(panel.buttons.stop, stopTip);
+            // One thing at a time for Python: signals go in when it is idle.
+            panel.buttons.load.disabled = state === 'starting' || state === 'running';
             panel.prompt.textContent = state === 'running' || state === 'starting' ? '···' : '>>>';
         },
 
         _pythonStop() {
+            // A load of signals is stopped on its own: Python and its
+            // variables stay. Pressed again, it is Python that stops.
+            const load = this._pythonPanel?.load;
+            if (load && !load.controller.signal.aborted) {
+                load.controller.abort();
+                this._pythonSyncState();
+                return;
+            }
             if (!this._pythonEngine().stop()) return;
             this._pythonAppend('info', `${i18n.t('pythonInfoStopped')}\n`);
         },

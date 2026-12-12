@@ -34,6 +34,7 @@ import { installCompactToolsMethods } from './methods/compact-tools-methods.js';
 import { installVersionCheckMethods } from './methods/version-check-methods.js';
 import { installPythonMethods } from './methods/python-methods.js';
 import { installPythonPanelMethods } from './methods/python-panel-methods.js';
+import { installPythonLoadMethods } from './methods/python-load-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -521,5 +522,6 @@ installCompactToolsMethods(OpenModelicaViewer);
 installVersionCheckMethods(OpenModelicaViewer);
 installPythonMethods(OpenModelicaViewer);
 installPythonPanelMethods(OpenModelicaViewer);
+installPythonLoadMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;

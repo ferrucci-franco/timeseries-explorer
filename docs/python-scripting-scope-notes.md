@@ -103,8 +103,14 @@ En las dos, los resultados tienen que poder verse **en la app** como series
 - **[propuesto]** La consola dice de qué archivo es lo cargado, y avisa al cargar
   otro que las variables anteriores vienen de otro archivo. Reiniciar limpia
   todo.
-- **[abierto]** Si el botón recuerda la última forma elegida (numpy o pandas) o
-  pregunta siempre.
+- **[hecho]** El cuadro recuerda la última forma elegida (numpy o pandas), y
+  las señales elegidas de cada archivo mientras dura la sesión.
+
+Construido el 12 de diciembre de 2026 como está acá, propuestas incluidas:
+[python-scripting-engine.md](python-scripting-engine.md), sección 7. Dos
+precisiones que salieron al construir: en un archivo con fechas, `t` cuenta los
+segundos desde la primera fila cargada (las fechas están en la forma pandas), y
+una carga lleva como mucho 50 millones de números, dicho en el cuadro.
 
 ## 6. Salida: de Python a la app
 
@@ -309,8 +315,8 @@ Para no volver a proponerlas sin un motivo nuevo.
    estricto: después; los valores de Python no se guardan) y pidió construir.
    El recorte y lo hecho están en
    [python-scripting-engine.md](python-scripting-engine.md), secciones 5 y 6:
-   el panel con editor, consola y variables existe; faltan la entrada (sección
-   5 de estas notas) y la salida a los gráficos (sección 6).
+   el panel con editor, consola y variables existe, y la entrada (sección 5 de
+   estas notas) también; falta la salida a los gráficos (sección 6).
 4. Antes de construir: el PR de medición (peso de la descarga, tiempo hasta el
    primer Ejecutar y memoria, con pandas, scipy y matplotlib cargados), y decidir
    con esos números. **Hecho el 12 de diciembre de 2026**, en el mismo documento

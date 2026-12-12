@@ -27,6 +27,15 @@
 //   { type: 'result', id, ok: true, value: string | null }
 //   { type: 'result', id, ok: false, error: { type, message } }
 //   { type: 'completions', id, list }       the answer to complete()
+//   { type: 'load', id, step, ok: true, rows?, info? }   a step of a load done
+//   { type: 'load', id, step, ok: false, error: { type, message } }
+//
+// A load hands the columns of a file of the app's over, a chunk at a time
+// (loadBegin, loadChunk…, loadEnd — or loadAbort), and sets them in the
+// namespace at the end, as `sig`, `t` and `fs` or as `df`: see Load in
+// python-helpers.js. Its steps wait in the same queue as the runs, and each
+// is answered, so whoever sends the chunks sends the next when the last one
+// is in — the page never holds more than a chunk waiting to cross.
 //
 // No worker globals here: the worker hands in how to load Pyodide and where to
 // post, and scripts/test-python-engine.mjs runs this same code in Node.
@@ -70,7 +79,8 @@ export function cleanTraceback(text) {
 export function createPythonRuntime({ loadPyodide, indexURL, post }) {
     let pyodide = null;
     let starting = null;
-    let helpers = null;   // { run, variables, figures, complete }
+    let helpers = null;   // { run, variables, figures, complete, Load }
+    const loads = new Map();   // id -> the Python Load of a load on its way in
     let currentId = null;
     let runCount = 0;
     // Runs wait for each other: the interpreter does one thing at a time, and
@@ -107,7 +117,7 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 // among the user's variables.
                 const scope = instance.toPy({});
                 const made = instance.runPython(HELPERS_SOURCE, { globals: scope, filename: HELPERS_FILE });
-                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3) };
+                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5) };
                 const python = String(made.get(4));
                 made.destroy();
                 scope.destroy();
@@ -194,8 +204,79 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         post({ type: 'completions', id, list });
     }
 
+    function dropLoad(id) {
+        const load = loads.get(id);
+        loads.delete(id);
+        try { load?.destroy(); } catch { /* already gone */ }
+    }
+
+    // One step of a load; whatever fails ends the load and is its answer.
+    async function loadStep(id, step, work) {
+        try {
+            await start();
+        } catch (err) {
+            post({ type: 'load', id, step, ok: false, error: { ...describe(err), engine: true } });
+            return;
+        }
+        try {
+            post({ type: 'load', id, step, ok: true, ...(await work()) });
+        } catch (err) {
+            dropLoad(id);
+            post({ type: 'load', id, step, ok: false, error: describe(err) });
+        }
+    }
+
+    async function loadBegin(id, spec) {
+        const form = spec.form === 'pandas' ? 'pandas' : 'numpy';
+        await pyodide.loadPackage(form === 'pandas' ? ['numpy', 'pandas'] : ['numpy'], {
+            messageCallback: text => post({ type: 'package', id, text: String(text) }),
+            errorCallback: text => post({ type: 'stderr', id, text: `${text}\n` }),
+        });
+        dropLoad(id);
+        loads.set(id, helpers.Load(form, spec.names || [], spec.timeName || 'time', spec.timeKind || 'seconds', spec.source || '', spec.hint || ''));
+        return {};
+    }
+
+    function loadChunk(id, time, columns) {
+        const load = loads.get(id);
+        if (!load) throw new Error('This load is not open.');
+        return { rows: Number(load.push(time, columns)) };
+    }
+
+    function loadEnd(id) {
+        const load = loads.get(id);
+        if (!load) throw new Error('This load is not open.');
+        try {
+            const info = JSON.parse(String(load.finish(pyodide.globals)));
+            postVariables();
+            return { info };
+        } finally {
+            dropLoad(id);
+        }
+    }
+
     return {
         start,
+        /** Opens a load: `{ form: 'numpy'|'pandas', names, timeName, timeKind, source, hint }`. */
+        loadBegin(id, spec) {
+            queue = queue.then(() => loadStep(id, 'begin', () => loadBegin(id, spec || {})));
+            return queue;
+        },
+        /** The next rows: the time and one Float64Array per name, in the names' order. */
+        loadChunk(id, time, columns) {
+            queue = queue.then(() => loadStep(id, 'chunk', async () => loadChunk(id, time, columns)));
+            return queue;
+        },
+        /** Sets what was loaded in the namespace; answers with `{ rows, fs, stepMin, stepMax, start }`. */
+        loadEnd(id) {
+            queue = queue.then(() => loadStep(id, 'end', async () => loadEnd(id)));
+            return queue;
+        },
+        /** Forgets a load that will not be finished; the namespace is as it was. */
+        loadAbort(id) {
+            queue = queue.then(() => loadStep(id, 'abort', async () => { dropLoad(id); return {}; }));
+            return queue;
+        },
         /**
          * Queues `code`; its messages carry `id`. Never rejects. `filename` is
          * the name a traceback gives the code; without one, `<console N>`.

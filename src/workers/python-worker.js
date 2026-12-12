@@ -10,6 +10,8 @@
 //   -> { type: 'init', indexURL }      once, before anything else
 //   -> { type: 'run', id, code, filename?, shown? }
 //   -> { type: 'complete', id, text }
+//   -> { type: 'load-begin', id, spec } · { type: 'load-chunk', id, time, columns }
+//      · { type: 'load-end', id } · { type: 'load-abort', id }
 //   <- the messages listed in python-runtime.js
 //
 // There is no "stop" message: Python running in this thread cannot hear one.
@@ -39,4 +41,8 @@ self.onmessage = event => {
     if (!runtime) return;
     if (message.type === 'run') runtime.run(message.id, message.code, message.filename, message.shown);
     else if (message.type === 'complete') runtime.complete(message.id, message.text);
+    else if (message.type === 'load-begin') runtime.loadBegin(message.id, message.spec);
+    else if (message.type === 'load-chunk') runtime.loadChunk(message.id, message.time, message.columns);
+    else if (message.type === 'load-end') runtime.loadEnd(message.id);
+    else if (message.type === 'load-abort') runtime.loadAbort(message.id);
 };

@@ -3430,7 +3430,16 @@ export default class DuckDbSource {
             // MIN and MAX are, and its count is the rows with a time, as in
             // whole-file mode. Null for both when the scan failed.
             if (!timeInfo.generated && scanned) {
-                if (Number.isFinite(scanned.timeStart)) legacy.metadata.timeStart = scanned.timeStart;
+                if (Number.isFinite(scanned.timeStart)) {
+                    legacy.metadata.timeStart = scanned.timeStart;
+                    // And elapsed time counts from the file's first instant, as
+                    // it does in memory — not from the first row of the sample.
+                    const timeVar = legacy.variables?.[legacy.metadata.timeName];
+                    if (timeVar?.timeKind === 'datetime' && Number.isFinite(Number(timeVar.timeOriginMs))) {
+                        timeVar.timeOriginMs = scanned.timeStart;
+                        legacy.metadata.timeOriginMs = scanned.timeStart;
+                    }
+                }
                 if (Number.isFinite(scanned.timeEnd)) legacy.metadata.timeEnd = scanned.timeEnd;
             } else if (timeInfo.generated && Number.isFinite(scanned?.rows) && scanned.rows > 0) {
                 // A row-number axis: every row has a time, so the scan's count
