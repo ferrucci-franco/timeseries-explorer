@@ -1293,6 +1293,11 @@ proto.reloadActiveFile = async function() {
         if (failures.length) this._reportReloadOutcome([], failures);
         return;
     }
+    // A dataset of Python variables takes their values as they are now.
+    if (entry.python) {
+        await this._pythonRefreshPlots?.({ only: id });
+        return;
+    }
     // A generated dataset is made again from its recipe and its formulas: the
     // same values, to the last bit.
     if (this._generatedRecipe?.(entry)) {
@@ -4663,6 +4668,9 @@ proto.saveInMemoryFile = async function(fileId) {
 };
 
 proto._renderFilesList = function() {
+    // Every change to what a file shows comes through here: what Python made
+    // of a file that changed is marked out of date (python-plot-methods.js).
+    this._pythonCheckStale?.();
     const list = document.getElementById('files-list');
     const count = document.getElementById('files-count');
     if (count) count.textContent = `(${this.files.size})`;
@@ -5036,7 +5044,8 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
             : i18n.t('fileInMemoryTooltip');
         // A derived dataset's badge already says it is computed (and its tooltip
         // that it is not on disk); two badges on a narrow row hid the name.
-        memoryBadge.hidden = !inMemory || !!recipe || !!generatedRecipe;
+        // So does the badge of a dataset of Python variables.
+        memoryBadge.hidden = !inMemory || !!recipe || !!generatedRecipe || !!entryData.python;
         memoryBadge.addEventListener('click', () => this.setActiveFile(fileId));
 
         // Drawn rather than typed: ⤓ as a glyph comes out hairline thin at this
@@ -5187,6 +5196,9 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
 };
 
 proto._fileTypeLabel = function(_entry, fileId = null) {
+    // Made of Python variables; out of date once a file they came from changed
+    // (short: the dataset's name already says Python, and the row is narrow).
+    if (_entry?.python) return i18n.t(_entry.python.stale ? 'fileTypePythonStale' : 'fileTypePython');
     const metadata = fileId ? this.plotManager.files.get(fileId)?.data?.metadata : null;
     if (metadata?.format === 'gridded-netcdf') return i18n.t('fileTypeGriddedNetcdf');
     if (metadata?.format === 'pypsa-netcdf' || metadata?.source === 'pypsa') {
@@ -5214,7 +5226,8 @@ proto._fileTypeLabel = function(_entry, fileId = null) {
 
 proto._fileTypeHasWarnings = function(_entry, fileId = null) {
     const metadata = fileId ? this.plotManager.files.get(fileId)?.data?.metadata : null;
-    return Number(metadata?.skippedDynamicCount || metadata?.skippedDynamic?.length || 0) > 0
+    return !!_entry?.python?.stale
+        || Number(metadata?.skippedDynamicCount || metadata?.skippedDynamic?.length || 0) > 0
         || Number(metadata?.partialVariablesCount || metadata?.partialVariables?.length || 0) > 0
         || Number(metadata?.skippedVariablesCount || metadata?.skippedVariables?.length || 0) > 0
         || Number(metadata?.skippedColumnsCount || metadata?.skippedColumns?.length || 0) > 0
@@ -5223,6 +5236,7 @@ proto._fileTypeHasWarnings = function(_entry, fileId = null) {
 };
 
 proto._fileTypeTooltip = function(_entry, fileId = null, fallback = '') {
+    if (_entry?.python) return this._pythonDatasetTooltip?.(_entry) || fallback;
     const metadata = fileId ? this.plotManager.files.get(fileId)?.data?.metadata : null;
     const skipped = Number(metadata?.skippedDynamicCount || metadata?.skippedDynamic?.length || 0);
     if ((metadata?.format === 'pypsa-netcdf' || metadata?.source === 'pypsa') && skipped > 0) {
@@ -6493,6 +6507,8 @@ proto._updateFileTransform = function(fileId, patch, options = {}) {
         this._renderFilesList();
         return;
     }
+    // What Python made of this file's signals is now out of date.
+    this._pythonCheckStale?.();
     if (options.rerender) this._renderFilesList();
     else {
         const isActive = this._isFileTransformActive(entry.transform);

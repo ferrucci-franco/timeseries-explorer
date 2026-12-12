@@ -315,8 +315,9 @@ Para no volver a proponerlas sin un motivo nuevo.
    estricto: después; los valores de Python no se guardan) y pidió construir.
    El recorte y lo hecho están en
    [python-scripting-engine.md](python-scripting-engine.md), secciones 5 y 6:
-   el panel con editor, consola y variables existe, y la entrada (sección 5 de
-   estas notas) también; falta la salida a los gráficos (sección 6).
+   el panel con editor, consola y variables existe, la entrada (sección 5 de
+   estas notas) también, y la salida a los gráficos (secciones 6 y 7) está
+   hecha como se describe en la sección 8 de ese documento.
 4. Antes de construir: el PR de medición (peso de la descarga, tiempo hasta el
    primer Ejecutar y memoria, con pandas, scipy y matplotlib cargados), y decidir
    con esos números. **Hecho el 12 de diciembre de 2026**, en el mismo documento

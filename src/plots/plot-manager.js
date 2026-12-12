@@ -38,6 +38,7 @@ import { installPlotSeenColumnsMethods } from './methods/seen-columns-methods.js
 import { installPlotDashboardMethods } from './methods/dashboard-methods.js';
 import { installPlotStateBandMethods, STATE_BAND_LEGEND_PX } from './methods/state-band-methods.js';
 import { sceneAspectUpdate, sceneZoomAspect } from '../ui/plot-3d-gestures.js';
+import { isPythonVariableDrag, readPythonVariableDrag } from '../python/python-drag.js';
 import { csvTextCell, csvValueCell } from '../utils/csv-cell.js';
 import { streamColumns } from '../data/column-stream.js';
 import { concatenatedCsvBlocks, planTimeConcat } from './timeseries-concat.js';
@@ -139,6 +140,8 @@ class PlotManager {
         // plotted as a trace. Kept as a hook (rather than a plain filter) so the
         // drop still has a chance to react. When absent, drops are ignored.
         this.onTimeAxisVariableDrop = null;
+        // A Python variable dropped on a panel: (panelId, panelEl, { name, column }, { axis }).
+        this.onPythonVariableDrop = null;
         // Optional app hook for work that blocks long enough to need saying so.
         // Given { title, hint, token }, returns { progress(text), close() }.
         // When absent the work still runs; it just runs silently.
@@ -1217,7 +1220,9 @@ class PlotManager {
         panelEl._dropHint = { show: showDragHint, hide: hideDragHint };
 
         panelEl.addEventListener('dragover', (e) => {
-            if (!this.data) return;
+            // A Python variable is not of the active file: it can be dropped
+            // with no file open (app/methods/python-plot-methods.js).
+            if (!this.data && !isPythonVariableDrag(e.dataTransfer)) return;
             e.preventDefault();
             showDragHint(e);
         });
@@ -1230,6 +1235,13 @@ class PlotManager {
         panelEl.addEventListener('drop', (e) => {
             e.preventDefault();
             hideDragHint();
+            // Asked first: its plain-text form (its name, for the editor)
+            // would otherwise be read as a signal of the active file.
+            const python = readPythonVariableDrag(e.dataTransfer);
+            if (python) {
+                this.onPythonVariableDrop?.(panelId, panelEl, python, { axis: this._timeseriesDropAxis(panelId, panelEl, e) });
+                return;
+            }
             const varNames = this._getDroppedVariableNames(e.dataTransfer);
             if (!varNames.length || !this.data) return;
             const axis = this._timeseriesDropAxis(panelId, panelEl, e);

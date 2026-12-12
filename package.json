@@ -379,6 +379,7 @@
     "e2e:python-engine": "node scripts/e2e-python-engine.mjs",
     "e2e:python-panel": "node scripts/e2e-python-panel.mjs",
     "e2e:python-load": "node scripts/e2e-python-load.mjs",
+    "e2e:python-plot": "node scripts/e2e-python-plot.mjs",
     "e2e:full-load-fallback": "node scripts/e2e-full-load-fallback.mjs",
     "e2e:view-undo": "node scripts/e2e-view-undo.mjs",
     "e2e:view-undo-modes": "node scripts/e2e-view-undo-modes.mjs",
