@@ -5,7 +5,9 @@ empaquetado, un motor que ejecuta código en un worker, y un **panel** (☰ →
 Python) con editor, consola y lista de variables (sección 6), que **carga
 señales** de un archivo abierto como `sig`, `t` y `fs` o como `df` (sección
 7) y **lleva las variables de Python a los gráficos**, arrastrándolas (sección
-8).
+8). Lo que lee el usuario es el tema **Python** de la Ayuda (`helpSec18…`, en
+los cinco idiomas), con una figura en el manual (`python-panel`: un guion que
+suaviza una señal cargada, y el resultado dibujado sobre la original).
 
 Sigue a [python-scripting-scope-notes.md](python-scripting-scope-notes.md)
 (lo acordado con el dueño el 5 de diciembre) y cumple dos pasos de su sección
@@ -419,6 +421,12 @@ Límites, dichos:
 - El teléfono no tiene panel de Python.
 
 ## 9. Pruebas
+
+La Ayuda: `npm run test:manual` (el tema tiene su figura y su pie en cada
+idioma) y `npm run test:help-layout` (los dieciocho temas, en su orden). La
+figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
+(necesita `public/pyodide/`).
+
 
 - `npm run test:fetch-pyodide` — el paso de build contra un servidor local: qué
   se incluye, el hash, el manifiesto, qué pasa cuando falla, y que cada build

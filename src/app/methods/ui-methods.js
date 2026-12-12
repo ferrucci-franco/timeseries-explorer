@@ -93,6 +93,7 @@ const HELP_ICON_PATHS = {
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 10.5v6M12 7.25h.01"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 18.5h3"/>',
     gear: '<circle cx="12" cy="12" r="3.4"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/>',
+    code: '<path d="m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5M13.5 5l-3 14"/>',
 };
 
 function helpIcon(name, className = 'help-topic-icon-svg') {

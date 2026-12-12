@@ -73,6 +73,12 @@ Laboratory, University of French Polynesia). MIT License.
   not for sizing). Reproducible, with seeded noise (`rand()`, `randn()`), no
   file needed, and handed out as a **link** that recreates the same dataset on
   any device, with a seed of their own for each student if wanted.
+- **Python inside the app**: a panel under the plots with a script editor, a
+  console and the list of variables. CPython with numpy, pandas, scipy and
+  matplotlib runs in the browser — nothing to install, nothing sent anywhere.
+  Signals of an open file are loaded as numpy arrays or as a pandas table, and
+  what a script computes is dragged back onto the plots. Not on the phone
+  layout, nor in the portable page opened as a file.
 - **Compares files**: several runs of a simulation side by side, parameters
   that differ between files, time-axis alignment and offset between files.
 - **Gridded climate data on a map**: ERA5, CMIP and other regular
