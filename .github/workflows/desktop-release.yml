@@ -98,6 +98,9 @@ jobs:
       # The desktop app must open Parquet with no network: the build fails
       # rather than ship without DuckDB's Parquet module.
       OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+      # The same for Python: the app cancels every request that is not to
+      # itself, so Pyodide and its packages are inside it or nowhere.
+      OMV_REQUIRE_PYODIDE: '1'
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@v4

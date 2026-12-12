@@ -211,6 +211,26 @@ Data made in the app, with no DOM and no translations:
 - `../expr/noise.js` — `rand()` and `randn()`: a function of (seed, stream,
   row), in JavaScript and as SQL, the same doubles in both
 
+### `src/python`
+
+Python in the app (Pyodide), as an engine with no interface yet;
+`docs/python-scripting-engine.md` has the measurements and what is next.
+
+- `pyodide-assets.js` — what the build ships (the interpreter, and numpy,
+  pandas, scipy and matplotlib with what they need) and where the app looks
+  for it: `pyodide/`, beside the page. `scripts/fetch-pyodide.mjs` puts it
+  there at build time, each wheel checked against its published hash
+- `python-runtime.js` — one interpreter, one namespace, one run at a time:
+  packages loaded when imported, the last expression's `repr()`, an exception
+  as an answer. No worker globals, so the tests run it in Node
+- `../workers/python-worker.js` — the worker around it. It imports Pyodide's
+  loader at run time from `pyodide/`: Pyodide is not in the app's bundle, and
+  a page that never uses Python downloads none of it
+- `python-engine.js` — the page's side: `run()`, `stop()` (terminates the
+  worker, the only way to stop Python mid-computation; the variables go with
+  it), the states, and a code for each way there can be no Python.
+  `app._pythonEngine()` is the app's one engine
+
 ### `src/i18n`
 
 - `index.js`

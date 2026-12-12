@@ -298,8 +298,15 @@ Para no volver a proponerlas sin un motivo nuevo.
 ## 14. Siguiente paso
 
 1. Cerrar los puntos de la sección 13 y los **[abierto]**.
-2. Estudiar el punto de la sección 11 contra el código.
+2. Estudiar el punto de la sección 11 contra el código. **Hecho el 12 de
+   diciembre de 2026**: [python-scripting-engine.md](python-scripting-engine.md),
+   sección 4. Respondió también lo que la sección 10 dejó sin comprobar: el
+   conjunto de la correlación cruzada se superpone a un gráfico de tiempo sin
+   rechazo, así que "otro eje" sería una clase nueva, no la formalización de
+   algo que ya está.
 3. Escribir la especificación corta de esta versión.
 4. Antes de construir: el PR de medición (peso de la descarga, tiempo hasta el
    primer Ejecutar y memoria, con pandas, scipy y matplotlib cargados), y decidir
-   con esos números.
+   con esos números. **Hecho el 12 de diciembre de 2026**, en el mismo documento
+   (sección 3), junto con el motor: Pyodide empaquetado y un worker que ejecuta
+   código, todavía sin interfaz.

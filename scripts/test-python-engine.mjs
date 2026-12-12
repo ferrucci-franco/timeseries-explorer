@@ -1,0 +1,329 @@
+// The app's Python engine, with the real interpreter: the Pyodide of
+// node_modules runs here in Node, behind a stand-in for the worker.
+//
+//   node scripts/test-python-engine.mjs
+//
+// Checked, on src/python/python-runtime.js (what runs inside the worker) and
+// src/python/python-engine.js (the page's side) together:
+//   · a value comes back as Python's own repr(), None as nothing;
+//   · one namespace across runs, with nothing of the app's in it;
+//   · print() arrives as text, in order, also when a character is split
+//     between two writes; stderr is told apart;
+//   · an exception is an answer, with a traceback of the user's code only,
+//     that shows the line it points at — also for a function an earlier run
+//     defined;
+//   · runs asked for together run one after the other;
+//   · the states the engine goes through;
+//   · stop() rejects what was waiting, and the next run starts a new
+//     interpreter with an empty namespace;
+//   · every way there can be no Python has its own code: no workers, no
+//     folder in the build, a start that fails, a worker that dies.
+// The packages (numpy, pandas, scipy, matplotlib), the real worker and a
+// Python that is stopped in the middle of a loop are checked in a browser:
+// scripts/e2e-python-engine.mjs.
+
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { PYODIDE_CORE_FILES, PYODIDE_LOCK } from '../src/python/pyodide-assets.js';
+import {
+    PYTHON_NOT_IN_BUILD,
+    PYTHON_NO_WORKERS,
+    PYTHON_START_FAILED,
+    PYTHON_STOPPED,
+    PYTHON_WORKER_LOST,
+    PythonEngine,
+    PythonEngineError,
+    createPythonEngine,
+} from '../src/python/python-engine.js';
+import { cleanTraceback, createPythonRuntime } from '../src/python/python-runtime.js';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const packageDir = path.dirname(require.resolve('pyodide/package.json', { paths: [projectRoot] }));
+const { loadPyodide } = await import(pathToFileURL(path.join(packageDir, 'pyodide.mjs')).href);
+let checks = 0;
+const check = async (label, fn) => { await fn(); checks++; };
+
+// ─── The traceback filter ─────────────────────────────────────────────────
+
+await check('traceback', () => {
+    const raw = [
+        'Traceback (most recent call last):',
+        '  File "/lib/python314.zip/_pyodide/_base.py", line 619, in eval_code_async',
+        '    await CodeRunner(',
+        '          ~~~~~~~~~~^',
+        '    ...<6 lines>...',
+        '    )',
+        '    ^',
+        '  File "<app-console-runner>", line 9, in run',
+        '  File "/lib/python314.zip/_pyodide/_base.py", line 437, in run_async',
+        '    coroutine = eval(self.code, globals, locals)',
+        '  File "<console 3>", line 2, in <module>',
+        '    half(1)',
+        '    ~~~~^^^',
+        '  File "<console 1>", line 2, in half',
+        '    return v / 0',
+        '           ~~^~~',
+        'ZeroDivisionError: division by zero',
+        '',
+    ].join('\n');
+    assert.equal(cleanTraceback(raw), [
+        'Traceback (most recent call last):',
+        '  File "<console 3>", line 2, in <module>',
+        '    half(1)',
+        '    ~~~~^^^',
+        '  File "<console 1>", line 2, in half',
+        '    return v / 0',
+        '           ~~^~~',
+        'ZeroDivisionError: division by zero',
+        '',
+    ].join('\n'));
+    // A frame of the user's own file is kept even when its path has the word.
+    const own = 'Traceback (most recent call last):\n  File "my_pyodide_notes.py", line 1, in <module>\n    1/0\nZeroDivisionError: division by zero\n';
+    assert.equal(cleanTraceback(own), own);
+    assert.equal(cleanTraceback('plain message'), 'plain message');
+    assert.equal(cleanTraceback(undefined), '');
+});
+
+// ─── A stand-in for the worker, running the same runtime ──────────────────
+
+const MANIFEST = JSON.stringify({
+    pyodide: 'x', python: 'x', packages: [],
+    files: Object.fromEntries([...PYODIDE_CORE_FILES, PYODIDE_LOCK].map(name => [name, { bytes: 1, sha256: 'x' }])),
+});
+
+class StandInWorker {
+    constructor(load = loadPyodide) {
+        this.listeners = { message: [], error: [] };
+        this.dead = false;
+        this.load = load;
+        this.inits = [];
+    }
+    addEventListener(type, listener) { this.listeners[type].push(listener); }
+    emit(type, event) { for (const listener of this.listeners[type]) listener(event); }
+    postMessage(message) {
+        if (message.type === 'init') {
+            this.inits.push(message.indexURL);
+            this.runtime = createPythonRuntime({
+                loadPyodide: options => this.load({ ...options, indexURL: `${packageDir}${path.sep}` }),
+                indexURL: message.indexURL,
+                // As a real worker's messages: later, and never after terminate().
+                post: reply => setTimeout(() => { if (!this.dead) this.emit('message', { data: structuredClone(reply) }); }, 0),
+            });
+            this.runtime.start().catch(() => {});
+        } else if (message.type === 'run') {
+            this.runtime.run(message.id, message.code, message.filename);
+        }
+    }
+    terminate() { this.dead = true; }
+}
+
+function engineWith({ spawn, canSpawn = () => true, fetchText = async () => MANIFEST } = {}) {
+    const workers = [];
+    const engine = new PythonEngine({
+        baseUrl: 'https://example.org/app/',
+        canSpawn,
+        fetchText,
+        spawn: spawn || (() => { const worker = new StandInWorker(); workers.push(worker); return worker; }),
+    });
+    const states = [];
+    engine.subscribe(state => states.push(state));
+    return { engine, workers, states };
+}
+const rejection = promise => promise.then(value => assert.fail(`resolved with ${JSON.stringify(value)}`), err => err);
+
+// ─── No Python to answer ──────────────────────────────────────────────────
+
+await check('no workers', async () => {
+    const { engine, states } = engineWith({ canSpawn: () => false });
+    const err = await rejection(engine.run('1'));
+    assert.ok(err instanceof PythonEngineError);
+    assert.equal(err.code, PYTHON_NO_WORKERS);
+    assert.equal(engine.state, 'off');
+    assert.deepEqual(states, [], 'nothing was started');
+});
+
+await check('not in the build', async () => {
+    const asked = [];
+    let answer = async () => { throw new Error('HTTP 404'); };
+    const { engine, workers } = engineWith({ fetchText: url => { asked.push(url); return answer(); } });
+    assert.equal((await rejection(engine.run('1'))).code, PYTHON_NOT_IN_BUILD, 'no folder');
+    assert.deepEqual(asked, ['https://example.org/app/pyodide/manifest.json'], 'next to the page');
+    answer = async () => '<!doctype html><title>the app</title>';
+    assert.equal((await rejection(engine.start())).code, PYTHON_NOT_IN_BUILD, 'a page in its place');
+    answer = async () => JSON.stringify({ pyodide: 'x', packages: [], files: {} });
+    assert.equal((await rejection(engine.start())).code, PYTHON_NOT_IN_BUILD, 'a manifest that lists no interpreter');
+    assert.equal(asked.length, 3, 'a missing manifest is asked for again, not remembered');
+    assert.equal(workers.length, 0, 'and no worker is started for it');
+    assert.equal(await engine.manifest(), null);
+});
+
+await check('a start that fails, and one that is lost', async () => {
+    const failing = engineWith({ spawn: () => new StandInWorker(async () => { throw new Error('the wasm did not compile'); }) });
+    const err = await rejection(failing.engine.run('1'));
+    assert.equal(err.code, PYTHON_START_FAILED);
+    assert.match(err.message, /the wasm did not compile/);
+    assert.equal(failing.engine.state, 'off');
+    assert.deepEqual(failing.states, ['starting', 'off']);
+
+    const throwing = engineWith({ spawn: () => { throw new Error('no script'); } });
+    assert.equal((await rejection(throwing.engine.start())).code, PYTHON_NO_WORKERS, 'a worker that cannot be created');
+
+    const lost = engineWith();
+    await lost.engine.start();
+    const waiting = rejection(lost.engine.run('import time\ntime.sleep(0.2)'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    lost.workers[0].emit('error', { message: 'out of memory', preventDefault() {} });
+    const gone = await waiting;
+    assert.equal(gone.code, PYTHON_WORKER_LOST);
+    assert.match(gone.message, /out of memory/);
+    assert.equal(lost.engine.state, 'off');
+    assert.equal(lost.workers[0].dead, true, 'what is left of it is terminated');
+});
+
+// ─── The console ──────────────────────────────────────────────────────────
+
+const { engine, workers, states } = engineWith();
+const run = async (code, options) => {
+    const output = [];
+    const result = await engine.run(code, { onOutput: chunk => output.push(chunk), ...options });
+    return { ...result, output };
+};
+const value = async code => {
+    const result = await engine.run(code);
+    assert.equal(result.ok, true, result.error?.message);
+    return result.value;
+};
+
+await check('start', async () => {
+    assert.equal(engine.state, 'off');
+    assert.equal(engine.info, null);
+    const info = await engine.start();
+    assert.equal(engine.state, 'ready');
+    assert.equal(info, engine.info);
+    assert.match(info.python, /^3\.\d+\.\d+$/);
+    assert.equal(info.pyodide, require(path.join(packageDir, 'package.json')).version);
+    assert.equal(await engine.start(), info, 'a second start is the same start');
+    assert.equal(workers.length, 1);
+    assert.deepEqual(workers[0].inits, ['https://example.org/app/pyodide/'], 'the worker is told where the app keeps Pyodide');
+    assert.deepEqual(states, ['starting', 'ready']);
+});
+
+await check('values', async () => {
+    assert.equal(await value('1 + 1'), '2');
+    assert.equal(await value('1000.0'), '1000.0', 'a float stays a float');
+    assert.equal(await value('2 ** 100'), '1267650600228229401496703205376', 'an int keeps every digit');
+    assert.equal(await value('"text"'), "'text'");
+    assert.equal(await value('True'), 'True');
+    assert.equal(await value('[1, 2.5, None]'), '[1, 2.5, None]');
+    assert.equal(await value('None'), null, 'None shows nothing');
+    assert.equal(await value('x = 5'), null, 'a statement has no value');
+    assert.equal(await value('x;'), null, 'a trailing semicolon hides it');
+    assert.equal(await value(''), null, 'nothing to run');
+    assert.equal(await value('import asyncio\nawait asyncio.sleep(0.01, "awaited")'), "'awaited'", 'top-level await');
+});
+
+await check('one namespace, and only the user\'s names in it', async () => {
+    assert.equal(await value('x * 2'), '10', 'x is still there');
+    await value('def twice(v):\n    return v * 2');
+    assert.equal(await value('twice(x)'), '10');
+    const names = JSON.parse((await value('import json\njson.dumps(sorted(k for k in globals() if not k.startswith("_")))')).slice(1, -1));
+    assert.deepEqual(names, ['asyncio', 'json', 'twice', 'x'], 'nothing the app used to run the code');
+    assert.equal(await value('__name__'), "'__main__'");
+});
+
+await check('output', async () => {
+    const printed = await run('print("one")\nprint("tw", end="")\nprint("o")\nprint("é ∑ 𝄞")\n7');
+    assert.equal(printed.value, '7');
+    assert.ok(printed.output.every(chunk => chunk.stream === 'stdout'));
+    assert.equal(printed.output.map(chunk => chunk.text).join(''), 'one\ntwo\né ∑ 𝄞\n');
+    // A character written in two halves arrives whole.
+    const split = await run('import sys\nb = "é".encode()\nsys.stdout.buffer.write(b[:1])\nsys.stdout.flush()\nsys.stdout.buffer.write(b[1:])\nsys.stdout.flush()\nNone');
+    assert.equal(split.output.map(chunk => chunk.text).join(''), 'é');
+    const both = await run('import sys\nprint("out")\nprint("careful", file=sys.stderr)');
+    assert.deepEqual(both.output, [{ stream: 'stdout', text: 'out\n' }, { stream: 'stderr', text: 'careful\n' }]);
+    // A listener that throws does not take the run with it.
+    assert.deepEqual(await engine.run('print("x")\n1', { onOutput() { throw new Error('mine'); } }), { ok: true, value: '1' });
+});
+
+await check('exceptions', async () => {
+    await value('def half(v):\n    return v / 0');
+    const failed = await run('y = 1\nhalf(y)');
+    assert.equal(failed.ok, false);
+    assert.equal(failed.error.type, 'ZeroDivisionError');
+    assert.match(failed.error.message, /^Traceback \(most recent call last\):\n {2}File "<console \d+>", line 2, in <module>\n {4}half\(y\)\n/);
+    assert.match(failed.error.message, / {2}File "<console \d+>", line 2, in half\n {4}return v \/ 0\n/, 'the line of the run that defined it');
+    assert.match(failed.error.message, /ZeroDivisionError: division by zero\n$/);
+    assert.doesNotMatch(failed.error.message, /_pyodide|app-console-runner/, 'none of the machinery');
+    assert.equal(await value('y'), '1', 'what ran before the exception stays');
+
+    const syntax = await run('def broken(:\n    pass');
+    assert.equal(syntax.error.type, 'SyntaxError');
+    assert.match(syntax.error.message, /File "<console \d+>", line 1\n {4}def broken\(:/);
+
+    const named = await run('raise ValueError("no")', { filename: 'analysis.py' });
+    assert.match(named.error.message, /File "analysis\.py", line 1, in <module>\n {4}raise ValueError\("no"\)\nValueError: no\n$/);
+
+    // Meant to end a program; in a console they end the run.
+    assert.deepEqual((await run('import sys\nprint("before")\nsys.exit(3)\nprint("after")')),
+        { ok: false, error: { type: 'SystemExit', message: 'SystemExit: 3\n' }, output: [{ stream: 'stdout', text: 'before\n' }] });
+    assert.deepEqual((await engine.run('raise SystemExit')).error, { type: 'SystemExit', message: 'SystemExit\n' });
+    assert.deepEqual((await engine.run('raise KeyboardInterrupt')).error, { type: 'KeyboardInterrupt', message: 'KeyboardInterrupt\n' });
+    assert.equal(await value('x'), '5', 'and the console is still there');
+});
+
+await check('runs wait for each other', async () => {
+    const order = [];
+    const first = engine.run('import asyncio\nprint("a1")\nawait asyncio.sleep(0.05)\nprint("a2")', { onOutput: chunk => order.push(chunk.text.trim()) });
+    const second = engine.run('print("b")', { onOutput: chunk => order.push(chunk.text.trim()) });
+    assert.equal(engine.state, 'ready', 'asked for, not yet sent: run() first waits for the start');
+    await Promise.all([first, second]);
+    assert.deepEqual(order, ['a1', 'a2', 'b']);
+    assert.equal(engine.state, 'ready');
+});
+
+await check('stop', async () => {
+    states.length = 0;
+    const waiting = rejection(engine.run('import asyncio\nawait asyncio.sleep(30)'));
+    const queued = rejection(engine.run('1'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(engine.state, 'running');
+    assert.equal(engine.stop(), true);
+    assert.equal((await waiting).code, PYTHON_STOPPED);
+    assert.equal((await queued).code, PYTHON_STOPPED, 'what was waiting behind it too');
+    assert.equal(engine.state, 'off');
+    assert.equal(engine.info, null);
+    assert.equal(workers[0].dead, true, 'the worker is terminated');
+    assert.equal(engine.stop(), false, 'nothing left to stop');
+
+    const fresh = await run('x');
+    assert.equal(fresh.ok, false, 'a new interpreter');
+    assert.equal(fresh.error.type, 'NameError', 'with an empty namespace');
+    assert.equal(workers.length, 2);
+    assert.deepEqual(states, ['running', 'off', 'starting', 'ready', 'running', 'ready']);
+    engine.stop();
+});
+
+await check('stop before the start', async () => {
+    let release;
+    const { engine: slow, workers: none } = engineWith({ fetchText: () => new Promise(resolve => { release = () => resolve(MANIFEST); }) });
+    const starting = rejection(slow.start());
+    assert.equal(slow.stop(), true);
+    release();
+    assert.equal((await starting).code, PYTHON_STOPPED);
+    assert.equal(none.length, 0, 'no worker is started for a start that was called off');
+    assert.equal(slow.state, 'off');
+});
+
+await check('the app\'s own engine', () => {
+    // In Node there is no page and no Worker: it must say so, not throw on creation.
+    const own = createPythonEngine();
+    assert.equal(own.state, 'off');
+    return rejection(own.run('1')).then(err => assert.equal(err.code, PYTHON_NO_WORKERS));
+});
+
+console.log(`python engine: ${checks} checks passed`);
+process.exit(0);

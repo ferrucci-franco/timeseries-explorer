@@ -1,0 +1,39 @@
+// The worker Python runs in (src/python/python-runtime.js has the behaviour;
+// src/python/python-engine.js is the page's side).
+//
+// Pyodide is not bundled with the app's code: its loader is imported at run
+// time from the app's own pyodide/ folder (scripts/fetch-pyodide.mjs puts it
+// there), and the loader fetches the interpreter and the wheels from that same
+// folder. So a page that never uses Python downloads none of it, and nothing
+// is asked of another host.
+//
+//   -> { type: 'init', indexURL }      once, before anything else
+//   -> { type: 'run', id, code, filename? }
+//   <- the messages listed in python-runtime.js
+//
+// There is no "stop" message: Python running in this thread cannot hear one.
+// The page stops a run by terminating the worker, which takes the interpreter
+// and every variable with it.
+import { createPythonRuntime } from '../python/python-runtime.js';
+
+let runtime = null;
+
+self.onmessage = event => {
+    const message = event.data || {};
+    if (message.type === 'init') {
+        if (runtime) return;
+        const indexURL = String(message.indexURL || '');
+        runtime = createPythonRuntime({
+            indexURL,
+            loadPyodide: async options => {
+                const { loadPyodide } = await import(/* @vite-ignore */ `${indexURL}pyodide.mjs`);
+                return loadPyodide(options);
+            },
+            post: reply => self.postMessage(reply),
+        });
+        // A failure is posted as a status; nothing here waits for the start.
+        runtime.start().catch(() => {});
+        return;
+    }
+    if (message.type === 'run' && runtime) runtime.run(message.id, message.code, message.filename);
+};

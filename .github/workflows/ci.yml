@@ -56,6 +56,7 @@ jobs:
       - name: Build web bundle
         env:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+          OMV_REQUIRE_PYODIDE: '1'
         run: npm run build
 
   e2e:
@@ -122,9 +123,18 @@ jobs:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
         run: npm run fetch:duckdb-extensions
 
+      # Python too: the checks serve public/ as it is, and
+      # scripts/e2e-python-engine.mjs runs Pyodide from there with every other
+      # host unreachable.
+      - name: Fetch Pyodide and its packages
+        env:
+          OMV_REQUIRE_PYODIDE: '1'
+        run: npm run fetch:pyodide
+
       # Each group prints how long every check took, slowest first: the
       # numbers to rebalance scripts/e2e-groups.mjs with.
       - name: Run browser end-to-end checks, group ${{ matrix.group }}
         env:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+          OMV_REQUIRE_PYODIDE: '1'
         run: npm run e2e:group -- ${{ matrix.group }}

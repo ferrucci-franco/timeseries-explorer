@@ -32,6 +32,7 @@ import { installCompactCursorMethods } from './methods/compact-cursor-methods.js
 import { installCompactDerivedMethods } from './methods/compact-derived-methods.js';
 import { installCompactToolsMethods } from './methods/compact-tools-methods.js';
 import { installVersionCheckMethods } from './methods/version-check-methods.js';
+import { installPythonMethods } from './methods/python-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -516,5 +517,6 @@ installCompactCursorMethods(OpenModelicaViewer);
 installCompactDerivedMethods(OpenModelicaViewer);
 installCompactToolsMethods(OpenModelicaViewer);
 installVersionCheckMethods(OpenModelicaViewer);
+installPythonMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;
