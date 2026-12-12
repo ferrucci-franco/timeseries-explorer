@@ -35,6 +35,7 @@ import { installVersionCheckMethods } from './methods/version-check-methods.js';
 import { installPythonMethods } from './methods/python-methods.js';
 import { installPythonPanelMethods } from './methods/python-panel-methods.js';
 import { installPythonLoadMethods } from './methods/python-load-methods.js';
+import { installPythonPlotMethods } from './methods/python-plot-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -93,6 +94,7 @@ class OpenModelicaViewer {
         this.layoutManager.onPanelUnmount = (id)     => this.plotManager.onPanelUnmount(id);
         this.layoutManager.onPanelDetach  = (id)     => this.plotManager.onPanelDetach(id);
         this.plotManager.onTimeAxisVariableDrop = (timeVarName) => this._handleTimeAxisDrop(timeVarName);
+        this.plotManager.onPythonVariableDrop = (panelId, panelEl, source, options) => this._pythonPlotVariable(panelId, panelEl, source, options);
         // An analysis that hands a result back as a signal (Curve Fit) does it as
         // a formula variable, which the app owns.
         this.plotManager.onCreateFormulaVariable = (fileId, name, formula) => this._createFormulaVariableFor(fileId, name, formula);
@@ -523,5 +525,6 @@ installVersionCheckMethods(OpenModelicaViewer);
 installPythonMethods(OpenModelicaViewer);
 installPythonPanelMethods(OpenModelicaViewer);
 installPythonLoadMethods(OpenModelicaViewer);
+installPythonPlotMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;

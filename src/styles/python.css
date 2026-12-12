@@ -348,12 +348,72 @@ html.compact .content-area.python-docked > .gridded-view {
 
 .python-vars-head {
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
     padding: 0.3rem 0.6rem;
     font-size: 0.78rem;
     font-weight: 600;
     color: var(--text-secondary);
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border-color);
+}
+
+/* The plots drawn from Python's variables take their values again. */
+.python-vars-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.1rem 0.45rem;
+    font: inherit;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.python-vars-refresh:hover {
+    border-color: var(--primary-color);
+}
+
+.python-vars-refresh[hidden],
+.python-stale[hidden] {
+    display: none;
+}
+
+/* A file the signals were loaded from changed since. */
+.python-stale {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--warning-color, #d9822b) 16%, var(--bg-primary));
+    border-bottom: 1px solid var(--border-color);
+}
+
+.python-stale-text {
+    flex: 1 1 12rem;
+}
+
+.python-stale-reload {
+    flex: 0 0 auto;
+    padding: 0.15rem 0.55rem;
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-primary);
+    background: var(--bg-primary);
+    border: 1px solid var(--warning-color, #d9822b);
+    border-radius: 6px;
+    cursor: pointer;
 }
 
 .python-vars-scroll {
@@ -404,6 +464,37 @@ html.compact .content-area.python-docked > .gridded-view {
 .python-var-name,
 .python-var-value {
     font-family: var(--python-mono);
+}
+
+/* A variable that can be dragged to a plot. */
+.python-vars-table tbody tr.python-var-plottable {
+    cursor: grab;
+}
+
+.python-vars-table tbody tr.python-var-plottable .python-var-name {
+    color: var(--primary-color);
+}
+
+/* The arrow of a table: its columns, one row each. */
+.python-var-toggle {
+    width: 1.1rem;
+    margin: 0 0.15rem 0 -0.25rem;
+    padding: 0;
+    font: inherit;
+    color: var(--text-secondary);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.python-vars-table tbody tr.python-var-column td:first-child {
+    padding-left: 1.5rem;
+    font-weight: 500;
+}
+
+.python-vars-table tbody tr.python-var-more {
+    cursor: default;
+    color: var(--text-secondary);
 }
 
 .python-var-name {
@@ -612,4 +703,90 @@ html.compact .content-area.python-docked > .gridded-view {
 
 .python-load-size-over {
     color: var(--danger-color, #c0392b);
+}
+
+/* ── "X axis for …" (src/ui/python-axis-dialog.js) ── */
+
+.modal-dialog-python-axis {
+    width: min(460px, calc(100vw - 32px));
+    max-width: none;
+}
+
+.modal-dialog-python-axis .modal-title {
+    overflow-wrap: anywhere;
+}
+
+.modal-dialog-python-axis .modal-message {
+    margin-bottom: 0.7rem;
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+
+.python-axis-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    max-height: min(42vh, 320px);
+    overflow: auto;
+    margin-bottom: 0.7rem;
+    padding: 0.3rem;
+    text-align: left;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+
+.python-axis-option {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.python-axis-option:hover,
+.python-axis-option:has(input:checked) {
+    background: var(--bg-secondary);
+}
+
+.python-axis-option-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.1rem 0.6rem;
+    min-width: 0;
+}
+
+.python-axis-option-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+.python-axis-option-note {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.python-axis-seconds {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    text-align: left;
+    font-size: 0.88rem;
+    cursor: pointer;
+}
+
+.python-axis-seconds.disabled {
+    color: var(--text-secondary);
+    cursor: default;
+}
+
+.python-axis-hint {
+    min-height: 2.6em;
+    margin: 0.4rem 0 0.2rem;
+    text-align: left;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--text-secondary);
 }

@@ -64,6 +64,16 @@ def _index_kind(index):
     return "other"
 
 
+# What the last loads handed over, to tell it from what the user made: the
+# array given as "t" (by identity) with the class of the file's time and its
+# first instant, and the name given to df's index.
+_LOADED = {"t": None, "kind": None, "start": None, "index": None}
+
+
+def _from_load(index):
+    return index.name is not None and _LOADED["index"] is not None and str(index.name) == _LOADED["index"] and _index_kind(index) != "other"
+
+
 def _describe(name, value):
     row = {"name": name, "type": type(value).__name__, "kind": "other", "size": "", "preview": ""}
     np = sys.modules.get("numpy")
@@ -73,7 +83,7 @@ def _describe(name, value):
             row["kind"] = "frame"
             row["size"] = f"{value.shape[0]} × {value.shape[1]}"
             row["length"] = int(value.shape[0])
-            row["index"] = {"kind": _index_kind(value.index), "name": None if value.index.name is None else str(value.index.name)}
+            row["index"] = {"kind": _index_kind(value.index), "name": None if value.index.name is None else str(value.index.name), "loaded": _from_load(value.index)}
             columns = [{"name": str(column), "dtype": str(dtype), "numeric": _is_numeric(dtype)} for column, dtype in list(value.dtypes.items())[:200]]
             row["columns"] = columns
             row["moreColumns"] = max(0, int(value.shape[1]) - len(columns))
@@ -84,7 +94,7 @@ def _describe(name, value):
             row["dtype"] = str(value.dtype)
             row["length"] = int(value.shape[0])
             row["numeric"] = _is_numeric(value.dtype)
-            row["index"] = {"kind": _index_kind(value.index), "name": None if value.index.name is None else str(value.index.name)}
+            row["index"] = {"kind": _index_kind(value.index), "name": None if value.index.name is None else str(value.index.name), "loaded": _from_load(value.index)}
             row["preview"] = _one_line(np.array2string(value.to_numpy()[:6], precision=4, threshold=6)) if value.shape[0] else "[]"
         elif np is not None and isinstance(value, np.ndarray):
             row["kind"] = "array"
@@ -92,6 +102,9 @@ def _describe(name, value):
             row["dtype"] = str(value.dtype)
             row["shape"] = [int(n) for n in value.shape]
             row["numeric"] = _is_numeric(value.dtype)
+            # Dates can be an axis, not a signal.
+            row["datetime"] = value.dtype.kind == "M"
+            row["loadedTime"] = value is _LOADED["t"]
             # A column vector is a signal too; anything else with two sizes is a table.
             if value.ndim == 1 or (value.ndim == 2 and value.shape[1] == 1):
                 row["length"] = int(value.shape[0])
@@ -304,6 +317,7 @@ class Load:
                 index = pd.Index(raw)
             index.name = self.time_name
             namespace["df"] = pd.DataFrame(data, index=index, copy=False)
+            _LOADED["index"] = self.time_name
         else:
             columns = {}
             for name, parts in zip(self.names, self.columns):
@@ -317,8 +331,170 @@ class Load:
             namespace["sig"] = Signals(columns, self.source, self.hint)
             namespace["t"] = t
             namespace["fs"] = info["fs"]
+            _LOADED.update(t=t, kind=self.time_kind, start=info["start"])
         return json.dumps(info)
 
 
-[run, variables, figures, complete, platform.python_version(), Load]
+class _NotPlottable(Exception):
+    # Why a variable cannot be drawn; the app says it in its own language.
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _numbers(value):
+    # A signal or an axis as float64: real numbers along one dimension. Dates
+    # become milliseconds since 1970, which is how the app holds a calendar.
+    np = sys.modules["numpy"]
+    pd = sys.modules.get("pandas")
+    if pd is not None and isinstance(value, (pd.Series, pd.Index)):
+        if value.dtype.kind not in "biufM":
+            try:
+                value = pd.to_numeric(value)
+            except Exception:
+                raise _NotPlottable("text") from None
+        array = value.to_numpy()
+        if array.dtype.kind == "O":
+            # A nullable column (Int64, boolean) with holes in it.
+            try:
+                array = value.to_numpy(dtype="float64", na_value=np.nan)
+            except Exception:
+                raise _NotPlottable("text") from None
+    else:
+        array = np.asarray(value)
+    if array.ndim == 2 and array.shape[1] == 1:
+        array = array[:, 0]
+    if array.ndim != 1:
+        raise _NotPlottable("shape")
+    kind = array.dtype.kind
+    if kind == "c":
+        raise _NotPlottable("complex")
+    if kind == "M":
+        missing = np.isnat(array)
+        out = array.astype("datetime64[ns]").astype(np.int64) / 1e6
+        out[missing] = np.nan
+        return out, True
+    if kind not in "biuf":
+        raise _NotPlottable("text")
+    return np.ascontiguousarray(array, dtype=np.float64), False
+
+
+def _column(frame, name):
+    for column in frame.columns:
+        if str(column) == name:
+            return frame[column]
+    raise _NotPlottable("missing")
+
+
+def _item(namespace, item):
+    if item["name"] not in namespace:
+        raise _NotPlottable("missing")
+    value = namespace[item["name"]]
+    pd = sys.modules.get("pandas")
+    column = item.get("column")
+    if column is not None:
+        if isinstance(value, Signals):
+            if column not in value:
+                raise _NotPlottable("missing")
+            return value[column]
+        if pd is None or not isinstance(value, pd.DataFrame):
+            raise _NotPlottable("missing")
+        value = _column(value, column)
+    elif pd is not None and isinstance(value, pd.DataFrame):
+        raise _NotPlottable("shape")
+    return value
+
+
+def fetch(namespace, request):
+    # The values of variables, to draw them: an axis and the signals on it.
+    #   request  {"axis": {"kind": "variable", "name"} | {"kind": "loaded"} | {"kind": "rows"} | {"kind": "index", "of"},
+    #             "items": [{"name", "column"?}], "maxValues"?}
+    #   answer   [info as JSON, the axis, then one array per item that is "ok"]
+    # A request that cannot be met as a whole says why in info["code"]; an item
+    # that cannot be drawn says so in its own entry, and the others come.
+    # "loaded" is the time the app handed over with the signals, whatever "t"
+    # names now; a variable that IS that array is the same axis. On a calendar
+    # file it comes back as the file's own instants, not as seconds.
+    import numpy as np
+    request = json.loads(request)
+    pd = sys.modules.get("pandas")
+    wanted = request["axis"]
+    info = {"ok": False, "code": None, "items": []}
+    try:
+        values = [None] * len(request["items"])
+        for position, item in enumerate(request["items"]):
+            try:
+                value = _item(namespace, item)
+                array, dates = _numbers(value)
+                if dates:
+                    raise _NotPlottable("dates")
+                values[position] = (value, array)
+                info["items"].append({"ok": True})
+            except _NotPlottable as reason:
+                info["items"].append({"ok": False, "code": reason.code})
+        kept = [pair for pair in values if pair is not None]
+        loaded = False
+        source = None
+        if wanted["kind"] == "loaded":
+            source = _LOADED["t"]
+            if source is None:
+                raise _NotPlottable("axis-missing")
+        elif wanted["kind"] == "variable":
+            if wanted["name"] not in namespace:
+                raise _NotPlottable("axis-missing")
+            source = namespace[wanted["name"]]
+        if source is not None and source is _LOADED["t"]:
+            loaded = "numpy"
+            dates = _LOADED["kind"] == "calendar"
+            # Back to the file's instants, to the microsecond they were read at.
+            axis = np.round(_LOADED["start"] + source * 1000.0, 3) if dates and source.shape[0] else source
+            label = None
+        elif wanted["kind"] == "rows":
+            rows = kept[0][1].shape[0] if kept else 0
+            axis, dates, label = np.arange(rows, dtype=np.float64), False, None
+        elif wanted["kind"] == "index":
+            if wanted["of"] not in namespace or pd is None or not isinstance(namespace[wanted["of"]], (pd.Series, pd.DataFrame)):
+                raise _NotPlottable("axis-missing")
+            index = namespace[wanted["of"]].index
+            if isinstance(index, pd.MultiIndex) or _index_kind(index) == "other":
+                raise _NotPlottable("axis-text")
+            axis, dates = _numbers(index)
+            label = None if index.name is None else str(index.name)
+            loaded = "pandas" if _from_load(index) else False
+        else:
+            try:
+                axis, dates = _numbers(source)
+            except _NotPlottable as reason:
+                raise _NotPlottable("axis-" + reason.code) from None
+            label = wanted["name"]
+        limit = request.get("maxValues")
+        if limit and axis.shape[0] * (len(kept) + 1) > limit:
+            info["rows"] = int(axis.shape[0])
+            raise _NotPlottable("too-large")
+        if axis.shape[0] and not np.all(np.isfinite(axis)):
+            raise _NotPlottable("axis-holes")
+        if axis.shape[0] > 1 and not np.all(np.diff(axis) >= 0):
+            raise _NotPlottable("axis-order")
+        arrays = [axis]
+        position = 0
+        for entry in info["items"]:
+            if not entry["ok"]:
+                position += 1
+                continue
+            array = values[position][1]
+            position += 1
+            if array.shape[0] != axis.shape[0]:
+                entry["ok"] = False
+                entry["code"] = "length"
+                entry["length"] = int(array.shape[0])
+                continue
+            arrays.append(array)
+        info.update(ok=True, rows=int(axis.shape[0]), dates=bool(dates), label=label, loaded=loaded or None)
+        return [json.dumps(info)] + arrays
+    except _NotPlottable as reason:
+        info["code"] = reason.code
+        return [json.dumps(info)]
+
+
+[run, variables, figures, complete, platform.python_version(), Load, fetch]
 `;

@@ -27,6 +27,8 @@
 //   { type: 'result', id, ok: true, value: string | null }
 //   { type: 'result', id, ok: false, error: { type, message } }
 //   { type: 'completions', id, list }       the answer to complete()
+//   { type: 'fetched', id, ok: true, info, arrays }   the answer to fetch(): Float64Arrays, transferred
+//   { type: 'fetched', id, ok: false, error: { type, message } }
 //   { type: 'load', id, step, ok: true, rows?, info? }   a step of a load done
 //   { type: 'load', id, step, ok: false, error: { type, message } }
 //
@@ -79,7 +81,7 @@ export function cleanTraceback(text) {
 export function createPythonRuntime({ loadPyodide, indexURL, post }) {
     let pyodide = null;
     let starting = null;
-    let helpers = null;   // { run, variables, figures, complete, Load }
+    let helpers = null;   // { run, variables, figures, complete, Load, fetch }
     const loads = new Map();   // id -> the Python Load of a load on its way in
     let currentId = null;
     let runCount = 0;
@@ -117,7 +119,7 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 // among the user's variables.
                 const scope = instance.toPy({});
                 const made = instance.runPython(HELPERS_SOURCE, { globals: scope, filename: HELPERS_FILE });
-                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5) };
+                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6) };
                 const python = String(made.get(4));
                 made.destroy();
                 scope.destroy();
@@ -204,6 +206,21 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         post({ type: 'completions', id, list });
     }
 
+    // The values of variables, for a plot: see fetch in python-helpers.js.
+    async function fetchValues(id, request) {
+        let answer = null;
+        try {
+            await start();
+            answer = helpers.fetch(pyodide.globals, JSON.stringify(request || {}));
+            const [info, ...arrays] = answer.toJs({ create_pyproxies: false });
+            post({ type: 'fetched', id, ok: true, info: JSON.parse(String(info)), arrays }, arrays.map(array => array.buffer));
+        } catch (err) {
+            post({ type: 'fetched', id, ok: false, error: describe(err) });
+        } finally {
+            try { answer?.destroy(); } catch { /* already gone */ }
+        }
+    }
+
     function dropLoad(id) {
         const load = loads.get(id);
         loads.delete(id);
@@ -257,6 +274,11 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
 
     return {
         start,
+        /** The values of variables: `{ axis, items }` in, `{ info, arrays }` out, after the runs already asked for. */
+        fetch(id, request) {
+            queue = queue.then(() => fetchValues(id, request));
+            return queue;
+        },
         /** Opens a load: `{ form: 'numpy'|'pandas', names, timeName, timeKind, source, hint }`. */
         loadBegin(id, spec) {
             queue = queue.then(() => loadStep(id, 'begin', () => loadBegin(id, spec || {})));

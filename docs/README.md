@@ -48,10 +48,11 @@
   [python-scripting-scope-notes.md](python-scripting-scope-notes.md) records
   the narrower version agreed with the owner afterwards, what was discarded
   and what is still open;
-  [python-scripting-engine.md](python-scripting-engine.md) is the first code:
-  Pyodide packaged in the app and the engine that runs code in a worker (no
-  interface yet), with the measurements (download, start-up, memory) and the
-  study of the per-trace axis against the code.
+  [python-scripting-engine.md](python-scripting-engine.md) is what is built:
+  Pyodide packaged in the app, the engine that runs code in a worker, the
+  panel (editor, console, variables), signals loaded into Python and Python
+  variables drawn on the plots, with the measurements (download, start-up,
+  memory) and the study of the per-trace axis against the code.
 
 ## Design notes
 

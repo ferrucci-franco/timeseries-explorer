@@ -135,6 +135,9 @@ export function installPythonLoadMethods(ViewerApp) {
             const fileName = this._fileDisplayName?.(entry) || entry.name || String(fileId);
             const engine = this._pythonEngine();
 
+            // What the file shows now: a later change of it marks what Python
+            // made of these signals as out of date (python-plot-methods.js).
+            const signature = this._pythonSourceSignature?.(fileId, wanted) || null;
             const controller = new AbortController();
             const load = { controller, rows: 0, total: seen.rowsExact ? seen.rows : 0, fileName };
             panel.load = load;
@@ -177,7 +180,7 @@ export function installPythonLoadMethods(ViewerApp) {
                     return { ok: false, reason: 'python' };
                 }
                 const info = answer.info || {};
-                const record = { fileId, fileName, form: pandas ? 'pandas' : 'numpy', names: wanted, timeName: seen.timeName, timeKind: seen.timeKind, rows: info.rows || 0, start: info.start ?? null, fs: info.fs ?? null };
+                const record = { fileId, fileName, form: pandas ? 'pandas' : 'numpy', names: wanted, timeName: seen.timeName, timeKind: seen.timeKind, rows: info.rows || 0, start: info.start ?? null, fs: info.fs ?? null, signature };
                 if (!this._pythonLoaded) this._pythonLoaded = {};
                 this._pythonLoaded[record.form] = record;
                 this._pythonLastLoadForm = record.form;

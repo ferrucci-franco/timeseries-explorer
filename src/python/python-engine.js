@@ -72,6 +72,7 @@ export class PythonEngine {
         this._manifest = null;
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
         this._completions = new Map();   // id -> resolve
+        this._fetches = new Map();   // id -> { resolve, reject }
         this._loads = new Map();   // id -> { waiter: { resolve, reject } | null, onOutput }
         this._seq = 0;
         this._listeners = new Set();
@@ -201,6 +202,14 @@ export class PythonEngine {
             resolve?.(Array.isArray(message.list) ? message.list.map(String) : []);
             return;
         }
+        if (message.type === 'fetched') {
+            const waiter = this._fetches.get(message.id);
+            this._fetches.delete(message.id);
+            waiter?.resolve(message.ok
+                ? { ok: true, info: message.info || {}, arrays: message.arrays || [] }
+                : { ok: false, error: message.error });
+            return;
+        }
         const load = this._loads.get(message.id);
         if (load) {
             if (message.type === 'load') {
@@ -252,6 +261,30 @@ export class PythonEngine {
 
     _busy() {
         return this._runs.size > 0 || this._loads.size > 0;
+    }
+
+    /**
+     * The values of variables of the console, to draw them: an axis and the
+     * signals on it, as Float64Arrays (dates as milliseconds since 1970).
+     * After the runs already asked for; never starts Python.
+     * @param {object} request
+     * @param {{ kind: 'variable', name: string } | { kind: 'loaded' } | { kind: 'rows' } | { kind: 'index', of: string }} request.axis
+     *   `loaded`: the time the app handed over with the signals
+     * @param {{ name: string, column?: string }[]} request.items
+     * @param {number} [request.maxValues] the most numbers to hand back: past it, `info.code` is `too-large`
+     * @returns {Promise<{ ok: true, info: object, arrays: Float64Array[] } | { ok: false, error: { type: string, message: string } }>}
+     *   `info.ok` false with a `code` when the axis cannot be one; each of
+     *   `info.items` says whether that variable came (`arrays[0]` is the
+     *   axis, then one array per item that is `ok`).
+     */
+    fetch(request) {
+        const worker = this._worker;
+        if (!worker || (this.state !== 'ready' && this.state !== 'running')) return Promise.reject(stoppedError());
+        const id = ++this._seq;
+        return new Promise((resolve, reject) => {
+            this._fetches.set(id, { resolve, reject });
+            worker.postMessage({ type: 'fetch', id, request });
+        });
     }
 
     /**
@@ -371,6 +404,8 @@ export class PythonEngine {
         this._runs.clear();
         const loads = [...this._loads.values()];
         this._loads.clear();
+        const fetches = [...this._fetches.values()];
+        this._fetches.clear();
         const completions = [...this._completions.values()];
         this._completions.clear();
         for (const resolve of completions) resolve([]);
@@ -379,6 +414,7 @@ export class PythonEngine {
         waiter?.reject(error);
         for (const run of runs) run.reject(error);
         for (const load of loads) load.waiter?.reject(error);
+        for (const fetch of fetches) fetch.reject(error);
     }
 }
 

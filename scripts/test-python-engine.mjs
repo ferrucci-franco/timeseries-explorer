@@ -127,6 +127,8 @@ class StandInWorker {
             this.runtime.loadBegin(message.id, message.spec);
         } else if (message.type === 'load-abort') {
             this.runtime.loadAbort(message.id);
+        } else if (message.type === 'fetch') {
+            this.runtime.fetch(message.id, message.request);
         }
     }
     terminate() { this.dead = true; }
@@ -396,6 +398,27 @@ await check('a load called off before it begins', async () => {
     assert.equal(own.state, 'ready', 'Python is idle again');
     assert.deepEqual(await own.run('kept'), { ok: true, value: '7' }, 'with its variables');
     own.stop();
+});
+
+await check('the values of variables, for a plot', async () => {
+    // The values themselves need numpy, which this test has no copy of: they
+    // are checked in a browser (npm run e2e:python-plot). Here, what the
+    // engine does around them.
+    const { engine: own } = engineWith();
+    assert.equal((await rejection(own.fetch({ axis: { kind: 'rows' }, items: [] }))).code, PYTHON_STOPPED, 'nothing to ask of a Python that is off');
+    await own.run('kept = 7');
+    // Asked beside a run, both are answered: Python does one thing at a time.
+    const running = own.run('kept = 8');
+    const answer = await own.fetch({ axis: { kind: 'rows' }, items: [{ name: 'kept' }] });
+    assert.deepEqual(await running, { ok: true, value: null });
+    // Without numpy the helper cannot answer: said as an error, not thrown.
+    assert.equal(answer.ok, false);
+    assert.match(answer.error.type, /ModuleNotFoundError|ImportError/);
+    assert.deepEqual(await own.run('kept'), { ok: true, value: '8' }, 'and Python goes on');
+    // A stop while one waits: it is told, as a run is.
+    const waiting = rejection(own.fetch({ axis: { kind: 'rows' }, items: [] }));
+    own.stop();
+    assert.equal((await waiting).code, PYTHON_STOPPED);
 });
 
 await check('stop before the start', async () => {

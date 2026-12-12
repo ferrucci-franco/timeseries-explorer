@@ -37,7 +37,9 @@ import {
     PYTHON_STOPPED,
     PYTHON_WORKER_LOST,
 } from '../../python/python-engine.js';
+import { PYTHON_VARIABLE_DRAG_TYPE, pythonVariableExpression } from '../../python/python-drag.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
+import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
 
 /** What a drag from the list of variables carries (src/app/methods/tree-methods.js). */
 const SIGNALS_DRAG_TYPE = 'application/x-openmodelica-variables';
@@ -230,6 +232,27 @@ export function installPythonPanelMethods(ViewerApp) {
             // Variables.
             const varsPane = element('div', 'python-pane python-vars-pane');
             const varsHead = element('div', 'python-vars-head');
+            const varsTitle = element('span', 'python-vars-title');
+            varsTitle.dataset.text = 'pythonVariables';
+            // The plots drawn from Python's variables take their values again.
+            const refreshButton = element('button', 'python-vars-refresh');
+            refreshButton.type = 'button';
+            refreshButton.dataset.tip = 'pythonRefreshTooltip';
+            refreshButton.hidden = true;
+            const refreshLabel = element('span');
+            refreshLabel.dataset.text = 'pythonRefresh';
+            refreshButton.append(element('span', 'python-btn-icon', '⟳'), refreshLabel);
+            varsHead.append(varsTitle, refreshButton);
+            // Said when a file the signals were loaded from changed since.
+            const staleNotice = element('div', 'python-stale');
+            staleNotice.hidden = true;
+            staleNotice.setAttribute('role', 'status');
+            const staleText = element('span', 'python-stale-text');
+            staleText.dataset.text = 'pythonStaleNotice';
+            const staleButton = element('button', 'python-stale-reload');
+            staleButton.type = 'button';
+            staleButton.dataset.text = 'pythonStaleReload';
+            staleNotice.append(staleText, staleButton);
             const varsScroll = element('div', 'python-vars-scroll');
             const table = element('table', 'python-vars-table');
             const thead = element('thead');
@@ -245,7 +268,7 @@ export function installPythonPanelMethods(ViewerApp) {
             table.append(thead, tbody);
             const varsEmpty = element('div', 'python-vars-empty');
             varsScroll.append(table, varsEmpty);
-            varsPane.append(varsHead, varsScroll);
+            varsPane.append(varsHead, staleNotice, varsScroll);
 
             const splitters = [0, 1].map(index => {
                 const node = element('div', 'python-col-splitter');
@@ -284,6 +307,9 @@ export function installPythonPanelMethods(ViewerApp) {
             const panel = {
                 root, host, resizer, toolbar, buttons, status, body, panes: [editorPane, consolePane, varsPane], splitters,
                 gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput,
+                refreshButton, staleNotice, staleButton,
+                variables: [],          // the list as Python last gave it
+                expandedVars: new Set(), // the tables shown column by column
                 open: false,
                 maximised: false,
                 height: Number(readLocal(HEIGHT_KEY)) || 0,
@@ -415,11 +441,36 @@ export function installPythonPanelMethods(ViewerApp) {
             });
 
             panel.tbody.addEventListener('click', event => {
-                const name = event.target.closest?.('tr')?.dataset.name;
-                if (!name) return;
+                const row = event.target.closest?.('tr');
+                if (!row?.dataset.name) return;
+                // A table's arrow shows and hides its columns.
+                if (event.target.closest?.('.python-var-toggle')) {
+                    const open = panel.expandedVars;
+                    if (open.has(row.dataset.name)) open.delete(row.dataset.name);
+                    else open.add(row.dataset.name);
+                    this._pythonRenderVariables(panel.variables);
+                    return;
+                }
+                const name = pythonVariableExpression({ name: row.dataset.name, column: row.dataset.column ?? null });
                 const at = panel.input.selectionStart;
                 applyEdit(panel.input, { from: at, to: panel.input.selectionEnd, insert: name, start: at + name.length, end: at + name.length });
             });
+            // A variable that can be drawn is dragged to a plot
+            // (python-plot-methods.js); dropped on the editor or the console,
+            // it writes its name.
+            panel.tbody.addEventListener('dragstart', event => {
+                const row = event.target.closest?.('tr[draggable="true"]');
+                if (!row?.dataset.name || !event.dataTransfer) return;
+                const source = { name: row.dataset.name, column: row.dataset.column ?? null };
+                event.dataTransfer.setData(PYTHON_VARIABLE_DRAG_TYPE, JSON.stringify(source));
+                event.dataTransfer.setData('text/plain', pythonVariableExpression(source));
+                event.dataTransfer.effectAllowed = 'copy';
+            });
+            // Whatever changed a file while the pointer was elsewhere is seen
+            // before the user acts here.
+            panel.root.addEventListener('pointerenter', () => this._pythonCheckStale?.());
+            panel.refreshButton.addEventListener('click', () => this._pythonRefreshPlots());
+            panel.staleButton.addEventListener('click', () => this._pythonReloadAndRun());
 
             // ── Sizes ──
             this._pythonWireResizer(panel);
@@ -572,9 +623,8 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.input.placeholder = i18n.t('pythonInputPlaceholder');
             panel.input.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
             panel.output.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
-            panel.varsHead.textContent = i18n.t('pythonVariables');
             panel.varsEmpty.textContent = i18n.t('pythonVarsEmpty');
-            panel.tbody.querySelectorAll('tr').forEach(row => { row.title = i18n.t('pythonVarInsertTooltip'); });
+            this._pythonRenderVariables(panel.variables);
             this._pythonSyncState();
         },
 
@@ -683,7 +733,7 @@ export function installPythonPanelMethods(ViewerApp) {
          * line is as often `plt.plot(...)` as something worth reading.
          */
         async _pythonRunCode(code, { filename = '', shown = '', showValue = true } = {}) {
-            if (!String(code).trim()) return;
+            if (!String(code).trim()) return false;
             const budget = outputBudget(OUTPUT_LIMIT);
             let cutSaid = false;
             const onOutput = chunk => {
@@ -707,17 +757,26 @@ export function installPythonPanelMethods(ViewerApp) {
                 const answer = await this._pythonEngine().run(code, { onOutput, filename, shown });
                 if (!answer.ok) this._pythonAppend('error', answer.error?.message || '');
                 else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
+                return !!answer.ok;
             } catch (err) {
                 this._pythonSayEngineError(err);
+                return false;
             }
         },
 
-        _pythonRunScript() {
+        /**
+         * Runs the editor's script. When it ends well, the plots drawn from
+         * Python's variables take their new values (python-plot-methods.js):
+         * a script run again is a result asked again.
+         */
+        async _pythonRunScript() {
             const panel = this._pythonPanel;
             const code = panel.code.value;
-            if (!code.trim()) return;
+            if (!code.trim()) return false;
             this._pythonAppend('ran', `${panel.scriptName}\n`);
-            this._pythonRunCode(code, { filename: panel.scriptName, showValue: false });
+            const ok = await this._pythonRunCode(code, { filename: panel.scriptName, showValue: false });
+            if (ok) await this._pythonRefreshPlots?.({ quiet: true });
+            return ok;
         },
 
         _pythonRunSelection() {
@@ -874,23 +933,79 @@ export function installPythonPanelMethods(ViewerApp) {
         _pythonRenderVariables(list) {
             const panel = this._pythonPanel;
             if (!panel) return;
-            const rows = (list || []).map(item => {
+            panel.variables = list || [];
+            const rows = [];
+            for (const item of panel.variables) {
                 const row = element('tr');
                 row.dataset.name = item.name;
                 row.dataset.kind = item.kind;
-                row.title = i18n.t('pythonVarInsertTooltip');
+                const plottable = pythonPlottable(item);
+                row.title = i18n.t(plottable ? 'pythonVarPlotTooltip' : 'pythonVarInsertTooltip');
+                // Dragged to a plot, what is not a signal is told why.
+                row.draggable = pythonDraggable(item);
+                if (plottable) row.classList.add('python-var-plottable');
                 const type = item.dtype ? `${item.type} · ${item.dtype}` : item.type;
+                const name = element('td', 'python-var-name');
+                // A table is drawn column by column: it unfolds.
+                const unfolds = (item.kind === 'frame' || item.kind === 'signals') && item.columns?.length > 0;
+                const open = unfolds && panel.expandedVars.has(item.name);
+                if (unfolds) {
+                    const toggle = element('button', 'python-var-toggle', open ? '▾' : '▸');
+                    toggle.type = 'button';
+                    toggle.title = i18n.t('pythonVarColumnsTooltip');
+                    toggle.setAttribute('aria-label', i18n.t('pythonVarColumnsTooltip'));
+                    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    name.append(toggle);
+                }
+                name.append(element('span', '', item.name));
                 row.append(
-                    element('td', 'python-var-name', item.name),
+                    name,
                     element('td', 'python-var-type', type),
                     element('td', 'python-var-size', item.size || ''),
                     element('td', 'python-var-value', item.preview || ''),
                 );
-                return row;
-            });
+                rows.push(row);
+                if (!open) continue;
+                for (const column of item.columns) {
+                    const child = element('tr', 'python-var-column');
+                    child.dataset.name = item.name;
+                    child.dataset.column = column.name;
+                    child.dataset.kind = 'column';
+                    const drawable = pythonPlottable(item, column.name);
+                    child.title = i18n.t(drawable ? 'pythonVarPlotTooltip' : 'pythonVarInsertTooltip');
+                    child.draggable = pythonDraggable(item, column.name);
+                    if (drawable) child.classList.add('python-var-plottable');
+                    child.append(
+                        element('td', 'python-var-name', column.name),
+                        element('td', 'python-var-type', column.dtype || ''),
+                        element('td', 'python-var-size', Number.isInteger(item.length) ? String(item.length) : ''),
+                        element('td', 'python-var-value', ''),
+                    );
+                    rows.push(child);
+                }
+                if (item.moreColumns > 0) {
+                    const more = element('tr', 'python-var-column python-var-more');
+                    const cell = element('td', '', fill('pythonVarMoreColumns', { count: i18n.formatNumber(item.moreColumns) }));
+                    cell.colSpan = 4;
+                    more.append(cell);
+                    rows.push(more);
+                }
+            }
             panel.tbody.replaceChildren(...rows);
             panel.varsEmpty.hidden = rows.length > 0;
             panel.tbody.parentElement.hidden = rows.length === 0;
+        },
+
+        /** A script put in the editor from outside (a view, a project). It is not run. */
+        _pythonSetScript(text, name = '') {
+            if (!this._pythonIsOffered()) return;
+            const panel = this._pythonEnsurePanel();
+            replaceAll(panel.code, String(text).replace(/\r\n?/g, '\n'));
+            if (name) panel.scriptName = name;
+            panel.code.setSelectionRange(0, 0);
+            panel.code.scrollTop = 0;
+            this._pythonUpdateGutter();
+            this._pythonKeepDraft();
         },
 
         // ─── The editor ───────────────────────────────────────────────────

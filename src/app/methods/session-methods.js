@@ -199,7 +199,7 @@ proto._loadSessionOrProjectFile = async function(file, options = {}) {
     if (extension === '.json') {
         const text = await file.text();
         const session = this._parseSessionJson(text);
-        const previousSession = this._createSessionSnapshot({ includeData: false });
+        const previousSession = this._createSessionSnapshot({ includeData: false, rollback: true });
         try {
             return await this._applySessionSnapshot(session, { source: 'view' });
         } catch (err) {
@@ -251,6 +251,10 @@ proto._createSessionSnapshot = function(options = {}) {
     const usedArchiveNames = new Set();
 
     for (const [fileId, entry] of this.files) {
+        // What Python computed is not saved: the script is, below, and the
+        // user runs it again (python-plot-methods.js). A snapshot taken to
+        // come back to (`rollback`) keeps everything that is open.
+        if (entry?.python && !options.rollback) continue;
         // A derived dataset is saved as its recipe, under the file it was
         // computed from (see derivedDatasets below) — never as its rows. Only an
         // orphan, whose source is gone, is saved as the plain file it now is.
@@ -336,7 +340,7 @@ proto._createSessionSnapshot = function(options = {}) {
         });
     }
 
-    return {
+    const snapshot = {
         format: SESSION_FORMAT,
         version: SESSION_VERSION,
         appVersion: APP_VERSION,
@@ -351,6 +355,9 @@ proto._createSessionSnapshot = function(options = {}) {
         // plots above.
         tabs: this._captureTabsForSession?.() || null,
     };
+    // The Python script goes in; the traces drawn from Python's variables,
+    // whose values are not saved, come out.
+    return options.rollback ? snapshot : (this._pythonStripSession?.(snapshot) || snapshot);
 };
 
 proto._captureSessionSettings = function() {
@@ -473,7 +480,7 @@ proto._loadProjectDataFromZip = async function(session, entries, options = {}) {
     }
 
     const previousActiveFileId = this.activeFileId;
-    const previousSession = this._createSessionSnapshot({ includeData: false });
+    const previousSession = this._createSessionSnapshot({ includeData: false, rollback: true });
     const previousFiles = [...this.files.entries()];
     const previousPlotFiles = [...this.plotManager.files.entries()];
     const previousDerivedByFile = [...this.derivedByFile.entries()];
@@ -662,6 +669,9 @@ proto._applySessionSnapshot = async function(session, options = {}) {
     this._applySessionTabs?.(session, fileMap);
     this._applySessionLayout(session.layout);
     await this._applySessionPlots(session.plots || [], fileMap);
+
+    // The Python script the view was saved with, in the editor: not run.
+    this._pythonRestoreSession?.(session);
 
     const mappedActive = fileMap.get(session.activeFileId);
     if (mappedActive) this.setActiveFile(mappedActive);

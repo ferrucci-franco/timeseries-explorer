@@ -4,7 +4,8 @@ Estado: **12 de diciembre de 2026.** Hay Python en la app: el intérprete
 empaquetado, un motor que ejecuta código en un worker, y un **panel** (☰ →
 Python) con editor, consola y lista de variables (sección 6), que **carga
 señales** de un archivo abierto como `sig`, `t` y `fs` o como `df` (sección
-7). **Todavía no**: llevar una variable de Python a un gráfico.
+7) y **lleva las variables de Python a los gráficos**, arrastrándolas (sección
+8).
 
 Sigue a [python-scripting-scope-notes.md](python-scripting-scope-notes.md)
 (lo acordado con el dueño el 5 de diciembre) y cumple dos pasos de su sección
@@ -25,6 +26,7 @@ marcas son las de esas notas: **[acordado]**, **[propuesto]**, **[abierto]**.
 | Lo que el panel decide a partir del texto | `src/python/console-helpers.js` |
 | Cargar señales en Python | `src/app/methods/python-load-methods.js`, `src/ui/python-load-dialog.js` |
 | Las columnas de un archivo "como se ven", en memoria o lazy | `src/plots/methods/seen-columns-methods.js` |
+| Llevar variables de Python a los gráficos | `src/app/methods/python-plot-methods.js`, `src/ui/python-axis-dialog.js`, `src/python/python-drag.js` |
 
 ```js
 const out = await app._pythonEngine().run('import numpy as np\nnp.arange(5).sum()', {
@@ -195,7 +197,7 @@ abiertos y dijo "adelante, hacé todo":
    7).
 3. **Salida** por el registro de conjuntos que ya existe, agrupando por dentro
    las variables que comparten eje. El cuadro "Eje X para…" queda como se
-   acordó. **[pendiente]**
+   acordó. **[hecho]** (sección 8).
 4. **Fuera de esta versión:**
    - la clase estricta "otro eje": un eje propio se dibuja como hoy el de
      retardo, con su nombre, pero sin rechazo al mezclarlo con tiempo. Es el
@@ -209,8 +211,9 @@ abiertos y dijo "adelante, hacé todo":
 
 - si Python entra en la 1.0.0 o en la 1.1.0 (el 12 de diciembre: "aún no
   cambiemos de versión");
-- lo que queda de la sección 13 de las notas: la sesión, la confirmación antes
-  de ejecutar código ajeno, los archivos lazy.
+- lo que queda de la sección 13 de las notas: la confirmación antes de
+  ejecutar código ajeno (hoy el guion de una vista vuelve al editor y **no se
+  ejecuta**: lo ejecuta el usuario) y el teléfono.
 
 ## 6. El panel
 
@@ -331,7 +334,91 @@ resumen, no desde la primera del archivo, así que empezaba en un valor
 negativo y distinto del que da el mismo archivo en memoria. Ahora cuenta desde
 el primer instante del archivo (`duckdb-source.js`).
 
-## 8. Pruebas
+## 8. De Python a los gráficos
+
+En la lista de variables, lo que puede ser una señal se **arrastra a un
+gráfico**: un arreglo de numpy de una dimensión (o de forma `(N, 1)`), una
+Serie de pandas, una columna de un DataFrame o una señal de `sig`. Un
+DataFrame y `sig` se **despliegan** con su flecha, una fila por columna. Un
+clic sigue escribiendo el nombre en la consola (`df["columna"]` para una
+columna).
+
+**El eje es del gráfico, no de la variable** (sección 6 de las notas). Al
+soltar:
+
+| Lo que se arrastra | Su eje X |
+|---|---|
+| Un arreglo de numpy | El cuadro **"Eje X para «y»"**, cada vez: los arreglos del mismo largo y "índice (0, 1, 2…)". Viene elegido el `t` que cargó la app, si tiene ese largo; si no, el índice. La app no le asigna tiempo a un arreglo por tener el largo correcto |
+| Una señal de `sig` | El tiempo que la app cargó con ella. Sin preguntar |
+| Una columna de un DataFrame, una Serie | Su índice. Fechas, o el índice que puso la app al cargar (se reconoce por su nombre, que pandas conserva al cortar, filtrar o suavizar): sin preguntar. Otro índice numérico: el mismo cuadro, con el índice elegido. Un índice de texto se rechaza, con una explicación |
+
+La clase del eje sale de **lo que el eje es**, sin preguntar:
+
+- el `t` que cargó la app (por identidad, se llame como se llame) → el tiempo
+  del archivo, de su misma clase; en un archivo con fechas el gráfico muestra
+  las fechas, aunque `t` cuente segundos;
+- fechas → calendario;
+- "índice" → índice de fila;
+- cualquier otro arreglo → **un eje propio**, rotulado con el nombre de la
+  variable (`f`, `tsim`), que se dibuja como el eje de retardo de la
+  correlación cruzada (`metadata.independentAxis`): su panel no ata su X a los
+  paneles de tiempo. La casilla **"es tiempo en segundos"** del cuadro lo
+  vuelve tiempo. Solo está disponible para un arreglo propio.
+
+Lo que no es una señal lo dice al soltarlo, en la consola: un complejo (y
+sugiere módulo y fase), una matriz, texto, fechas como señal, un eje que
+retrocede o con huecos, una variable vacía.
+
+**Dónde vive.** Cada eje tiene un conjunto que la app crea, **"Python · f"**:
+una entrada de archivo como la de un conjunto generado, en memoria, con su
+distintivo "Python". Las variables que comparten eje comparten conjunto; el
+mismo arrastre otra vez no agrega nada. Se puede usar como cualquier archivo:
+análisis, herramientas de datos, transformación, guardar como CSV, cerrar.
+
+```js
+entry.python = { key, axis, seconds, variables: [{ name, source }], stale, label }
+// axis:   { kind: 'loaded' } | { kind: 'variable', name } | { kind: 'rows' } | { kind: 'index', of }
+// source: { name, column? }     cómo se le vuelve a pedir a Python
+```
+
+**Son fotos** (sección 7 de las notas):
+
+- Una línea de la consola no cambia los gráficos. Toman los valores de nuevo
+  al **ejecutar el guion** (Ejecutar), con **Actualizar gráficos** (en la
+  cabecera de la lista de variables), con **Recargar** sobre el conjunto, o al
+  arrastrar otra vez. Si nada cambió, nada se redibuja.
+- Al actualizar, lo que ya no se puede pedir (una variable borrada, otro
+  largo) sale del conjunto y se dice; si no queda nada que pedir — el eje ya
+  no está, Python se reinició — **el conjunto queda como estaba** y se dice.
+- **Desactualizado.** Si el archivo del que se cargaron las señales cambia
+  después (un recorte, un desplazamiento, la ganancia, un signo, una recarga),
+  nada se recalcula solo: los conjuntos de Python se marcan
+  "desactualizado" y el panel ofrece **Volver a cargar y ejecutar**, que carga
+  de nuevo las mismas señales como se ven ahora, ejecuta el guion y actualiza
+  los gráficos.
+- **Vistas y proyectos** guardan el **guion** del editor, nunca los valores:
+  los conjuntos de Python y sus trazas no entran. Al abrir la vista el guion
+  vuelve al editor y **no se ejecuta**.
+
+Cómo viaja: `engine.fetch({ axis, items, maxValues })` pide el eje y las
+variables a Python (`fetch`, en `python-helpers.js`), que los entrega como
+`float64` — las fechas, en milisegundos desde 1970, como guarda la app un
+calendario — y vuelven transferidos, sin copia en la página. Python hace una
+cosa a la vez: mientras ejecuta o carga, soltar una variable dice que está
+ocupado.
+
+Límites, dichos:
+
+- Un arrastre lleva como mucho lo que una carga: 50 millones de números
+  (filas × (variables del conjunto + el eje)). Más allá no se dibuja, y la
+  consola lo dice.
+- **Mezclar clases.** Un índice de fila sobre un panel de tiempo se rechaza
+  como la app rechaza hoy esa mezcla, con su explicación (el conjunto queda
+  para otro panel). Un eje propio **no** se rechaza sobre un panel de tiempo:
+  la clase estricta "otro eje" quedó para después (sección 5).
+- El teléfono no tiene panel de Python.
+
+## 9. Pruebas
 
 - `npm run test:fetch-pyodide` — el paso de build contra un servidor local: qué
   se incluye, el hash, el manifiesto, qué pasa cuando falla, y que cada build
@@ -356,6 +443,14 @@ el primer instante del archivo (`duckdb-source.js`).
   completar con un arreglo de numpy); un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
+
+- `npm run e2e:python-plot` — de Python a los gráficos, en un navegador: qué
+  se arrastra y qué se despliega; el cuadro del eje y lo que trae elegido; un
+  conjunto por eje, con su clase (el tiempo del archivo, un eje propio,
+  segundos, índice, calendario); lo que no es una señal y por qué; que son
+  fotos (la consola no cambia nada; Actualizar, Ejecutar y Recargar sí);
+  desactualizado y "Volver a cargar y ejecutar"; pandas y fechas; que una
+  vista guarda el guion y no los valores; y sin ningún archivo abierto.
 
 - `npm run test:lazy-python-load` — `_seenColumns` sobre el mismo CSV cargado
   lazy en un DuckDB-WASM real y en memoria: el tiempo y cada columna, bit a
