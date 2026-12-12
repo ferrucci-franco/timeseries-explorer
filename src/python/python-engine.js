@@ -15,7 +15,8 @@
 // Nothing is downloaded until the first start() or run(). The variables live
 // in the worker, across runs, until stop(); `engine.variables` describes them
 // (name, type, size, a preview: see src/python/python-helpers.js) and
-// onVariables() tells when the list changed.
+// onVariables() tells when the list changed. load() hands it the columns of
+// a file of the app's, as `sig`, `t` and `fs` or as `df`.
 //
 // stop() terminates the worker. It is the only way to stop Python that is in
 // the middle of a computation: an interrupt it could hear needs a
@@ -71,6 +72,7 @@ export class PythonEngine {
         this._manifest = null;
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
         this._completions = new Map();   // id -> resolve
+        this._loads = new Map();   // id -> { waiter: { resolve, reject } | null, onOutput }
         this._seq = 0;
         this._listeners = new Set();
         this._variableListeners = new Set();
@@ -182,7 +184,7 @@ export class PythonEngine {
                 this.info = { pyodide: message.pyodide, python: message.python, ms: message.ms };
                 const waiter = this._startWaiter;
                 this._startWaiter = null;
-                this._setState(this._runs.size ? 'running' : 'ready');
+                this._setState(this._busy() ? 'running' : 'ready');
                 waiter?.resolve(this.info);
             } else if (message.phase === 'failed') {
                 this._lost(new PythonEngineError(PYTHON_START_FAILED, `Python did not start: ${message.error?.message || 'unknown error'}`));
@@ -199,6 +201,17 @@ export class PythonEngine {
             resolve?.(Array.isArray(message.list) ? message.list.map(String) : []);
             return;
         }
+        const load = this._loads.get(message.id);
+        if (load) {
+            if (message.type === 'load') {
+                const waiter = load.waiter;
+                load.waiter = null;
+                waiter?.resolve(message);
+            } else if (message.type === 'stderr' || message.type === 'package') {
+                try { load.onOutput?.({ stream: message.type, text: String(message.text ?? '') }); } catch { /* the caller's own problem */ }
+            }
+            return;
+        }
         const run = this._runs.get(message.id);
         if (!run) return;
         if (message.type === 'figure') {
@@ -207,7 +220,7 @@ export class PythonEngine {
         }
         if (message.type === 'result') {
             this._runs.delete(message.id);
-            if (this._worker && !this._startWaiter) this._setState(this._runs.size ? 'running' : 'ready');
+            if (this._worker && !this._startWaiter) this._setState(this._busy() ? 'running' : 'ready');
             run.resolve(message.ok ? { ok: true, value: message.value ?? null } : { ok: false, error: message.error });
             return;
         }
@@ -235,6 +248,78 @@ export class PythonEngine {
             this._setState('running');
             worker.postMessage({ type: 'run', id, code: String(code ?? ''), filename: String(filename || ''), shown: String(shown || '') });
         });
+    }
+
+    _busy() {
+        return this._runs.size > 0 || this._loads.size > 0;
+    }
+
+    /**
+     * Hands the columns of a file over to Python, a chunk at a time, and sets
+     * them in the console's namespace when the last one is in: as `sig`
+     * (`sig["name"]`), `t` and `fs` — numpy — or as `df` — pandas. Until then
+     * the namespace is as it was, and it stays so when the load fails or is
+     * cancelled.
+     * @param {object} spec
+     * @param {'numpy'|'pandas'} spec.form
+     * @param {string[]} spec.names the columns, by their name in the app
+     * @param {string} spec.timeName
+     * @param {'seconds'|'calendar'|'index'} spec.timeKind what the time's values are (calendar: ms since 1970)
+     * @param {string} [spec.source] what `sig` says it comes from
+     * @param {string} [spec.hint] what assigning to `sig` answers
+     * @param {AsyncIterable<{ time: Float64Array, values: Map<string, Float64Array>, rows: number }>} chunks
+     *   every chunk owns its arrays: they are transferred to the worker
+     * @param {object} [options]
+     * @param {AbortSignal} [options.signal] stops the load; rejects with an AbortError
+     * @param {(rows: number) => void} [options.onRows] the rows in Python so far
+     * @param {(chunk: { stream: 'stderr'|'package', text: string }) => void} [options.onOutput]
+     * @returns {Promise<{ ok: true, info: { rows: number, fs: number|null, stepMin: number|null, stepMax: number|null, start: number|null } }
+     *   | { ok: false, error: { type: string, message: string } }>}
+     */
+    async load(spec, chunks, { signal = null, onRows, onOutput } = {}) {
+        await this.start();
+        const worker = this._worker;
+        if (!worker) throw stoppedError();
+        const id = ++this._seq;
+        const load = { waiter: null, onOutput };
+        this._loads.set(id, load);
+        this._setState('running');
+        const names = (spec.names || []).map(String);
+        const step = (message, transfer = []) => new Promise((resolve, reject) => {
+            load.waiter = { resolve, reject };
+            worker.postMessage({ ...message, id }, transfer);
+        });
+        const aborted = () => {
+            if (!signal?.aborted) return;
+            const error = new Error('Aborted');
+            error.name = 'AbortError';
+            throw error;
+        };
+        let open = false;
+        try {
+            aborted();
+            let answer = await step({ type: 'load-begin', spec: { ...spec, names } });
+            if (!answer.ok) return { ok: false, error: answer.error };
+            open = true;
+            let rows = 0;
+            for await (const chunk of chunks) {
+                aborted();
+                const columns = names.map(name => chunk.values.get(name));
+                answer = await step({ type: 'load-chunk', time: chunk.time, columns }, [chunk.time.buffer, ...columns.map(column => column.buffer)]);
+                if (!answer.ok) { open = false; return { ok: false, error: answer.error }; }
+                rows += chunk.rows;
+                try { onRows?.(rows); } catch { /* the caller's own problem */ }
+            }
+            aborted();
+            answer = await step({ type: 'load-end' });
+            open = false;
+            return answer.ok ? { ok: true, info: answer.info } : { ok: false, error: answer.error };
+        } finally {
+            // Python is still there with part of a load: it lets go of it.
+            if (open && this._worker === worker) await step({ type: 'load-abort' }).catch(() => {});
+            this._loads.delete(id);
+            if (this._worker === worker && !this._startWaiter) this._setState(this._busy() ? 'running' : 'ready');
+        }
     }
 
     /**
@@ -284,6 +369,8 @@ export class PythonEngine {
         this._startWaiter = null;
         const runs = [...this._runs.values()];
         this._runs.clear();
+        const loads = [...this._loads.values()];
+        this._loads.clear();
         const completions = [...this._completions.values()];
         this._completions.clear();
         for (const resolve of completions) resolve([]);
@@ -291,6 +378,7 @@ export class PythonEngine {
         this._setState('off');
         waiter?.reject(error);
         for (const run of runs) run.reject(error);
+        for (const load of loads) load.waiter?.reject(error);
     }
 }
 

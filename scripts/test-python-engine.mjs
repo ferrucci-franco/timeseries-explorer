@@ -122,6 +122,11 @@ class StandInWorker {
             this.runtime.run(message.id, message.code, message.filename, message.shown);
         } else if (message.type === 'complete') {
             this.runtime.complete(message.id, message.text);
+        } else if (message.type === 'load-begin') {
+            this.loadsBegun = (this.loadsBegun || 0) + 1;
+            this.runtime.loadBegin(message.id, message.spec);
+        } else if (message.type === 'load-abort') {
+            this.runtime.loadAbort(message.id);
         }
     }
     terminate() { this.dead = true; }
@@ -372,6 +377,25 @@ await check('stop', async () => {
     assert.equal(workers.length, 2);
     assert.deepEqual(states, ['running', 'off', 'starting', 'ready', 'running', 'ready']);
     engine.stop();
+});
+
+await check('a load called off before it begins', async () => {
+    // The load itself needs numpy, which this test has no copy of: it is
+    // checked in a browser (npm run e2e:python-load). Here, what the engine
+    // does around it.
+    const { engine: own, workers: started } = engineWith();
+    await own.run('kept = 7');
+    const controller = new AbortController();
+    controller.abort();
+    let asked = 0;
+    const chunks = (async function* never() { asked++; })();
+    const err = await rejection(own.load({ form: 'numpy', names: ['a'], timeName: 't', timeKind: 'seconds' }, chunks, { signal: controller.signal }));
+    assert.equal(err.name, 'AbortError');
+    assert.equal(asked, 0, 'no chunk is read');
+    assert.ok(!started[0].loadsBegun, 'and Python is told nothing');
+    assert.equal(own.state, 'ready', 'Python is idle again');
+    assert.deepEqual(await own.run('kept'), { ok: true, value: '7' }, 'with its variables');
+    own.stop();
 });
 
 await check('stop before the start', async () => {

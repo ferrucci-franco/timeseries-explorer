@@ -2,9 +2,9 @@
 
 Estado: **12 de diciembre de 2026.** Hay Python en la app: el intérprete
 empaquetado, un motor que ejecuta código en un worker, y un **panel** (☰ →
-Python) con editor, consola y lista de variables (sección 6). **Todavía no**:
-cargar señales de un archivo en Python ni llevar una variable de Python a un
-gráfico; lo que se escribe en el panel no ve los datos de la app.
+Python) con editor, consola y lista de variables (sección 6), que **carga
+señales** de un archivo abierto como `sig`, `t` y `fs` o como `df` (sección
+7). **Todavía no**: llevar una variable de Python a un gráfico.
 
 Sigue a [python-scripting-scope-notes.md](python-scripting-scope-notes.md)
 (lo acordado con el dueño el 5 de diciembre) y cumple dos pasos de su sección
@@ -23,6 +23,8 @@ marcas son las de esas notas: **[acordado]**, **[propuesto]**, **[abierto]**.
 | El Python único de la app | `app._pythonEngine()` (`src/app/methods/python-methods.js`) |
 | El panel | `src/app/methods/python-panel-methods.js`, `src/styles/python.css` |
 | Lo que el panel decide a partir del texto | `src/python/console-helpers.js` |
+| Cargar señales en Python | `src/app/methods/python-load-methods.js`, `src/ui/python-load-dialog.js` |
+| Las columnas de un archivo "como se ven", en memoria o lazy | `src/plots/methods/seen-columns-methods.js` |
 
 ```js
 const out = await app._pythonEngine().run('import numpy as np\nnp.arange(5).sum()', {
@@ -189,7 +191,8 @@ abiertos y dijo "adelante, hacé todo":
    variables (sección 6). Se había propuesto una página propia, como el mapa;
    se cambió porque el fin es llevar resultados a los gráficos, y una página
    aparte los tapa. El estado vive en la app. **[hecho]**
-2. **Entrada** como se acordó (sección 5 de las notas). **[pendiente]**
+2. **Entrada** como se acordó (sección 5 de las notas). **[hecho]** (sección
+   7).
 3. **Salida** por el registro de conjuntos que ya existe, agrupando por dentro
    las variables que comparten eje. El cuadro "Eje X para…" queda como se
    acordó. **[pendiente]**
@@ -254,7 +257,81 @@ Lo que cuida:
   o el panel abierto (`_pythonIsBusy`, en `_versionCheckBusy`).
 - **Cuando no hay Python**, la consola dice por qué, en el idioma de la app.
 
-## 7. Pruebas
+## 7. Cargar señales
+
+El botón **Señales…** del panel abre un cuadro con las columnas del archivo
+activo (o de otro, si hay varios abiertos): todas, ninguna o algunas, con
+filtro. Lo que no se puede cargar aparece apagado y dice por qué (texto, una
+variable con longitud propia, una que no se puede leer del archivo). Debajo,
+la forma, y una línea con lo que va a ocupar en Python.
+
+| Forma | Lo que deja en la consola |
+|---|---|
+| **numpy** | `sig["nombre"]` por cada señal, `t` en segundos y `fs` en Hz |
+| **pandas** | `df["nombre"]`, con el tiempo como índice (con el nombre que tiene en la app) |
+
+Lo que se decidió, y por qué:
+
+- **Los nombres son los de la app, tal cual**, entre comillas: nunca se
+  renombran para hacer un identificador. Si el encabezado dice
+  `velocidad del motor [rpm]`, la app la llama `velocidad del motor` y así se
+  pide: `sig["velocidad del motor"]`.
+- **Se carga lo que se ve**: el recorte, el desplazamiento de tiempo, la
+  ganancia, el offset y el signo de cada variable. Es una **foto**: no sigue
+  los cambios posteriores del archivo.
+- **`sig` es de solo lectura**, y sus arreglos también (y `t`). Asignar dice
+  cómo seguir: `x = sig["nombre"].copy()`. Un nombre que no está propone el más
+  parecido. `df` es del usuario: se puede modificar.
+- **`t` son segundos**: los que muestra la app, o los que pasaron desde la
+  primera fila cargada cuando la app muestra un calendario (las fechas están
+  en la forma pandas, como `DatetimeIndex`). Los segundos de Unix en `float64`
+  tienen una resolución de 0,2 µs, que arruina un `np.diff(t)` a frecuencias
+  altas; por eso no se usan. Si el archivo no tiene tiempo, `t` son los números
+  de fila y `fs` es `None`.
+- **`fs`** sale del paso de tiempo cuando es uniforme (tolerancia: una
+  millonésima del paso, más el ruido de coma flotante); si no lo es, `fs` es
+  `None` y la consola dice entre qué valores varía el paso.
+- **Un archivo a la vez por forma**: cargar otro reemplaza `sig`, `t` y `fs`, o
+  `df`. Las variables del usuario quedan. La consola dice de qué archivo es lo
+  que cargó, y avisa cuando la otra forma todavía tiene otro archivo.
+- **El cuadro recuerda** la forma (en el navegador) y las señales elegidas de
+  cada archivo (mientras dure la sesión). Responde al punto abierto de la
+  sección 5 de las notas.
+- **Arrastrar una señal** de la lista de variables al editor o a la consola
+  escribe `sig["nombre exacto"]`, o `df["nombre exacto"]` después de una carga
+  en la forma pandas.
+- **No toca el espacio de variables hasta el final**: si la carga falla o se
+  cancela, Python queda como estaba.
+
+Cómo viaja:
+
+- `PlotManager._seenColumns(fileId, nombres, { signal })` entrega las columnas
+  por trozos, ya transformadas. En memoria usa el camino de los gráficos
+  (`_getTransformedTimeData`, `_getTransformedVariableData`); en **modo de
+  ahorro** lee el archivo (`streamColumns`) y pasa cada trozo por la
+  transformación que usan los análisis lazy
+  (`_transformFetchedPhaseTrajectory`). Nunca lee el resumen.
+- `engine.load(spec, trozos)` manda cada trozo al worker (transferido, sin
+  copia en la página) y espera su respuesta antes de leer el siguiente: la
+  página nunca tiene más de un trozo esperando. En Python los trozos se juntan
+  columna por columna (`Load`, en `python-helpers.js`).
+- **Progreso y cancelar**: el estado del panel cuenta las filas (o el
+  porcentaje, cuando se conoce el total), y **Detener** cancela la carga sin
+  detener Python. Pulsado otra vez, detiene Python.
+- **El límite**: Python guarda en memoria lo que recibe, así que una carga
+  lleva como mucho 50 millones de números (filas × (señales + el tiempo)): 400
+  MB. El cuadro lo dice y apaga Cargar cuando las filas se conocen; cuando no
+  (un archivo lazy con recorte) avisa, y la carga se detiene al pasarlo, con un
+  mensaje y sin tocar las variables. Está anotado como límite declarado en
+  [any-size-files.md](any-size-files.md).
+
+De paso se corrigió algo del modo de ahorro: el tiempo "transcurrido" de un
+archivo lazy con fechas contaba desde la primera fila de la **muestra** del
+resumen, no desde la primera del archivo, así que empezaba en un valor
+negativo y distinto del que da el mismo archivo en memoria. Ahora cuenta desde
+el primer instante del archivo (`duckdb-source.js`).
+
+## 8. Pruebas
 
 - `npm run test:fetch-pyodide` — el paso de build contra un servidor local: qué
   se incluye, el hash, el manifiesto, qué pasa cuando falla, y que cada build
@@ -279,6 +356,17 @@ Lo que cuida:
   completar con un arreglo de numpy); un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
+
+- `npm run test:lazy-python-load` — `_seenColumns` sobre el mismo CSV cargado
+  lazy en un DuckDB-WASM real y en memoria: el tiempo y cada columna, bit a
+  bit, con todas las transformaciones, tres tamaños de trozo, un calendario
+  (también mostrado como transcurrido), un eje generado, sin columnas, y
+  cancelar.
+- `npm run e2e:python-load` — en un navegador: el cuadro (qué ofrece, qué
+  recuerda, el límite), las dos formas, `sig` de solo lectura, lo que se ve
+  con recorte y ganancia, un calendario, un paso no uniforme, y el mismo CSV
+  de 420 000 filas en memoria y en modo de ahorro: Python recibe los mismos
+  bytes. Cancelar a mitad de una carga deja Python y sus variables.
 
 Lo que **no** está probado: la app de escritorio empaquetada corriendo Python
 (se comprobó la app compilada servida con los tipos MIME del escritorio, no

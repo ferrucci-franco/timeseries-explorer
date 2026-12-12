@@ -34,6 +34,7 @@ import { installPlotAudioLazyMethods } from './methods/audio-lazy-methods.js';
 import { installPlotAudioWavMethods } from './methods/audio-wav-methods.js';
 import { installPlotViewHistoryMethods } from './methods/view-history-methods.js';
 import { installPlotTraceStyleMethods } from './methods/trace-style-methods.js';
+import { installPlotSeenColumnsMethods } from './methods/seen-columns-methods.js';
 import { installPlotDashboardMethods } from './methods/dashboard-methods.js';
 import { installPlotStateBandMethods, STATE_BAND_LEGEND_PX } from './methods/state-band-methods.js';
 import { sceneAspectUpdate, sceneZoomAspect } from '../ui/plot-3d-gestures.js';
@@ -6009,5 +6010,6 @@ installPlotAudioLazyMethods(PlotManager);
 installPlotAudioWavMethods(PlotManager);
 installPlotViewHistoryMethods(PlotManager);
 installPlotTraceStyleMethods(PlotManager);
+installPlotSeenColumnsMethods(PlotManager);
 
 export default PlotManager;

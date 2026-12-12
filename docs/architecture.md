@@ -233,7 +233,7 @@ panel does and what is next.
   a page that never uses Python downloads none of it
 - `python-engine.js` — the page's side: `run()`, `stop()` (terminates the
   worker, the only way to stop Python mid-computation; the variables go with
-  it), `complete()`, `variables`, the states, and a code for each way there
+  it), `complete()`, `load()`, `variables`, the states, and a code for each way there
   can be no Python. `app._pythonEngine()` is the app's one engine
 - `console-helpers.js` — what the panel decides from text alone, as plain
   functions of strings and offsets: is the console's input complete, the name
@@ -245,6 +245,14 @@ panel does and what is next.
   reaches the page once per frame and is capped per run, so a loop that prints
   for ever leaves Stop within reach. Keys typed in it do not propagate to the
   app's shortcuts, and `_versionCheckBusy` counts a running Python
+- `../app/methods/python-load-methods.js`, `../ui/python-load-dialog.js` —
+  signals into Python: which file, which signals, as numpy (`sig["name"]`, `t`,
+  `fs`) or pandas (`df`). What is loaded is what is seen, every row, from
+  `PlotManager._seenColumns` (`src/plots/methods/seen-columns-methods.js`: the
+  plots' pipeline for a file in memory, the file itself read in chunks for a
+  lazy one); `engine.load()` hands each chunk to the worker and waits for it
+  before the next is read. Stop cancels a load without stopping Python. One
+  load carries at most 50 million numbers, and the dialog says so
 
 ### `src/i18n`
 

@@ -483,3 +483,133 @@ html.compact .content-area.python-docked > .gridded-view {
         display: none;
     }
 }
+
+/* ── "Load signals into Python" (src/ui/python-load-dialog.js) ── */
+
+.modal-dialog-python-load {
+    width: min(660px, calc(100vw - 32px));
+    max-width: none;
+    height: min(86vh, 760px);
+    max-height: 86vh;
+}
+
+.modal-dialog-python-load .modal-content {
+    box-sizing: border-box;
+    height: 100%;
+    padding: clamp(1rem, 2.2vh, 1.6rem);
+    display: grid;
+    /* icon, title, body, file, toolbar, the table (what gives), form, size, buttons */
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto auto auto;
+    overflow: hidden;
+}
+
+.modal-dialog-python-load .modal-icon {
+    margin-bottom: 0.25rem;
+}
+
+.modal-dialog-python-load .modal-title {
+    margin-bottom: 0.4rem;
+}
+
+.modal-dialog-python-load .modal-message {
+    margin-bottom: 0.7rem;
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+
+.python-load-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    text-align: left;
+    font-size: 0.86rem;
+}
+
+.python-load-row-label {
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+}
+
+.python-load-file-row {
+    margin-bottom: 0.6rem;
+}
+
+.python-load-file {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.python-load-file:disabled {
+    opacity: 1;
+}
+
+.python-load-table td:first-child,
+.python-load-table th:first-child {
+    width: 1.6rem;
+}
+
+.python-load-table tbody tr {
+    cursor: pointer;
+}
+
+.python-load-table tbody tr:hover {
+    background: var(--bg-secondary);
+}
+
+.python-load-table tbody tr.mat-variable-unsupported {
+    cursor: default;
+    color: var(--text-secondary);
+}
+
+.python-load-unit {
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.python-load-form-row {
+    flex-wrap: wrap;
+    margin-top: 0.7rem;
+    align-items: flex-start;
+}
+
+.python-load-form-option {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    flex: 1 1 13rem;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.python-load-form-option:has(input:checked) {
+    border-color: var(--primary-color);
+    background: var(--bg-secondary);
+}
+
+.python-load-form-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.python-load-form-detail {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.python-load-size {
+    margin-top: 0.6rem;
+    min-height: 1.3em;
+    text-align: left;
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+}
+
+.python-load-size-over {
+    color: var(--danger-color, #c0392b);
+}
