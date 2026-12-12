@@ -1975,6 +1975,12 @@ proto._renderExtraMenu = function() {
     // A signal made in the app, for whoever has no file (create-data-methods.js).
     const createDataItem = makeAction('∿', 'extraCreateData', () => this.openCreateData(), { titleKey: 'extraCreateDataTooltip' });
 
+    // Python in the app (python-panel-methods.js): not where there is no
+    // worker to run it in, nor on the phone layout, which has no room for it.
+    const pythonItem = this._pythonIsOffered?.()
+        ? makeAction('🐍', 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
+        : null;
+
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
     });
@@ -2058,7 +2064,9 @@ proto._renderExtraMenu = function() {
     versionRow.append(versionIcon, versionLabel, versionValue);
     if (buildText) versionRow.append(versionBuild);
 
-    const items = [createDataItem, saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem];
+    const items = [createDataItem];
+    if (pythonItem) items.push(pythonItem);
+    items.push(saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem);
     if (phoneLayoutItem) items.push(phoneLayoutItem);
     const zoomRow = this._createZoomRow();
     if (zoomRow) items.push(zoomRow);

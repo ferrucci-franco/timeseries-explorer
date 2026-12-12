@@ -33,6 +33,7 @@ import { installCompactDerivedMethods } from './methods/compact-derived-methods.
 import { installCompactToolsMethods } from './methods/compact-tools-methods.js';
 import { installVersionCheckMethods } from './methods/version-check-methods.js';
 import { installPythonMethods } from './methods/python-methods.js';
+import { installPythonPanelMethods } from './methods/python-panel-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -237,6 +238,7 @@ class OpenModelicaViewer {
         this.layoutManager.render();
         this._compactRefreshTexts?.();
         this._griddedRefreshTexts?.();
+        this._pythonRefreshTexts?.();
     }
 
     toggleTheme() {
@@ -518,5 +520,6 @@ installCompactDerivedMethods(OpenModelicaViewer);
 installCompactToolsMethods(OpenModelicaViewer);
 installVersionCheckMethods(OpenModelicaViewer);
 installPythonMethods(OpenModelicaViewer);
+installPythonPanelMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;

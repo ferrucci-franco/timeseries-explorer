@@ -1,9 +1,10 @@
-# Python en la app — el motor, la medición y el estudio del eje
+# Python en la app — el motor, el panel, la medición y el estudio del eje
 
-Estado: **12 de diciembre de 2026.** Es el primer código de Python en la app:
-el intérprete empaquetado y un motor que ejecuta código en un worker. **No hay
-interfaz todavía**: ni página, ni editor, ni consola, ni lista de variables, y
-nada de esto se ve en la app.
+Estado: **12 de diciembre de 2026.** Hay Python en la app: el intérprete
+empaquetado, un motor que ejecuta código en un worker, y un **panel** (☰ →
+Python) con editor, consola y lista de variables (sección 6). **Todavía no**:
+cargar señales de un archivo en Python ni llevar una variable de Python a un
+gráfico; lo que se escribe en el panel no ve los datos de la app.
 
 Sigue a [python-scripting-scope-notes.md](python-scripting-scope-notes.md)
 (lo acordado con el dueño el 5 de diciembre) y cumple dos pasos de su sección
@@ -17,13 +18,16 @@ marcas son las de esas notas: **[acordado]**, **[propuesto]**, **[abierto]**.
 | Qué se empaqueta y dónde lo busca la app | `src/python/pyodide-assets.js` |
 | El paso de build que lo trae | `scripts/fetch-pyodide.mjs` |
 | Lo que corre dentro del worker | `src/python/python-runtime.js`, `src/workers/python-worker.js` |
+| El Python que acompaña al del usuario (ejecutar, listar variables, figuras, completar) | `src/python/python-helpers.js` |
 | El lado de la página | `src/python/python-engine.js` |
 | El Python único de la app | `app._pythonEngine()` (`src/app/methods/python-methods.js`) |
+| El panel | `src/app/methods/python-panel-methods.js`, `src/styles/python.css` |
+| Lo que el panel decide a partir del texto | `src/python/console-helpers.js` |
 
 ```js
 const out = await app._pythonEngine().run('import numpy as np\nnp.arange(5).sum()', {
     onOutput: ({ stream, text }) => { /* 'stdout' | 'stderr' | 'package' */ },
-});
+});                                    // o { stream: 'figure', png }
 // { ok: true, value: '10' }
 // { ok: false, error: { type: 'ZeroDivisionError', message: '<traceback>' } }
 ```
@@ -43,7 +47,21 @@ Lo que hace, y por qué:
   de una función definida en una ejecución anterior. `exit()` y `sys.exit()`
   terminan la ejecución, no el intérprete.
 - **Las ejecuciones se encolan**: el intérprete hace una cosa a la vez.
-- **matplotlib** dibuja en memoria (`Agg`); una figura sale como imagen.
+- **matplotlib** dibuja en memoria (`Agg`). Las figuras que una ejecución deja
+  abiertas salen como imágenes PNG al terminar, y se cierran; `plt.show()` no
+  hace falta, y no avisa de nada.
+- **La lista de variables** se publica después de cada ejecución
+  (`engine.variables`, `engine.onVariables`): nombre, tipo, tamaño y una vista
+  previa corta; de un arreglo, su forma y su `dtype`; de una Serie o un
+  DataFrame, su índice y sus columnas. Son los datos: no los módulos
+  importados, ni las funciones y clases, ni los nombres que empiezan con `_`.
+- **Completar** (`engine.complete('np.ar')`) pregunta al objeto vivo por sus
+  nombres. No usa `rlcompleter`: lee cada atributo para saber si se puede
+  llamar, y con uno que falla (`x.mT` de numpy sobre un vector) se queda sin
+  respuesta. No arranca Python ni espera a un Python ocupado.
+- **Un trozo del editor** se ejecuta con líneas vacías por delante y el texto
+  entero como fuente de la traza (`shown`): la traza cuenta las líneas del
+  editor, y la de una función definida más arriba encuentra su línea.
 - **Detener mata el worker**, y con él todas las variables. Es la única manera
   de cortar un cálculo en marcha: una interrupción que Python pueda oír necesita
   `SharedArrayBuffer`, que necesita cabeceras de aislamiento que GitHub Pages no
@@ -54,7 +72,7 @@ Lo que hace, y por qué:
   (la página no puede crear workers), `PYTHON_NOT_IN_BUILD` (este build no trae
   la carpeta), `PYTHON_START_FAILED`, `PYTHON_WORKER_LOST` (el worker murió;
   casi siempre, memoria), `PYTHON_STOPPED`. El texto que acompaña a cada código
-  es para el registro, en inglés; la interfaz mostrará el suyo, traducido, a
+  es para el registro, en inglés; el panel muestra el suyo, traducido, a
   partir del código.
 
 ## 2. De dónde sale Python
@@ -162,44 +180,105 @@ probó corriendo la app.
   archivo abierto la vista entera no se aplica. Un proyecto lo guarda como CSV y
   lo vuelve a leer, con lo que pierde lo que no cabe en un CSV. Confirma H5 y H9.
 
-## 5. El recorte que se propone
+## 5. El recorte
 
-Todo **[propuesto]**: el dueño dijo "dale" al primer PR (este), no a cada punto.
+El dueño respondió el 12 de diciembre de 2026 a los dos puntos que estaban
+abiertos y dijo "adelante, hacé todo":
 
-1. Una **página propia**, como el mapa, con editor, consola y lista de
-   variables. El estado vive en la app.
-2. **Entrada** como se acordó (sección 5 de las notas).
+1. Un **panel acoplado** bajo los gráficos, con editor, consola y lista de
+   variables (sección 6). Se había propuesto una página propia, como el mapa;
+   se cambió porque el fin es llevar resultados a los gráficos, y una página
+   aparte los tapa. El estado vive en la app. **[hecho]**
+2. **Entrada** como se acordó (sección 5 de las notas). **[pendiente]**
 3. **Salida** por el registro de conjuntos que ya existe, agrupando por dentro
    las variables que comparten eje. El cuadro "Eje X para…" queda como se
-   acordó.
-4. **Fuera de la primera versión:**
+   acordó. **[pendiente]**
+4. **Fuera de esta versión:**
    - la clase estricta "otro eje": un eje propio se dibuja como hoy el de
      retardo, con su nombre, pero sin rechazo al mezclarlo con tiempo. Es el
-     recorte que deja el núcleo sin tocar;
-   - guardar valores de Python: se guarda el código y se vuelve a ejecutar;
+     recorte que deja el núcleo sin tocar. **[acordado]** ("dejalo para
+     después");
+   - guardar valores de Python: se guarda el código y se vuelve a ejecutar.
+     **[acordado]** ("no guardar los valores");
    - el teléfono, las pestañas y los `import` entre ellas, la versión portable.
 
 **[abierto]**, del dueño:
 
 - si Python entra en la 1.0.0 o en la 1.1.0 (el 12 de diciembre: "aún no
   cambiemos de versión");
-- si se acepta dejar "otro eje" estricto para después;
-- lo que queda de la sección 13 de las notas: la sesión, el teléfono, la
-  confirmación antes de ejecutar código ajeno, la píldora y Cancelar, los
-  archivos lazy.
+- lo que queda de la sección 13 de las notas: la sesión, la confirmación antes
+  de ejecutar código ajeno, los archivos lazy.
 
-## 6. Pruebas
+## 6. El panel
+
+☰ → **Python** lo abre y lo cierra. Es una franja bajo los gráficos, en el
+área de contenido: los gráficos se achican y se siguen viendo. Abrirlo arranca
+Python; cerrarlo no lo detiene, y las variables están cuando se vuelve a abrir.
+No se ofrece donde no hay worker en que correrlo (la página portable abierta
+desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
+
+- **Barra:** Ejecutar (Ctrl+Enter), Ejecutar selección (Mayús+Enter), Detener,
+  Reiniciar, abrir y guardar un `.py`, limpiar la consola, el estado de Python
+  (con los segundos que lleva una ejecución), usar toda la ventana, cerrar. El
+  borde superior cambia la altura (arrastre, flechas, doble clic).
+- **Editor:** un `<textarea>` con números de línea. Tab y Mayús+Tab mueven la
+  sangría (cuatro espacios), Enter conserva la de la línea y agrega un nivel
+  después de `:`, Retroceso en la sangría borra un nivel, Ctrl+/ comenta,
+  Ctrl+Espacio completa, Ctrl+S guarda. Cada cambio que hace el panel pasa por
+  el "insertar texto" del navegador, así que Ctrl+Z lo deshace. El borrador se
+  guarda en el navegador y vuelve en la visita siguiente. Sin resaltado de
+  sintaxis.
+- **Ejecutar selección o línea:** las líneas que toca la selección, enteras;
+  sin selección, la línea del cursor — y si abre un bloque o deja un paréntesis
+  abierto, las líneas que le pertenecen — y el cursor pasa a la siguiente.
+- **Consola:** lo que se imprime, el valor de la última expresión, las trazas,
+  las figuras de matplotlib (clic para guardar la imagen) y los avisos de la
+  app. En la línea de entrada, Enter ejecuta cuando lo escrito está completo
+  (un bloque espera su línea vacía, como en la consola de Python), ↑ y ↓
+  recorren lo ejecutado, Tab completa: una respuesta se escribe, varias se
+  listan.
+- **Variables:** nombre, tipo, tamaño y vista previa, después de cada
+  ejecución. Un clic escribe el nombre en la consola.
+- **Detener** mata el worker y borra las variables; la consola lo dice, y la
+  ejecución siguiente arranca un Python nuevo.
+
+Lo que cuida:
+
+- **La página no se traba.** Lo que una ejecución imprime llega a la página una
+  vez por cuadro, y cada ejecución tiene un tope de 300 000 caracteres: pasado
+  ese tope el resto se descarta y la consola lo dice. Un `while True: print()`
+  deja el botón Detener al alcance.
+- **Las teclas son de Python.** Lo que se teclea en el panel no llega a los
+  atajos de la app.
+- **Un despliegue nuevo no recarga la página** mientras Python está encendido
+  o el panel abierto (`_pythonIsBusy`, en `_versionCheckBusy`).
+- **Cuando no hay Python**, la consola dice por qué, en el idioma de la app.
+
+## 7. Pruebas
 
 - `npm run test:fetch-pyodide` — el paso de build contra un servidor local: qué
   se incluye, el hash, el manifiesto, qué pasa cuando falla, y que cada build
   que distribuye la app esté cableado.
 - `npm run test:python-engine` — el motor con el intérprete real, en Node:
-  valores, espacio de variables, salida, trazas, cola, Detener, y cada manera
-  de no tener Python.
+  valores, espacio de variables, salida, trazas (también la de un trozo de un
+  texto más largo), la lista de variables, completar, cola, Detener, y cada
+  manera de no tener Python.
+- `npm run test:python-console` — lo que el panel decide a partir del texto:
+  si la entrada está completa, el nombre bajo el cursor, Tab, Enter, Retroceso
+  y Ctrl+/ sobre la sangría, qué líneas ejecuta "la línea", el historial y el
+  tope de salida.
 - `npm run e2e:python-engine` — en un navegador, con todo otro servidor
   inalcanzable: nada se pide al abrir; numpy solo trae numpy; pandas, scipy y
   matplotlib dan resultados correctos; Detener corta un bucle que no termina y
   la página sigue respondiendo; un build sin la carpeta lo dice.
+
+- `npm run e2e:python-panel` — el panel en un navegador: abrirlo achica los
+  gráficos y arranca Python; el editor sangra como Python; Ctrl+Enter ejecuta
+  y se ven la salida, la figura y las variables; Mayús+Enter ejecuta la línea y
+  la traza cuenta las líneas del editor; la consola (bloques, historial,
+  completar con un arreglo de numpy); un bucle que imprime sin fin no traba la
+  página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
+  los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
 
 Lo que **no** está probado: la app de escritorio empaquetada corriendo Python
 (se comprobó la app compilada servida con los tipos MIME del escritorio, no

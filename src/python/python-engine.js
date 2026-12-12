@@ -4,7 +4,7 @@
 //   const engine = createPythonEngine();
 //   const out = await engine.run('import numpy as np\nnp.arange(5).sum()', {
 //       onOutput: ({ stream, text }) => ...   // 'stdout' | 'stderr' | 'package'
-//   });
+//   });                                       // or { stream: 'figure', png }
 //   out  ->  { ok: true, value: '10' }
 //        ->  { ok: false, error: { type: 'ZeroDivisionError', message: <traceback> } }
 //
@@ -13,7 +13,9 @@
 // `code` says why.
 //
 // Nothing is downloaded until the first start() or run(). The variables live
-// in the worker, across runs, until stop().
+// in the worker, across runs, until stop(); `engine.variables` describes them
+// (name, type, size, a preview: see src/python/python-helpers.js) and
+// onVariables() tells when the list changed.
 //
 // stop() terminates the worker. It is the only way to stop Python that is in
 // the middle of a computation: an interrupt it could hear needs a
@@ -68,8 +70,12 @@ export class PythonEngine {
         this._startWaiter = null;
         this._manifest = null;
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
+        this._completions = new Map();   // id -> resolve
         this._seq = 0;
         this._listeners = new Set();
+        this._variableListeners = new Set();
+        /** The console's variables as of the last run; empty with no interpreter. */
+        this.variables = [];
         /** 'off' | 'starting' | 'ready' | 'running' */
         this.state = 'off';
         /** `{ pyodide, python, ms }` once started, null otherwise. */
@@ -80,6 +86,20 @@ export class PythonEngine {
     subscribe(listener) {
         this._listeners.add(listener);
         return () => this._listeners.delete(listener);
+    }
+
+    /** Calls `listener(variables, engine)` when the list of variables changes; returns the undo. */
+    onVariables(listener) {
+        this._variableListeners.add(listener);
+        return () => this._variableListeners.delete(listener);
+    }
+
+    _setVariables(list) {
+        if (!list.length && !this.variables.length) return;
+        this.variables = list;
+        for (const listener of [...this._variableListeners]) {
+            try { listener(list, this); } catch { /* a listener's own problem */ }
+        }
     }
 
     _setState(state) {
@@ -169,8 +189,22 @@ export class PythonEngine {
             }
             return;
         }
+        if (message.type === 'variables') {
+            this._setVariables(Array.isArray(message.list) ? message.list : []);
+            return;
+        }
+        if (message.type === 'completions') {
+            const resolve = this._completions.get(message.id);
+            this._completions.delete(message.id);
+            resolve?.(Array.isArray(message.list) ? message.list.map(String) : []);
+            return;
+        }
         const run = this._runs.get(message.id);
         if (!run) return;
+        if (message.type === 'figure') {
+            try { run.onOutput?.({ stream: 'figure', png: message.png }); } catch { /* the caller's own problem */ }
+            return;
+        }
         if (message.type === 'result') {
             this._runs.delete(message.id);
             if (this._worker && !this._startWaiter) this._setState(this._runs.size ? 'running' : 'ready');
@@ -186,11 +220,12 @@ export class PythonEngine {
      * Runs `code` in the console's namespace, after the runs already asked for.
      * @param {string} code
      * @param {object} [options]
-     * @param {(chunk: { stream: 'stdout'|'stderr'|'package', text: string }) => void} [options.onOutput]
+     * @param {(chunk: { stream: 'stdout'|'stderr'|'package', text: string } | { stream: 'figure', png: Uint8Array }) => void} [options.onOutput]
      * @param {string} [options.filename] the name a traceback gives this code; `<console N>` without one
+     * @param {string} [options.shown] the text a traceback reads that file's lines from, when `code` is a piece of it
      * @returns {Promise<{ ok: true, value: string|null } | { ok: false, error: { type: string, message: string } }>}
      */
-    async run(code, { onOutput, filename = '' } = {}) {
+    async run(code, { onOutput, filename = '', shown = '' } = {}) {
         await this.start();
         const worker = this._worker;
         if (!worker) throw stoppedError();
@@ -198,7 +233,33 @@ export class PythonEngine {
         return new Promise((resolve, reject) => {
             this._runs.set(id, { resolve, reject, onOutput });
             this._setState('running');
-            worker.postMessage({ type: 'run', id, code: String(code ?? ''), filename: String(filename || '') });
+            worker.postMessage({ type: 'run', id, code: String(code ?? ''), filename: String(filename || ''), shown: String(shown || '') });
+        });
+    }
+
+    /**
+     * The names that can follow `text` ("np.ar" -> ["np.arange", ...]), asked
+     * of the live objects. Never starts Python, never rejects: with no
+     * interpreter, or one that is busy for longer than a moment, there is
+     * nothing to offer.
+     * @param {string} text
+     * @param {{ timeoutMs?: number }} [options]
+     * @returns {Promise<string[]>}
+     */
+    complete(text, { timeoutMs = 1500 } = {}) {
+        const worker = this._worker;
+        if (!worker || this.state !== 'ready') return Promise.resolve([]);
+        const id = ++this._seq;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this._completions.delete(id);
+                resolve([]);
+            }, timeoutMs);
+            this._completions.set(id, list => {
+                clearTimeout(timer);
+                resolve(list);
+            });
+            worker.postMessage({ type: 'complete', id, text: String(text ?? '') });
         });
     }
 
@@ -223,6 +284,10 @@ export class PythonEngine {
         this._startWaiter = null;
         const runs = [...this._runs.values()];
         this._runs.clear();
+        const completions = [...this._completions.values()];
+        this._completions.clear();
+        for (const resolve of completions) resolve([]);
+        this._setVariables([]);
         this._setState('off');
         waiter?.reject(error);
         for (const run of runs) run.reject(error);

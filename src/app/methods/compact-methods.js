@@ -515,6 +515,9 @@ export function installCompactMethods(ViewerClass) {
             return;
         }
         this._compact.active = want;
+        // The phone layout has no room for the Python dock; Python itself
+        // keeps running, with its variables.
+        if (want) this.closePythonPanel?.();
         root.classList.toggle('compact', want);
         this._syncCompactViewportMeta();
         // Empty panels say how to fill them, which differs between layouts.
