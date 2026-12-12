@@ -69,6 +69,7 @@ export const MANUAL_FIGURES = [
     { section: '17', id: 'create-data' },
     { section: '17', id: 'create-data-scenario' },
     { section: '17', id: 'create-data-phone', device: 'phone' },
+    { section: '18', id: 'python-panel' },
     { section: '11', id: 'memory-saving' },
     { section: '12', id: 'live-update' },
     { section: '13', id: 'export-dialog' },

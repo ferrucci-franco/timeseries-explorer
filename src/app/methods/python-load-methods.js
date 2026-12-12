@@ -213,10 +213,10 @@ export function installPythonLoadMethods(ViewerApp) {
             const example = JSON.stringify(record.names[0]);
             const lines = [];
             if (record.form === 'pandas') {
-                lines.push(fill('pythonLoadedPandas', { file: record.fileName, columns: i18n.formatNumber(record.names.length), rows, time: record.timeName }));
+                lines.push(fill(record.names.length === 1 ? 'pythonLoadedPandasOne' : 'pythonLoadedPandas', { file: record.fileName, columns: i18n.formatNumber(record.names.length), rows, time: record.timeName }));
                 lines.push(fill('pythonLoadedExample', { code: `df[${example}]` }));
             } else {
-                lines.push(fill('pythonLoadedNumpy', { file: record.fileName, signals: i18n.formatNumber(record.names.length), rows }));
+                lines.push(fill(record.names.length === 1 ? 'pythonLoadedNumpyOne' : 'pythonLoadedNumpy', { file: record.fileName, signals: i18n.formatNumber(record.names.length), rows }));
                 if (record.timeKind === 'index') {
                     lines.push(i18n.t('pythonLoadedTimeIndex'));
                 } else {

@@ -226,7 +226,7 @@ try {
         assert.deepEqual((await dialogRows(page)).map(row => row.checked), [false, true, false], 'a click on the row is a click on its box');
         await page.click('input[name="python-load-form"][value="pandas"]');
         await page.keyboard.press('Enter');
-        await consoleHas(page, 'Loaded from “motor.csv”: df (1 columns, 2,000 rows), with “t” as index.');
+        await consoleHas(page, 'Loaded from “motor.csv”: df (1 column, 2,000 rows), with “t” as index.');
         await idle(page);
         assert.ok((await consoleText(page)).includes('For example: df["b"]'));
         assert.ok(!(await consoleText(page)).includes('still hold'), 'sig and df hold the same file: nothing to warn about');
@@ -248,7 +248,7 @@ try {
         await page.selectOption('.python-load-file', tank);
         assert.deepEqual(await dialogRows(page), [{ name: 'level', note: '', checked: true, disabled: false }]);
         await page.click('.python-load-confirm');
-        await consoleHas(page, 'Loaded from “tank.csv”: df (1 columns, 600 rows), with “when” as index.');
+        await consoleHas(page, 'Loaded from “tank.csv”: df (1 column, 600 rows), with “when” as index.');
         await idle(page);
         assert.ok((await consoleText(page)).includes('Mind that sig, t and fs still hold “motor.csv”.'), 'whose sig is still there');
         assert.deepEqual(await py(page, '[type(df.index).__name__, df.index.name, str(df.index[0]), str(df.index[-1]), float(df["level"].iloc[8])]'),

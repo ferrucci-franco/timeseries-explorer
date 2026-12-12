@@ -54,6 +54,8 @@ const SCREENS = {
 const SMALL = { width: 1040, height: 680 };
 // And a tall one shows a whole sidebar: files, variables and parameters.
 const TALL = { width: 1280, height: 960 };
+// And a wide one gives the Python panel, under the plots, room for its three parts.
+const WIDE = { width: 1440, height: 860 };
 const WEBP_QUALITY = 82;
 
 // ── What the scenes are made of ─────────────────────────────────────────────
@@ -558,6 +560,55 @@ async function phoneTools(page) {
     await settle(page, 3000);
 }
 
+/** Python: a script smooths a signal loaded from the file; its result, dragged from the list of variables, is drawn over the original. */
+async function pythonPanel(page) {
+    await openFiles(page, noisyCsv());
+    const [panel] = await panelIds(page);
+    await plot(page, panel, ['vibration']);
+    await page.evaluate(() => window.app.openPythonPanel());
+    await page.waitForSelector('#python-dock:not([hidden])');
+    const idle = () => page.waitForFunction(() => {
+        const app = window.app;
+        return app._pythonEngine().state === 'ready' && !app._pythonPanel?.load && !app._pythonPanel?.plotting;
+    }, null, { timeout: 240000 });
+    await idle();
+    await page.evaluate(() => window.app._pythonLoadFile([...window.app.plotManager.files.keys()][0], ['vibration'], 'numpy'));
+    await idle();
+    await page.fill('.python-code', [
+        'from scipy.signal import butter, filtfilt',
+        '',
+        '# Low-pass at 10 Hz, forward and backward',
+        'b, a = butter(4, 10, fs=fs)',
+        'smooth = filtfilt(b, a, sig["vibration"])',
+        'hum = sig["vibration"] - smooth',
+        'print("hum:", round(hum.std(), 3), "rms")',
+    ].join('\n'));
+    await page.click('.python-btn-run');
+    await page.waitForSelector('.python-vars-table tbody tr[data-name="smooth"]', { timeout: 240000 });
+    await idle();
+    // The drag of the row to the plot, as the browser makes it.
+    await page.evaluate(() => {
+        const row = document.querySelector('.python-vars-table tbody tr[data-name="smooth"]');
+        const target = document.querySelector('.layout-panel');
+        const data = new DataTransfer();
+        row.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    });
+    // "X axis for smooth": the time the app loaded is already chosen.
+    await page.click('.python-axis-confirm');
+    await page.waitForSelector('.modal-dialog-python-axis', { state: 'detached' });
+    await page.waitForFunction(id => window.app.plotManager.plots.get(id)?.traces?.length === 2, panel, { timeout: 60000 });
+    await idle();
+    // The script from its first column, whatever the caret made the editor scroll to.
+    await page.evaluate(() => {
+        const code = document.querySelector('.python-code');
+        code.blur();
+        code.scrollTo(0, 0);
+    });
+    await settle(page, 1500);
+}
+
 /** A tablet held sideways: the full layout, driven by touch. */
 async function tablet(page) {
     await openExample(page, 'examplePendulum');
@@ -602,6 +653,7 @@ const SCENES = {
     'create-data': { run: createData },
     'create-data-scenario': { run: createDataScenario },
     'create-data-phone': { run: createDataPhone },
+    'python-panel': { run: pythonPanel, viewport: WIDE },
     'memory-saving': { run: memorySaving, viewport: SMALL },
     'export-dialog': { run: exportDialog },
     'phone-plot': { run: phonePlotScene },
