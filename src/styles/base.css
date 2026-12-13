@@ -114,6 +114,16 @@ html {
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
+/* The bars that scroll sideways (a plot's, the Python panel's) name
+   `scrollbar-width: thin` themselves, and Chromium then draws them with the
+   browser's own bar, which the ::-webkit-scrollbar rules below do not reach.
+   The colours of <html> do not reach it either — the theme's variables are
+   set on <body>, so up there they resolve to nothing — and the bar came out
+   light on the dark theme. They are named again here, where they resolve. */
+html :is(.layout-panel-toolbar, .python-toolbar) {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
 *::-webkit-scrollbar {
     width: 11px;
     height: 11px;

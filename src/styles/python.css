@@ -129,8 +129,8 @@ html.compact .content-area.python-docked > .gridded-view {
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior: contain;
+    /* Its colours: base.css, with the shared skin. */
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .python-toolbar::-webkit-scrollbar {

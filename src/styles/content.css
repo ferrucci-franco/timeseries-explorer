@@ -419,12 +419,8 @@
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior: contain;
-    /* A box that names `scrollbar-width` is drawn by the browser's own thin
-       bar, which the ::-webkit-scrollbar rules of base.css do not reach: it
-       takes the theme's colours from here (the variables live on <body>, so
-       the `scrollbar-color` of <html> cannot give them). */
+    /* Its colours: base.css, with the shared skin. */
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .layout-panel-toolbar::-webkit-scrollbar {
