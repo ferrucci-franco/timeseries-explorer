@@ -348,6 +348,10 @@ proto.initEventListeners = function() {
     });
     this._syncScrollablePlotAreaUI();
 
+    // Python's panel, from the top bar (python-panel-methods.js).
+    document.getElementById('python-btn')?.addEventListener('click', () => this.togglePythonPanel?.());
+    this._pythonSyncTopbar?.();
+
     const mouseWheelZoomToggle = document.getElementById('mouse-wheel-zoom');
     if (mouseWheelZoomToggle) {
         mouseWheelZoomToggle.checked = !!this.mouseWheelZoom;

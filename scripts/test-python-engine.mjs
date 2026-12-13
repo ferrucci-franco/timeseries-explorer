@@ -129,6 +129,8 @@ class StandInWorker {
             this.runtime.loadAbort(message.id);
         } else if (message.type === 'fetch') {
             this.runtime.fetch(message.id, message.request);
+        } else if (message.type === 'clear') {
+            this.runtime.clear(message.id);
         }
     }
     terminate() { this.dead = true; }
@@ -417,6 +419,30 @@ await check('the values of variables, for a plot', async () => {
     assert.deepEqual(await own.run('kept'), { ok: true, value: '8' }, 'and Python goes on');
     // A stop while one waits: it is told, as a run is.
     const waiting = rejection(own.fetch({ axis: { kind: 'rows' }, items: [] }));
+    own.stop();
+    assert.equal((await waiting).code, PYTHON_STOPPED);
+});
+
+await check('the variables cleared', async () => {
+    const { engine: own } = engineWith();
+    assert.equal((await rejection(own.clearVariables())).code, PYTHON_STOPPED, 'nothing to clear in a Python that is off');
+    await own.run('import math\ndef double(v):\n    return 2 * v\nclass Box:\n    pass\na = 1\nb = [1, 2]\n_hidden = 3');
+    const lists = [];
+    const undo = own.onVariables(list => lists.push(list.map(row => row.name)));
+    assert.deepEqual(await own.clearVariables(), { ok: true, removed: 2, kept: [] });
+    assert.deepEqual(lists.at(-1), [], 'the list is posted again, empty');
+    undo();
+    // What the list never showed stays: imports, functions, classes, _names.
+    assert.deepEqual(await own.run('(math.floor(2.5), double(4), Box.__name__, _hidden)'), { ok: true, value: "(2, 8, 'Box', 3)" });
+    assert.equal((await own.run('a')).error.type, 'NameError');
+    assert.deepEqual(await own.clearVariables(), { ok: true, removed: 0, kept: [] }, 'nothing left to clear');
+    // Asked beside a run, both are answered: Python does one thing at a time.
+    const running = own.run('late = 5');
+    const cleared = await own.clearVariables();
+    assert.deepEqual(await running, { ok: true, value: null });
+    assert.equal(cleared.ok, true);
+    // A stop while one waits: it is told, as a run is.
+    const waiting = rejection(own.clearVariables());
     own.stop();
     assert.equal((await waiting).code, PYTHON_STOPPED);
 });

@@ -213,8 +213,8 @@ Data made in the app, with no DOM and no translations:
 
 ### `src/python`
 
-Python in the app (Pyodide): an engine, and a panel that uses it (☰ →
-Python). `docs/python-scripting-engine.md` has the measurements, what the
+Python in the app (Pyodide): an engine, and a panel that uses it (the 🐍
+button of the top bar). `docs/python-scripting-engine.md` has the measurements, what the
 panel does and what is next.
 
 - `pyodide-assets.js` — what the build ships (the interpreter, and numpy,

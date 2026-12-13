@@ -29,6 +29,8 @@
 //   { type: 'completions', id, list }       the answer to complete()
 //   { type: 'fetched', id, ok: true, info, arrays }   the answer to fetch(): Float64Arrays, transferred
 //   { type: 'fetched', id, ok: false, error: { type, message } }
+//   { type: 'cleared', id, ok: true, removed, kept }  the answer to clear(): how many variables went, and the names that stayed
+//   { type: 'cleared', id, ok: false, error: { type, message } }
 //   { type: 'load', id, step, ok: true, rows?, info? }   a step of a load done
 //   { type: 'load', id, step, ok: false, error: { type, message } }
 //
@@ -81,7 +83,7 @@ export function cleanTraceback(text) {
 export function createPythonRuntime({ loadPyodide, indexURL, post }) {
     let pyodide = null;
     let starting = null;
-    let helpers = null;   // { run, variables, figures, complete, Load, fetch }
+    let helpers = null;   // { run, variables, figures, complete, Load, fetch, clear }
     const loads = new Map();   // id -> the Python Load of a load on its way in
     let currentId = null;
     let runCount = 0;
@@ -119,7 +121,7 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 // among the user's variables.
                 const scope = instance.toPy({});
                 const made = instance.runPython(HELPERS_SOURCE, { globals: scope, filename: HELPERS_FILE });
-                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6) };
+                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7) };
                 const python = String(made.get(4));
                 made.destroy();
                 scope.destroy();
@@ -206,6 +208,18 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         post({ type: 'completions', id, list });
     }
 
+    // The user's variables deleted: see clear in python-helpers.js.
+    async function clearVariables(id) {
+        try {
+            await start();
+            const answer = JSON.parse(String(helpers.clear(pyodide.globals)));
+            postVariables();
+            post({ type: 'cleared', id, ok: true, removed: Number(answer.removed) || 0, kept: answer.kept || [] });
+        } catch (err) {
+            post({ type: 'cleared', id, ok: false, error: describe(err) });
+        }
+    }
+
     // The values of variables, for a plot: see fetch in python-helpers.js.
     async function fetchValues(id, request) {
         let answer = null;
@@ -277,6 +291,11 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         /** The values of variables: `{ axis, items }` in, `{ info, arrays }` out, after the runs already asked for. */
         fetch(id, request) {
             queue = queue.then(() => fetchValues(id, request));
+            return queue;
+        },
+        /** Deletes the variables the user's code made, after the runs already asked for; what the app loaded stays. */
+        clear(id) {
+            queue = queue.then(() => clearVariables(id));
             return queue;
         },
         /** Opens a load: `{ form: 'numpy'|'pandas', names, timeName, timeKind, source, hint }`. */

@@ -97,6 +97,9 @@ html.compact .content-area.python-docked > .gridded-view {
     border-bottom: 1px solid var(--border-color);
     font-size: 0.82rem;
     min-width: 0;
+    /* Its buttons lose their labels by the room the toolbar has, not the
+       window: the sidebar and the split of the page take from it. */
+    container: python-toolbar / inline-size;
 }
 
 .python-title {
@@ -153,14 +156,109 @@ html.compact .content-area.python-docked > .gridded-view {
     background: var(--border-color);
 }
 
+/* The state of Python, at the right; a click says what this Python includes. */
 .python-status {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
-    margin: 0 0.5rem;
+    max-width: 17rem;
+    margin: 0 0.3rem 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.22rem 0.45rem;
+    font: inherit;
+    line-height: 1.2;
+    color: var(--text-secondary);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.python-status:hover,
+.python-status[aria-expanded='true'] {
+    border-color: var(--border-color);
+    background: var(--bg-primary);
+}
+
+.python-status:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+}
+
+.python-status-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    text-align: right;
+}
+
+.python-status-caret {
+    flex: 0 0 auto;
+    font-size: 0.7em;
+}
+
+/* A switch that is on (the editor shown) says so. */
+.python-btn[aria-pressed='true'] {
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+}
+
+/* ── What this Python includes ── */
+
+.python-info {
+    position: fixed;
+    z-index: 6000;
+    width: min(24rem, calc(100vw - 8px));
+    max-height: min(26rem, calc(100vh - 8px));
+    overflow: auto;
+    padding: 0.7rem 0.85rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.python-info[hidden] {
+    display: none;
+}
+
+.python-info-title {
+    font-weight: 600;
+    margin-bottom: 0.45rem;
+}
+
+.python-info-label {
+    margin-top: 0.4rem;
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+}
+
+.python-info-main {
+    margin: 0.15rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.1rem 0.8rem;
+    font-family: var(--python-mono);
+}
+
+.python-info-also {
+    margin: 0.15rem 0 0;
+    font-family: var(--python-mono);
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+}
+
+.python-info-note {
+    margin: 0.5rem 0 0;
     color: var(--text-secondary);
 }
 
@@ -195,6 +293,13 @@ html.compact .content-area.python-docked > .gridded-view {
 
 .python-col-splitter:hover {
     background: var(--primary-color);
+}
+
+/* The editor hidden (the ◧ of the toolbar): the console and the variables
+   share the panel. */
+.python-pane[hidden],
+.python-col-splitter[hidden] {
+    display: none;
 }
 
 /* ── Editor ── */
@@ -349,9 +454,9 @@ html.compact .content-area.python-docked > .gridded-view {
 .python-vars-head {
     flex: 0 0 auto;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.3rem 0.4rem;
     padding: 0.3rem 0.6rem;
     font-size: 0.78rem;
     font-weight: 600;
@@ -360,8 +465,15 @@ html.compact .content-area.python-docked > .gridded-view {
     border-bottom: 1px solid var(--border-color);
 }
 
-/* The plots drawn from Python's variables take their values again. */
-.python-vars-refresh {
+/* The title takes what the buttons leave; in a narrow column they go under it. */
+.python-vars-title {
+    flex: 1 1 auto;
+}
+
+/* The plots drawn from Python's variables take their values again; the
+   user's variables are cleared. */
+.python-vars-refresh,
+.python-vars-clear {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
@@ -376,8 +488,14 @@ html.compact .content-area.python-docked > .gridded-view {
     white-space: nowrap;
 }
 
-.python-vars-refresh:hover {
+.python-vars-refresh:hover,
+.python-vars-clear:hover:not(:disabled) {
     border-color: var(--primary-color);
+}
+
+.python-vars-clear:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .python-vars-refresh[hidden],
@@ -562,9 +680,38 @@ html.compact .content-area.python-docked > .gridded-view {
 
 /* ── A narrow window: the labels go first, then the list of variables ── */
 
-@media (max-width: 1100px) {
-    .python-btn-label {
+/* The state of Python is read whole: the labels give way to it, the longest
+   first. An icon keeps its tooltip. */
+@container python-toolbar (max-width: 1060px) {
+    .python-btn-run-selection .python-btn-label {
         display: none;
+    }
+}
+
+@container python-toolbar (max-width: 940px) {
+    .python-btn-load .python-btn-label,
+    .python-btn-stop .python-btn-label {
+        display: none;
+    }
+}
+
+@container python-toolbar (max-width: 800px) {
+    .python-btn-label,
+    .python-title > span:not(.python-title-icon) {
+        display: none;
+    }
+}
+
+/* A sliver: the state is cut short before a button leaves the panel. */
+@container python-toolbar (max-width: 640px) {
+    .python-btn-open,
+    .python-btn-save,
+    .python-toolbar-sep {
+        display: none;
+    }
+
+    .python-status {
+        flex-shrink: 1;
     }
 }
 
@@ -789,4 +936,10 @@ html.compact .content-area.python-docked > .gridded-view {
     font-size: 0.82rem;
     line-height: 1.4;
     color: var(--text-secondary);
+}
+
+/* ── The Python button of the top bar: not where Python is not offered ── */
+
+.python-topbar-btn[hidden] {
+    display: none;
 }

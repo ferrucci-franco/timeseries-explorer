@@ -110,7 +110,11 @@ try {
         await idle(page);
         await consoleHas(page, 'ready in');
         assert.match(await consoleText(page), /Starting Python….*\nPython 3\.\d+\.\d+ ready in [\d.]+ s\./s);
-        assert.match(await page.locator('.python-status').innerText(), /^Python 3\.\d+\.\d+ · ready$/);
+        assert.match(await page.locator('.python-status-text').innerText(), /^Python 3\.\d+\.\d+ · ready$/);
+        // The top bar has its button, pressed while the panel is open.
+        assert.equal(await page.locator('#python-btn').isVisible(), true);
+        assert.equal(await page.locator('#python-btn').getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('.python-btn-restart .python-btn-label').innerText(), 'Restart', 'Restart says what it is');
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code', 'the editor has the focus');
         await page.waitForFunction(([id, before]) => {
             const height = window.app.plotManager.plots.get(id)?.div?._fullLayout?.height || 0;
@@ -236,8 +240,7 @@ try {
         // ↑ walks back through what was run, ↓ comes forward.
         await page.keyboard.press('ArrowUp');
         assert.equal(await input.inputValue(), 'for i in range(3):\n    print("step", i)');
-        await page.keyboard.press('Control+A');
-        await page.keyboard.press('Delete');
+        // In a block, ↑ first climbs its lines; from the first one it goes on back.
         await page.keyboard.press('ArrowUp');
         await page.keyboard.press('ArrowUp');
         assert.equal(await input.inputValue(), 'x.shape');
@@ -289,6 +292,121 @@ try {
         await consoleHas(page, 'np.float64(1.0)');
         await idle(page);
 
+        // ── 4b. The history by what the line starts with; Escape ──────────
+        // Run so far: x.shape, the for block, x.argmin(), t[-1].
+        await page.keyboard.type('x');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await input.inputValue(), 'x.argmin()', 'the most recent line that starts with x');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await input.inputValue(), 'x.shape');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await input.inputValue(), 'x.shape', 'the top of those');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await input.inputValue(), 'x.argmin()');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await input.inputValue(), 'x', 'back to what was typed');
+        await page.keyboard.press('Escape');
+        assert.equal(await input.inputValue(), '', 'Escape empties the line');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await input.inputValue(), 't[-1]', 'and the next ↑ walks everything again');
+        await page.keyboard.press('Escape');
+        assert.equal(await input.inputValue(), '');
+        assert.deepEqual(await page.evaluate(() => window.__keysSeen), [], 'Escape stayed in the panel');
+
+        // ── 4c. What this Python includes; a package it does not have ──────
+        assert.equal(await page.locator('.python-info').isHidden(), true);
+        await page.click('.python-status');
+        await page.waitForSelector('.python-info:not([hidden]) .python-info-main li');
+        const info = await page.locator('.python-info').innerText();
+        assert.match(info, /^Python 3\.\d+\.\d+ · Pyodide \d+\.\d+\.\d+/);
+        assert.deepEqual(await page.locator('.python-info-main li b').allInnerTexts(), ['numpy', 'pandas', 'scipy', 'matplotlib']);
+        assert.match(await page.locator('.python-info-main li').first().innerText(), /^numpy \d+\.\d+/, 'with its version');
+        assert.match(info, /python-dateutil \d/, 'and what they bring');
+        assert.match(info, /standard library/);
+        const note = await page.locator('.python-info').boundingBox();
+        assert.ok(note.x >= 0 && note.y >= 0 && note.x + note.width <= 1400 && note.y + note.height <= 880, 'inside the window');
+        assert.equal(await page.locator('.python-status').getAttribute('aria-expanded'), 'true');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.python-info').isHidden(), true, 'Escape closes it');
+        await page.click('.python-status');
+        await page.waitForSelector('.python-info:not([hidden])');
+        await page.locator('.python-console-out').click({ position: { x: 5, y: 5 } });
+        assert.equal(await page.locator('.python-info').isHidden(), true, 'and so does a click elsewhere');
+        await input.click();
+        await page.keyboard.type('import sklearn');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, 'ModuleNotFoundError');
+        await consoleHas(page, '“sklearn” is not included in this Python. It has numpy, pandas, scipy, matplotlib and the standard library.');
+        await idle(page);
+        // A wrong name inside a package that is there is not a missing package.
+        await page.keyboard.type('import numpy.nothing_here');
+        await page.keyboard.press('Enter');
+        await consoleHas(page, "No module named 'numpy.nothing_here'");
+        await idle(page);
+        assert.doesNotMatch(await consoleText(page), /“numpy” is not included/);
+
+        // ── 4d. Clear: the user's variables go, Python and what the app loaded stay ──
+        const names = () => page.evaluate(() => [...document.querySelectorAll('.python-vars-table tbody tr:not([data-column])')].map(row => row.dataset.name));
+        assert.equal(await page.locator('.python-vars-clear span').last().innerText(), 'Clear');
+        assert.equal(await page.locator('.python-vars-clear').isDisabled(), false);
+        assert.ok((await names()).includes('x') && (await names()).includes('t'));
+        await page.click('.python-vars-clear');
+        await consoleHas(page, 'Variables cleared: ');
+        assert.match(await consoleText(page), /Variables cleared: \d+\.\n/, 'nothing was loaded by the app yet: nothing is said to stay');
+        assert.deepEqual(await names(), []);
+        assert.equal(await page.locator('.python-vars-empty').isVisible(), true);
+        assert.equal(await page.locator('.python-vars-clear').isDisabled(), true, 'nothing left to clear');
+        assert.equal(await state(page), 'ready', 'Python was not restarted');
+        // The imports and the functions were never in the list: they stay.
+        await input.click();
+        await page.keyboard.type('rms(np.ones(4))');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => />>> rms\(np\.ones\(4\)\)\n+1\.0\n/.test(document.querySelector('.python-console-out').innerText));
+        await idle(page);
+        // What the app loaded stays, while the name still holds it.
+        assert.equal((await page.evaluate(() => window.app._pythonLoadFile([...window.app.plotManager.files.keys()][0], ['wave'], 'numpy'))).ok, true);
+        await idle(page);
+        await page.keyboard.type('mine = sig["wave"] * 2; fs = 5');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('.python-vars-table tbody tr[data-name="mine"]'));
+        await page.click('.python-vars-clear');
+        await consoleHas(page, 'Variables cleared: 2. What the app loaded stays: sig, t.');
+        assert.deepEqual(await names(), ['sig', 't'], 'fs was set again by the user: it went');
+        await page.click('.python-vars-clear');
+        await consoleHas(page, 'No variables to clear. What the app loaded stays: sig, t.');
+
+        // ── 4e. The editor hidden and shown ───────────────────────────────
+        const paneWidth = async selector => Math.round((await page.locator(selector).boundingBox())?.width || 0);
+        const editorWidth = await paneWidth('.python-editor-pane');
+        const consoleWidth = await paneWidth('.python-console-pane');
+        assert.equal(await page.locator('.python-btn-editor').getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('.python-btn-editor').getAttribute('title'), 'Hide the editor');
+        await page.click('.python-btn-editor');
+        assert.equal(await page.locator('.python-editor-pane').isHidden(), true);
+        assert.equal(await page.locator('.python-col-splitter[data-split="0"]').isHidden(), true);
+        assert.ok(await paneWidth('.python-console-pane') > consoleWidth + 100, 'the console takes the room');
+        assert.equal(await page.locator('.python-btn-editor').getAttribute('aria-pressed'), 'false');
+        assert.equal(await page.locator('.python-btn-editor').getAttribute('title'), 'Show the editor');
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-input', 'the console has the focus');
+        assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.editor')), 'hidden', 'kept for the next visit');
+        // The other edge still moves, and the editor keeps the share it had.
+        const split = await page.locator('.python-col-splitter[data-split="1"]').boundingBox();
+        await page.mouse.move(split.x + 2, split.y + 40);
+        await page.mouse.down();
+        await page.mouse.move(split.x - 118, split.y + 40, { steps: 4 });
+        await page.mouse.up();
+        // Run still runs the script that is not shown.
+        const printed = (await consoleText(page)).split('rms 0.7068').length;
+        await page.click('.python-btn-run');
+        await page.waitForFunction(before => document.querySelector('.python-console-out').innerText.split('rms 0.7068').length === before + 1, printed);
+        await idle(page);
+        await page.click('.python-btn-editor');
+        assert.equal(await page.locator('.python-editor-pane').isVisible(), true);
+        assert.ok(Math.abs(await paneWidth('.python-editor-pane') - editorWidth) <= 3, 'the editor is back at its width');
+        assert.ok((await code.inputValue()).startsWith('import numpy as np\n'), 'with its script');
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code');
+        assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.editor')), 'shown');
+
         // ── 5. A loop that prints for ever ─────────────────────────────────
         await input.click();
         await page.keyboard.type('while True: print("flood " * 20)');
@@ -304,14 +422,15 @@ try {
         assert.ok(beat < 1500, `the page answered in ${Math.round(beat)} ms during the flood`);
         const shown = (await consoleText(page)).length;
         assert.ok(shown < 400000, `the console holds what the budget allows, not the flood (${shown} characters)`);
-        await page.waitForFunction(() => /^Running… \d+ s$/.test(document.querySelector('.python-status').textContent), null, { timeout: 20000 });
+        await page.waitForFunction(() => /^Running… \d+ s$/.test(document.querySelector('.python-status-text').textContent), null, { timeout: 20000 });
+        assert.equal(await page.locator('.python-vars-clear').isDisabled(), true, 'nothing is cleared while Python runs');
         await page.click('.python-btn-stop');
         await page.waitForFunction(() => window.app._pythonEngine().state === 'off');
         await consoleHas(page, 'Python stopped.');
         assert.equal((await consoleText(page)).split('Python stopped.').length - 1, 1, 'said once');
         assert.deepEqual(await variables(page), [], 'its variables are gone, and the list says so');
         assert.equal(await page.locator('.python-vars-empty').isVisible(), true);
-        assert.equal(await page.locator('.python-status').innerText(), 'Python is not started');
+        assert.equal(await page.locator('.python-status-text').innerText(), 'Python is not started');
         // The next run starts a new one.
         await input.click();
         await page.keyboard.type('"again"');
@@ -332,7 +451,14 @@ try {
         assert.equal(await page.locator('#python-dock').isHidden(), true);
         await page.waitForFunction(([id, before]) => Math.abs((window.app.plotManager.plots.get(id)?.div?._fullLayout?.height || 0) - before) <= 2, [panelId, heightBefore]);
         assert.equal(await state(page), 'ready', 'Python is still there');
-        await (await openMenuItem(page)).click();
+        // The top bar's button opens it again, and closes it.
+        assert.equal(await page.locator('#python-btn').getAttribute('aria-pressed'), 'false');
+        await page.click('#python-btn');
+        await page.waitForSelector('#python-dock:not([hidden])');
+        assert.equal(await page.locator('#python-btn').getAttribute('aria-pressed'), 'true');
+        await page.click('#python-btn');
+        assert.equal(await page.locator('#python-dock').isHidden(), true);
+        await page.click('#python-btn');
         await page.waitForSelector('#python-dock:not([hidden])');
         assert.ok((await code.inputValue()).startsWith('import numpy as np\n'), 'and so is the script');
         assert.ok((await variables(page)).some(row => row[0] === 'kept' && row[3] === '42'));
@@ -365,8 +491,15 @@ try {
         // ── 8. Languages; the phone layout ─────────────────────────────────
         await page.evaluate(() => window.app.setLanguage('es'));
         assert.equal(await page.locator('.python-btn-run .python-btn-label').innerText(), 'Ejecutar');
-        assert.match(await page.locator('.python-status').innerText(), /· listo$/);
-        assert.equal(await page.locator('.python-vars-head').innerText(), 'Variables');
+        assert.match(await page.locator('.python-status-text').innerText(), /· listo$/);
+        assert.equal(await page.locator('.python-vars-title').innerText(), 'Variables');
+        assert.equal(await page.locator('.python-vars-clear span').last().innerText(), 'Limpiar');
+        assert.equal(await page.locator('.python-btn-restart .python-btn-label').innerText(), 'Reiniciar');
+        assert.equal(await page.locator('.python-status').getAttribute('title'), 'Qué incluye este Python');
+        assert.equal(await page.locator('#python-btn').getAttribute('title'), 'Escribir y ejecutar Python en la aplicación: un editor, una consola y la lista de variables. No se envía nada a ningún lado.');
+        await page.click('.python-status');
+        await page.waitForSelector('.python-info:not([hidden]) .python-info-main li');
+        assert.match(await page.locator('.python-info').innerText(), /Incluidas[\s\S]*Vienen con ellas[\s\S]*biblioteca estándar/i);
         assert.equal(await input.getAttribute('placeholder'), 'Escribe Python y pulsa Enter');
         assert.equal(await page.locator('.python-btn-stop').getAttribute('title'), 'Detener Python ahora. Sus variables se pierden.');
         for (const language of ['fr', 'it', 'zh', 'en']) {
@@ -375,7 +508,9 @@ try {
                 ...[...document.querySelectorAll('#python-dock [data-tip]')].map(node => node.title),
                 ...[...document.querySelectorAll('#python-dock [data-text]')].map(node => node.textContent),
                 document.querySelector('.python-code').placeholder,
-                document.querySelector('.python-status').textContent,
+                document.querySelector('.python-status-text').textContent,
+                document.querySelector('.python-status').title,
+                ...[...document.querySelectorAll('.python-info > *')].map(node => node.textContent),
             ]);
             const missing = texts.filter(text => !text || /^(?:python|extra)[A-Z]\w+$/.test(text));
             assert.deepEqual(missing, [], `${language}: every text has a translation`);
@@ -383,9 +518,12 @@ try {
         await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
         await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
         assert.equal(await page.locator('#python-dock').isHidden(), true, 'the phone layout has no dock');
+        assert.equal(await page.locator('#python-btn').isHidden(), true, 'nor its button');
         assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false);
         assert.equal(await state(page), 'ready', 'Python itself keeps running');
         await page.evaluate(() => window.app._setCompactLayoutOverride('auto'));
+        await page.waitForFunction(() => !document.documentElement.classList.contains('compact'));
+        assert.equal(await page.locator('#python-btn').isVisible(), true, 'back with the full layout');
 
         assert.deepEqual(requests.slice(opened).filter(url => /^https?:/.test(url) && !url.startsWith(baseUrl)), [], 'no other host was asked for anything');
         assert.deepEqual(errors, []);
@@ -404,6 +542,9 @@ try {
         await page.waitForSelector('#python-dock:not([hidden])');
         await consoleHas(page, 'This copy of the app was built without Python.');
         assert.equal(await state(page), 'off');
+        await page.click('.python-status');
+        await page.waitForFunction(() => document.querySelector('.python-info')?.textContent.includes('built without Python'));
+        await page.keyboard.press('Escape');
         await page.locator('.python-input').click();
         await page.keyboard.type('1 + 1');
         await page.keyboard.press('Enter');
