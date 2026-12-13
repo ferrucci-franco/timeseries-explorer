@@ -217,14 +217,21 @@ Python in the app (Pyodide): an engine, and a panel that uses it (the 🐍
 button of the top bar). `docs/python-scripting-engine.md` has the measurements, what the
 panel does and what is next.
 
-- `pyodide-assets.js` — what the build ships (the interpreter, and numpy,
-  pandas, scipy and matplotlib with what they need) and where the app looks
-  for it: `pyodide/`, beside the page. `scripts/fetch-pyodide.mjs` puts it
-  there at build time, each wheel checked against its published hash
+- `pyodide-assets.js` — what the build ships (the interpreter; numpy,
+  pandas, scipy and matplotlib with what they need; micropip, which runs
+  `pip install`; and the catalogue of what Pyodide publishes and the app does
+  not ship) and where the app looks for it: `pyodide/`, beside the page.
+  `scripts/fetch-pyodide.mjs` puts it there at build time, each wheel checked
+  against its published hash
 - `python-runtime.js` — one interpreter, one namespace, one run at a time:
   packages loaded when imported, the last expression's `repr()`, an exception
   as an answer, the figures a run left open as PNGs, the list of variables
-  after each run. No worker globals, so the tests run it in Node
+  after each run. No worker globals, so the tests run it in Node. Its `pip`
+  is the one thing in the app that asks another host for anything, and only
+  when the user types `pip install` and has said yes to the notice: the
+  catalogue's entries are added to Pyodide's lock with the whole URL of each
+  file, then micropip installs (`docs/python-scripting-engine.md`, section 9).
+  An `import` still downloads nothing by itself
 - `python-helpers.js` — the Python that runs beside the user's, in a namespace
   of its own: what runs a piece of code, describes the variables, hands over
   the figures and completes a name
@@ -238,7 +245,8 @@ panel does and what is next.
 - `console-helpers.js` — what the panel decides from text alone, as plain
   functions of strings and offsets: is the console's input complete, the name
   under the caret (or the key of a subscript being typed), the edits of Tab,
-  Enter and Backspace, which lines "run the line" means, the console's history
+  Enter and Backspace, which lines "run the line" means, the console's
+  history, and what a line that starts with `pip` asks for (`pipCommand`)
 - `python-highlight.js` — what to colour in Python text (comments, strings,
   numbers, keywords, builtins, definitions, decorators): a one-pass scanner
   of the text alone. The panel draws it as a layer of `<span>`s over each

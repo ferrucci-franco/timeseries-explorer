@@ -30,11 +30,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+    PYODIDE_CATALOGUE,
     PYODIDE_CORE_FILES,
     PYODIDE_DIR,
     PYODIDE_LOCK,
     PYODIDE_MANIFEST,
     PYODIDE_PACKAGES,
+    PYODIDE_TOOLS,
+    packageCatalogue,
     packageClosure,
     pyodideRemote,
     trimmedLock,
@@ -108,7 +111,11 @@ async function main() {
     const lock = await readJson(path.join(core, PYODIDE_LOCK));
     if (!lock?.packages) throw new Error(`no ${PYODIDE_LOCK} in ${core}`);
     const source = (process.env.OMV_PYODIDE_REMOTE || pyodideRemote(version)).replace(/\/+$/, '');
-    const names = packageClosure(lock, PYODIDE_PACKAGES);
+    // The libraries, and what the app needs beside them (micropip, for
+    // `pip install`).
+    const shipped = [...PYODIDE_PACKAGES, ...PYODIDE_TOOLS];
+    const names = packageClosure(lock, shipped);
+    const libraries = packageClosure(lock, PYODIDE_PACKAGES);
 
     await fs.mkdir(outputRoot, { recursive: true });
     const manifestPath = path.join(outputRoot, PYODIDE_MANIFEST);
@@ -128,9 +135,14 @@ async function main() {
         files[name] = { bytes: bytes.length, sha256: hash };
     }
 
-    const lockBytes = Buffer.from(JSON.stringify(trimmedLock(lock, PYODIDE_PACKAGES)));
+    const lockBytes = Buffer.from(JSON.stringify(trimmedLock(lock, shipped)));
     await fs.writeFile(path.join(outputRoot, PYODIDE_LOCK), lockBytes);
     files[PYODIDE_LOCK] = { bytes: lockBytes.length, sha256: sha256(lockBytes) };
+
+    // What Pyodide publishes and the app does not ship: read by `pip install`.
+    const catalogueBytes = Buffer.from(JSON.stringify(packageCatalogue(lock, names, version)));
+    await fs.writeFile(path.join(outputRoot, PYODIDE_CATALOGUE), catalogueBytes);
+    files[PYODIDE_CATALOGUE] = { bytes: catalogueBytes.length, sha256: sha256(catalogueBytes) };
 
     for (const name of names) {
         const { file_name: fileName, sha256: expected } = lock.packages[name];
@@ -171,7 +183,8 @@ async function main() {
         pyodide: version,
         python: String(lock.info?.python || ''),
         source,
-        packages: names.map(name => ({ name, version: String(lock.packages[name].version || '') })),
+        packages: libraries.map(name => ({ name, version: String(lock.packages[name].version || '') })),
+        tools: names.filter(name => !libraries.includes(name)).map(name => ({ name, version: String(lock.packages[name].version || '') })),
         files,
     };
     await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');

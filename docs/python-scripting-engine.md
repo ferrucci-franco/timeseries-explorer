@@ -4,8 +4,8 @@ Estado: **13 de diciembre de 2026.** Hay Python en la app: el intérprete
 empaquetado, un motor que ejecuta código en un worker, y un **panel** (el
 botón 🐍 de la barra superior) con editor, consola y lista de variables (sección 6), que **carga
 señales** de un archivo abierto como `sig`, `t` y `fs` o como `df` (sección
-7) y **lleva las variables de Python a los gráficos**, arrastrándolas (sección
-8). Lo que lee el usuario es el tema **Python** de la Ayuda (`helpSec18…`, en
+7), **lleva las variables de Python a los gráficos**, arrastrándolas (sección
+8), e **instala paquetes** con `pip install` en la consola (sección 9). Lo que lee el usuario es el tema **Python** de la Ayuda (`helpSec18…`, en
 los cinco idiomas), con una figura en el manual (`python-panel`: un guion que
 suaviza una señal cargada, y el resultado dibujado sobre la original).
 
@@ -87,7 +87,8 @@ Lo que hace, y por qué:
 Python es [Pyodide](https://pyodide.org): CPython compilado a WebAssembly, con
 numpy, pandas, scipy y matplotlib compilados para él. Todo va **dentro de la
 app**, en `pyodide/`, y se sirve desde el mismo origen: funciona sin red y no se
-le pide nada a un tercero.
+le pide nada a un tercero — salvo cuando el usuario escribe `pip install`
+(sección 9), que es lo único que sale a internet.
 
 - El intérprete se copia del paquete npm `pyodide` (dependencia de desarrollo,
   fijada a una versión exacta).
@@ -95,9 +96,17 @@ le pide nada a un tercero.
   carpeta que Pyodide publica para esa versión y **verifica cada uno contra el
   SHA-256 del archivo de bloqueo del propio paquete**. Uno que no coincide se
   rechaza.
-- Se incluyen los cuatro y todo lo que necesitan (14 paquetes hoy). El archivo de
-  bloqueo que se distribuye lista solo esos: así `import sklearn` da un
-  `ModuleNotFoundError` de verdad y no un intento de descarga que falla.
+- Se incluyen los cuatro y todo lo que necesitan (14 paquetes hoy), más
+  **micropip**, que es quien ejecuta `pip install` (`PYODIDE_TOOLS`: va en el
+  build y no se lista como biblioteca). El archivo de bloqueo que se distribuye
+  lista solo esos: así `import sklearn` da un `ModuleNotFoundError` de verdad y
+  no un intento de descarga.
+- **El catálogo** (`pyodide/catalogue.json`, unos 100 kB): todo lo que Pyodide
+  publica para esa versión y la app no trae (unos 340 paquetes), cada entrada
+  tal cual está en el archivo de bloqueo publicado — con su SHA-256 —, y la
+  dirección de la carpeta publicada. Lo leen `pip install` y el aviso de un
+  módulo que falta (para decir `pip install scikit-learn` ante
+  `import sklearn`). Nadie lo lee al arrancar.
 - El **manifiesto** (`pyodide/manifest.json`) se escribe al final y solo si está
   todo. La app lo lee para saber si este build tiene Python.
 - `npm run build` lo trae solo. `OMV_REQUIRE_PYODIDE=1` (CI, Pages y la versión
@@ -113,7 +122,7 @@ conjunto, `npm run test:fetch-pyodide` falla hasta que figure en
 | Dónde | Python |
 |---|---|
 | Web (GitHub Pages) | Sí, servido por el propio sitio |
-| Escritorio | Sí, dentro del instalador (unos 43 MB más). La app cancela todo pedido que no sea a sí misma, así que un CDN no era una opción |
+| Escritorio | Sí, dentro del instalador (unos 43 MB más). La app cancela todo pedido que no sea a sí misma, así que un CDN no era una opción — y por lo mismo **`pip install` no funciona ahí**: la consola lo dice (sección 9) |
 | Portable (`file://`) | **No.** Esa página no puede crear este worker; el motor responde `PYTHON_NO_WORKERS` (hallazgo H23) |
 
 ## 3. La medición
@@ -478,7 +487,80 @@ Límites, dichos:
   la clase estricta "otro eje" quedó para después (sección 5).
 - El teléfono no tiene panel de Python.
 
-## 9. Pruebas
+## 9. `pip install`
+
+**[acordado]** con el dueño (diciembre de 2026): sí, con aviso. En la consola,
+`pip install nombre` instala un paquete; `pip list` muestra lo que hay.
+
+**Qué se puede instalar**
+
+- Un paquete **escrito solo en Python** (python-control, lmfit…): micropip lo
+  busca en el índice de paquetes de Python (`pypi.org`) y baja su wheel
+  (`files.pythonhosted.org`).
+- Un paquete **que Pyodide compila** (scikit-learn, sympy, statsmodels… los del
+  catálogo): se baja de la carpeta que Pyodide publica
+  (`cdn.jsdelivr.net/pyodide/v<versión>/full/`), y el cargador de Pyodide lo
+  verifica contra el SHA-256 del catálogo. Lo que necesita y la app ya trae
+  (numpy, scipy) sale de la app.
+- Un paquete con partes compiladas que nadie compiló para el navegador **no se
+  puede**, y la consola lo dice con esas palabras.
+
+**Cómo está hecho**
+
+- `pipCommand()` (`console-helpers.js`) reconoce la línea — también `%pip`,
+  `!pip` y `pip3` — antes de que llegue a Python. Solo acepta nombres, con
+  extras y versión (`pandas>=2`); ni opciones (`-U`), ni archivos, ni
+  direcciones. `pip = 3` o `pip + 1` siguen siendo Python. Solo en la consola:
+  en un guion, `pip install` es un error de sintaxis, como en Python.
+- El mensaje `pip` del worker → `pip()` de `python-runtime.js`: en una
+  instalación, **antes de importar micropip** agrega al archivo de bloqueo que
+  Pyodide tiene en memoria las entradas del catálogo, cada una con la dirección
+  completa de su archivo (`catalogueEntries`); micropip lee ese bloqueo una
+  sola vez, al importarse. Después carga micropip (de la app) y llama a `pip`
+  de `python-helpers.js`, que instala con `micropip.install(..., verbose=True)`
+  — lo que micropip imprime es la salida de la ejecución, como la de pip — y
+  responde qué instaló o por qué no (`no-wheel`, `not-found`, `network`,
+  `failed`).
+- **Un `import` nunca descarga nada.** El mapa de módulos a paquetes de Pyodide
+  no se toca: lo del catálogo solo se baja cuando se instala.
+- «No existe» y «no hay red» le llegan a micropip como el mismo error: el
+  runtime le pregunta al índice por un paquete que existe siempre para
+  distinguirlos. Un paquete del catálogo que no se pudo bajar no levanta una
+  excepción en Pyodide: se comprueba que lo pedido haya quedado instalado.
+- La instalación es una ejecución más: espera su turno, se ve en el estado, y
+  **Detener** la corta (y con ella Python).
+
+**Lo que cuida**
+
+- **Nada sale sin un sí.** El primer `pip install` muestra un aviso que nombra
+  los tres servidores y dice qué se les manda — el nombre de los paquetes; ni
+  datos ni código — y que un paquete es código de otros que corre como el del
+  usuario. Cancelar no descarga nada y el aviso vuelve la vez siguiente; el sí
+  se recuerda en el navegador (`omv.python.pip.ok`).
+- El aviso es del comando de la app. El código del usuario siempre pudo pedir
+  a la red por su cuenta (`pyodide.http`, o `micropip` a mano): eso es lo que
+  el usuario escribió, y la app no lo intercepta.
+- **Dura hasta que Python se reinicia** (Reiniciar, Detener, recargar la
+  página). No se guarda en una vista ni en un proyecto: un guion que necesita un
+  paquete lo dice con un `ModuleNotFoundError`, y la consola sugiere el
+  `pip install`.
+- `pip list` separa lo que trae la app de lo que trajo pip; lo que la app
+  trae nunca figura como «instalado con pip», aunque lo haya cargado pip (un
+  paquete que necesita matplotlib).
+
+**Limitaciones conocidas**
+
+- **Escritorio:** la app no deja salir ningún pedido
+  (`docs/desktop-security.md`), así que `pip install` responde que ahí no se
+  puede, sin intentarlo. `pip list` funciona. Cambiar eso es abrir la política
+  de red de la versión de escritorio: decisión del dueño, no tomada.
+- La descarga desde la carpeta real de Pyodide (jsdelivr) no se pudo probar en
+  el entorno donde se escribió esto, que no llega a ese servidor: se probó con
+  esa misma carpeta servida en su lugar, y con el índice de Python real.
+- No hay `pip uninstall` ni opciones de pip; no se instala desde un archivo
+  ni desde una dirección.
+
+## 10. Pruebas
 
 La Ayuda: `npm run test:manual` (el tema tiene su figura y su pie en cada
 idioma) y `npm run test:help-layout` (los dieciocho temas, en su orden). La
@@ -487,8 +569,10 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
 
 
 - `npm run test:fetch-pyodide` — el paso de build contra un servidor local: qué
-  se incluye, el hash, el manifiesto, qué pasa cuando falla, y que cada build
-  que distribuye la app esté cableado.
+  se incluye (micropip también, aparte de las bibliotecas), el hash, el
+  manifiesto, el catálogo y las entradas que se le dan a Pyodide, el paquete de
+  un módulo que falta, qué pasa cuando falla, y que cada build que distribuye
+  la app esté cableado.
 - `npm run test:python-engine` — el motor con el intérprete real, en Node:
   valores, espacio de variables, salida, trazas (también la de un trozo de un
   texto más largo), la lista de variables, completar (también claves, y a través de un índice, sin ejecutar código del usuario), cola, Detener, limpiar
@@ -501,7 +585,8 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   si la entrada está completa, el nombre bajo el cursor (y la clave de un
   índice, y un nombre después de un índice), Tab, Enter, Retroceso
   y Ctrl+/ sobre la sangría, qué líneas ejecuta "la línea", el historial
-  (también por cómo empieza la línea) y el tope de salida.
+  (también por cómo empieza la línea), el tope de salida y qué pide una línea
+  que empieza con `pip` (y cuáles siguen siendo Python).
 - `npm run e2e:python-engine` — en un navegador, con todo otro servidor
   inalcanzable: nada se pide al abrir; numpy solo trae numpy; pandas, scipy y
   matplotlib dan resultados correctos; Detener corta un bucle que no termina y
@@ -516,6 +601,16 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   que no trae; Limpiar; ocultar y mostrar el editor; un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
+
+- `npm run e2e:python-pip` — `pip install` en un navegador que no llega a
+  ningún servidor, con los tres sustituidos: nada se pide antes del sí
+  (Cancelar, Escape), el aviso nombra los tres servidores y el sí se recuerda;
+  un paquete del índice y uno «compilado por Pyodide» (con su hash, y numpy
+  tomado de la app) se instalan y se importan; `pip list`; partes compiladas,
+  nombre que no existe y servidor que no contesta dicen cada uno lo suyo;
+  Detener corta una descarga; tras reiniciar no queda nada instalado; la app
+  de escritorio dice que ahí no se puede y no pide nada; el aviso en español;
+  y que en total solo se les pidió algo a esos tres servidores.
 
 - `npm run e2e:python-editor` — lo que el panel hace con el código, en un
   navegador: los colores (cada letra de la capa sobre la suya, también después

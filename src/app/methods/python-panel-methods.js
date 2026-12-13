@@ -33,6 +33,7 @@ import {
     inputIsComplete,
     outputBudget,
     pieceOfScript,
+    pipCommand,
     runTarget,
     tabEdit,
 } from '../../python/console-helpers.js';
@@ -45,7 +46,8 @@ import {
 } from '../../python/python-engine.js';
 import { PYTHON_VARIABLE_DRAG_TYPE, pythonVariableExpression } from '../../python/python-drag.js';
 import { colourSegments, echoSegments, lineWindow, tokenizePython } from '../../python/python-highlight.js';
-import { PYODIDE_PACKAGES } from '../../python/pyodide-assets.js';
+import { PYODIDE_PACKAGES, PYODIDE_TOOLS, PYODIDE_REMOTE_HOST, PYPI_FILES_HOST, PYPI_HOST, normalisedPackage, packageOfModule } from '../../python/pyodide-assets.js';
+import Modal from '../../ui/modal.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
 import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
 
@@ -57,6 +59,9 @@ const COLUMNS_KEY = 'omv.python.columns';
 const DRAFT_KEY = 'omv.python.draft';
 const HISTORY_KEY = 'omv.python.history';
 const EDITOR_KEY = 'omv.python.editor';
+// Set once the user has read what `pip install` downloads, and from where.
+const PIP_OK_KEY = 'omv.python.pip.ok';
+const PIP_LOADER_NOISE = /^(?:Loaded [^\n]*|[^\n]* already loaded from [^\n]*|No new packages to load)\n?$/;
 
 const MIN_HEIGHT = 150;
 /** What stays of the plots above a dock dragged all the way up. */
@@ -941,6 +946,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 }
                 nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoStdlib')));
                 nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoLazy')));
+                nodes.push(element('p', 'python-info-note', i18n.t(this.capabilities?.isDesktop ? 'pythonInfoPipDesktop' : 'pythonInfoPip')));
             }
             panel.info.setAttribute('aria-label', i18n.t('pythonInfoTooltip'));
             panel.info.replaceChildren(...nodes);
@@ -962,8 +968,24 @@ export function installPythonPanelMethods(ViewerApp) {
          */
         _pythonMissingModule(error) {
             if (error?.type !== 'ModuleNotFoundError') return '';
-            const name = /No module named '([^']+)'/.exec(String(error.message || ''))?.[1]?.split('.')[0] || '';
-            return name && !PYODIDE_PACKAGES.includes(name) ? name : '';
+            const name = /No module named '([^']+)'/.exec(String(error.message || ''))?.[1] || '';
+            // `a.b` missing means `a` was found: a typo, not a missing package.
+            return name && !name.includes('.') && !PYODIDE_PACKAGES.includes(name) ? name : '';
+        },
+
+        /**
+         * What to do about a module this Python does not have: what it has,
+         * and the `pip install` that may add it — by the name of its package
+         * when Pyodide builds it (`sklearn` is in scikit-learn), by its own
+         * name otherwise. Not in the desktop app, which downloads nothing.
+         */
+        async _pythonSayMissingModule(name) {
+            let text = fill('pythonModuleMissing', { name, list: PYODIDE_PACKAGES.join(', ') });
+            if (!this.capabilities?.isDesktop) {
+                const known = packageOfModule(await this._pythonEngine().catalogue(), name);
+                text += ` ${fill(known ? 'pythonModuleInstall' : 'pythonModuleTry', { package: known || name })}`;
+            }
+            this._pythonAppend('info', `${text}\n`);
         },
 
         _pythonStop() {
@@ -995,6 +1017,25 @@ export function installPythonPanelMethods(ViewerApp) {
          */
         async _pythonRunCode(code, { filename = '', shown = '', showValue = true } = {}) {
             if (!String(code).trim()) return false;
+            const onOutput = this._pythonOutputSink();
+            try {
+                const answer = await this._pythonEngine().run(code, { onOutput, filename, shown });
+                if (!answer.ok) {
+                    this._pythonAppend('error', answer.error?.message || '');
+                    // An import of something this Python does not have: what
+                    // it has, and how to add it.
+                    const missing = this._pythonMissingModule(answer.error);
+                    if (missing) this._pythonSayMissingModule(missing);
+                } else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
+                return !!answer.ok;
+            } catch (err) {
+                this._pythonSayEngineError(err);
+                return false;
+            }
+        },
+
+        /** Where a run's output goes: the console, up to its limit. */
+        _pythonOutputSink() {
             const budget = outputBudget(OUTPUT_LIMIT);
             let cutSaid = false;
             const onOutput = chunk => {
@@ -1014,19 +1055,87 @@ export function installPythonPanelMethods(ViewerApp) {
                     this._pythonAppend('info', `\n${fill('pythonOutputCut', { limit: i18n.formatNumber(OUTPUT_LIMIT) })}\n`);
                 }
             };
+            return onOutput;
+        },
+
+        // ─── pip ──────────────────────────────────────────────────────────
+
+        /**
+         * `pip install name` and `pip list`, typed in the console. Installing
+         * is the one thing in the app that asks another server for anything,
+         * so the first time it says so and waits for a yes; after that it
+         * just installs. What is installed lasts until Python restarts.
+         */
+        async _pythonPip(command) {
+            const say = (key, values) => this._pythonAppend('info', `${fill(key, values)}\n`, { force: true });
+            if (command.action === 'unsupported') return say('pythonPipUnsupported', { what: command.what });
+            if (command.action === 'invalid') {
+                return say({ nothing: 'pythonPipNothing', option: 'pythonPipOption', name: 'pythonPipName' }[command.reason], { what: command.what });
+            }
+            const engine = this._pythonEngine();
+            const sink = this._pythonOutputSink();
+            // Of what Pyodide's loader says while pip works ("Loading a, b",
+            // "Loaded a, b", "a already loaded from default channel"), only
+            // the first is news.
+            const onOutput = chunk => {
+                if (chunk.stream !== 'stdout' || !PIP_LOADER_NOISE.test(chunk.text)) sink(chunk);
+            };
             try {
-                const answer = await this._pythonEngine().run(code, { onOutput, filename, shown });
-                if (!answer.ok) {
-                    this._pythonAppend('error', answer.error?.message || '');
-                    // An import of something this Python does not have: what it has.
-                    const missing = this._pythonMissingModule(answer.error);
-                    if (missing) this._pythonAppend('info', `${fill('pythonModuleMissing', { name: missing, list: PYODIDE_PACKAGES.join(', ') })}\n`);
-                } else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
-                return !!answer.ok;
+                // What the app ships is not what pip brought, also when pip
+                // is what loaded it (a package that needs matplotlib).
+                const manifest = await engine.manifest();
+                const shipped = (manifest?.packages || []).map(entry => [entry.name, entry.version]);
+                const own = new Set([...shipped.map(row => row[0]), ...PYODIDE_TOOLS].map(normalisedPackage));
+                if (command.action === 'list') {
+                    const answer = await engine.pip({ action: 'list' }, { onOutput });
+                    if (!answer.ok) return this._pythonSayPipFailure(answer);
+                    const added = (answer.packages || []).filter(row => !own.has(normalisedPackage(row[0])));
+                    const width = Math.max(...[...shipped, ...added].map(row => row[0].length), 0) + 2;
+                    const lines = rows => rows.map(row => `  ${row[0].padEnd(width)}${row[1]}\n`).join('');
+                    say('pythonPipListShipped');
+                    this._pythonAppend('stdout', lines(shipped));
+                    say(added.length ? 'pythonPipListAdded' : 'pythonPipListNone');
+                    if (added.length) this._pythonAppend('stdout', lines(added));
+                    return;
+                }
+                if (this.capabilities?.isDesktop) return say('pythonPipDesktop', { list: PYODIDE_PACKAGES.join(', ') });
+                if (readLocal(PIP_OK_KEY) !== '1') {
+                    // The panel keeps its key presses to itself: the focus
+                    // leaves it, so that Escape and Enter are the notice's
+                    // from the first moment, and comes back with the answer.
+                    const input = this._pythonPanel.input;
+                    const typing = document.activeElement === input;
+                    if (typing) input.blur();
+                    const ok = await Modal.confirm(fill('pythonPipNotice', { pypi: PYPI_HOST, files: PYPI_FILES_HOST, pyodide: PYODIDE_REMOTE_HOST }), {
+                        title: i18n.t('pythonPipNoticeTitle'),
+                        icon: '🌐',
+                        confirmText: i18n.t('pythonPipNoticeOk'),
+                        className: 'python-pip-notice',
+                    });
+                    if (typing) input.focus({ preventScroll: true });
+                    if (!ok) return say('pythonPipCancelled');
+                    writeLocal(PIP_OK_KEY, '1');
+                }
+                const answer = await engine.pip({ action: 'install', requirements: command.requirements }, { onOutput });
+                if (!answer.ok) return this._pythonSayPipFailure(answer);
+                const installed = (answer.installed || []).filter(row => !own.has(normalisedPackage(row[0]))).map(row => `${row[0]} ${row[1]}`);
+                if (installed.length) say('pythonPipInstalled', { list: installed.join(', ') });
+                else say('pythonPipAlready');
             } catch (err) {
                 this._pythonSayEngineError(err);
-                return false;
             }
+        },
+
+        /** Why pip could not: in the user's words when the reason is known, pip's own otherwise. */
+        _pythonSayPipFailure(answer) {
+            const name = answer.names?.[0] || '';
+            const key = { 'no-wheel': 'pythonPipNoWheel', 'not-found': 'pythonPipNotFound', network: 'pythonPipNetwork' }[answer.code];
+            // An answer without a code is Python's own error (a traceback).
+            if (!key || (answer.code !== 'network' && !name)) {
+                this._pythonAppend('error', `${fill('pythonPipFailed', { message: answer.message || answer.error?.message || '' })}\n`, { force: true });
+                return;
+            }
+            this._pythonAppend('error', `${fill(key, { name })}\n`, { force: true });
         },
 
         /**
@@ -1074,7 +1183,10 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonSizeInput();
             this._pythonColour(panel.input);
             this._pythonHideCompletion();
-            this._pythonRunCode(code);
+            // `pip install name` is pip's, not Python's.
+            const pip = pipCommand(code);
+            if (pip) this._pythonPip(pip);
+            else this._pythonRunCode(code);
         },
 
         _pythonSaveScript() {

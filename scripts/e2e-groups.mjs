@@ -111,6 +111,7 @@ const GROUPS = [
         ['e2e:fit-visible-traces', 25],
         ['e2e:python-engine', 28],
         ['e2e:python-panel', 35],
+        ['e2e:python-pip', 20],
     ],
 ];
 

@@ -24,7 +24,7 @@
 // hosts do not send (see src/core/worker-pool.js). So stopping costs the
 // variables, and the next run starts a new interpreter.
 import { canUseWorkers, spawnWorker } from '../core/worker-pool.js';
-import { PYODIDE_MANIFEST, pyodideIndexUrl, readPyodideManifest } from './pyodide-assets.js';
+import { PYODIDE_CATALOGUE, PYODIDE_MANIFEST, pyodideIndexUrl, readPyodideManifest } from './pyodide-assets.js';
 
 /** The page cannot start a worker (the portable page opened from file://). */
 export const PYTHON_NO_WORKERS = 'PYTHON_NO_WORKERS';
@@ -70,6 +70,7 @@ export class PythonEngine {
         this._starting = null;
         this._startWaiter = null;
         this._manifest = null;
+        this._catalogue = null;
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
         this._completions = new Map();   // id -> resolve
         this._fetches = new Map();   // id -> { resolve, reject }
@@ -275,6 +276,63 @@ export class PythonEngine {
             this._setState('running');
             worker.postMessage({ type: 'run', id, code: String(code ?? ''), filename: String(filename || ''), shown: String(shown || '') });
         });
+    }
+
+    /**
+     * `pip install` and `pip list`, done by micropip inside Python. Installing
+     * is the one thing here that asks another host for anything — PyPI, and
+     * the folder Pyodide publishes its builds in — and only when called: the
+     * caller has the user's word for it. What is installed lasts until Python
+     * stops. A run like any other: it waits its turn, shows what it prints,
+     * and Stop ends it.
+     * @param {{ action: 'install', requirements: string[] } | { action: 'list' }} request
+     * @param {object} [options]
+     * @param {(chunk: { stream: 'stdout'|'stderr'|'package', text: string }) => void} [options.onOutput]
+     * @returns {Promise<{ ok: true, installed: [string, string][] } | { ok: true, packages: [string, string, string][] }
+     *   | { ok: false, code: 'no-wheel'|'not-found'|'network'|'failed', names: string[], message: string }
+     *   | { ok: false, error: { type: string, message: string } }>}
+     */
+    async pip(request, { onOutput } = {}) {
+        await this.start();
+        const worker = this._worker;
+        if (!worker) throw stoppedError();
+        const id = ++this._seq;
+        const answer = await new Promise((resolve, reject) => {
+            this._runs.set(id, { resolve, reject, onOutput });
+            this._setState('running');
+            worker.postMessage({ type: 'pip', id, request });
+        });
+        if (!answer.ok) return answer;
+        try {
+            return JSON.parse(answer.value);
+        } catch {
+            return { ok: false, code: 'failed', names: [], message: String(answer.value ?? '') };
+        }
+    }
+
+    /**
+     * What Pyodide publishes and this build does not ship (`{ pyodide, remote,
+     * packages }`), or null: read from the app itself, to tell which package
+     * a module that is missing belongs to.
+     */
+    async catalogue() {
+        const indexUrl = pyodideIndexUrl(this._baseUrl);
+        if (!indexUrl) return null;
+        if (!this._catalogue) {
+            const reading = (async () => {
+                try {
+                    const value = JSON.parse(await this._fetchText(`${indexUrl}${PYODIDE_CATALOGUE}`));
+                    return value && typeof value.packages === 'object' ? value : null;
+                } catch {
+                    return null;
+                }
+            })();
+            this._catalogue = reading;
+            reading.then(value => {
+                if (!value && this._catalogue === reading) this._catalogue = null;
+            });
+        }
+        return this._catalogue;
     }
 
     _busy() {

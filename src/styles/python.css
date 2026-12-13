@@ -1089,3 +1089,9 @@ html.compact .content-area.python-docked > .gridded-view {
 .python-topbar-btn[hidden] {
     display: none;
 }
+
+/* The notice before the first `pip install`: paragraphs, read from the left. */
+.python-pip-notice .modal-message {
+    white-space: pre-line;
+    text-align: left;
+}

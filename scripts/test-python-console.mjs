@@ -25,6 +25,7 @@ import {
     inputIsComplete,
     openAtEnd,
     outputBudget,
+    pipCommand,
     pieceOfScript,
     runTarget,
     tabEdit,
@@ -292,6 +293,41 @@ check('the output budget', () => {
     assert.equal(exact.cut, false);
     assert.equal(exact.take('e'), '');
     assert.equal(exact.cut, true);
+});
+
+check('pip, typed in the console', () => {
+    const install = requirements => ({ action: 'install', requirements });
+    assert.deepEqual(pipCommand('pip install control'), install(['control']));
+    assert.deepEqual(pipCommand('  pip   install  control  scikit-learn '), install(['control', 'scikit-learn']));
+    // The ways notebooks and shells spell it.
+    for (const line of ['%pip install control', '!pip install control', 'pip3 install control']) {
+        assert.deepEqual(pipCommand(line), install(['control']), line);
+    }
+    // Versions and extras, quoted as a shell would need or not.
+    assert.deepEqual(pipCommand('pip install control==0.10.2'), install(['control==0.10.2']));
+    assert.deepEqual(pipCommand('pip install "pandas>=2,<4" \'requests[socks]~=2.31\''), install(['pandas>=2,<4', 'requests[socks]~=2.31']));
+    assert.deepEqual(pipCommand('pip install zope.interface ruamel_yaml'), install(['zope.interface', 'ruamel_yaml']));
+
+    assert.deepEqual(pipCommand('pip list'), { action: 'list' });
+    assert.deepEqual(pipCommand('pip freeze'), { action: 'list' });
+
+    // What it cannot do says so, rather than failing as Python.
+    assert.deepEqual(pipCommand('pip install'), { action: 'invalid', reason: 'nothing', what: '' });
+    assert.deepEqual(pipCommand('pip install -U numpy'), { action: 'invalid', reason: 'option', what: '-U' });
+    assert.deepEqual(pipCommand('pip install numpy --upgrade'), { action: 'invalid', reason: 'option', what: '--upgrade' });
+    assert.deepEqual(pipCommand('pip install ./local.whl'), { action: 'invalid', reason: 'name', what: './local.whl' });
+    assert.deepEqual(pipCommand('pip install https://example.org/x-1.0-py3-none-any.whl'), { action: 'invalid', reason: 'name', what: 'https://example.org/x-1.0-py3-none-any.whl' },
+        'a file from any address is not something this pip fetches');
+    assert.deepEqual(pipCommand('pip install git+https://example.org/x'), { action: 'invalid', reason: 'name', what: 'git+https://example.org/x' });
+    assert.deepEqual(pipCommand('pip install a;b'), { action: 'invalid', reason: 'name', what: 'a;b' });
+    assert.deepEqual(pipCommand('pip uninstall control'), { action: 'unsupported', what: 'uninstall' });
+    assert.deepEqual(pipCommand('pip show numpy'), { action: 'unsupported', what: 'show' });
+
+    // Python that only looks like it stays Python.
+    for (const line of ['pip', 'pip = 3', 'pip + 1', 'pip.main()', 'pip(install)', 'pipe install x', 'x = pip install', 'print("pip install x")',
+        '# pip install control', 'pip install control\nimport control', 'pip\ninstall', '', null, undefined]) {
+        assert.equal(pipCommand(line), null, JSON.stringify(line));
+    }
 });
 
 console.log(`python console: ${checks} checks passed`);
