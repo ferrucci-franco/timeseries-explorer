@@ -52,9 +52,14 @@ licence texts inside it. The source of each is at the address given.
 | python-dateutil | Needed by pandas and matplotlib: <https://github.com/dateutil/dateutil> | Apache-2.0 OR BSD-3-Clause |
 | pytz | Needed by pandas: <https://pythonhosted.org/pytz> | MIT |
 | six | Needed by python-dateutil: <https://github.com/benjaminp/six> | MIT |
+| micropip | Runs `pip install` in the console: <https://github.com/pyodide/micropip> | MPL-2.0, with bundled parts (packaging, mousebender) under Apache-2.0 OR BSD-2-Clause and BSD-3-Clause |
 
 `scripts/test-fetch-pyodide.mjs` fails for a package the build ships that this
 table does not list.
+
+A package the user installs with `pip install` is not part of the app: it is
+downloaded by the user's browser, from Python's package index or from the
+folder Pyodide publishes, when they ask for it, under its own licence.
 
 ## Natural Earth coastlines and borders (`public/geo/natural-earth-*.json`)
 

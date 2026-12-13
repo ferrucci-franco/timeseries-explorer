@@ -368,6 +368,85 @@ def complete(text, namespace):
     return json.dumps(found[:300])
 
 
+def _normalised(name):
+    # A package's name as indexes compare it: "Scikit_Learn" is "scikit-learn".
+    text = "".join(char if char.isalnum() else "-" for char in str(name).lower())
+    while "--" in text:
+        text = text.replace("--", "-")
+    return text.strip("-")
+
+
+async def pip(request):
+    # "pip install ..." and "pip list" of the console, done by micropip.
+    #   request  {"action": "install", "requirements": [...]} | {"action": "list"}
+    #   answer   {"ok": true, "installed": [[name, version], ...]}
+    #            {"ok": true, "packages": [[name, version, source], ...]}
+    #            {"ok": false, "code": "no-wheel" | "not-found" | "network" | "failed",
+    #             "names": [...], "message": "..."}
+    # What micropip prints (verbose) is the run's output, as pip's would be.
+    # python-runtime.js has added Pyodide's own builds to the lock before
+    # micropip is first imported; if the user imported it earlier, it is told
+    # of them here.
+    import importlib, micropip
+    request = json.loads(request)
+
+    def listed():
+        return {_normalised(name): [str(package.name), str(package.version), str(getattr(package, "source", ""))]
+                for name, package in micropip.list().items()}
+
+    if request.get("action") == "list":
+        return json.dumps({"ok": True, "packages": sorted(listed().values(), key=lambda row: row[0].lower())})
+
+    try:
+        import pyodide_js
+        lock = pyodide_js._api.lockfile_packages.to_py()
+        from micropip import _compat
+        if len(lock) > len(getattr(_compat.compatibility_layer, "lockfile_packages", lock)):
+            _compat.compatibility_layer.lockfile_packages = lock
+            _compat.LOCKFILE_PACKAGES = lock
+    except Exception:
+        pass
+
+    requirements = [str(item) for item in request.get("requirements", [])]
+    before = listed()
+
+    def failed(code, message, names=()):
+        return json.dumps({"ok": False, "code": code, "names": list(names), "message": str(message).strip().split(chr(10))[0][:400]})
+
+    try:
+        await micropip.install(requirements, verbose=True)
+    except ValueError as error:
+        text = str(error)
+        # "Can't find a pure Python 3 wheel for 'name'.", "Can't fetch
+        # metadata for 'name'.": the name is what follows "for".
+        named = text.split(" for '", 1)[1].split("'", 1)[0] if " for '" in text else ""
+        if "pure Python 3 wheel" in text:
+            return failed("no-wheel", text, [named] if named else [])
+        if "Can't fetch metadata" in text:
+            # No such name, or no way to ask: python-runtime.js tells which.
+            return failed("not-found", text, [named] if named else [])
+        return failed("failed", text)
+    except Exception as error:
+        return failed("failed", type(error).__name__ + ": " + str(error))
+    importlib.invalidate_caches()
+    after = listed()
+    installed = [after[name][:2] for name in after if name not in before or before[name][1] != after[name][1]]
+    # A package of Pyodide's own that could not be downloaded is reported by
+    # its loader as text, not as an exception: what was asked for must be there.
+    missing = []
+    for requirement in requirements:
+        if "://" in requirement:
+            continue
+        name = requirement
+        for mark in "[<>=!~; ":
+            name = name.split(mark)[0]
+        if _normalised(name) not in after:
+            missing.append(name)
+    if missing:
+        return failed("network", "not installed: " + ", ".join(missing), missing)
+    return json.dumps({"ok": True, "installed": sorted(installed, key=lambda row: row[0].lower())})
+
+
 class SignalNotLoaded(KeyError):
     # A KeyError that reads as a sentence: Python prints a KeyError's message
     # as the repr of its key, quotes and all.
@@ -667,5 +746,5 @@ def fetch(namespace, request):
         return [json.dumps(info)]
 
 
-[run, variables, figures, complete, platform.python_version(), Load, fetch, clear, figure_file, forget_figures]
+[run, variables, figures, complete, platform.python_version(), Load, fetch, clear, figure_file, forget_figures, pip]
 `;

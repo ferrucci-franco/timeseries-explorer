@@ -47,6 +47,7 @@
 // No worker globals here: the worker hands in how to load Pyodide and where to
 // post, and scripts/test-python-engine.mjs runs this same code in Node.
 import { HELPERS_FILE, HELPERS_SOURCE } from './python-helpers.js';
+import { PYODIDE_CATALOGUE, PYPI_HOST, catalogueEntries } from './pyodide-assets.js';
 
 // A frame of Pyodide's own machinery: the code that compiles and runs what the
 // user typed. A traceback opens with two or three of them, and they say
@@ -124,7 +125,7 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 // among the user's variables.
                 const scope = instance.toPy({});
                 const made = instance.runPython(HELPERS_SOURCE, { globals: scope, filename: HELPERS_FILE });
-                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7), figureFile: made.get(8), forgetFigures: made.get(9) };
+                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7), figureFile: made.get(8), forgetFigures: made.get(9), pip: made.get(10) };
                 const python = String(made.get(4));
                 made.destroy();
                 scope.destroy();
@@ -212,6 +213,66 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
             list = JSON.parse(String(helpers.complete(text, pyodide.globals)));
         } catch { /* nothing to offer */ }
         post({ type: 'completions', id, list });
+    }
+
+    // ── pip ──
+    // `pip install name` is the one thing that asks another host for
+    // anything, and only because the user typed it. micropip (shipped with the
+    // app) finds a pure-Python package on PyPI. The packages with compiled
+    // parts are the ones Pyodide builds: the app ships the published list of
+    // them (the catalogue), and here they are added to the lock Pyodide
+    // reads, each with the whole URL of its file — so micropip finds them and
+    // Pyodide's own loader downloads them, checks them against the published
+    // SHA-256 and resolves what they need (numpy and the rest still come from
+    // the app). Nothing in this changes what an `import` loads by itself: a
+    // package is downloaded only when it is installed.
+    let catalogueRead = false;
+    async function readCatalogue() {
+        if (catalogueRead) return;
+        const known = pyodide._api?.lockfile_packages;
+        if (!known) throw new Error('This Python has no list of packages to add to.');
+        const response = await fetch(`${indexURL}${PYODIDE_CATALOGUE}`);
+        if (!response.ok) throw new Error(`The list of packages (${PYODIDE_CATALOGUE}) is not in this copy of the app.`);
+        Object.assign(known, catalogueEntries(await response.json(), known));
+        catalogueRead = true;
+    }
+
+    // Whether Python's package index answers at all: tells "no such package"
+    // from "no way to ask" when micropip could not read about a name.
+    async function reachesIndex() {
+        try {
+            const response = await fetch(`https://${PYPI_HOST}/simple/pip/`, { headers: { accept: 'application/vnd.pypi.simple.v1+json' } });
+            return response.ok;
+        } catch {
+            return false;
+        }
+    }
+
+    async function pip(id, request) {
+        try {
+            await start();
+        } catch (err) {
+            post({ type: 'result', id, ok: false, error: { ...describe(err), engine: true } });
+            return;
+        }
+        currentId = id;
+        try {
+            // Before micropip is first imported: it reads the lock once. A
+            // list needs no catalogue, but may be what imports micropip.
+            if (request?.action === 'install') await readCatalogue();
+            else await readCatalogue().catch(() => {});
+            await pyodide.loadPackage('micropip', {
+                messageCallback: () => {},
+                errorCallback: text => post({ type: 'stderr', id, text: `${text}\n` }),
+            });
+            const answer = JSON.parse(String(await helpers.pip(JSON.stringify(request || {}))));
+            if (!answer.ok && answer.code === 'not-found' && !(await reachesIndex())) answer.code = 'network';
+            post({ type: 'result', id, ok: true, value: JSON.stringify(answer) });
+        } catch (err) {
+            post({ type: 'result', id, ok: false, error: describe(err) });
+        } finally {
+            currentId = null;
+        }
     }
 
     // A figure the console shows, as a file of another kind: see figure_file
@@ -317,6 +378,11 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         /** The values of variables: `{ axis, items }` in, `{ info, arrays }` out, after the runs already asked for. */
         fetch(id, request) {
             queue = queue.then(() => fetchValues(id, request));
+            return queue;
+        },
+        /** `pip install` and `pip list`: `{ action, requirements? }` in, a `result` whose value is the answer as JSON. */
+        pip(id, request) {
+            queue = queue.then(() => pip(id, request));
             return queue;
         },
         /** A figure of an earlier run as `format` ('svg', 'pdf'), after the runs already asked for. */

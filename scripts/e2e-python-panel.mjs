@@ -496,7 +496,7 @@ try {
         assert.equal(await page.locator('.python-vars-clear span').last().innerText(), 'Limpiar');
         assert.equal(await page.locator('.python-btn-restart .python-btn-label').innerText(), 'Reiniciar');
         assert.equal(await page.locator('.python-status').getAttribute('title'), 'Qué incluye este Python');
-        assert.equal(await page.locator('#python-btn').getAttribute('title'), 'Escribir y ejecutar Python en la aplicación: un editor, una consola y la lista de variables. No se envía nada a ningún lado.');
+        assert.equal(await page.locator('#python-btn').getAttribute('title'), 'Escribir y ejecutar Python en la aplicación: un editor, una consola y la lista de variables. Tus datos y tu código quedan en tu computadora.');
         await page.click('.python-status');
         await page.waitForSelector('.python-info:not([hidden]) .python-info-main li');
         assert.match(await page.locator('.python-info').innerText(), /Incluidas[\s\S]*Vienen con ellas[\s\S]*biblioteca estándar/i);

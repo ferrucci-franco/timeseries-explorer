@@ -100,6 +100,48 @@ export function inputIsComplete(text) {
     return last.trim() === '';
 }
 
+// ─── pip ──────────────────────────────────────────────────────────────────
+
+const PIP_LINE = /^[%!]?pip3?[ \t]+(\S.*)$/;
+const PIP_ACTIONS = new Set(['install', 'list', 'uninstall', 'freeze', 'show', 'download', 'help', '--help', '-h', '--version', '-V']);
+// A name, with what may follow it: extras and a version ("pandas[excel]>=2").
+const REQUIREMENT = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,-]+\])?(?:(?:==|>=|<=|~=|!=|<|>)[A-Za-z0-9.*+!_-]+(?:,(?:==|>=|<=|~=|!=|<|>)[A-Za-z0-9.*+!_-]+)*)?$/;
+
+/**
+ * What a line typed in the console asks of pip, or null when it is not a pip
+ * command (it is Python, then). `pip install seaborn`, with or without the
+ * `%` or `!` a notebook wants before it.
+ *
+ * @param {string} text
+ * @returns {null
+ *   | { action: 'install', requirements: string[] }
+ *   | { action: 'list' }
+ *   | { action: 'invalid', reason: 'nothing' | 'option' | 'name', what: string }
+ *   | { action: 'unsupported', what: string }}
+ */
+export function pipCommand(text) {
+    const line = String(text ?? '').trim();
+    if (line.includes('\n')) return null;
+    const match = PIP_LINE.exec(line);
+    if (!match) return null;
+    const words = match[1].trim().split(/\s+/);
+    const action = words.shift();
+    // `pip = 3`, `pip + 1`: a name of the user's, not the command.
+    if (!PIP_ACTIONS.has(action)) return null;
+    if (action === 'list' || action === 'freeze') return { action: 'list' };
+    if (action !== 'install') return { action: 'unsupported', what: action };
+    if (!words.length) return { action: 'invalid', reason: 'nothing', what: '' };
+    const requirements = [];
+    for (const word of words) {
+        // Quotes keep a shell from reading ">" as its own: "pandas>=2".
+        const bare = word.replace(/^(['"])(.*)\1$/, '$2');
+        if (bare.startsWith('-')) return { action: 'invalid', reason: 'option', what: bare };
+        if (!REQUIREMENT.test(bare)) return { action: 'invalid', reason: 'name', what: bare };
+        requirements.push(bare);
+    }
+    return { action: 'install', requirements };
+}
+
 // ─── Completion ───────────────────────────────────────────────────────────
 
 // A name, and what can follow it on the way to an object: `.name`, or a

@@ -25,12 +25,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+    PYODIDE_CATALOGUE,
     PYODIDE_CORE_FILES,
     PYODIDE_DIR,
     PYODIDE_LOCK,
     PYODIDE_MANIFEST,
     PYODIDE_PACKAGES,
+    PYODIDE_TOOLS,
+    catalogueEntries,
+    normalisedPackage,
+    packageCatalogue,
     packageClosure,
+    packageOfModule,
     pyodideIndexUrl,
     pyodideRemote,
     readPyodideManifest,
@@ -56,16 +62,22 @@ const DEPENDS = {
     scipy: ['numpy'],
     matplotlib: ['numpy', 'pillow'],
     pillow: [],
+    // What `pip install` runs: shipped, and not listed as a library.
+    micropip: [],
     // In the published lock, in no closure of ours: must not be shipped.
     'scikit-learn': ['numpy', 'scipy'],
 };
+// The module a package brings is not always named like it.
+const IMPORTS = { 'scikit-learn': ['sklearn'], 'python-dateutil': ['dateutil'], pillow: ['PIL'] };
 const fakeLock = {
     info: { python: '3.99.1', arch: 'wasm32' },
     packages: Object.fromEntries(Object.entries(DEPENDS).map(([name, depends]) => [name, {
-        name, version: '1.0', depends, file_name: wheelFile(name), sha256: sha256(wheelBytes(name)), imports: [name.replace(/-/g, '_')],
+        name, version: '1.0', depends, file_name: wheelFile(name), sha256: sha256(wheelBytes(name)), imports: IMPORTS[name] || [name.replace(/-/g, '_')],
     }])),
 };
 const SHIPPED = ['matplotlib', 'numpy', 'pandas', 'pillow', 'python-dateutil', 'scipy', 'six'];
+// The libraries and the tools, as the build ships them.
+const ALL_SHIPPED = [...SHIPPED, ...PYODIDE_TOOLS].sort();
 
 // ─── The rules the app runs in the browser ────────────────────────────────
 
@@ -85,6 +97,45 @@ await check('trimmed lock', () => {
     assert.deepEqual(trimmed.info, fakeLock.info, 'the rest of the lock is kept');
     assert.deepEqual(trimmed.packages.pandas, fakeLock.packages.pandas, 'entries are the published ones');
     assert.ok(fakeLock.packages['scikit-learn'], 'the published lock is not changed');
+});
+
+await check('the catalogue: what is published and not shipped', () => {
+    assert.deepEqual(PYODIDE_TOOLS, ['micropip']);
+    const catalogue = packageCatalogue(fakeLock, ALL_SHIPPED, '1.2.3');
+    assert.equal(catalogue.pyodide, '1.2.3');
+    assert.equal(catalogue.remote, 'https://cdn.jsdelivr.net/pyodide/v1.2.3/full');
+    assert.deepEqual(Object.keys(catalogue.packages), ['scikit-learn'], 'everything the app does not ship, and nothing it ships');
+    assert.deepEqual(catalogue.packages['scikit-learn'], fakeLock.packages['scikit-learn'], 'entries are the published ones: their hash is what the download is checked against');
+    assert.equal(Object.keys(packageCatalogue(fakeLock, [], '1').packages).length, Object.keys(DEPENDS).length);
+    assert.deepEqual(packageCatalogue(null, [], '1').packages, {});
+
+    // What a running Pyodide is told: each file by its whole URL.
+    const known = { numpy: {}, scipy: {} };
+    const entries = catalogueEntries(catalogue, known);
+    assert.deepEqual(Object.keys(entries), ['scikit-learn']);
+    assert.equal(entries['scikit-learn'].file_name, `https://cdn.jsdelivr.net/pyodide/v1.2.3/full/${wheelFile('scikit-learn')}`);
+    assert.equal(entries['scikit-learn'].sha256, fakeLock.packages['scikit-learn'].sha256);
+    assert.deepEqual(entries['scikit-learn'].depends, ['numpy', 'scipy'], 'what it needs is still resolved by name: numpy and scipy come from the app');
+    assert.equal(catalogue.packages['scikit-learn'].file_name, wheelFile('scikit-learn'), 'the catalogue itself is not changed');
+    assert.deepEqual(catalogueEntries(catalogue, { 'scikit-learn': {} }), {}, 'a package Pyodide already knows keeps its own entry');
+    assert.deepEqual(catalogueEntries({ ...catalogue, remote: 'http://example.org' }, {}), {}, 'only over https');
+    assert.deepEqual(catalogueEntries({ ...catalogue, remote: '' }, {}), {});
+    assert.deepEqual(catalogueEntries(null, {}), {});
+    assert.deepEqual(catalogueEntries({ remote: 'https://example.org/', packages: { a: { file_name: '../a.whl' }, b: { file_name: 'x/b.whl' }, c: {}, d: { file_name: 'd.whl' } } }, {}),
+        { d: { file_name: 'https://example.org/d.whl' } }, 'a file name is a name, not a path');
+
+    // The package of a module that is missing.
+    assert.equal(packageOfModule(catalogue, 'sklearn'), 'scikit-learn');
+    assert.equal(packageOfModule(catalogue, 'numpy'), '', 'not in the catalogue: the app ships it');
+    assert.equal(packageOfModule(catalogue, ''), '');
+    assert.equal(packageOfModule(null, 'sklearn'), '');
+    const two = { packages: { 'yaml-tests': { name: 'yaml-tests', imports: ['yaml'] }, pyyaml: { name: 'pyyaml', imports: ['yaml', '_yaml'] }, yaml: { name: 'YAML', imports: ['yaml'] } } };
+    assert.equal(packageOfModule(two, 'yaml'), 'YAML', 'the package named like the module first');
+    delete two.packages.yaml;
+    assert.equal(packageOfModule(two, 'yaml'), 'pyyaml', 'then the shortest name: not its tests');
+    assert.equal(normalisedPackage('Scikit_Learn'), 'scikit-learn');
+    assert.equal(normalisedPackage('python.dateutil'), 'python-dateutil');
+    assert.equal(normalisedPackage(null), '');
 });
 
 await check('where the app looks', () => {
@@ -160,8 +211,8 @@ function run(env = {}, args = []) {
         child.on('close', status => resolve({ status, stdout, stderr }));
     });
 }
-const shippedWheels = SHIPPED.map(wheelFile);
-const expectedFiles = [...PYODIDE_CORE_FILES, PYODIDE_LOCK, ...shippedWheels].sort();
+const shippedWheels = ALL_SHIPPED.map(wheelFile);
+const expectedFiles = [...PYODIDE_CORE_FILES, PYODIDE_LOCK, PYODIDE_CATALOGUE, ...shippedWheels].sort();
 const readManifest = () => JSON.parse(readFileSync(path.join(outDir, PYODIDE_MANIFEST), 'utf8'));
 
 try {
@@ -177,7 +228,8 @@ try {
         assert.equal(manifest.pyodide, '9.9.9');
         assert.equal(manifest.python, '3.99.1');
         assert.equal(manifest.source, remote);
-        assert.deepEqual(manifest.packages, SHIPPED.map(name => ({ name, version: '1.0' })));
+        assert.deepEqual(manifest.packages, SHIPPED.map(name => ({ name, version: '1.0' })), 'the libraries: what the panel lists');
+        assert.deepEqual(manifest.tools, PYODIDE_TOOLS.map(name => ({ name, version: '1.0' })), 'micropip is shipped, and is not one of them');
         assert.deepEqual(Object.keys(manifest.files).sort(), expectedFiles);
         for (const name of expectedFiles) {
             const bytes = readFileSync(path.join(outDir, name));
@@ -185,10 +237,13 @@ try {
             assert.equal(manifest.files[name].bytes, bytes.length, name);
         }
         for (const name of PYODIDE_CORE_FILES) assert.deepEqual(readFileSync(path.join(outDir, name)), coreBytes(name), `${name} is the package's`);
-        for (const name of SHIPPED) assert.deepEqual(readFileSync(path.join(outDir, wheelFile(name))), wheelBytes(name), `${name} is the published wheel`);
+        for (const name of ALL_SHIPPED) assert.deepEqual(readFileSync(path.join(outDir, wheelFile(name))), wheelBytes(name), `${name} is the published wheel`);
         const lock = JSON.parse(readFileSync(path.join(outDir, PYODIDE_LOCK), 'utf8'));
-        assert.deepEqual(lock, trimmedLock(fakeLock, PYODIDE_PACKAGES), 'the lock shipped lists what is shipped');
-        assert.match(out.stdout, /9\.9\.9 \(Python 3\.99\.1\) with 7 packages/);
+        assert.deepEqual(lock, trimmedLock(fakeLock, [...PYODIDE_PACKAGES, ...PYODIDE_TOOLS]), 'the lock shipped lists what is shipped');
+        const catalogue = JSON.parse(readFileSync(path.join(outDir, PYODIDE_CATALOGUE), 'utf8'));
+        assert.deepEqual(catalogue, packageCatalogue(fakeLock, ALL_SHIPPED, '9.9.9'), 'the catalogue lists the rest of what is published');
+        assert.deepEqual(Object.keys(catalogue.packages), ['scikit-learn']);
+        assert.match(out.stdout, /9\.9\.9 \(Python 3\.99\.1\) with 8 packages/);
     });
 
     await check('second build downloads nothing', async () => {
@@ -267,8 +322,13 @@ await check('the installed package has what the build needs', () => {
     assert.equal(JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).version, pinned, 'node_modules has the pinned version');
     for (const name of PYODIDE_CORE_FILES) assert.ok(existsSync(path.join(dir, name)), `the package carries ${name}`);
     const lock = JSON.parse(readFileSync(path.join(dir, PYODIDE_LOCK), 'utf8'));
-    const names = packageClosure(lock, PYODIDE_PACKAGES);
-    for (const name of PYODIDE_PACKAGES) assert.ok(names.includes(name));
+    const names = packageClosure(lock, [...PYODIDE_PACKAGES, ...PYODIDE_TOOLS]);
+    for (const name of [...PYODIDE_PACKAGES, ...PYODIDE_TOOLS]) assert.ok(names.includes(name));
+    assert.deepEqual(packageClosure(lock, PYODIDE_TOOLS), PYODIDE_TOOLS, 'micropip brings nothing else');
+    const catalogue = packageCatalogue(lock, names, pinned);
+    assert.ok(Object.keys(catalogue.packages).length > 100, 'the published lock has far more than the app ships');
+    assert.equal(packageOfModule(catalogue, 'sklearn'), 'scikit-learn');
+    for (const entry of Object.values(catalogueEntries(catalogue, {}))) assert.match(entry.file_name, /^https:\/\/cdn\.jsdelivr\.net\/pyodide\/v[\d.]+\/full\/[^/]+$/);
     for (const name of names) {
         const entry = lock.packages[name];
         assert.match(entry.file_name || '', /\.whl$/, `${name} is a wheel`);
