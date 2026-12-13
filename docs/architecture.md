@@ -237,8 +237,12 @@ panel does and what is next.
   can be no Python. `app._pythonEngine()` is the app's one engine
 - `console-helpers.js` — what the panel decides from text alone, as plain
   functions of strings and offsets: is the console's input complete, the name
-  under the caret, the edits of Tab, Enter and Backspace, which lines "run the
-  line" means, the console's history
+  under the caret (or the key of a subscript being typed), the edits of Tab,
+  Enter and Backspace, which lines "run the line" means, the console's history
+- `python-highlight.js` — what to colour in Python text (comments, strings,
+  numbers, keywords, builtins, definitions, decorators): a one-pass scanner
+  of the text alone. The panel draws it as a layer of `<span>`s over each
+  `<textarea>`, which stays the browser's own
 - `../app/methods/python-panel-methods.js` — the panel: a dock under the plots
   (a sibling of `#plots-area` in `.content-area`, so the plots shrink and stay
   visible) with a `<textarea>` editor, a console and the variables. Output

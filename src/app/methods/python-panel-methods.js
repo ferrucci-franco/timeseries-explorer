@@ -15,6 +15,11 @@
 // The editor is a plain <textarea> with a gutter of line numbers. Every edit
 // the panel makes (Tab, the indentation of a new line, a completion) goes
 // through the browser's own "insert text", so Ctrl+Z undoes it like typing.
+//
+// The colours of the code are a layer of <span>s drawn over each textarea
+// (src/python/python-highlight.js says what to colour), with the textarea's
+// own text made transparent: the caret, the selection and the typing stay the
+// browser's. The layer holds only the lines in view.
 import { canUseWorkers } from '../../core/worker-pool.js';
 import i18n from '../../i18n/index.js';
 import {
@@ -22,6 +27,7 @@ import {
     backspaceEdit,
     commentEdit,
     commonPrefix,
+    completionLabel,
     completionTarget,
     enterEdit,
     inputIsComplete,
@@ -38,6 +44,7 @@ import {
     PYTHON_WORKER_LOST,
 } from '../../python/python-engine.js';
 import { PYTHON_VARIABLE_DRAG_TYPE, pythonVariableExpression } from '../../python/python-drag.js';
+import { colourSegments, echoSegments, lineWindow, tokenizePython } from '../../python/python-highlight.js';
 import { PYODIDE_PACKAGES } from '../../python/pyodide-assets.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
 import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
@@ -63,6 +70,12 @@ const MAX_ENTRIES = 600;
 /** A draft longer than this is not kept between visits. */
 const MAX_DRAFT = 400_000;
 const DEFAULT_SCRIPT_NAME = 'script.py';
+/** How a figure is saved: the image the console shows, or drawn again by Python. */
+const FIGURE_FORMATS = [
+    { format: 'png', label: 'pythonFigurePng', type: 'image/png' },
+    { format: 'svg', label: 'pythonFigureSvg', type: 'image/svg+xml' },
+    { format: 'pdf', label: 'pythonFigurePdf', type: 'application/pdf' },
+];
 
 function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -87,6 +100,16 @@ function applyEdit(textarea, edit) {
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
     textarea.setSelectionRange(edit.start, edit.end);
+}
+
+/** Text nodes and coloured <span>s for the pieces of python-highlight.js. */
+function colouredNodes(pieces) {
+    const fragment = document.createDocumentFragment();
+    for (const [kind, text] of pieces) {
+        if (!kind) fragment.append(text);
+        else fragment.append(element('span', `py-${kind}`, text));
+    }
+    return fragment;
 }
 
 function replaceAll(textarea, text) {
@@ -231,7 +254,9 @@ export function installPythonPanelMethods(ViewerApp) {
             code.autocapitalize = 'off';
             code.autocomplete = 'off';
             code.setAttribute('autocorrect', 'off');
-            editor.append(gutter, code);
+            const codeWrap = element('div', 'python-code-wrap');
+            codeWrap.append(code);
+            editor.append(gutter, codeWrap);
             editorPane.append(editor);
 
             // Console.
@@ -249,7 +274,9 @@ export function installPythonPanelMethods(ViewerApp) {
             input.autocapitalize = 'off';
             input.autocomplete = 'off';
             input.setAttribute('autocorrect', 'off');
-            inputRow.append(prompt, input);
+            const inputWrap = element('div', 'python-input-wrap');
+            inputWrap.append(input);
+            inputRow.append(prompt, inputWrap);
             consolePane.append(output, inputRow);
 
             // Variables.
@@ -320,12 +347,17 @@ export function installPythonPanelMethods(ViewerApp) {
             info.setAttribute('role', 'dialog');
             info.hidden = true;
 
+            // How to save the figure that was clicked.
+            const figureMenu = element('div', 'python-figure-menu');
+            figureMenu.setAttribute('role', 'menu');
+            figureMenu.hidden = true;
+
             const fileInput = element('input');
             fileInput.type = 'file';
             fileInput.accept = '.py,.txt,text/x-python,text/plain';
             fileInput.hidden = true;
 
-            root.append(resizer, toolbar, body, completion, info, fileInput);
+            root.append(resizer, toolbar, body, completion, info, figureMenu, fileInput);
             host.append(root);
 
             let columns = DEFAULT_COLUMNS;
@@ -341,7 +373,8 @@ export function installPythonPanelMethods(ViewerApp) {
 
             const panel = {
                 root, host, resizer, toolbar, buttons, status, statusText, info, body, panes: [editorPane, consolePane, varsPane], splitters,
-                gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput,
+                gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput, figureMenu,
+                figureMenuFor: null,    // { number, url, key, image }
                 refreshButton, clearVarsButton, staleNotice, staleButton,
                 editorHidden: readLocal(EDITOR_KEY) === 'hidden',
                 variables: [],          // the list as Python last gave it
@@ -363,12 +396,15 @@ export function installPythonPanelMethods(ViewerApp) {
                 complete: null,    // { textarea, items, index }
                 completeSeq: 0,
                 gutterLines: 0,
+                colours: new Map(), // textarea → its layer of colours
             };
             this._pythonPanel = panel;
 
             const draft = readLocal(DRAFT_KEY);
             if (draft) code.value = draft;
 
+            this._pythonAddColours(code, codeWrap);
+            this._pythonAddColours(input, inputWrap);
             this._pythonWirePanel(panel);
             this._pythonApplyColumns();
             this._pythonApplyEditor();
@@ -424,11 +460,13 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.code.addEventListener('input', () => {
                 this._pythonKeepLeft(panel.code);
                 this._pythonUpdateGutter();
+                this._pythonColour(panel.code);
                 this._pythonKeepDraft();
                 if (panel.complete?.textarea === panel.code) this._pythonComplete(panel.code, { typing: true });
             });
             panel.code.addEventListener('scroll', () => {
                 panel.gutter.scrollTop = panel.code.scrollTop;
+                this._pythonColour(panel.code);
                 this._pythonHideCompletion();
             });
             panel.code.addEventListener('keydown', event => this._pythonEditorKey(event));
@@ -457,8 +495,10 @@ export function installPythonPanelMethods(ViewerApp) {
 
             panel.input.addEventListener('input', () => {
                 this._pythonSizeInput();
+                this._pythonColour(panel.input);
                 if (panel.complete?.textarea === panel.input) this._pythonComplete(panel.input, { typing: true });
             });
+            panel.input.addEventListener('scroll', () => this._pythonColour(panel.input));
             panel.input.addEventListener('keydown', event => this._pythonInputKey(event));
             panel.input.addEventListener('blur', () => setTimeout(() => {
                 if (panel.complete?.textarea === panel.input && document.activeElement !== panel.input) this._pythonHideCompletion();
@@ -510,17 +550,38 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.refreshButton.addEventListener('click', () => this._pythonRefreshPlots());
             panel.clearVarsButton.addEventListener('click', () => this._pythonClearVariables());
             panel.status.addEventListener('click', () => this._pythonToggleInfo());
-            // The note closes on a click anywhere else, and on Escape.
+            // The note closes on a click anywhere else, and on Escape. So
+            // does the menu of a figure.
             document.addEventListener('pointerdown', event => {
+                if (!panel.figureMenu.hidden && !panel.figureMenu.contains(event.target)) this._pythonHideFigureMenu();
                 if (panel.info.hidden || panel.info.contains(event.target) || panel.status.contains(event.target)) return;
                 this._pythonHideInfo();
             });
             panel.root.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && !panel.figureMenu.hidden) {
+                    this._pythonHideFigureMenu({ focus: true });
+                    return;
+                }
                 if (event.key === 'Escape' && !panel.info.hidden) {
                     this._pythonHideInfo();
                     panel.status.focus();
                 }
             });
+            panel.figureMenu.addEventListener('click', event => {
+                const format = event.target.closest?.('button[data-format]')?.dataset.format;
+                const figure = panel.figureMenuFor;
+                if (!format || !figure) return;
+                this._pythonHideFigureMenu({ focus: true });
+                this._pythonSaveFigure(figure, format);
+            });
+            panel.figureMenu.addEventListener('keydown', event => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                const items = [...panel.figureMenu.querySelectorAll('button')];
+                const at = items.indexOf(document.activeElement);
+                items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+            });
+            panel.output.addEventListener('scroll', () => this._pythonHideFigureMenu());
             panel.staleButton.addEventListener('click', () => this._pythonReloadAndRun());
 
             // ── Sizes ──
@@ -530,6 +591,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 if (!panel.open) return;
                 this._pythonHideCompletion();
                 this._pythonHideInfo();
+                this._pythonHideFigureMenu();
                 this._pythonApplyLayout({ resizePlots: false });
             });
         },
@@ -937,7 +999,7 @@ export function installPythonPanelMethods(ViewerApp) {
             let cutSaid = false;
             const onOutput = chunk => {
                 if (chunk.stream === 'figure') {
-                    this._pythonAppendFigure(chunk.png);
+                    this._pythonAppendFigure(chunk.png, chunk.key);
                     return;
                 }
                 // Of what Pyodide says about packages ("Loading a, b", "Loaded
@@ -1007,10 +1069,10 @@ export function installPythonPanelMethods(ViewerApp) {
             if (!code) return;
             panel.history.add(code);
             writeLocal(HISTORY_KEY, JSON.stringify(panel.history.items.slice(-100)));
-            const echo = code.split('\n').map((line, index) => `${index ? '...' : '>>>'} ${line}`).join('\n');
-            this._pythonAppend('echo', `${echo}\n`, { force: true });
+            this._pythonAppend('echo', code, { force: true });
             panel.input.value = '';
             this._pythonSizeInput();
+            this._pythonColour(panel.input);
             this._pythonHideCompletion();
             this._pythonRunCode(code);
         },
@@ -1064,6 +1126,14 @@ export function installPythonPanelMethods(ViewerApp) {
                     continue;
                 }
                 const [kind, text] = entry;
+                if (kind === 'echo') {
+                    // The code that was run, with its prompts and its colours.
+                    const node = element('pre', 'python-out python-out-echo');
+                    node.dataset.kind = kind;
+                    node.append(colouredNodes(echoSegments(text)), '\n');
+                    out.append(node);
+                    continue;
+                }
                 const lastNode = out.lastElementChild;
                 // What one stream prints in a row is one block of text.
                 if (lastNode && lastNode.dataset.kind === kind && (kind === 'stdout' || kind === 'stderr' || kind === 'info')) {
@@ -1084,7 +1154,7 @@ export function installPythonPanelMethods(ViewerApp) {
             if (atEnd) out.scrollTop = out.scrollHeight;
         },
 
-        _pythonAppendFigure(png) {
+        _pythonAppendFigure(png, key = '') {
             const panel = this._pythonPanel;
             if (!panel || !png) return;
             const number = ++panel.figureCount;
@@ -1096,9 +1166,16 @@ export function installPythonPanelMethods(ViewerApp) {
             image.src = url;
             image.alt = fill('pythonFigureAlt', { number });
             image.title = i18n.t('pythonFigureTooltip');
-            image.addEventListener('click', async () => {
-                const blob = await fetch(url).then(response => response.blob());
-                this._downloadBlob(blob, `figure-${number}.png`);
+            image.tabIndex = 0;
+            image.setAttribute('role', 'button');
+            image.setAttribute('aria-haspopup', 'menu');
+            // A click asks how to save it: the image, or a drawing.
+            const figure = { number, url, key: String(key || ''), image };
+            image.addEventListener('click', event => this._pythonShowFigureMenu(figure, event));
+            image.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                this._pythonShowFigureMenu(figure, null);
             });
             // Its size is known only once it is read: stay at the end then.
             image.addEventListener('load', () => {
@@ -1115,6 +1192,72 @@ export function installPythonPanelMethods(ViewerApp) {
             }
         },
 
+        /** The ways to save a figure, at the pointer (or on the image, from the keyboard). */
+        _pythonShowFigureMenu(figure, event) {
+            const panel = this._pythonPanel;
+            const menu = panel.figureMenu;
+            panel.figureMenuFor = figure;
+            const title = element('div', 'python-figure-menu-title', fill('pythonFigureMenu', { number: figure.number }));
+            menu.setAttribute('aria-label', title.textContent);
+            menu.replaceChildren(title, ...FIGURE_FORMATS.map(({ format, label }) => {
+                const item = element('button', 'python-figure-menu-item', i18n.t(label));
+                item.type = 'button';
+                item.dataset.format = format;
+                item.setAttribute('role', 'menuitem');
+                return item;
+            }));
+            menu.hidden = false;
+            const box = menu.getBoundingClientRect();
+            const rect = figure.image.getBoundingClientRect();
+            const byPointer = event && (event.clientX || event.clientY);
+            const x = byPointer ? event.clientX : rect.left + 12;
+            const y = byPointer ? event.clientY : rect.top + 12;
+            menu.style.left = `${Math.round(Math.max(4, Math.min(x, globalThis.innerWidth - box.width - 4)))}px`;
+            menu.style.top = `${Math.round(Math.max(4, Math.min(y, globalThis.innerHeight - box.height - 4)))}px`;
+            menu.querySelector('button')?.focus();
+        },
+
+        _pythonHideFigureMenu({ focus = false } = {}) {
+            const panel = this._pythonPanel;
+            if (!panel || panel.figureMenu.hidden) return;
+            panel.figureMenu.hidden = true;
+            const image = panel.figureMenuFor?.image;
+            panel.figureMenuFor = null;
+            if (focus && image?.isConnected) image.focus({ preventScroll: true });
+        },
+
+        /**
+         * Saves a figure. As PNG it is the image the console shows. As SVG or
+         * PDF Python draws it again — after what it is running — if it still
+         * has it: it keeps the last few figures, and none across a restart.
+         */
+        async _pythonSaveFigure(figure, format) {
+            const kind = FIGURE_FORMATS.find(entry => entry.format === format);
+            if (!kind) return;
+            const name = `figure-${figure.number}.${format}`;
+            if (format === 'png') {
+                try {
+                    this._downloadBlob(await fetch(figure.url).then(response => response.blob()), name);
+                } catch (err) {
+                    this._pythonAppend('error', `${fill('pythonFigureFailed', { number: figure.number, format: 'PNG', message: err?.message || err })}\n`);
+                }
+                return;
+            }
+            const engine = this._pythonEngine();
+            const said = { number: figure.number, format: format.toUpperCase() };
+            if (engine.state === 'running') this._pythonAppend('info', `${fill('pythonFigureWaits', said)}\n`, { force: true });
+            let answer;
+            try {
+                answer = figure.key ? await engine.figureFile(figure.key, format) : { ok: false, gone: true };
+            } catch {
+                // Python was stopped: its figures went with it.
+                answer = { ok: false, gone: true };
+            }
+            if (answer.ok) this._downloadBlob(new Blob([answer.bytes], { type: kind.type }), name);
+            else if (answer.gone) this._pythonAppend('info', `${fill('pythonFigureGone', said)}\n`, { force: true });
+            else this._pythonAppend('error', `${fill('pythonFigureFailed', { ...said, message: answer.error?.message || '' })}\n`, { force: true });
+        },
+
         _pythonForgetFigure(url) {
             const panel = this._pythonPanel;
             const at = panel.figureUrls.indexOf(url);
@@ -1128,6 +1271,9 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.output.replaceChildren();
             for (const url of panel.figureUrls) URL.revokeObjectURL(url);
             panel.figureUrls = [];
+            // Python lets go of the figures it kept to draw them again.
+            this._pythonHideFigureMenu();
+            this._pythonEngine().forgetFigures();
             panel.input.focus();
         },
 
@@ -1212,6 +1358,80 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonKeepDraft();
         },
 
+        // ─── The colours of the code ──────────────────────────────────────
+
+        /**
+         * Gives a textarea its layer of colours. The layer lies over the
+         * textarea and lets every pointer event through; the textarea's own
+         * text is transparent while the layer is drawn (`python-coloured`),
+         * and comes back if drawing ever fails.
+         */
+        _pythonAddColours(textarea, wrap) {
+            const panel = this._pythonPanel;
+            const layer = element('div', 'python-colours');
+            layer.setAttribute('aria-hidden', 'true');
+            const text = element('div', 'python-colours-text');
+            layer.append(text);
+            wrap.append(layer);
+            panel.colours.set(textarea, { wrap, layer, text, value: null, tokens: [], first: 0, last: -1, lineHeight: 0, padding: null });
+            // More of it in view when the panel grows; the scrollbars come and go.
+            if (typeof ResizeObserver === 'function') new ResizeObserver(() => this._pythonColour(textarea)).observe(textarea);
+            this._pythonColour(textarea);
+        },
+
+        /**
+         * Draws the colours of what a textarea shows now: called after every
+         * change of its text and every scroll. The text is scanned whole (a
+         * string can open many lines above); only the lines in view, and a
+         * margin, are on the page.
+         */
+        _pythonColour(textarea) {
+            const state = this._pythonPanel?.colours.get(textarea);
+            if (!state) return;
+            try {
+                const value = textarea.value;
+                const changed = value !== state.value;
+                if (changed) {
+                    state.value = value;
+                    state.tokens = tokenizePython(value);
+                }
+                if (!state.lineHeight) {
+                    const style = getComputedStyle(textarea);
+                    const lineHeight = parseFloat(style.lineHeight);
+                    // Not laid out yet (the panel is closed): the next call measures.
+                    if (!(lineHeight > 0) || !textarea.clientHeight) {
+                        state.wrap.classList.remove('python-coloured');
+                        state.value = null;
+                        return;
+                    }
+                    state.lineHeight = lineHeight;
+                    state.padding = { left: parseFloat(style.paddingLeft) || 0, top: parseFloat(style.paddingTop) || 0 };
+                    state.text.style.left = `${state.padding.left}px`;
+                    state.text.style.top = `${state.padding.top}px`;
+                }
+                const { lineHeight } = state;
+                const top = textarea.scrollTop;
+                const firstInView = Math.max(0, Math.floor((top - state.padding.top) / lineHeight));
+                const lastInView = Math.ceil((top + textarea.clientHeight) / lineHeight) + 1;
+                if (changed || firstInView < state.first || lastInView > state.last) {
+                    const wanted = lineWindow(value, Math.max(0, firstInView - 40), lastInView + 40);
+                    state.first = wanted.first;
+                    // Past the last line there is nothing more to draw.
+                    state.last = wanted.to >= value.length ? Infinity : wanted.last;
+                    state.text.replaceChildren(colouredNodes(colourSegments(value, state.tokens, wanted.from, wanted.to)));
+                }
+                // The part of the textarea that is not its scrollbars.
+                state.layer.style.width = `${textarea.clientWidth}px`;
+                state.layer.style.height = `${textarea.clientHeight}px`;
+                state.text.style.transform = `translate(${-textarea.scrollLeft}px, ${state.first * lineHeight - top}px)`;
+                state.wrap.classList.add('python-coloured');
+            } catch (err) {
+                // Text with no colours is still text.
+                state.wrap.classList.remove('python-coloured');
+                console.warn('[python] colours:', err);
+            }
+        },
+
         // ─── The editor ───────────────────────────────────────────────────
 
         _pythonUpdateGutter() {
@@ -1281,6 +1501,7 @@ export function installPythonPanelMethods(ViewerApp) {
             input.value = text;
             this._pythonSizeInput();
             input.setSelectionRange(text.length, text.length);
+            this._pythonColour(input);
         },
 
         _pythonInputKey(event) {
@@ -1353,8 +1574,10 @@ export function installPythonPanelMethods(ViewerApp) {
         // ─── Completion ───────────────────────────────────────────────────
 
         /**
-         * Asks Python what can follow the name under the caret. One answer is
-         * written; several are listed, after writing what they all share.
+         * Asks Python what can follow the name under the caret, or which keys
+         * the subscript being typed can take (`df["` lists the columns). One
+         * answer is written; several are listed, after writing what they all
+         * share.
          * `typing` is the list following what is typed: it writes nothing.
          */
         async _pythonComplete(textarea, { typing = false } = {}) {
@@ -1381,13 +1604,13 @@ export function installPythonPanelMethods(ViewerApp) {
                 }
                 const shared = commonPrefix(items);
                 if (shared.length > asked.token.length && shared.startsWith(asked.token)) {
-                    panel.complete = { textarea, items, index: 0 };
+                    panel.complete = { textarea, items, index: 0, target: asked };
                     applyEdit(textarea, { from: asked.from, to: asked.to, insert: shared, start: asked.from + shared.length, end: asked.from + shared.length });
                     // The edit's own input event asks again, with the longer name.
                     return;
                 }
             }
-            panel.complete = { textarea, items, index: 0 };
+            panel.complete = { textarea, items, index: 0, target: asked };
             this._pythonShowCompletion();
         },
 
@@ -1397,8 +1620,8 @@ export function installPythonPanelMethods(ViewerApp) {
             if (!state) return;
             const list = panel.completion;
             list.replaceChildren(...state.items.map((item, index) => {
-                // Of "np.linalg.norm", the list shows "norm".
-                const node = element('div', 'python-complete-item', item.slice(item.lastIndexOf('.') + 1));
+                // Of "np.linalg.norm", the list shows "norm"; of df["speed"], the key.
+                const node = element('div', 'python-complete-item', completionLabel(item, state.target));
                 node.setAttribute('role', 'option');
                 node.dataset.index = String(index);
                 if (index === state.index) node.classList.add('is-selected');

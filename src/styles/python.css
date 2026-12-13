@@ -5,6 +5,15 @@
     --python-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
     --python-font-size: 13px;
     --python-line: 19px;
+    /* The colours of the code (src/python/python-highlight.js). */
+    --py-comment: #5f7e3a;
+    --py-string: #a4361e;
+    --py-number: #0b7a55;
+    --py-keyword: #9c27b0;
+    --py-constant: #1558c0;
+    --py-builtin: #1f7a8c;
+    --py-definition: #7a5a12;
+    --py-decorator: #7a5a12;
     position: relative;
     /* Over what covers the content area: the welcome page (10), a map (9). */
     z-index: 12;
@@ -302,6 +311,17 @@ html.compact .content-area.python-docked > .gridded-view {
     display: none;
 }
 
+.theme-dark .python-dock {
+    --py-comment: #7fa866;
+    --py-string: #d9987a;
+    --py-number: #b5cea8;
+    --py-keyword: #cf8fd0;
+    --py-constant: #6cb0f0;
+    --py-builtin: #5ccfc0;
+    --py-definition: #e2d59a;
+    --py-decorator: #e2d59a;
+}
+
 /* ── Editor ── */
 
 .python-editor {
@@ -342,11 +362,88 @@ html.compact .content-area.python-docked > .gridded-view {
     overflow-wrap: normal;
 }
 
+.python-code-wrap,
+.python-input-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+}
+
 .python-code {
     flex: 1 1 auto;
     min-width: 0;
     padding: 6px 8px;
     overflow: auto;
+}
+
+/* The colours of the code: a layer over the textarea, which keeps the caret,
+   the selection and the typing. While the layer is drawn the textarea's own
+   text is transparent; no colour changes a letter's width (no bold, no
+   italics), so each letter lies exactly over its own. */
+.python-colours {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    pointer-events: none;
+    display: none;
+}
+
+.python-coloured > .python-colours {
+    display: block;
+}
+
+.python-colours-text {
+    position: absolute;
+    white-space: pre;
+    tab-size: 4;
+    font-family: var(--python-mono);
+    font-size: var(--python-font-size);
+    line-height: var(--python-line);
+    font-variant-ligatures: none;
+    color: var(--text-primary);
+    will-change: transform;
+}
+
+.python-coloured > .python-code,
+.python-coloured > .python-input {
+    color: transparent;
+    caret-color: var(--text-primary);
+}
+
+.python-code,
+.python-input {
+    font-variant-ligatures: none;
+}
+
+.python-coloured > .python-code::selection,
+.python-coloured > .python-input::selection {
+    color: transparent;
+    background: color-mix(in srgb, var(--primary-color) 30%, transparent);
+}
+
+.py-comment { color: var(--py-comment); }
+.py-string { color: var(--py-string); }
+.py-number { color: var(--py-number); }
+.py-keyword { color: var(--py-keyword); }
+.py-constant { color: var(--py-constant); }
+.py-builtin { color: var(--py-builtin); }
+.py-definition { color: var(--py-definition); }
+.py-decorator { color: var(--py-decorator); }
+.py-prompt { color: var(--text-secondary); user-select: none; }
+
+/* Colours the system chose: the text is the textarea's own. */
+@media (forced-colors: active) {
+    .python-coloured > .python-colours {
+        display: none;
+    }
+
+    .python-coloured > .python-code,
+    .python-coloured > .python-input {
+        color: CanvasText;
+    }
 }
 
 .python-code::placeholder,
@@ -378,7 +475,7 @@ html.compact .content-area.python-docked > .gridded-view {
 }
 
 .python-out-echo {
-    color: var(--text-secondary);
+    color: var(--text-primary);
     margin-top: 2px;
 }
 
@@ -422,6 +519,55 @@ html.compact .content-area.python-docked > .gridded-view {
     border-radius: 4px;
     background: #ffffff;
     cursor: pointer;
+}
+
+.python-figure img:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+}
+
+/* How to save the figure that was clicked. */
+.python-figure-menu {
+    position: fixed;
+    z-index: 6000;
+    min-width: 11rem;
+    padding: 0.3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 0.82rem;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.python-figure-menu[hidden] {
+    display: none;
+}
+
+.python-figure-menu-title {
+    padding: 0.2rem 0.5rem 0.3rem;
+    color: var(--text-secondary);
+    font-size: 0.76rem;
+}
+
+.python-figure-menu-item {
+    padding: 0.35rem 0.5rem;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.python-figure-menu-item:hover,
+.python-figure-menu-item:focus-visible {
+    background: var(--bg-secondary);
+    outline: none;
 }
 
 .python-console-in {

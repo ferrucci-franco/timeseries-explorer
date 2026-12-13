@@ -348,6 +348,45 @@ await check('completion', async () => {
     assert.equal(await namesNow(), before, 'completion leaves no name behind');
 });
 
+await check('completion of keys, and through a subscript', async () => {
+    await value([
+        'import collections',
+        'table = {"motor speed": [1, 2, 3], "motor torque": 4.5, "it\'s": 0, "back\\\\slash": 0, 7: "not text"}',
+        'nested = {"inner": table, "list": [1.5, "text"]}',
+        'made = collections.defaultdict(list)',
+        'made["one"].append(1)',
+        'class Counting:',
+        '    asked = 0',
+        '    def __getitem__(self, key):',
+        '        Counting.asked += 1',
+        '        return {"a": 1}',
+        '    def keys(self):',
+        '        Counting.asked += 1',
+        '        return ["a"]',
+        'counting = Counting()',
+    ].join('\n'));
+    assert.deepEqual(await engine.complete('table["'), ['table["motor speed"]', 'table["motor torque"]', 'table["it\'s"]', 'table["back\\\\slash"]'],
+        'the text keys, in the dict\'s order, each a whole subscript');
+    assert.deepEqual(await engine.complete('table["motor t'), ['table["motor torque"]']);
+    assert.deepEqual(await engine.complete("table['"), ["table['motor speed']", "table['motor torque']", "table['it\\'s']", "table['back\\\\slash']"], 'with the quote that was typed');
+    assert.deepEqual(await engine.complete('table["zz'), []);
+    assert.deepEqual(await engine.complete('nested["inner"]["motor s'), ['nested["inner"]["motor speed"]'], 'a key of what a key gives');
+    assert.deepEqual(await engine.complete('nested["inner"]["motor speed"].cou'), ['nested["inner"]["motor speed"].count'], 'a name after a subscript');
+    assert.deepEqual(await engine.complete('nested["list"][1].upp'), ['nested["list"][1].upper'], 'a whole number is a key too');
+    assert.deepEqual(await engine.complete('nested["list"][-1].upp'), ['nested["list"][-1].upper']);
+    assert.deepEqual(await engine.complete('nested["nothing"].x'), [], 'a key that is not there is nothing, not an error');
+    assert.deepEqual(await engine.complete('nested["list"][5].x'), []);
+    // Asking must not run the user's code, nor change what it asks about.
+    assert.deepEqual(await engine.complete('made["'), ['made["one"]']);
+    assert.deepEqual(await engine.complete('made["two"].app'), []);
+    assert.equal(await value('sorted(made)'), "['one']", 'a defaultdict is not made to add the key it was asked for');
+    assert.deepEqual(await engine.complete('counting["'), []);
+    assert.deepEqual(await engine.complete('counting["a"].ke'), []);
+    assert.equal(await value('Counting.asked'), '0', 'a class of the user\'s is not called');
+    assert.deepEqual(await engine.complete('len(table)["'), [], 'nor is a call');
+    await value('del table, nested, made, counting, Counting, collections');
+});
+
 await check('runs wait for each other', async () => {
     const order = [];
     const first = engine.run('import asyncio\nprint("a1")\nawait asyncio.sleep(0.05)\nprint("a2")', { onOutput: chunk => order.push(chunk.text.trim()) });

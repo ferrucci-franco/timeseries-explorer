@@ -39,6 +39,7 @@ const GROUPS = [
         ['e2e:analysis-responsive', 372],
         ['e2e:analysis-cancel', 54],
         ['e2e:python-load', 55],
+        ['e2e:python-editor', 30],
         ['e2e:lazy-histogram', 11],
         ['e2e:lazy-disk-results', 28],
         ['e2e:parquet-offline', 14],
