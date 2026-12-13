@@ -40,6 +40,20 @@
     border-top: 0;
 }
 
+/* Put away: its toolbar, one line under the plots. */
+.python-dock.python-dock-min {
+    height: auto;
+}
+
+.python-dock.python-dock-min .python-toolbar {
+    border-bottom: 0;
+}
+
+.python-body[hidden],
+.python-dock-resizer[hidden] {
+    display: none;
+}
+
 /* What is laid over the whole content area ends where the dock starts. */
 .content-area.python-docked > .drop-zone,
 .content-area.python-docked > .gridded-view {
@@ -149,6 +163,47 @@ html.compact .content-area.python-docked > .gridded-view {
     cursor: default;
 }
 
+/* An icon the panel draws itself (ICONS in python-panel-methods.js). */
+.python-icon {
+    display: block;
+    width: 1.05em;
+    height: 1.05em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.python-btn-icon {
+    display: inline-flex;
+    align-items: center;
+    /* A drawing is as tall as a character: every button has one height. */
+    min-height: 1.2em;
+}
+
+/* Put away, the console got something: said on the button that brings the
+   panel back. */
+.python-btn-minimise {
+    position: relative;
+}
+
+.python-btn-minimise[data-unseen]::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary-color);
+    box-shadow: 0 0 0 2px var(--bg-secondary);
+}
+
+.python-btn-minimise[data-unseen='error']::after {
+    background: var(--danger-color);
+}
+
 .python-btn-run .python-btn-icon,
 .python-btn-run-selection .python-btn-icon {
     color: var(--success-color);
@@ -165,29 +220,90 @@ html.compact .content-area.python-docked > .gridded-view {
     background: var(--border-color);
 }
 
-/* The state of Python, at the right; a click says what this Python includes. */
+/* The state of Python, at the right: a light, the words, and the "i" a click
+   answers — what this Python includes. */
 .python-status {
-    flex: 0 0 auto;
-    min-width: 0;
-    max-width: 17rem;
+    /* A long state (a load counting its rows) is cut short before a button
+       leaves the panel. */
+    flex: 0 1 auto;
+    min-width: 6.5rem;
+    max-width: 19rem;
     margin: 0 0.3rem 0 auto;
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.22rem 0.45rem;
+    gap: 0.4rem;
+    padding: 0.22rem 0.5rem;
     font: inherit;
     line-height: 1.2;
     color: var(--text-secondary);
-    background: none;
-    border: 1px solid transparent;
-    border-radius: 6px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
     cursor: pointer;
 }
 
 .python-status:hover,
 .python-status[aria-expanded='true'] {
-    border-color: var(--border-color);
-    background: var(--bg-primary);
+    border-color: var(--primary-color);
+}
+
+/* The light: grey while Python is off, green when it waits, and a ring that
+   turns while it works — it starts, it runs, signals go in. */
+.python-status-light {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 0.8em;
+    height: 0.8em;
+    border-radius: 50%;
+    background: var(--text-secondary);
+    opacity: 0.45;
+}
+
+.python-dock[data-state='ready'] .python-status-light {
+    background: var(--success-color);
+    opacity: 1;
+}
+
+.python-dock[data-state='running'] .python-status-light,
+.python-dock[data-state='starting'] .python-status-light,
+.python-dock[data-loading='true'] .python-status-light {
+    width: 1.05em;
+    height: 1.05em;
+    margin: -0.125em;
+    background: none;
+    opacity: 1;
+    border: 0.17em solid color-mix(in srgb, var(--primary-color) 25%, transparent);
+    border-top-color: var(--primary-color);
+    animation: python-working 0.8s linear infinite;
+}
+
+@keyframes python-working {
+    to { transform: rotate(360deg); }
+}
+
+/* Asked for less motion, it still says "working", without the turning. */
+@media (prefers-reduced-motion: reduce) {
+    .python-dock[data-state='running'] .python-status-light,
+    .python-dock[data-state='starting'] .python-status-light,
+    .python-dock[data-loading='true'] .python-status-light {
+        animation: python-working-pulse 1.6s ease-in-out infinite;
+        border-color: var(--primary-color);
+    }
+}
+
+@keyframes python-working-pulse {
+    50% { opacity: 0.35; }
+}
+
+.python-status-info {
+    flex: 0 0 auto;
+    display: inline-flex;
+    color: var(--text-secondary);
+}
+
+.python-status:hover .python-status-info,
+.python-status[aria-expanded='true'] .python-status-info {
+    color: var(--primary-color);
 }
 
 .python-status:focus-visible {
@@ -200,11 +316,6 @@ html.compact .content-area.python-docked > .gridded-view {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.python-status-caret {
-    flex: 0 0 auto;
-    font-size: 0.7em;
 }
 
 /* A switch that is on (the editor shown) says so. */
@@ -272,7 +383,8 @@ html.compact .content-area.python-docked > .gridded-view {
 }
 
 .python-dock[data-state='running'] .python-status,
-.python-dock[data-state='starting'] .python-status {
+.python-dock[data-state='starting'] .python-status,
+.python-dock[data-loading='true'] .python-status {
     color: var(--primary-color);
 }
 
@@ -680,15 +792,51 @@ html.compact .content-area.python-docked > .gridded-view {
     cursor: pointer;
 }
 
+/* Said while a variable can be drawn: what its handle is for. */
+.python-vars-hint {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.76rem;
+    line-height: 1.3;
+    color: var(--text-secondary);
+    background: color-mix(in srgb, var(--primary-color) 7%, var(--bg-primary));
+    border-bottom: 1px solid var(--border-color);
+}
+
+.python-vars-hint[hidden] {
+    display: none;
+}
+
+.python-vars-hint .python-var-grip {
+    color: var(--primary-color);
+    opacity: 1;
+}
+
 .python-vars-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
+    /* The list is as wide as its column: the type and the value are cut
+       short before a bar across the bottom takes the place of a row. */
+    container: python-vars / inline-size;
 }
 
+/* A table laid out as a grid, so that it is never wider than its column: the
+   name, the type and the size take what they need while there is room, and
+   are cut short (the name last) when there is not; the value takes what is
+   left. A table's own layout would grow past the column instead, and the bar
+   across the bottom would take the place of the last row. */
 .python-vars-table {
+    display: grid;
+    grid-template-columns:
+        minmax(3.5em, max-content)
+        minmax(2.2em, max-content)
+        minmax(1rem, max-content)
+        minmax(4.5em, 1fr);
     width: 100%;
-    border-collapse: collapse;
     font-size: 0.78rem;
 }
 
@@ -696,25 +844,70 @@ html.compact .content-area.python-docked > .gridded-view {
     display: none;
 }
 
-.python-vars-table th {
+.python-vars-table thead,
+.python-vars-table tbody,
+.python-vars-table tr {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+}
+
+.python-vars-table thead {
     position: sticky;
     top: 0;
+    /* Over the rows that go under it. */
+    z-index: 1;
+}
+
+.python-vars-table th,
+.python-vars-table td {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.python-vars-table th {
     padding: 0.25rem 0.5rem;
     text-align: left;
     font-weight: 600;
     color: var(--text-secondary);
     background: var(--bg-primary);
-    border-bottom: 1px solid var(--border-color);
-    white-space: nowrap;
 }
 
 .python-vars-table td {
     padding: 0.2rem 0.5rem;
-    border-bottom: 1px solid var(--border-color);
-    white-space: nowrap;
+}
+
+.python-vars-table td.python-var-name {
     max-width: 16em;
-    overflow: hidden;
-    text-overflow: ellipsis;
+}
+
+/* "… and 12 more columns": across the whole row. */
+.python-vars-table td[colspan] {
+    grid-column: 1 / -1;
+}
+
+/* A narrow column: the value leaves (the pointer still says it), and it is
+   the type that takes what is left. */
+@container python-vars (max-width: 21rem) {
+    .python-vars-table {
+        grid-template-columns:
+            minmax(3.5em, max-content)
+            minmax(2.5em, 1fr)
+            minmax(1rem, max-content);
+    }
+
+    .python-vars-table th:nth-child(4),
+    .python-vars-table td.python-var-value {
+        display: none;
+    }
+
+    .python-vars-table td.python-var-name {
+        max-width: 10em;
+    }
 }
 
 .python-vars-table tbody tr {
@@ -730,9 +923,33 @@ html.compact .content-area.python-docked > .gridded-view {
     font-family: var(--python-mono);
 }
 
-/* A variable that can be dragged to a plot. */
+/* A variable that can be dragged to a plot: its handle says so. */
 .python-vars-table tbody tr.python-var-plottable {
     cursor: grab;
+}
+
+.python-var-grip {
+    display: inline-block;
+    margin-right: 0.3rem;
+    font-family: inherit;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--text-secondary);
+    opacity: 0.55;
+    user-select: none;
+}
+
+.python-var-grip::before {
+    content: '⠿';
+}
+
+.python-vars-table tbody tr.python-var-plottable:hover .python-var-grip {
+    color: var(--primary-color);
+    opacity: 1;
+}
+
+.python-vars-table tbody tr.python-var-plottable:active {
+    cursor: grabbing;
 }
 
 .python-vars-table tbody tr.python-var-plottable .python-var-name {
@@ -828,36 +1045,48 @@ html.compact .content-area.python-docked > .gridded-view {
 
 /* The state of Python is read whole: the labels give way to it, the longest
    first. An icon keeps its tooltip. */
-@container python-toolbar (max-width: 1060px) {
+@container python-toolbar (max-width: 1140px) {
     .python-btn-run-selection .python-btn-label {
         display: none;
     }
 }
 
-@container python-toolbar (max-width: 940px) {
+@container python-toolbar (max-width: 1010px) {
     .python-btn-load .python-btn-label,
     .python-btn-stop .python-btn-label {
         display: none;
     }
 }
 
-@container python-toolbar (max-width: 800px) {
+@container python-toolbar (max-width: 900px) {
     .python-btn-label,
     .python-title > span:not(.python-title-icon) {
         display: none;
     }
 }
 
-/* A sliver: the state is cut short before a button leaves the panel. */
-@container python-toolbar (max-width: 640px) {
+/* A sliver: what opens and saves the script leaves (Ctrl+S still saves). */
+@container python-toolbar (max-width: 720px) {
     .python-btn-open,
     .python-btn-save,
     .python-toolbar-sep {
         display: none;
     }
+}
 
-    .python-status {
-        flex-shrink: 1;
+/* Narrower still: the name of the panel and the switch of the editor, then
+   what has a key (Shift+Enter runs the line, Clear is one more click). */
+@container python-toolbar (max-width: 520px) {
+    .python-title,
+    .python-btn-editor {
+        display: none;
+    }
+}
+
+@container python-toolbar (max-width: 440px) {
+    .python-btn-run-selection,
+    .python-btn-clear {
+        display: none;
     }
 }
 

@@ -13,7 +13,7 @@
 //     doubled.
 //  3. Figures. A click on a figure asks how to save it: the PNG the console
 //     shows, or the figure drawn again by Python as SVG or PDF. Python keeps
-//     the last figures only, and none after a restart: then the console says
+//     the last figures only, and none of a Python that was stopped: then the console says
 //     that only the PNG is left.
 //
 // Needs public/pyodide/ (`npm run fetch:pyodide`): without it nothing here can
@@ -488,8 +488,15 @@ try {
     await consoleHas(page, 'Figure 1 can no longer be saved as SVG, only as PNG');
     assert.equal((await save(0, 'png')).name, 'figure-1.png', 'the image the console has is still saved');
 
-    // After a restart Python has none of them.
-    await page.click('.python-btn-restart');
+    // A Python that was stopped took its figures with it: the console still
+    // shows them, as the images they are.
+    await setScript(page, 'import time\ntime.sleep(600)');
+    await code.click();
+    await page.keyboard.press('Control+Enter');
+    await page.waitForFunction(() => window.app._pythonEngine().state === 'running');
+    await page.click('.python-btn-stop');
+    await page.waitForFunction(() => window.app._pythonEngine().state === 'off');
+    await page.evaluate(() => window.app._pythonStart());
     await idle(page);
     await openMenu(12);
     await page.click('.python-figure-menu button[data-format="pdf"]');
@@ -514,7 +521,13 @@ try {
     assert.equal(await page.locator('.python-figure-menu-title').innerText(), 'Guardar la figura 14 como');
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.app.setLanguage('en'));
-    console.log('figures: PNG, SVG and PDF from a click; the last twelve; none after a restart');
+    // Restart starts the console again too: no figure of the old Python is left.
+    await page.click('.python-btn-restart');
+    await idle(page);
+    await consoleHas(page, 'ready in');
+    assert.equal(await page.locator('.python-figure img').count(), 0, 'Restart clears the console');
+    assert.equal(await page.locator('.python-figure-menu').isHidden(), true);
+    console.log('figures: PNG, SVG and PDF from a click; the last twelve; none after a stop; Restart clears them');
 
     assert.deepEqual(requests.slice(opened).filter(url => /^https?:/.test(url) && !url.startsWith(baseUrl)), [], 'no other host was asked for anything');
     assert.deepEqual(errors, []);
