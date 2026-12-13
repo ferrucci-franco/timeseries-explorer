@@ -2,7 +2,7 @@
 
 Estado: **13 de diciembre de 2026.** Hay Python en la app: el intérprete
 empaquetado, un motor que ejecuta código en un worker, y un **panel** (el
-botón 🐍 de la barra superior) con editor, consola y lista de variables (sección 6), que **carga
+botón con el logo de Python, en la barra superior) con editor, consola y lista de variables (sección 6), que **carga
 señales** de un archivo abierto como `sig`, `t` y `fs` o como `df` (sección
 7), **lleva las variables de Python a los gráficos**, arrastrándolas (sección
 8), e **instala paquetes** con `pip install` en la consola (sección 9). Lo que lee el usuario es el tema **Python** de la Ayuda (`helpSec18…`, en
@@ -229,8 +229,17 @@ abiertos y dijo "adelante, hacé todo":
 
 ## 6. El panel
 
-El botón 🐍 de la barra superior lo abre y lo cierra (queda marcado mientras
-está abierto), y también ☰ → **Python**. Es una franja bajo los gráficos, en el
+El botón con el logo de Python, en la barra superior, lo abre y lo cierra (queda
+marcado mientras está abierto), y también ☰ → **Python**. El logo (las dos
+serpientes) es marca de la Python Software Foundation: su política de marcas
+(<https://www.python.org/psf/trademarks/>) permite, sin pedir permiso, usar el
+logo **sin alterar** para decir que un programa contiene el lenguaje Python, y
+pide que lleve una «™» y la mención de a quién pertenece. Por eso lo dibuja un
+solo módulo, `src/ui/python-logo.js` (las formas y los colores de
+`PC/icons/logo.svg` de CPython, tal cual, con la ™ al lado), la mención está en
+«Qué incluye este Python» y en `THIRD_PARTY_LICENSES.md`, y
+`scripts/test-python-logo.mjs` falla si el logo cambia, si alguien lo dibuja sin
+la ™ o si una regla de estilo lo retoca. Es una franja bajo los gráficos, en el
 área de contenido: los gráficos se achican y se siguen viendo. Abrirlo arranca
 Python; cerrarlo no lo detiene, y las variables están cuando se vuelve a abrir.
 No se ofrece donde no hay worker en que correrlo (la página portable abierta
@@ -257,7 +266,7 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   el estado están en la barra. Si la consola recibe algo mientras tanto, el
   botón que trae el panel de vuelta lleva un punto (rojo si es un error) y su
   texto lo dice. Al volver, el panel tiene la altura que tenía y la consola
-  muestra su última línea. No se recuerda: pedido de nuevo con 🐍, el panel
+  muestra su última línea. No se recuerda: pedido de nuevo con el botón de la barra, el panel
   se abre entero.
 - **Reiniciar** arranca un Python nuevo **y limpia la consola**: lo que dijo
   el anterior no queda mezclado con lo del nuevo.

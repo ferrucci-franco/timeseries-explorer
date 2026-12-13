@@ -1,7 +1,7 @@
 // The Python panel: a dock under the plots with a script editor, a console
 // and the list of variables (docs/python-scripting-engine.md).
 //
-//   the 🐍 of the top bar, or ☰ → Python     opens and closes it (togglePythonPanel)
+//   the Python logo of the top bar, or ☰ → Python     opens and closes it (togglePythonPanel)
 //
 // It talks to the app's one Python (src/python/python-engine.js, through
 // _pythonEngine): every run of the editor and every line of the console go to
@@ -48,6 +48,7 @@ import { PYTHON_VARIABLE_DRAG_TYPE, pythonVariableExpression } from '../../pytho
 import { colourSegments, echoSegments, lineWindow, tokenizePython } from '../../python/python-highlight.js';
 import { PYODIDE_PACKAGES, PYODIDE_TOOLS, PYODIDE_REMOTE_HOST, PYPI_FILES_HOST, PYPI_HOST, normalisedPackage, packageOfModule } from '../../python/pyodide-assets.js';
 import Modal from '../../ui/modal.js';
+import { pythonLogo } from '../../ui/python-logo.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
 import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
 
@@ -224,6 +225,8 @@ export function installPythonPanelMethods(ViewerApp) {
         _pythonSyncTopbar() {
             const button = document.getElementById('python-btn');
             if (!button) return;
+            const glyph = button.querySelector('.icon');
+            if (glyph && !glyph.firstChild) glyph.append(pythonLogo());
             button.hidden = !this._pythonIsOffered();
             button.setAttribute('aria-pressed', String(!!this._pythonPanel?.open));
         },
@@ -264,7 +267,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 return node;
             };
             const title = element('span', 'python-title');
-            title.append(element('span', 'python-title-icon', '🐍'), element('span', '', 'Python'));
+            title.append(pythonLogo('python-title-icon'), element('span', '', 'Python'));
             // The state of Python: a light that turns while Python works
             // (it starts, it runs, signals go in), and the words for it. A
             // click says what this Python includes: the "i" at the end.
@@ -1139,6 +1142,8 @@ export function installPythonPanelMethods(ViewerApp) {
                 nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoLazy')));
                 nodes.push(element('p', 'python-info-note', i18n.t(this.capabilities?.isDesktop ? 'pythonInfoPipDesktop' : 'pythonInfoPip')));
             }
+            // Whose the name and the logo are (ui/python-logo.js).
+            nodes.push(element('p', 'python-info-note python-info-trademark', i18n.t('pythonTrademarkNotice')));
             panel.info.setAttribute('aria-label', i18n.t('pythonInfoTooltip'));
             panel.info.replaceChildren(...nodes);
             // Under the state, its right edge on the state's; over it when

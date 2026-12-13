@@ -125,6 +125,49 @@ html.compact .content-area.python-docked > .gridded-view {
     container: python-toolbar / inline-size;
 }
 
+/* The Python logo with its "™" (ui/python-logo.js). The logo is the Python
+   Software Foundation's: its shapes and colours are not styled, only its size,
+   which follows the text around it. The mark stands beside the logo, out of
+   the flow, so the logo stays centred where it is an icon. */
+.python-logo {
+    position: relative;
+    display: inline-block;
+    line-height: 1;
+    vertical-align: middle;
+}
+
+.python-logo-art {
+    display: block;
+    width: 1.15em;
+    height: 1.15em;
+}
+
+.python-logo-tm {
+    position: absolute;
+    left: 100%;
+    top: -0.1em;
+    font: 400 max(7px, 0.42em) / 1 system-ui, sans-serif;
+    color: var(--text-secondary);
+    pointer-events: none;
+}
+
+/* Beside the word "Python": room for the mark before it. */
+.python-title-icon {
+    margin-right: 0.45em;
+}
+
+.modal-icon .python-logo-tm {
+    font-size: 0.26em;
+}
+
+/* Whose the name and the logo are, under what this Python includes. */
+.python-info-trademark {
+    margin-top: 0.7rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border-color);
+    font-size: 0.72rem;
+}
+
 .python-title {
     display: inline-flex;
     align-items: center;

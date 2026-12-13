@@ -225,8 +225,9 @@ Data made in the app, with no DOM and no translations:
 
 ### `src/python`
 
-Python in the app (Pyodide): an engine, and a panel that uses it (the 🐍
-button of the top bar). `docs/python-scripting-engine.md` has the measurements, what the
+Python in the app (Pyodide): an engine, and a panel that uses it (the button
+with the Python logo, in the top bar — `src/ui/python-logo.js` draws the logo,
+unaltered and with its "™", as the PSF's trademark policy asks). `docs/python-scripting-engine.md` has the measurements, what the
 panel does and what is next.
 
 - `pyodide-assets.js` — what the build ships (the interpreter; numpy,

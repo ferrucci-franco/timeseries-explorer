@@ -86,6 +86,28 @@ const openMenuItem = async page => {
     await page.click('#extra-menu-btn');
     return page.locator('#extra-menu [data-action="extraPython"]');
 };
+/**
+ * The Python logo in one place (src/ui/python-logo.js): the PSF's two shapes
+ * in its colours, painted as they are, and the "™" beside them, in view.
+ */
+const logoIn = (page, selector) => page.evaluate((sel) => {
+    const logo = document.querySelector(`${sel} .python-logo`) || document.querySelector(`${sel}.python-logo`);
+    if (!logo) return null;
+    const art = logo.querySelector('svg');
+    const mark = logo.querySelector('.python-logo-tm');
+    const artBox = art.getBoundingClientRect();
+    const markBox = mark.getBoundingClientRect();
+    const style = getComputedStyle(art);
+    return {
+        fills: [...art.querySelectorAll('path')].map(path => getComputedStyle(path).fill),
+        square: Math.abs(artBox.width - artBox.height) < 0.5 && artBox.width >= 14,
+        plain: style.filter === 'none' && style.opacity === '1' && style.transform === 'none',
+        mark: mark.textContent,
+        markShown: markBox.width > 0 && markBox.height >= 6 && getComputedStyle(mark).visibility === 'visible',
+        markBeside: markBox.left >= artBox.right - 0.5,
+    };
+}, selector);
+const PSF_LOGO = { fills: ['rgb(54, 106, 150)', 'rgb(255, 200, 54)'], square: true, plain: true, mark: '™', markShown: true, markBeside: true };
 
 try {
     if (manifest) {
@@ -114,7 +136,10 @@ try {
         assert.equal(await state(page), 'off');
         assert.equal(await page.locator('#python-dock').count(), 0, 'nothing of the panel before it is asked for');
         assert.equal(await page.evaluate(() => window.app._pythonIsBusy()), false);
-        await (await openMenuItem(page)).click();
+        const menuItem = await openMenuItem(page);
+        await menuItem.waitFor({ state: 'visible' });
+        assert.deepEqual(await logoIn(page, '#extra-menu [data-action="extraPython"]'), PSF_LOGO, '☰ → Python has the logo, with its ™');
+        await menuItem.click();
         await page.waitForSelector('#python-dock:not([hidden])');
         await idle(page);
         await consoleHas(page, 'ready in');
@@ -123,6 +148,12 @@ try {
         // The top bar has its button, pressed while the panel is open.
         assert.equal(await page.locator('#python-btn').isVisible(), true);
         assert.equal(await page.locator('#python-btn').getAttribute('aria-pressed'), 'true');
+        // Its icon is the Python logo, as the PSF gives it and with its ™ —
+        // pressed or not; and the panel's title has it beside the word.
+        assert.deepEqual(await logoIn(page, '#python-btn'), PSF_LOGO, 'the logo of the top bar');
+        assert.deepEqual(await logoIn(page, '.python-title'), PSF_LOGO, 'the logo of the title');
+        assert.equal(await page.locator('.python-title > span:not(.python-logo)').innerText(), 'Python', 'and the title still reads Python');
+        assert.equal(await page.locator('#python-btn').getAttribute('aria-label'), 'Python', 'the button is named by its label, not by the picture');
         assert.equal(await page.locator('.python-btn-restart .python-btn-label').innerText(), 'Restart', 'Restart says what it is');
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code', 'the editor has the focus');
         await page.waitForFunction(([id, before]) => {
@@ -344,6 +375,7 @@ try {
         assert.deepEqual(await page.locator('.python-info-main li b').allInnerTexts(), ['numpy', 'pandas', 'scipy', 'matplotlib']);
         assert.match(await page.locator('.python-info-main li').first().innerText(), /^numpy \d+\.\d+/, 'with its version');
         assert.match(info, /python-dateutil \d/, 'and what they bring');
+        assert.match(info, /“Python” and the Python logos are trademarks or registered trademarks of the Python Software Foundation/, 'and whose the name and the logo are');
         assert.match(info, /standard library/);
         const note = await page.locator('.python-info').boundingBox();
         assert.ok(note.x >= 0 && note.y >= 0 && note.x + note.width <= 1400 && note.y + note.height <= 880, 'inside the window');
