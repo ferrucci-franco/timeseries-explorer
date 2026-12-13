@@ -546,6 +546,15 @@ try {
         assert.equal(await page.locator('.python-stale').isHidden(), true);
         assert.deepEqual(await rowBadge(page, over.id), { text: 'Python', warning: false, hidden: false });
 
+        // Refreshed with nothing changed — the time read again, the same
+        // values from Python — nothing is built again: a panel's analysis is
+        // left as it is.
+        const epoch = id => page.evaluate(fileId => window.app.plotManager.files.get(fileId).dataEpoch || 0, id);
+        const built = await epoch(over.id);
+        await page.click('.python-vars-refresh');
+        await idle(page);
+        assert.equal(await epoch(over.id), built, 'the same values: the dataset is not replaced');
+
         // A long read says how far it is, and Stop cancels it: Python stays.
         await page.evaluate(() => {
             const pm = window.app.plotManager;

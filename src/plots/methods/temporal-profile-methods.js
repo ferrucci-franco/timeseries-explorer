@@ -1272,6 +1272,7 @@ proto._installTemporalProfileSelectionHandlers = function(panelId, plot) {
         if (lo > hi) [lo, hi] = [hi, lo];
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.x1 = Math.max(domain.min, Math.min(domain.max, lo));
         state.x2 = Math.max(domain.min, Math.min(domain.max, hi));
         this._updateTemporalProfileSelectionShapes(panelId, plot);
@@ -1297,6 +1298,7 @@ proto._setTemporalProfileRangeMode = function(panelId, full) {
     if (state.rangeFull === full) return;
     state.autoRangeWarning = null;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.rangeFull = full;
     if (!full) {
         const axis = plot.div?._fullLayout?.xaxis;
@@ -1373,6 +1375,7 @@ proto._resetTemporalProfileView = function(panelId) {
     const state = this._ensureTemporalProfileState(plot);
     state.rangeFull = true;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.autoRangeWarning = null;
     state.x1 = null;
     state.x2 = null;
@@ -1516,6 +1519,7 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         if (v !== null && domain) v = Math.max(domain.min, Math.min(domain.max, v));
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state[key] = v;
         this._updateTemporalProfileSelectionShapes(panelId, plot);
     };

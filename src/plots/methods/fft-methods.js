@@ -366,8 +366,11 @@ proto._createFftChart = function(panelId, panelEl) {
         const ro = new ResizeObserver(() => {
             clearTimeout(timer);
             timer = setTimeout(() => {
-                Plotly.Plots.resize(timeDiv);
-                Plotly.Plots.resize(spectrumDiv);
+                // The panel may have been built again meanwhile (its data
+                // changed, the analysis left): Plotly rejects a div it no
+                // longer draws.
+                this._resizePlotlyDiv(timeDiv);
+                this._resizePlotlyDiv(spectrumDiv);
             }, 50);
         });
         ro.observe(panelEl);
@@ -1336,7 +1339,12 @@ proto._prepareFftAutoRange = async function(panelId, plot, token, options = {}) 
     const estimatedMs = estimateFftDurationMs(selectedCount, state.zeroPaddingFactor);
     const estimatedNfft = nextPowerOfTwo(selectedCount)
         * normalizeZeroPaddingFactor(state.zeroPaddingFactor);
-    if (options.initial !== true) {
+    // A panel built again over a range the user set — the data read again, a
+    // Python dataset refreshed, the mode entered again — is not an opening:
+    // the range is theirs (`rangeByUser`), and only what cannot be computed at
+    // all is refused, as for any later recompute. Cutting it back to the fast
+    // first block undid a Full the user had asked for.
+    if (options.initial !== true || state.rangeByUser === true) {
         const effectiveMaxNfft = this._canUseFftWorker()
             ? this._fftComputationMaxNfft()
             : this._fftLiveMaxNfft();
@@ -2253,6 +2261,9 @@ proto._resetFftView = function(panelId) {
     state.fMax = null;
     state.yMin = null;
     state.yMax = null;
+    // Reset asks for the whole signal: the automatic block and its notice go,
+    // and the range is the user's from here on.
+    this._dismissFftAutoRangeWarning(plot);
     state.rangeFull = true;
     this._ensureFftRange(plot, { reset: true });
     this._syncFftOptionsPanel(plot);
@@ -2830,6 +2841,7 @@ proto._dismissFftAutoRangeWarning = function(plot) {
     // may still reject a true hard-memory overflow, but must never silently
     // restore the initial fast block.
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     const warning = state.autoRangeWarning;
     if (!warning) return false;
     state.autoRangeWarning = null;
@@ -3152,6 +3164,7 @@ proto._renderFftOptionsPanel = function(panelId, plot) {
             this._dismissFftAutoRangeWarning(plot);
             st.rangeFull = isFull;
             st.autoRangeLimited = false;
+            st.rangeByUser = true;
             // The selection starts as the currently visible time span.
             if (!isFull) seedSelectionFromView();
             this._updateFftSelectionShapes(panelId, plot);

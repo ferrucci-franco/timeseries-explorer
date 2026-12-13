@@ -72,6 +72,18 @@ Owns plot state and every Plotly-driven behavior.
     that was cut while the panel draws the whole file (#387). One line per
     analysis; `scripts/test-analysis-range.mjs` fails for a new analysis that
     does not add its own
+  - whose range it is: every range gesture (Full / Selection, a bound, a
+    slider, the band dragged, Reset) notes `rangeByUser` on the analysis'
+    state. The automatic preview is offered to a range nobody set; every later
+    build of the panel — its data read again, a Python dataset refreshed by
+    Run, a transform, the analysis left and entered again — also asks the
+    limiters (`_autoLimitAnalysisRange`, `_prepareFftAutoRange`) as an
+    opening, and they leave a range of the user's alone. Without it, a Full
+    the user had asked for went back to the 262 144-sample block when a
+    script was run again. `scripts/test-large-analysis-responsiveness.mjs`
+    fails for a range gesture that does not note it;
+    `npm run e2e:analysis-range-mode` rebuilds a Fourier panel over a signal
+    long enough to be cut
   - a band drawn over the time pane asks `div._fullLayout` first: that is
     Plotly still owning the div, and a relayout on one it has already torn
     down — the panel rebuilt under a range press, a result arriving late —

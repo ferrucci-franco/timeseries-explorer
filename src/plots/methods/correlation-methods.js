@@ -572,6 +572,7 @@ export function installPlotCorrelationMethods(TargetClass) {
             if (lo > hi) [lo, hi] = [hi, lo];
             state.autoRangeWarning = null;
             state.autoRangeLimited = false;
+            state.rangeByUser = true;
             state.x1 = Math.max(domain.min, Math.min(domain.max, lo));
             state.x2 = Math.max(domain.min, Math.min(domain.max, hi));
             this._updateCorrelationSelectionShapes(panelId, plot);
@@ -985,6 +986,7 @@ export function installPlotCorrelationMethods(TargetClass) {
         const state = this._ensureCorrelationState(plot);
         state.rangeFull = true;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.autoRangeWarning = null;
         state.x1 = null;
         state.x2 = null;
@@ -1073,6 +1075,7 @@ export function installPlotCorrelationMethods(TargetClass) {
             const st = this._ensureCorrelationState(plot);
             st.autoRangeWarning = null;
             st.autoRangeLimited = false;
+            st.rangeByUser = true;
             st[key] = value;
             this._ensureCorrelationRange(plot);
             this._updateCorrelationSelectionShapes(panelId, plot);
@@ -1089,6 +1092,7 @@ export function installPlotCorrelationMethods(TargetClass) {
                 const st = this._ensureCorrelationState(plot);
                 st.autoRangeWarning = null;
                 st.autoRangeLimited = false;
+                st.rangeByUser = true;
                 st.rangeFull = isFull;
                 if (!isFull) seedSelectionFromView();
                 this._updateCorrelationSelectionShapes(panelId, plot);

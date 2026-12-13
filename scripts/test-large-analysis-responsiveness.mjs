@@ -162,6 +162,40 @@ assert.match(fft, /selectedCount > 200000[\s\S]*selectFftRange\(times, values, r
     assert.equal(hardAdjusted, false, 'hard overflow is rejected rather than silently adjusted');
     assert.equal(state.x2, hugeLength - 1, 'hard overflow leaves the visible selection unchanged');
     assert.equal(plot._fftPreflightTooLarge.maxNfft, 2 ** 24);
+
+    // A panel BUILT again comes here as "initial" too: the data read again, a
+    // Python dataset refreshed by Run, the mode entered again. A range the
+    // user set (`rangeByUser`: every range gesture notes it) is theirs — it
+    // used to be cut back to the fast first block, so a Full the user had
+    // asked for was undone with nobody touching the controls.
+    Object.assign(state, { rangeFull: true, rangeByUser: true, autoRangeLimited: false, autoRangeWarning: null, x1: null, x2: null });
+    plot._fftPreparationToken = 4;
+    preflightValueReads = 0;
+    hugeTimes.length = 10_000_000;
+    hugeValues.length = 10_000_000;
+    assert.ok(estimateFftDurationMs(10_000_000, 1) > FFT_AUTO_SLOW_MS, 'the whole signal is a slow FFT');
+    const rebuilt = await preflightProto._prepareFftAutoRange.call(harness, 'panel', plot, 4, { initial: true });
+    assert.equal(rebuilt, false, 'a rebuild leaves the range the user set');
+    assert.deepEqual([state.rangeFull, state.autoRangeLimited, state.x1, state.x2], [true, false, null, null],
+        'Full stays Full over a slow signal');
+    assert.equal(state.autoRangeWarning ?? null, null, 'and no notice of a block that was not cut');
+    assert.equal(plot._fftPreflightTooLarge, null, 'what fits is computed');
+    assert.equal(preflightValueReads, 0, 'the signal is not scanned for a block');
+    // What cannot be computed at all is still refused, as for any recompute.
+    hugeTimes.length = hugeLength;
+    hugeValues.length = hugeLength;
+    plot._fftPreparationToken = 5;
+    await preflightProto._prepareFftAutoRange.call(harness, 'panel', plot, 5, { initial: true });
+    assert.equal(plot._fftPreflightTooLarge.maxNfft, 2 ** 24, 'a user range over the hard limit is still refused');
+    assert.equal(state.rangeFull, true);
+    // The same build over a range nobody set is still an opening: the block.
+    Object.assign(state, { rangeFull: true, rangeByUser: false, autoRangeLimited: false, x1: null, x2: null });
+    plot._fftPreparationToken = 6;
+    hugeTimes.length = 10_000_000;
+    hugeValues.length = 10_000_000;
+    assert.equal(await preflightProto._prepareFftAutoRange.call(harness, 'panel', plot, 6, { initial: true }), true,
+        'a range nobody set still opens on the fast block');
+    assert.deepEqual([state.rangeFull, state.autoRangeLimited], [false, true]);
 }
 
 const dataMethods = read('src/plots/methods/data-methods.js');
@@ -299,7 +333,57 @@ for (const path of [
     assert.equal(manualAdjusted, false, 'manual oversized analysis range is honored');
     assert.equal(state.x2, hugeLength - 1);
     assert.equal(timeReads, 0, 'manual opt-in does not spend time in auto-limiting');
+
+    // A panel built again ("initial" once more) over a range the user set:
+    // theirs, whatever the estimate says. See the FFT's own case above.
+    Object.assign(state, { rangeFull: true, rangeByUser: true, autoRangeLimited: false, x1: null, x2: null, warnings: [] });
+    for (const mode of ['histogram', 'integral', 'heatmap', 'temporal-profile', 'correlation', 'phase2d']) {
+        const rebuilt = preflightProto._autoLimitAnalysisRange.call(
+            { ...harness, _fftTimeKind: () => 'datetime' },
+            { mode, traces: [{ fileId: 'audio', varName: 'Left' }] },
+            state,
+            mode,
+            { initial: true },
+        );
+        assert.equal(rebuilt, false, `${mode}: a rebuild leaves the range the user set`);
+        assert.deepEqual([state.rangeFull, state.autoRangeLimited, state.x1, state.x2, state.warnings.length],
+            [true, false, null, null, 0], `${mode}: Full stays Full, with no notice`);
+    }
+    // Nobody set it: the same build is an opening, and gets the preview.
+    state.rangeByUser = false;
+    assert.equal(preflightProto._autoLimitAnalysisRange.call(
+        harness,
+        { mode: 'histogram', traces: [{ fileId: 'audio', varName: 'Left' }] },
+        state,
+        'histogram',
+        { initial: true },
+    ), true, 'a range nobody set still opens on the preview');
+    assert.deepEqual([state.rangeFull, state.autoRangeLimited], [false, true]);
 }
+
+// Every gesture that sets a range notes whose it is, in every analysis: the
+// line that ends the automatic preview is followed by the one that says so.
+for (const path of [
+    'src/plots/methods/fft-methods.js',
+    'src/plots/methods/histogram-methods.js',
+    'src/plots/methods/heatmap-methods.js',
+    'src/plots/methods/integral-methods.js',
+    'src/plots/methods/correlation-methods.js',
+    'src/plots/methods/temporal-profile-methods.js',
+    'src/plots/methods/phase2d-fit-methods.js',
+]) {
+    const text = read(path);
+    const released = [...text.matchAll(/^[ \t]*(\w+)\.autoRangeLimited = false;\r?\n(.*?)\r?$/gm)];
+    assert.ok(released.length > 0, `${path} hands the range over somewhere`);
+    for (const match of released) {
+        // The one exception: the FFT clamping a refused range is the app's doing.
+        if (/_clampFftRangeToLimit[\s\S]{0,400}$/.test(text.slice(0, match.index))) continue;
+        assert.match(match[2], new RegExp(`^\\s*${match[1]}\\.rangeByUser = true;$`),
+            `${path}: a range gesture notes that the range is the user's (line ${text.slice(0, match.index).split('\n').length})`);
+    }
+}
+assert.match(dataMethods, /if \(state\.rangeByUser === true\) return false;/);
+assert.match(fft, /options\.initial !== true \|\| state\.rangeByUser === true/);
 
 const interaction = read('src/plots/methods/interaction-methods.js');
 assert.match(interaction, /plot\.traces\[result\.idx\] === result\.trace/);

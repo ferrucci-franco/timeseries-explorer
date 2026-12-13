@@ -893,6 +893,7 @@ proto._installCalendarHeatmapSelectionHandlers = function(panelId, plot) {
         if (lower > upper) [lower, upper] = [upper, lower];
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.x1 = Math.max(domain.min, Math.min(domain.max, lower));
         state.x2 = Math.max(domain.min, Math.min(domain.max, upper));
         this._updateCalendarHeatmapSelectionShapes(panelId, plot);
@@ -921,6 +922,7 @@ proto._setCalendarHeatmapRangeMode = function(panelId, full) {
     if (state.rangeFull === full) return;
     state.autoRangeWarning = null;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.rangeFull = full;
     if (!full) {
         const xaxis = plot.div?._fullLayout?.xaxis;
@@ -1815,6 +1817,7 @@ proto._resetCalendarHeatmapView = function(panelId) {
     const state = this._ensureCalendarHeatmapState(plot);
     state.rangeFull = true;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.autoRangeWarning = null;
     state.x1 = null;
     state.x2 = null;
@@ -2017,6 +2020,7 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
     const writeBound = (key, value) => {
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state[key] = value;
         this._updateCalendarHeatmapSelectionShapes(panelId, plot);
     };

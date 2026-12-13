@@ -1450,7 +1450,12 @@ Checked by:
   sets up the state a cut leaves behind, lets the measured pass widen it, and
   asserts the block lands on **Full** with its bounds locked. A file big enough
   to be cut for real (over 8 M rows) has no place in that check, so the state
-  is set up rather than provoked.
+  is set up rather than provoked. One Fourier panel is cut for real there, over
+  8.4 M samples built in the page: set to **Full** by the user, it is still on
+  Full after its data is replaced and after the analysis is left and entered
+  again — a range the user set (`rangeByUser`) is never cut back to the
+  preview by a later build of the panel (`docs/architecture.md`,
+  `analysis-range-methods.js`).
 - `scripts/test-analysis-measured-range.mjs`: the widening calls the refresh,
   and a pass too slow to widen does not touch the block.
 - `scripts/test-analysis-range.mjs`: an analysis missing from the refresh fails

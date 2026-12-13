@@ -951,6 +951,7 @@ proto._installHistogramSelectionHandlers = function(panelId, plot) {
         if (lo > hi) [lo, hi] = [hi, lo];
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.x1 = Math.max(domain.min, Math.min(domain.max, lo));
         state.x2 = Math.max(domain.min, Math.min(domain.max, hi));
         this._updateHistogramSelectionShapes(panelId, plot);
@@ -977,6 +978,7 @@ proto._setHistogramRangeMode = function(panelId, full) {
     if (state.rangeFull === full) return;
     state.autoRangeWarning = null;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.rangeFull = full;
     if (!full) {
         // Initialize the selection from the currently visible time span.
@@ -1051,6 +1053,7 @@ proto._resetHistogramView = function(panelId) {
     const state = this._ensureHistogramState(plot);
     state.rangeFull = true;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.autoRangeWarning = null;
     state.x1 = null;
     state.x2 = null;
@@ -1209,6 +1212,7 @@ proto._renderHistogramOptionsPanel = function(panelId, plot) {
     const writeBound = (key, value) => {
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state[key] = clamped(value);
         this._updateHistogramSelectionShapes(panelId, plot);
     };
