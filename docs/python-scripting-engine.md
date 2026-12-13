@@ -270,6 +270,17 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   traza, y señala la nota.
 - **Ocultar el editor** (◧): la consola toma su lugar; el guion sigue ahí y
   Ejecutar lo ejecuta. Se recuerda en el navegador (`omv.python.editor`).
+- **La consola debajo de la lista de variables** (el botón al lado del ◧): el
+  editor queda a la izquierda con toda la altura del panel, y a su derecha la
+  lista arriba y la consola abajo. Pulsado otra vez, los tres vuelven lado a
+  lado. Es una disposición de lo que acompaña al editor: con el editor oculto
+  la consola y la lista quedan lado a lado y el botón no se muestra; en una
+  ventana angosta (sin lista) tampoco. Las dos divisiones se arrastran — la del
+  editor mueve el ancho de la columna, la de la lista y la consola es
+  horizontal — y sus proporciones se recuerdan aparte de las de las tres
+  columnas (`omv.python.layout`, `omv.python.stack`). El DOM no cambia: el
+  cuerpo pasa de `flex` a una rejilla (`.python-stacked`,
+  `_pythonApplyStacked`).
 - **Editor:** un `<textarea>` con números de línea. Tab y Mayús+Tab mueven la
   sangría (cuatro espacios), Enter conserva la de la línea y agrega un nivel
   después de `:`, Retroceso en la sangría borra un nivel, Ctrl+/ comenta,
@@ -655,7 +666,9 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   la traza cuenta las líneas del editor; la consola (bloques, historial — entero
   y por prefijo —, Escape, completar con un arreglo de numpy); el botón de la
   barra superior; la nota de lo que trae este Python y el aviso de un paquete
-  que no trae; Limpiar; ocultar y mostrar el editor; un bucle que imprime sin fin no traba la
+  que no trae; Limpiar; ocultar y mostrar el editor; la consola debajo de la
+  lista de variables (dónde queda cada parte, las dos divisiones arrastradas,
+  con el editor oculto, y de vuelta a las tres columnas); un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
   También: la luz del estado gira mientras Python trabaja y solo entonces; el

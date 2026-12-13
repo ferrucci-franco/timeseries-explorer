@@ -59,6 +59,13 @@ const COLUMNS_KEY = 'omv.python.columns';
 const DRAFT_KEY = 'omv.python.draft';
 const HISTORY_KEY = 'omv.python.history';
 const EDITOR_KEY = 'omv.python.editor';
+// The console under the list of variables ('stacked'), or the three side by
+// side; and, stacked, the editor's share of the width and the list's share of
+// the height.
+const LAYOUT_KEY = 'omv.python.layout';
+const STACK_KEY = 'omv.python.stack';
+const DEFAULT_STACK = [0.55, 0.4];
+const MIN_ROW = 70;
 // Set once the user has read what `pip install` downloads, and from where.
 const PIP_OK_KEY = 'omv.python.pip.ok';
 const PIP_LOADER_NOISE = /^(?:Loaded [^\n]*|[^\n]* already loaded from [^\n]*|No new packages to load)\n?$/;
@@ -100,6 +107,8 @@ const ICONS = {
     minimise: ['M3 12.5h10'],
     // The panel back over its line.
     expand: ['M3 12.5h10', 'M4.5 8L8 4.5 11.5 8'],
+    // The editor at the left, the list over the console at the right.
+    stack: ['M2 3h12v10H2z', 'M8.5 3v10', 'M8.5 7.5H14'],
     // "i" in a circle: what this Python includes.
     info: ['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z', 'M8 7.3v3.9', 'M8 4.9v.2'],
 };
@@ -284,6 +293,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 button('clear', 'clear', 'pythonClearTooltip'),
                 status,
                 button('editor', '◧', 'pythonHideEditorTooltip'),
+                button('layout', 'stack', 'pythonStackTooltip'),
                 button('minimise', 'minimise', 'pythonMinimiseTooltip'),
                 button('maximise', '⤢', 'pythonMaximiseTooltip'),
                 button('close', '✕', 'pythonCloseTooltip'),
@@ -421,6 +431,11 @@ export function installPythonPanelMethods(ViewerApp) {
                 const kept = JSON.parse(readLocal(COLUMNS_KEY) || 'null');
                 if (Array.isArray(kept) && kept.length === 3 && kept.every(part => Number.isFinite(part) && part > 0)) columns = kept;
             } catch { /* the defaults */ }
+            let stack = DEFAULT_STACK;
+            try {
+                const kept = JSON.parse(readLocal(STACK_KEY) || 'null');
+                if (Array.isArray(kept) && kept.length === 2 && kept.every(part => Number.isFinite(part) && part > 0 && part < 1)) stack = kept;
+            } catch { /* the defaults */ }
             let history = [];
             try {
                 const kept = JSON.parse(readLocal(HISTORY_KEY) || '[]');
@@ -433,6 +448,8 @@ export function installPythonPanelMethods(ViewerApp) {
                 figureMenuFor: null,    // { number, url, key, image }
                 refreshButton, clearVarsButton, staleNotice, staleButton, dragHint,
                 editorHidden: readLocal(EDITOR_KEY) === 'hidden',
+                stacked: readLocal(LAYOUT_KEY) === 'stacked', // the console under the list of variables
+                stack,                  // stacked: [the editor's share of the width, the list's of the height]
                 variables: [],          // the list as Python last gave it
                 expandedVars: new Set(), // the tables shown column by column
                 open: false,
@@ -494,6 +511,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 else if (act === 'save') this._pythonSaveScript();
                 else if (act === 'clear') this._pythonClearConsole();
                 else if (act === 'editor') this._pythonToggleEditor();
+                else if (act === 'layout') this._pythonToggleStacked();
                 else if (act === 'minimise') this._pythonToggleMinimised();
                 else if (act === 'maximise') this._pythonToggleMaximised();
                 else if (act === 'close') this.closePythonPanel();
@@ -692,6 +710,7 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.buttons.minimise.setAttribute('aria-expanded', String(!minimised));
             // The editor is not there to show or hide.
             panel.buttons.editor.disabled = minimised;
+            panel.buttons.layout.disabled = minimised;
             if (!minimised) this._pythonSetUnseen('');
             if (resizePlots) requestAnimationFrame(() => this.plotManager?.resizeAll?.());
         },
@@ -807,9 +826,48 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.splitters[0].hidden = hidden;
             panel.root.classList.toggle('python-editor-hidden', hidden);
             this._pythonApplyColumns();
+            this._pythonApplyStacked();
             const button = panel.buttons.editor;
             button.setAttribute('aria-pressed', String(!hidden));
             this._pythonSetTip(button, hidden ? 'pythonShowEditorTooltip' : 'pythonHideEditorTooltip');
+        },
+
+        /**
+         * The console under the list of variables, beside an editor that
+         * keeps the whole height — or the three side by side. It is a way to
+         * lay out the editor's company: with the editor hidden the console
+         * and the list stand side by side, and the button is not shown.
+         */
+        _pythonApplyStacked() {
+            const panel = this._pythonPanel;
+            const on = panel.stacked && !panel.editorHidden;
+            panel.body.classList.toggle('python-stacked', on);
+            const [editor, list] = panel.stack;
+            panel.body.style.gridTemplateColumns = on ? `minmax(0, ${editor}fr) 5px minmax(0, ${1 - editor}fr)` : '';
+            panel.body.style.gridTemplateRows = on ? `minmax(0, ${list}fr) 5px minmax(0, ${1 - list}fr)` : '';
+            panel.splitters[1].setAttribute('aria-orientation', this._pythonIsStacked() ? 'horizontal' : 'vertical');
+            const button = panel.buttons.layout;
+            button.hidden = panel.editorHidden;
+            button.setAttribute('aria-pressed', String(panel.stacked));
+            this._pythonSetTip(button, panel.stacked ? 'pythonUnstackTooltip' : 'pythonStackTooltip');
+        },
+
+        /** Whether the panes are laid out stacked right now (a narrow window has no list, so no stack). */
+        _pythonIsStacked() {
+            const body = this._pythonPanel?.body;
+            return !!body && body.classList.contains('python-stacked') && getComputedStyle(body).display === 'grid';
+        },
+
+        _pythonToggleStacked() {
+            const panel = this._pythonPanel;
+            panel.stacked = !panel.stacked;
+            writeLocal(LAYOUT_KEY, panel.stacked ? 'stacked' : 'columns');
+            this._pythonHideCompletion();
+            // What the console said last stays in view at its new height.
+            const atEnd = panel.output.scrollHeight - panel.output.scrollTop - panel.output.clientHeight < 4;
+            this._pythonApplyStacked();
+            if (atEnd) panel.output.scrollTop = panel.output.scrollHeight;
+            this._pythonUpdateGutter();
         },
 
         _pythonToggleEditor() {
@@ -831,12 +889,33 @@ export function installPythonPanelMethods(ViewerApp) {
                 if (event.button !== 0) return;
                 event.preventDefault();
                 const widths = panel.panes.map(pane => pane.getBoundingClientRect().width);
-                drag = { x: event.clientX, widths };
+                drag = { x: event.clientX, y: event.clientY, widths, stacked: this._pythonIsStacked() };
+                if (drag.stacked) {
+                    const [editorPane, consolePane, varsPane] = panel.panes.map(pane => pane.getBoundingClientRect());
+                    drag.sizes = index === 0
+                        ? [editorPane.width, consolePane.width]
+                        : [varsPane.height, consolePane.height];
+                }
                 splitter.setPointerCapture?.(event.pointerId);
                 this._pythonHideCompletion();
             });
             splitter.addEventListener('pointermove', event => {
                 if (!drag) return;
+                if (drag.stacked) {
+                    // Stacked: the first splitter divides the width between
+                    // the editor and the column at its right, the second the
+                    // height of that column between the list and the console.
+                    const least = index === 0 ? MIN_COLUMN : MIN_ROW;
+                    const whole = drag.sizes[0] + drag.sizes[1];
+                    if (whole < 2 * least) return;
+                    const moved = index === 0 ? event.clientX - drag.x : event.clientY - drag.y;
+                    const first = Math.max(least, Math.min(drag.sizes[0] + moved, whole - least));
+                    const stack = [...panel.stack];
+                    stack[index] = first / whole;
+                    panel.stack = stack;
+                    this._pythonApplyStacked();
+                    return;
+                }
                 const pair = drag.widths[index] + drag.widths[index + 1];
                 if (pair < 2 * MIN_COLUMN) return;
                 const left = Math.max(MIN_COLUMN, Math.min(drag.widths[index] + (event.clientX - drag.x), pair - MIN_COLUMN));
@@ -852,9 +931,11 @@ export function installPythonPanelMethods(ViewerApp) {
             });
             const finish = event => {
                 if (!drag) return;
+                const stacked = drag.stacked;
                 drag = null;
                 splitter.releasePointerCapture?.(event.pointerId);
-                writeLocal(COLUMNS_KEY, JSON.stringify(panel.columns.map(part => Number(part.toFixed(4)))));
+                if (stacked) writeLocal(STACK_KEY, JSON.stringify(panel.stack.map(part => Number(part.toFixed(4)))));
+                else writeLocal(COLUMNS_KEY, JSON.stringify(panel.columns.map(part => Number(part.toFixed(4)))));
             };
             splitter.addEventListener('pointerup', finish);
             splitter.addEventListener('pointercancel', finish);

@@ -416,6 +416,48 @@ html.compact .content-area.python-docked > .gridded-view {
     background: var(--primary-color);
 }
 
+/* Stacked (the button beside the ◧): the editor keeps the whole height at the
+   left, and at its right the list of variables stands over the console. The
+   tracks are set by the panel (_pythonApplyStacked). A narrow window has no
+   list (below), so nothing to stack. */
+@media (min-width: 821px) {
+    .python-body.python-stacked {
+        display: grid;
+    }
+
+    .python-stacked > .python-editor-pane {
+        grid-column: 1;
+        grid-row: 1 / -1;
+    }
+
+    .python-stacked > .python-col-splitter[data-split='0'] {
+        grid-column: 2;
+        grid-row: 1 / -1;
+    }
+
+    .python-stacked > .python-vars-pane {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .python-stacked > .python-col-splitter[data-split='1'] {
+        grid-column: 3;
+        grid-row: 2;
+        cursor: ns-resize;
+        border-left: 0;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .python-stacked > .python-console-pane {
+        grid-column: 3;
+        grid-row: 3;
+    }
+}
+
+.python-btn[hidden] {
+    display: none;
+}
+
 /* The editor hidden (the ◧ of the toolbar): the console and the variables
    share the panel. */
 .python-pane[hidden],
@@ -1078,7 +1120,8 @@ html.compact .content-area.python-docked > .gridded-view {
    what has a key (Shift+Enter runs the line, Clear is one more click). */
 @container python-toolbar (max-width: 520px) {
     .python-title,
-    .python-btn-editor {
+    .python-btn-editor,
+    .python-btn-layout {
         display: none;
     }
 }
@@ -1092,7 +1135,8 @@ html.compact .content-area.python-docked > .gridded-view {
 
 @media (max-width: 820px) {
     .python-vars-pane,
-    .python-col-splitter[data-split='1'] {
+    .python-col-splitter[data-split='1'],
+    .python-btn-layout {
         display: none;
     }
 }
