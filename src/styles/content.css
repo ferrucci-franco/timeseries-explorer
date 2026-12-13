@@ -419,6 +419,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior: contain;
+    /* Its colours: base.css, with the shared skin. */
     scrollbar-width: thin;
 }
 

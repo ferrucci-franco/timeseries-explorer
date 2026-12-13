@@ -250,11 +250,15 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   (con los segundos que lleva una ejecución), ocultar el editor, minimizar,
   usar toda la ventana, cerrar. El borde superior cambia la altura (arrastre,
   flechas, doble clic). Cuando la barra se angosta, los rótulos se van de a
-  uno (`@container python-toolbar`, en `python.css`), después abrir y guardar,
-  y al final el nombre del panel y los botones que tienen tecla; el estado se
-  acorta antes de que un botón salga del panel (un estado largo, como el de
-  una carga que cuenta filas, también). `e2e:python-panel` mide la barra en
-  los cinco idiomas a varios anchos. Los íconos que ningún carácter dice
+  uno (`@container python-toolbar`, en `python.css`) y el estado se acorta (un
+  estado largo, como el de una carga que cuenta filas, también). **Ningún botón
+  se va**: cuando ni los íconos entran, la barra se desplaza de lado, igual que
+  la barra de un gráfico — una barrita fina con los colores del tema, y la rueda
+  del ratón sobre la barra la mueve (`src/ui/toolbar-scroll.js`, que comparten
+  las dos). Minimizado, el panel es esa barra, barrita incluida, y los gráficos
+  terminan donde empieza. `e2e:python-panel` mide la barra en los cinco idiomas
+  a varios anchos: están todos los botones, y donde no entran se llega al último
+  desplazándola. Los íconos que ningún carácter dice
   (limpiar la consola, minimizar, la «i» del estado) los dibuja el panel
   (`ICONS`, en `python-panel-methods.js`), del color del texto.
 - **La luz del estado.** A la izquierda del texto: gris con Python apagado,
