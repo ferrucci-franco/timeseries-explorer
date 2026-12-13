@@ -11,7 +11,7 @@
 export const HELPERS_FILE = '<app-console-runner>';
 
 export const HELPERS_SOURCE = `
-import collections.abc, difflib, io, json, linecache, platform, reprlib, sys, types, warnings
+import collections, collections.abc, difflib, io, itertools, json, linecache, os, platform, reprlib, sys, types, warnings
 from pyodide.code import eval_code_async
 
 # plt.show() has no window to open here: figures leave as images after the run
@@ -173,9 +173,23 @@ def clear(namespace):
     return json.dumps({"removed": removed, "kept": sorted(kept, key=str.lower)})
 
 
+# The last figures the console was given, kept so that one can be asked for
+# again as a drawing (SVG, PDF) - see figure_file. A figure holds the data it
+# draws, so only a few are kept: an older one can still be saved as the image
+# the console has.
+_FIGURES = collections.OrderedDict()
+_FIGURES_KEPT = 12
+_FIGURE_FORMATS = ("svg", "pdf")
+# A mark of this Python's own in every key: after a restart, the key of a
+# figure of the Python before is not the key of another figure.
+_FIGURE_MARK = os.urandom(4).hex()
+_figure_numbers = itertools.count(1)
+
+
 def figures():
     # The figures the run left open, as PNG, then closed: the console shows
-    # them, and the next run starts with none.
+    # them, and the next run starts with none. Each comes after its key:
+    # [key, png, key, png, ...].
     plt = sys.modules.get("matplotlib.pyplot")
     if plt is None:
         return []
@@ -183,36 +197,166 @@ def figures():
     for number in plt.get_fignums():
         buffer = io.BytesIO()
         try:
-            plt.figure(number).savefig(buffer, format="png", dpi=110, bbox_inches="tight")
-            images.append(buffer.getvalue())
+            figure = plt.figure(number)
+            figure.savefig(buffer, format="png", dpi=110, bbox_inches="tight")
         except Exception:
-            pass
+            continue
+        key = _FIGURE_MARK + "-" + str(next(_figure_numbers))
+        _FIGURES[key] = figure
+        images.append(key)
+        images.append(buffer.getvalue())
+    while len(_FIGURES) > _FIGURES_KEPT:
+        _FIGURES.popitem(last=False)
     plt.close("all")
     return images
 
 
+def figure_file(key, kind):
+    # A figure the console was given, drawn again as a file of another kind.
+    # None when it is no longer kept. A closed figure still draws: closing
+    # only takes it off pyplot's list.
+    figure = _FIGURES.get(key)
+    if figure is None or kind not in _FIGURE_FORMATS:
+        return None
+    buffer = io.BytesIO()
+    figure.savefig(buffer, format=kind, bbox_inches="tight")
+    return buffer.getvalue()
+
+
+def forget_figures():
+    _FIGURES.clear()
+
+
+_BACKSLASH = chr(92)
+_NO_KEY = object()
+
+
+def _looked_up(holder, key):
+    # holder[key], only where [] is a lookup and nothing else: completing a
+    # name must not run the user's code (a class of theirs with a __getitem__,
+    # a defaultdict that would make the entry it is asked for).
+    if isinstance(holder, dict):
+        found = dict.get(holder, key, _NO_KEY)
+        if found is _NO_KEY:
+            raise LookupError(key)
+        return found
+    if isinstance(holder, (list, tuple, str, bytes, Signals)):
+        return holder[key]
+    numpy, pandas = sys.modules.get("numpy"), sys.modules.get("pandas")
+    if numpy is not None and isinstance(holder, numpy.ndarray):
+        return holder[key]
+    if pandas is not None and isinstance(holder, (pandas.DataFrame, pandas.Series)):
+        return holder[key]
+    raise LookupError(key)
+
+
+def _resolved(expression, namespace):
+    # The object that np.linalg, df["speed"] or x[0].real stands for: names
+    # looked up, attributes read, subscripts followed when their key is
+    # written out (a string or a whole number). Anything else - a call, an
+    # operation, a slice - has no answer.
+    import ast, builtins
+
+    def value(node):
+        if isinstance(node, ast.Name):
+            return namespace[node.id] if node.id in namespace else getattr(builtins, node.id)
+        if isinstance(node, ast.Attribute):
+            return getattr(value(node.value), node.attr)
+        if isinstance(node, ast.Subscript):
+            key = node.slice
+            if isinstance(key, ast.UnaryOp) and isinstance(key.op, ast.USub) and isinstance(key.operand, ast.Constant) and type(key.operand.value) is int:
+                key = -key.operand.value
+            elif isinstance(key, ast.Constant) and type(key.value) in (str, int):
+                key = key.value
+            else:
+                raise LookupError(expression)
+            return _looked_up(value(node.value), key)
+        raise LookupError(expression)
+
+    return value(ast.parse(expression, mode="eval").body)
+
+
+def _keys(holder):
+    # The text keys an object can be asked for: a dict's, the loaded signals,
+    # a table's columns, the labels of a short Series.
+    import itertools
+    if isinstance(holder, dict):
+        return [key for key in itertools.islice(dict.keys(holder), 200000) if isinstance(key, str)]
+    if isinstance(holder, Signals):
+        return [key for key in holder if isinstance(key, str)]
+    pandas = sys.modules.get("pandas")
+    if pandas is not None:
+        if isinstance(holder, pandas.DataFrame):
+            return [key for key in holder.columns if isinstance(key, str)]
+        if isinstance(holder, pandas.Series) and len(holder.index) <= 5000:
+            return [key for key in holder.index if isinstance(key, str)]
+    return []
+
+
+def _quoted(key, quote):
+    # A key as it is written between two quotes.
+    text = key.replace(_BACKSLASH, _BACKSLASH * 2).replace(quote, _BACKSLASH + quote)
+    return text.replace(chr(10), _BACKSLASH + "n").replace(chr(13), _BACKSLASH + "r").replace(chr(9), _BACKSLASH + "t")
+
+
+def _key_target(text):
+    # 'df["sp' -> ('df', '"', 'sp'): what is asked for a key, the quote, and
+    # what is typed of the key. The first bracket whose string is still open
+    # where the text ends (console-helpers.js finds the same one).
+    at = text.find("[")
+    while at >= 0:
+        rest = text[at + 1:].lstrip(" " + chr(9))
+        if rest[:1] in ('"', "'"):
+            quote, typed = rest[0], rest[1:]
+            index = 0
+            while index < len(typed):
+                if typed[index] == _BACKSLASH:
+                    index += 2
+                elif typed[index] == quote or typed[index] == chr(10):
+                    break
+                else:
+                    index += 1
+            if index == len(typed):
+                return text[:at], quote, typed
+        at = text.find("[", at + 1)
+    return None
+
+
 def complete(text, namespace):
-    # The names that can follow what was typed, asked of the live objects:
-    # "np.ar" -> np.arange, np.argmax, ...; "df.re" -> df.resample, ...
+    # What can follow what was typed, asked of the live objects:
+    # "np.ar" -> np.arange, np.argmax, ...; "df.re" -> df.resample, ...;
+    # 'df["sp' -> df["speed"], ...; 'df["speed"].me' -> ...mean, ...median.
     # Not the standard library's rlcompleter: it reads every attribute of the
     # object to tell what can be called, and one that raises (numpy's x.mT on
     # a vector does) leaves it with no answer at all. Here the object is found
-    # by its dotted name, never by evaluating what was typed, and only asked
-    # for the names it has.
+    # by its name (_resolved), never by evaluating what was typed, and only
+    # asked for the names or the keys it has.
     import builtins, keyword
 
     def wanted(name, start):
         # Names that start with an underscore only when that is what is typed.
         return name.startswith(start) and (start.startswith("_") or not name.startswith("_"))
 
+    key = _key_target(text)
+    if key:
+        head, quote, typed = key
+        try:
+            keys = _keys(_resolved(head, namespace))
+        except Exception:
+            return "[]"
+        found = []
+        for name in keys:
+            written = _quoted(name, quote)
+            if written.startswith(typed):
+                found.append(head + "[" + quote + written + quote + "]")
+                if len(found) >= 300:
+                    break
+        return json.dumps(found)
+
     head, dot, tail = text.rpartition(".")
     if dot:
         try:
-            first, *rest = head.split(".")
-            value = namespace[first] if first in namespace else getattr(builtins, first)
-            for part in rest:
-                value = getattr(value, part)
-            names = dir(value)
+            names = dir(_resolved(head, namespace))
         except Exception:
             return "[]"
         found = [head + "." + name for name in sorted({n for n in names if wanted(n, tail)}, key=str.lower)]
@@ -523,5 +667,5 @@ def fetch(namespace, request):
         return [json.dumps(info)]
 
 
-[run, variables, figures, complete, platform.python_version(), Load, fetch, clear]
+[run, variables, figures, complete, platform.python_version(), Load, fetch, clear, figure_file, forget_figures]
 `;

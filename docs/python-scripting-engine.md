@@ -26,6 +26,7 @@ marcas son las de esas notas: **[acordado]**, **[propuesto]**, **[abierto]**.
 | El Python único de la app | `app._pythonEngine()` (`src/app/methods/python-methods.js`) |
 | El panel | `src/app/methods/python-panel-methods.js`, `src/styles/python.css` |
 | Lo que el panel decide a partir del texto | `src/python/console-helpers.js` |
+| Qué se colorea del código | `src/python/python-highlight.js` |
 | Cargar señales en Python | `src/app/methods/python-load-methods.js`, `src/ui/python-load-dialog.js` |
 | Las columnas de un archivo "como se ven", en memoria o lazy | `src/plots/methods/seen-columns-methods.js` |
 | Llevar variables de Python a los gráficos | `src/app/methods/python-plot-methods.js`, `src/ui/python-axis-dialog.js`, `src/python/python-drag.js` |
@@ -247,19 +248,56 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   después de `:`, Retroceso en la sangría borra un nivel, Ctrl+/ comenta,
   Ctrl+Espacio completa, Ctrl+S guarda. Cada cambio que hace el panel pasa por
   el "insertar texto" del navegador, así que Ctrl+Z lo deshace. El borrador se
-  guarda en el navegador y vuelve en la visita siguiente. Sin resaltado de
-  sintaxis.
+  guarda en el navegador y vuelve en la visita siguiente.
+- **Colores:** el editor, la línea de entrada de la consola y el código que la
+  consola ejecutó se colorean (comentarios, cadenas, números, palabras clave,
+  `True`/`False`/`None`, los nombres con que Python viene, el nombre que da un
+  `def` o un `class`, decoradores). Lo que se colorea lo decide
+  `src/python/python-highlight.js`, del texto solo: un escáner de una pasada,
+  sin retroceso, que no falla con una línea a medio escribir; lo que hay entre
+  las llaves de una f-string va con el color de su cadena. Los `<textarea>`
+  siguen siendo `<textarea>`: los colores son una capa de `<span>` **encima**
+  de cada uno (`.python-colours`, que deja pasar el puntero), y el texto propio
+  del `<textarea>` se vuelve transparente mientras la capa se dibuja
+  (`python-coloured`) — el cursor, la selección, deshacer y el lector de
+  pantalla son los del navegador. Ningún color cambia el ancho de una letra
+  (ni negrita ni cursiva), así que cada letra cae sobre la suya. El texto se
+  escanea entero en cada cambio (una cadena puede abrirse muchas líneas
+  arriba: 400 000 caracteres, unos 20 ms) y en la página solo están las líneas
+  a la vista y un margen. Si dibujar falla, el texto vuelve a verse sin
+  colores. Con colores forzados por el sistema, la capa no se muestra.
 - **Ejecutar selección o línea:** las líneas que toca la selección, enteras;
   sin selección, la línea del cursor — y si abre un bloque o deja un paréntesis
   abierto, las líneas que le pertenecen — y el cursor pasa a la siguiente.
 - **Consola:** lo que se imprime, el valor de la última expresión, las trazas,
-  las figuras de matplotlib (clic para guardar la imagen) y los avisos de la
-  app. En la línea de entrada, Enter ejecuta cuando lo escrito está completo
+  las figuras de matplotlib y los avisos de la app. En la línea de entrada, Enter ejecuta cuando lo escrito está completo
   (un bloque espera su línea vacía, como en la consola de Python), ↑ y ↓
   recorren lo ejecutado — con algo escrito en la línea, solo las entradas que
   empiezan así (`InputHistory`, en `console-helpers.js`); una línea que se
   edita empieza el recorrido de nuevo —, Escape vacía la línea, Tab completa:
   una respuesta se escribe, varias se listan.
+- **Completar:** el nombre con puntos bajo el cursor (`np.linalg.no`), también
+  a través de un índice escrito entero — una cadena o un entero:
+  `df["velocidad"].me`, `x[0].re` —, y **la clave** de un índice que se está
+  escribiendo: `df["` lista las columnas, `sig["` las señales cargadas,
+  `d["` las claves de texto de un dict (`completionTarget`, en
+  `console-helpers.js`, encuentra qué se pregunta; `complete`, en
+  `python-helpers.js`, responde). La respuesta es el índice entero, cerrado;
+  la comilla y el corchete que ya estaban no se duplican. Python busca el
+  objeto por su nombre, sin ejecutar lo escrito: no completa después de una
+  llamada, y solo sigue un índice en lo que `[]` es una búsqueda y nada más
+  (dict — sin `__missing__` —, list, tuple, `sig`, arreglos de numpy, tablas y
+  series de pandas); una clase del usuario con `__getitem__` no se llama.
+- **Figuras:** un clic en una figura (o Enter, con el foco en ella) pregunta
+  cómo guardarla: **PNG**, la imagen que la consola ya tiene; **SVG** o
+  **PDF**, la figura dibujada de nuevo por Python (`figure_file`, en
+  `python-helpers.js`; mensaje `figure-file` del worker). Para eso Python
+  conserva las últimas doce figuras que entregó — una figura retiene los datos
+  que dibuja —, las suelta cuando se limpia la consola, y no conserva ninguna
+  después de Detener o Reiniciar: entonces la consola dice que solo queda el
+  PNG. Cada figura lleva una clave con una marca propia de ese Python, así
+  que la clave de una figura vieja nunca es la de otra figura. Si Python está
+  ocupado, el dibujo espera a que termine y la consola lo dice.
 - **Variables:** nombre, tipo, tamaño y vista previa, después de cada
   ejecución. Un clic escribe el nombre en la consola. **Limpiar** borra lo que
   la lista muestra y que creó el código del usuario, sin reiniciar Python
@@ -453,10 +491,15 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   que distribuye la app esté cableado.
 - `npm run test:python-engine` — el motor con el intérprete real, en Node:
   valores, espacio de variables, salida, trazas (también la de un trozo de un
-  texto más largo), la lista de variables, completar, cola, Detener, limpiar
+  texto más largo), la lista de variables, completar (también claves, y a través de un índice, sin ejecutar código del usuario), cola, Detener, limpiar
   las variables (lo que cargó la app queda) y cada manera de no tener Python.
+- `npm run test:python-highlight` — los colores, del texto solo: cada clase,
+  las cadenas (prefijos, escapes, tres comillas, una a medio escribir), las
+  piezas de una parte del texto y del código que ejecutó la consola, y que un
+  texto largo — o uno hecho para ser lento — cuesta lo que cuesta su largo.
 - `npm run test:python-console` — lo que el panel decide a partir del texto:
-  si la entrada está completa, el nombre bajo el cursor, Tab, Enter, Retroceso
+  si la entrada está completa, el nombre bajo el cursor (y la clave de un
+  índice, y un nombre después de un índice), Tab, Enter, Retroceso
   y Ctrl+/ sobre la sangría, qué líneas ejecuta "la línea", el historial
   (también por cómo empieza la línea) y el tope de salida.
 - `npm run e2e:python-engine` — en un navegador, con todo otro servidor
@@ -473,6 +516,14 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   que no trae; Limpiar; ocultar y mostrar el editor; un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
+
+- `npm run e2e:python-editor` — lo que el panel hace con el código, en un
+  navegador: los colores (cada letra de la capa sobre la suya, también después
+  de desplazar hacia abajo y hacia el costado; solo las líneas a la vista en
+  la página; el tema; que escribir en un guion de 3 000 líneas no traba),
+  completar claves (`df["`, `sig["`, un dict, un nombre después de un índice,
+  sin duplicar el cierre) y las figuras (PNG, SVG y PDF desde un clic o desde
+  el teclado; las últimas doce; ninguna después de reiniciar).
 
 - `npm run e2e:python-plot` — de Python a los gráficos, en un navegador: qué
   se arrastra y qué se despliega; el cuadro del eje y lo que trae elegido; un

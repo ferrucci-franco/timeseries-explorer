@@ -1,0 +1,526 @@
+// What the Python panel does with the code itself, in a real browser
+// (src/app/methods/python-panel-methods.js):
+//
+//  1. Colours. The editor, the console's input and the code the console ran
+//     are coloured (src/python/python-highlight.js). The colours are a layer
+//     over each textarea: every letter of the layer lies over its own — also
+//     after scrolling down and sideways —, only the lines in view are on the
+//     page, the textarea still holds the text and takes the typing, and the
+//     colours follow the theme.
+//  2. Keys. `df["` + Tab lists the columns of a table, `sig["` the loaded
+//     signals, `d["` the keys of a dict; a name is completed after a subscript
+//     (`df["speed"].me`); the closing quote and bracket already there are not
+//     doubled.
+//  3. Figures. A click on a figure asks how to save it: the PNG the console
+//     shows, or the figure drawn again by Python as SVG or PDF. Python keeps
+//     the last figures only, and none after a restart: then the console says
+//     that only the PNG is left.
+//
+// Needs public/pyodide/ (`npm run fetch:pyodide`): without it nothing here can
+// run, which OMV_REQUIRE_PYODIDE=1 (CI) makes a failure.
+//
+// Needs a Chromium for Playwright. Run with `npm run e2e:python-editor`.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import './support/e2e-navigation-log.mjs';
+import { createServer } from 'vite';
+
+import { PYODIDE_DIR, PYODIDE_MANIFEST, readPyodideManifest } from '../src/python/pyodide-assets.js';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const manifestPath = path.join(projectRoot, 'public', PYODIDE_DIR, PYODIDE_MANIFEST);
+const required = /^(1|true|yes)$/i.test(process.env.OMV_REQUIRE_PYODIDE || '');
+const manifest = existsSync(manifestPath) ? readPyodideManifest(JSON.parse(readFileSync(manifestPath, 'utf8'))) : null;
+assert.ok(manifest || !required, `${path.relative(projectRoot, manifestPath)} is missing: run npm run fetch:pyodide`);
+if (!manifest) {
+    console.log(`e2e python-editor: public/${PYODIDE_DIR}/ is not there (npm run fetch:pyodide): nothing checked`);
+    process.exit(0);
+}
+
+const server = await createServer({ root: projectRoot, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server.listen();
+const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}/`;
+const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+
+const csv = () => {
+    const rows = ['time,wave,motor speed'];
+    for (let i = 0; i < 400; i++) rows.push(`${(i * 0.01).toFixed(2)},${Math.sin(i / 20).toFixed(5)},${(i * 2).toFixed(1)}`);
+    return { name: 'signals.csv', mimeType: 'text/csv', buffer: Buffer.from(`${rows.join('\n')}\n`) };
+};
+
+const idle = (page, timeout = 180000) => page.waitForFunction(() => {
+    const app = window.app;
+    return app._pythonEngine().state === 'ready' && !app._pythonPanel?.load;
+}, null, { timeout });
+const consoleText = page => page.locator('.python-console-out').innerText();
+const consoleHas = (page, text, timeout = 120000) => page.waitForFunction(
+    wanted => document.querySelector('.python-console-out')?.innerText.includes(wanted), text, { timeout });
+/** Puts a script in the editor the way typing would leave it: one input event. */
+const setScript = (page, text) => page.locator('.python-code').evaluate((area, value) => {
+    area.value = value;
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    area.setSelectionRange(value.length, value.length);
+}, text);
+/** The coloured pieces of a textarea's layer, as "kind:text". */
+const coloured = (page, selector) => page.evaluate(sel => [...document.querySelector(sel).parentElement.querySelectorAll('.python-colours-text span')]
+    .map(span => `${span.className.replace('py-', '')}:${span.textContent}`), selector);
+const layerText = (page, selector) => page.evaluate(sel => document.querySelector(sel).parentElement.querySelector('.python-colours-text').textContent, selector);
+/**
+ * Where the layer draws the first piece that reads `text`, against where the
+ * textarea has that same text (its line and column, the textarea's own
+ * padding and scroll): the two must be the same point.
+ */
+const offsetOf = (page, selector, text) => page.evaluate(([sel, wanted]) => {
+    const area = document.querySelector(sel);
+    const span = [...area.parentElement.querySelectorAll('.python-colours-text span')].find(node => node.textContent === wanted);
+    if (!span) return null;
+    const at = area.value.indexOf(wanted);
+    const before = area.value.slice(0, at);
+    const line = before.split('\n').length - 1;
+    const column = at - (before.lastIndexOf('\n') + 1);
+    const style = getComputedStyle(area);
+    // The width of a character, from the layer itself: a run of 40.
+    const probe = document.createElement('span');
+    probe.textContent = '0'.repeat(40);
+    span.parentElement.append(probe);
+    const charWidth = probe.getBoundingClientRect().width / 40;
+    probe.remove();
+    const rect = area.getBoundingClientRect();
+    const expected = {
+        x: rect.left + area.clientLeft + parseFloat(style.paddingLeft) + column * charWidth - area.scrollLeft,
+        y: rect.top + area.clientTop + parseFloat(style.paddingTop) + line * parseFloat(style.lineHeight) - area.scrollTop,
+    };
+    const drawn = span.getBoundingClientRect();
+    // A piece's box is as tall as its letters, in the middle of its line.
+    const lineHeight = parseFloat(style.lineHeight);
+    return { dx: drawn.left - expected.x, dy: drawn.top - (lineHeight - drawn.height) / 2 - expected.y, visible: drawn.top >= rect.top - 1 && drawn.bottom <= rect.bottom + 1 };
+}, [selector, text]);
+const near = (offset, what) => {
+    assert.ok(offset, `${what}: the piece is drawn`);
+    assert.ok(Math.abs(offset.dx) <= 1 && Math.abs(offset.dy) <= 1, `${what}: each letter over its own (off by ${offset.dx.toFixed(2)}, ${offset.dy.toFixed(2)} px)`);
+};
+const completionItems = page => page.evaluate(() => {
+    const list = document.querySelector('.python-complete');
+    return list.hidden ? null : [...list.querySelectorAll('.python-complete-item')].map(node => node.textContent);
+});
+const inputValue = page => page.locator('.python-input').inputValue();
+const clearInput = async page => {
+    await page.locator('.python-input').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    assert.equal(await inputValue(page), '');
+};
+
+try {
+    const context = await browser.newContext({ viewport: { width: 1400, height: 880 }, acceptDownloads: true });
+    const requests = [];
+    context.on('request', request => requests.push(request.url()));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', message => {
+        if (message.type() === 'warning' && message.text().includes('[python]')) errors.push(message.text());
+    });
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    await page.setInputFiles('#file-input', [csv()]);
+    await page.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
+    // What the page asks for by itself is asked by now.
+    await page.waitForLoadState('networkidle');
+    const opened = requests.length;
+    await page.click('#python-btn');
+    await page.waitForSelector('#python-dock:not([hidden])');
+    await idle(page);
+    const code = page.locator('.python-code');
+    const input = page.locator('.python-input');
+
+    // ── 1. Colours ─────────────────────────────────────────────────────────
+    const script = [
+        'import numpy as np',
+        '',
+        '# The RMS of a signal',
+        'def rms(values, scale=1.5e-3):',
+        '    """Root mean',
+        '    square."""',
+        '    return float(np.sqrt(np.mean(values ** 2))) * scale',
+        '',
+        '@staticmethod',
+        'class Thing(object):',
+        '    pass',
+        '',
+        'ok = True if len("text") > 0x1F else None',
+    ].join('\n');
+    await code.click();
+    await page.keyboard.type('import numpy as np');
+    assert.deepEqual(await coloured(page, '.python-code'), ['keyword:import', 'keyword:as'], 'coloured as it is typed');
+    await setScript(page, script);
+    assert.equal(await code.inputValue(), script, 'the textarea still holds the text');
+    assert.equal(await layerText(page, '.python-code'), script, 'and the layer draws the same text');
+    assert.deepEqual(await coloured(page, '.python-code'), [
+        'keyword:import', 'keyword:as',
+        'comment:# The RMS of a signal',
+        'keyword:def', 'definition:rms', 'number:1.5e-3',
+        'string:"""Root mean\n    square."""',
+        'keyword:return', 'builtin:float', 'number:2',
+        'decorator:@staticmethod',
+        'keyword:class', 'definition:Thing', 'builtin:object',
+        'keyword:pass',
+        'constant:True', 'keyword:if', 'builtin:len', 'string:"text"', 'number:0x1F', 'keyword:else', 'constant:None',
+    ]);
+    const look = await page.evaluate(() => {
+        const area = document.querySelector('.python-code');
+        const wrap = area.parentElement;
+        const colour = selector => getComputedStyle(wrap.querySelector(selector)).color;
+        return {
+            coloured: wrap.classList.contains('python-coloured'),
+            own: getComputedStyle(area).color,
+            caret: getComputedStyle(area).caretColor,
+            plain: getComputedStyle(wrap.querySelector('.python-colours-text')).color,
+            keyword: colour('.py-keyword'), string: colour('.py-string'), comment: colour('.py-comment'), number: colour('.py-number'),
+            pointer: getComputedStyle(wrap.querySelector('.python-colours')).pointerEvents,
+            hidden: wrap.querySelector('.python-colours').getAttribute('aria-hidden'),
+        };
+    });
+    assert.equal(look.coloured, true);
+    assert.equal(look.own, 'rgba(0, 0, 0, 0)', 'the textarea\'s own text is not drawn twice');
+    assert.notEqual(look.caret, 'rgba(0, 0, 0, 0)', 'the caret is');
+    assert.equal(new Set([look.plain, look.keyword, look.string, look.comment, look.number]).size, 5, 'each kind has a colour of its own');
+    assert.equal(look.pointer, 'none', 'the layer takes no click');
+    assert.equal(look.hidden, 'true', 'and is not read twice');
+    for (const piece of ['import', '# The RMS of a signal', 'rms', '@staticmethod', '0x1F']) near(await offsetOf(page, '.python-code', piece), piece);
+
+    // The theme changes the colours, not the text.
+    await page.click('#theme-toggle');
+    const dark = await page.evaluate(() => getComputedStyle(document.querySelector('.python-code-wrap .py-keyword')).color);
+    assert.notEqual(dark, look.keyword, 'the dark theme has its own colours');
+    await page.click('#theme-toggle');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.python-code-wrap .py-keyword')).color), look.keyword);
+
+    // Typing goes to the textarea, through the layer: a click in the code
+    // puts the caret there.
+    const target = await page.evaluate(() => {
+        const span = [...document.querySelectorAll('.python-code-wrap .python-colours-text span')].find(node => node.textContent === 'rms');
+        const rect = span.getBoundingClientRect();
+        return { x: rect.right, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.click(target.x, target.y);
+    await page.keyboard.type('_of');
+    assert.ok((await code.inputValue()).includes('def rms_of(values'), 'a click on the layer is a click on the text under it');
+    assert.ok((await coloured(page, '.python-code')).includes('definition:rms_of'));
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
+    assert.equal(await code.inputValue(), script, 'the browser\'s own undo still works');
+    assert.equal(await layerText(page, '.python-code'), script, 'and the colours follow it');
+
+    // A long script: only the lines in view are on the page, and each letter
+    // is still over its own after scrolling down and sideways.
+    const lines = [];
+    for (let i = 0; i < 3000; i++) lines.push(i === 1500 ? `marker_1500 = "${'wide '.repeat(60)}"  # here` : `value_${i} = ${i} + len("text")  # line ${i}`);
+    const longScript = lines.join('\n');
+    await setScript(page, longScript);
+    const drawnLines = await page.evaluate(() => document.querySelector('.python-code-wrap .python-colours-text').textContent.split('\n').length);
+    assert.ok(drawnLines > 20 && drawnLines < 400, `only the lines in view are drawn (${drawnLines} of 3000)`);
+    near(await offsetOf(page, '.python-code', '# line 3'), 'the top of a long script');
+    await code.evaluate(area => { area.scrollTop = area.scrollHeight; });
+    await page.waitForFunction(() => document.querySelector('.python-code-wrap .python-colours-text').textContent.includes('value_2999'));
+    near(await offsetOf(page, '.python-code', '# line 2999'), 'its last line');
+    await code.evaluate(area => { area.scrollTop = 1500 * parseFloat(getComputedStyle(area).lineHeight); });
+    await page.waitForFunction(() => document.querySelector('.python-code-wrap .python-colours-text').textContent.includes('marker_1500'));
+    const middle = await offsetOf(page, '.python-code', '# line 1502');
+    near(middle, 'the middle of the script');
+    assert.ok(middle.visible, 'and it is in view');
+    assert.ok(!(await layerText(page, '.python-code')).includes('value_10 ='), 'the lines scrolled away are no longer on the page');
+    await code.evaluate(area => { area.scrollLeft = 900; });
+    // The layer follows a scroll when the browser reports it: the next frame.
+    const followed = () => page.waitForFunction(() => {
+        const area = document.querySelector('.python-code');
+        const [x] = new DOMMatrix(getComputedStyle(area.parentElement.querySelector('.python-colours-text')).transform).transformPoint({ x: 0, y: 0 }).x === -area.scrollLeft ? [true] : [false];
+        return x;
+    });
+    await followed();
+    assert.ok(await code.evaluate(area => area.scrollLeft) > 0);
+    near(await offsetOf(page, '.python-code', '# here'), 'a long line, scrolled sideways');
+    await code.evaluate(area => { area.scrollLeft = 0; area.scrollTop = 0; });
+    await followed();
+    await page.waitForFunction(() => document.querySelector('.python-code-wrap .python-colours-text').textContent.includes('value_0 ='));
+    near(await offsetOf(page, '.python-code', '# line 0'), 'back at the top');
+    // A string opened far above colours what is in view.
+    await setScript(page, `x = """\n${'inside\n'.repeat(2000)}"""\ny = 1`);
+    await code.evaluate(area => { area.scrollTop = 1000 * parseFloat(getComputedStyle(area).lineHeight); });
+    await page.waitForFunction(() => !document.querySelector('.python-code-wrap .python-colours-text').textContent.includes('x = '));
+    assert.deepEqual([...new Set((await coloured(page, '.python-code')).map(piece => piece.split(':')[0]))], ['string'], 'the middle of a long string is a string');
+    // Typing in a long script does not hold the page.
+    await setScript(page, longScript);
+    await code.click();
+    await page.keyboard.press('Control+End');
+    const typing = await page.evaluate(async () => {
+        const area = document.querySelector('.python-code');
+        let worst = 0;
+        for (let i = 0; i < 20; i++) {
+            const started = performance.now();
+            area.setRangeText('x', area.value.length, area.value.length, 'end');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+            worst = Math.max(worst, performance.now() - started);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        return worst;
+    });
+    assert.ok(typing < 250, `a key in a 3,000-line script takes ${typing.toFixed(0)} ms`);
+    await setScript(page, script);
+
+    // The console: the line being typed, and the code that was run.
+    await input.click();
+    await page.keyboard.type('for i in range(2):');
+    assert.deepEqual(await coloured(page, '.python-input'), ['keyword:for', 'keyword:in', 'builtin:range', 'number:2']);
+    near(await offsetOf(page, '.python-input', 'range'), 'the console\'s input');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('print("hi", i)  # twice');
+    near(await offsetOf(page, '.python-input', '# twice'), 'its second line');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await consoleHas(page, 'hi 1');
+    await idle(page);
+    assert.equal(await inputValue(page), '');
+    assert.deepEqual(await coloured(page, '.python-input'), [], 'an empty input has no colours left');
+    const echo = await page.evaluate(() => {
+        const node = [...document.querySelectorAll('.python-out-echo')].pop();
+        return { text: node.textContent, pieces: [...node.querySelectorAll('span')].map(span => `${span.className.replace('py-', '')}:${span.textContent}`) };
+    });
+    assert.equal(echo.text, '>>> for i in range(2):\n...     print("hi", i)  # twice\n', 'the code as it was typed, with its prompts');
+    assert.deepEqual(echo.pieces, ['prompt:>>> ', 'keyword:for', 'keyword:in', 'builtin:range', 'number:2', 'prompt:... ', 'builtin:print', 'string:"hi"', 'comment:# twice']);
+    // ↑ brings the code back, coloured.
+    await page.keyboard.press('ArrowUp');
+    assert.ok((await coloured(page, '.python-input')).includes('keyword:for'), 'what the history brings back is coloured');
+    await clearInput(page);
+    console.log('colours: the editor, the console, each letter over its own, only the lines in view, the theme');
+
+    // ── 2. Keys ────────────────────────────────────────────────────────────
+    await setScript(page, [
+        'import pandas as pd',
+        'df = pd.DataFrame({"motor speed": [1.0, 2.0], "motor torque": [3.0, 4.0], "t": [0, 1]})',
+        'd = {"alpha": 1, "beta": {"inner": 2}, 7: "not text"}',
+    ].join('\n'));
+    await code.click();
+    await page.keyboard.press('Control+Enter');
+    await page.waitForSelector('.python-vars-table tbody tr[data-name="df"]', { timeout: 180000 });
+    await idle(page);
+    await page.evaluate(() => window.app._pythonLoadFile([...window.app.plotManager.files.keys()][0], ['wave', 'motor speed'], 'numpy'));
+    await page.waitForSelector('.python-vars-table tbody tr[data-name="sig"]', { timeout: 60000 });
+    await idle(page);
+
+    await input.click();
+    await page.keyboard.type('df["');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    assert.deepEqual(await completionItems(page), ['motor speed', 'motor torque', 't'], 'the columns, by their names, in the table\'s order');
+    await page.keyboard.type('m');
+    await page.waitForFunction(() => document.querySelectorAll('.python-complete-item').length === 2);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.equal(await inputValue(page), 'df["motor torque"]', 'the whole subscript is written, closed');
+    // A name after the subscript.
+    await page.keyboard.type('.me');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    const methods = await completionItems(page);
+    assert.ok(methods.includes('mean') && methods.includes('median'), `the names of a column: ${methods}`);
+    await page.keyboard.type('a');
+    await page.waitForFunction(() => document.querySelectorAll('.python-complete-item').length === 1);
+    await page.keyboard.press('Enter');
+    assert.equal(await inputValue(page), 'df["motor torque"].mean');
+    await page.keyboard.type('()');
+    await page.keyboard.press('Enter');
+    await consoleHas(page, '3.5');
+    await idle(page);
+
+    // One answer is written at once; what they all share is written first.
+    await page.keyboard.type('x = df["t');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('.python-input').value === 'x = df["t"]');
+    await clearInput(page);
+    await page.keyboard.type("df['mo");
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('.python-input').value === "df['motor " && !document.querySelector('.python-complete').hidden);
+    assert.deepEqual(await completionItems(page), ['motor speed', 'motor torque'], 'with the quote that was typed');
+    await page.keyboard.press('Enter');
+    assert.equal(await inputValue(page), "df['motor speed']");
+    await clearInput(page);
+
+    // The loaded signals, a dict, a dict in a dict.
+    await page.keyboard.type('sig["w');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('.python-input').value === 'sig["wave"]');
+    await clearInput(page);
+    await page.keyboard.type('d["');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    assert.deepEqual(await completionItems(page), ['alpha', 'beta'], 'the text keys of a dict');
+    await page.keyboard.press('Escape');
+    await clearInput(page);
+    await page.keyboard.type('d["beta"]["');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('.python-input').value === 'd["beta"]["inner"]');
+    await clearInput(page);
+    // The quote and the bracket already there are replaced, not doubled.
+    await page.keyboard.type('d["al"] + 1');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('.python-input').value === 'd["alpha"] + 1');
+    await clearInput(page);
+    // Nothing to offer is nothing written.
+    await page.keyboard.type('d["zz');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(300);
+    assert.equal(await inputValue(page), 'd["zz');
+    assert.equal(await completionItems(page), null);
+    await clearInput(page);
+
+    // The editor, with Ctrl+Space.
+    await setScript(page, 'y = sig["');
+    await code.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Control+Space');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    assert.deepEqual(await completionItems(page), ['wave', 'motor speed'], 'the signals, in the order the app loaded them');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.equal(await code.inputValue(), 'y = sig["motor speed"]');
+    assert.ok((await coloured(page, '.python-code')).includes('string:"motor speed"'), 'and what a completion wrote is coloured');
+    console.log('keys: the columns of a table, the loaded signals, a dict; a name after a subscript');
+
+    // ── 3. Figures ─────────────────────────────────────────────────────────
+    await page.click('.python-btn-clear');
+    await setScript(page, [
+        'import matplotlib.pyplot as plt',
+        'plt.plot([0, 1, 2], [0, 1, 4], label="curve")',
+        'plt.title("A figure")',
+        'plt.legend()',
+    ].join('\n'));
+    await code.click();
+    await page.keyboard.press('Control+Enter');
+    await page.waitForSelector('.python-figure img', { timeout: 180000 });
+    await idle(page);
+    const menuItems = () => page.evaluate(() => {
+        const menu = document.querySelector('.python-figure-menu');
+        return menu.hidden ? null : [...menu.querySelectorAll('button')].map(button => button.textContent);
+    });
+    // The menu of a figure. Scrolling the console closes the menu, so the
+    // figure is brought into view before the click, not by it.
+    const openMenu = async imageIndex => {
+        const image = page.locator('.python-figure img').nth(imageIndex);
+        await image.scrollIntoViewIfNeeded();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await image.click();
+        await page.waitForSelector('.python-figure-menu:not([hidden])');
+    };
+    const save = async (imageIndex, format) => {
+        await openMenu(imageIndex);
+        const download = page.waitForEvent('download', { timeout: 60000 });
+        await page.click(`.python-figure-menu button[data-format="${format}"]`);
+        const file = await download;
+        return { name: file.suggestedFilename(), bytes: await fs.readFile(await file.path()) };
+    };
+    assert.equal(await menuItems(), null);
+    assert.equal(await page.locator('.python-figure img').getAttribute('title'), 'Click to save the figure: PNG, SVG or PDF');
+    await openMenu(0);
+    assert.deepEqual(await menuItems(), ['PNG — the image', 'SVG — a drawing, sharp at any size', 'PDF — a drawing, sharp at any size']);
+    assert.equal(await page.locator('.python-figure-menu-title').innerText(), 'Save figure 1 as');
+    const menuBox = await page.locator('.python-figure-menu').boundingBox();
+    assert.ok(menuBox.x >= 0 && menuBox.y >= 0 && menuBox.x + menuBox.width <= 1400 && menuBox.y + menuBox.height <= 880, 'the menu is inside the window');
+    // Escape closes it and the figure has the focus again; so does a click elsewhere.
+    await page.keyboard.press('Escape');
+    assert.equal(await menuItems(), null);
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IMG');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.python-figure-menu:not([hidden])');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.format), 'png', 'from the keyboard too');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.format), 'svg');
+    await page.locator('.python-toolbar .python-title').click();
+    assert.equal(await menuItems(), null, 'a click elsewhere closes it');
+
+    const png = await save(0, 'png');
+    assert.equal(png.name, 'figure-1.png');
+    assert.equal(png.bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    const svg = await save(0, 'svg');
+    assert.equal(svg.name, 'figure-1.svg');
+    const svgText = svg.bytes.toString('utf8');
+    assert.ok(svgText.includes('<svg') && svgText.trimEnd().endsWith('</svg>'), 'a whole SVG');
+    assert.ok(svgText.includes('<path'), 'a drawing, not an image');
+    assert.ok(!svgText.includes('<image'), 'with no picture inside');
+    const pdf = await save(0, 'pdf');
+    assert.equal(pdf.name, 'figure-1.pdf');
+    assert.equal(pdf.bytes.subarray(0, 5).toString('latin1'), '%PDF-');
+    assert.ok(pdf.bytes.subarray(-1024).toString('latin1').includes('%%EOF'), 'a whole PDF');
+    assert.equal(await page.evaluate(() => window.app._pythonEngine().state), 'ready');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.python-vars-table tbody tr')].map(row => row.dataset.name).filter(name => name.startsWith('_'))), [],
+        'what keeps the figures is not among the variables');
+
+    // While Python runs, the drawing waits for it, and the console says so.
+    await input.click();
+    await page.keyboard.type('import time; time.sleep(2.5)');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.app._pythonEngine().state === 'running');
+    const waited = await save(0, 'svg');
+    assert.equal(waited.name, 'figure-1.svg');
+    assert.match(await consoleText(page), /Figure 1 will be saved as SVG when Python finishes what it is running\./);
+    await idle(page);
+
+    // Python keeps the last twelve: the thirteenth before them is only a PNG.
+    await setScript(page, [
+        'import matplotlib.pyplot as plt',
+        'for i in range(12):',
+        '    plt.figure(figsize=(2, 1.5))',
+        '    plt.plot([0, i])',
+    ].join('\n'));
+    await code.click();
+    await page.keyboard.press('Control+Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.python-figure img').length === 13, null, { timeout: 180000 });
+    await idle(page);
+    const last = await save(12, 'svg');
+    assert.equal(last.name, 'figure-13.svg');
+    assert.ok(last.bytes.toString('utf8').includes('<svg'));
+    await openMenu(0);
+    await page.click('.python-figure-menu button[data-format="svg"]');
+    await consoleHas(page, 'Figure 1 can no longer be saved as SVG, only as PNG');
+    assert.equal((await save(0, 'png')).name, 'figure-1.png', 'the image the console has is still saved');
+
+    // After a restart Python has none of them.
+    await page.click('.python-btn-restart');
+    await idle(page);
+    await openMenu(12);
+    await page.click('.python-figure-menu button[data-format="pdf"]');
+    await consoleHas(page, 'Figure 13 can no longer be saved as PDF, only as PNG');
+    assert.equal((await save(12, 'png')).name, 'figure-13.png');
+    // And a new figure of the new Python is its own, not an old one's.
+    await setScript(page, 'import matplotlib.pyplot as plt\nplt.plot([5, 6, 7])\nplt.title("after the restart")');
+    await code.click();
+    await page.keyboard.press('Control+Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.python-figure img').length === 14, null, { timeout: 180000 });
+    await idle(page);
+    const fresh = await save(13, 'svg');
+    assert.equal(fresh.name, 'figure-14.svg');
+    await openMenu(0);
+    await page.click('.python-figure-menu button[data-format="svg"]');
+    await page.waitForFunction(() => document.querySelector('.python-console-out').innerText.split('Figure 1 can no longer be saved as SVG').length === 3);
+
+    // In another language.
+    await page.evaluate(() => window.app.setLanguage('es'));
+    await openMenu(13);
+    assert.deepEqual(await menuItems(), ['PNG — la imagen', 'SVG — un dibujo, nítido a cualquier tamaño', 'PDF — un dibujo, nítido a cualquier tamaño']);
+    assert.equal(await page.locator('.python-figure-menu-title').innerText(), 'Guardar la figura 14 como');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.app.setLanguage('en'));
+    console.log('figures: PNG, SVG and PDF from a click; the last twelve; none after a restart');
+
+    assert.deepEqual(requests.slice(opened).filter(url => /^https?:/.test(url) && !url.startsWith(baseUrl)), [], 'no other host was asked for anything');
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('e2e python-editor: ok');
+} finally {
+    await browser.close();
+    await server.close();
+}

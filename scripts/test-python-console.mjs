@@ -18,6 +18,7 @@ import {
     backspaceEdit,
     commentEdit,
     commonPrefix,
+    completionLabel,
     completionTarget,
     dedent,
     enterEdit,
@@ -81,6 +82,42 @@ check('is the input complete', () => {
     assert.equal(inputIsComplete('for i in range(3): print(i)'), true, 'a block on one line');
 });
 
+check('a key being typed, and a name after a subscript', () => {
+    const key = (text, caret = text.length) => completionTarget(text, caret);
+    assert.deepEqual(key('df["'), { from: 0, to: 4, token: 'df["', kind: 'key', head: 'df', quote: '"' });
+    assert.deepEqual(key('df["sp'), { from: 0, to: 6, token: 'df["sp', kind: 'key', head: 'df', quote: '"' });
+    assert.deepEqual(key("x = sig['mot"), { from: 4, to: 12, token: "sig['mot", kind: 'key', head: 'sig', quote: "'" });
+    assert.deepEqual(key('np.sin(df["x'), { from: 7, to: 12, token: 'df["x', kind: 'key', head: 'df', quote: '"' });
+    assert.deepEqual(key('y = df[ "sp'), { from: 4, to: 11, token: 'df["sp', kind: 'key', head: 'df', quote: '"' }, 'the spaces after the bracket are not part of what is asked');
+    assert.deepEqual(key('d["a"]["b'), { from: 0, to: 9, token: 'd["a"]["b', kind: 'key', head: 'd["a"]', quote: '"' }, 'a key of what a key gives');
+    assert.deepEqual(key('a.b["k"].c["'), { from: 0, to: 12, token: 'a.b["k"].c["', kind: 'key', head: 'a.b["k"].c', quote: '"' });
+    assert.deepEqual(key('df["a\\"b'), { from: 0, to: 8, token: 'df["a\\"b', kind: 'key', head: 'df', quote: '"' }, 'an escaped quote is part of the key');
+    assert.deepEqual(key('d["it\'s'), { from: 0, to: 7, token: 'd["it\'s', kind: 'key', head: 'd', quote: '"' }, 'so is the other quote');
+    // The quote and the bracket that are already there are replaced with the answer.
+    assert.deepEqual(key('df["sp"]', 6), { from: 0, to: 8, token: 'df["sp', kind: 'key', head: 'df', quote: '"' });
+    assert.deepEqual(key('df[""]', 4), { from: 0, to: 6, token: 'df["', kind: 'key', head: 'df', quote: '"' });
+    assert.deepEqual(key('df["sp" + 1', 6), { from: 0, to: 7, token: 'df["sp', kind: 'key', head: 'df', quote: '"' });
+    assert.deepEqual(key("df['sp\"]", 6), { from: 0, to: 6, token: "df['sp", kind: 'key', head: 'df', quote: "'" }, 'not a quote of the other kind');
+    // A name after a subscript that is written out: a string or a whole number.
+    assert.deepEqual(key('df["a b"].me'), { from: 0, to: 12, token: 'df["a b"].me' });
+    assert.deepEqual(key('df["a.b"].va'), { from: 0, to: 12, token: 'df["a.b"].va' }, 'a dot in a key is not a dot of the name');
+    assert.deepEqual(key('x[0].re'), { from: 0, to: 7, token: 'x[0].re' });
+    assert.deepEqual(key('x[-1].'), { from: 0, to: 6, token: 'x[-1].' });
+    assert.equal(key('x[1:2].re'), null, 'a slice is not a key');
+    assert.equal(key('f(x)["'), null, 'a key of what a call gives is not asked');
+    // What the list shows.
+    assert.equal(completionLabel('np.linalg.norm', completionTarget('np.linalg.no', 12)), 'norm');
+    assert.equal(completionLabel('df["motor speed"]', key('df["mo')), 'motor speed');
+    assert.equal(completionLabel('d["a"]["b.c"]', key('d["a"]["')), 'b.c');
+    assert.equal(completionLabel('df["a.b"].mean', key('df["a.b"].me')), 'mean');
+    // Only the caret's line is read, and not without end.
+    assert.deepEqual(key('df["a\nb'), { from: 6, to: 7, token: 'b' }, 'a key does not go over a line');
+    const long = `x = ${'a.'.repeat(5000)}b`;
+    const started = performance.now();
+    completionTarget(long, long.length);
+    assert.ok(performance.now() - started < 200, 'a very long line is not read whole');
+});
+
 check('the name under the caret', () => {
     assert.deepEqual(completionTarget('np.ar', 5), { from: 0, to: 5, token: 'np.ar' });
     assert.deepEqual(completionTarget('x = np.linalg.no', 16), { from: 4, to: 16, token: 'np.linalg.no' });
@@ -93,6 +130,11 @@ check('the name under the caret', () => {
     assert.equal(completionTarget('f(', 2), null);
     assert.equal(completionTarget('', 0), null);
     assert.deepEqual(completionTarget('2*x1', 4), { from: 2, to: 4, token: 'x1' });
+    assert.equal(completionTarget('1e5', 3), null, 'nor is the end of one');
+    assert.equal(completionTarget('a..b', 4), null);
+    assert.equal(completionTarget('f(x).re', 7), null, 'not after a call: there is no object to ask without running it');
+    assert.equal(completionTarget('x[i].me', 7), null, 'nor after a subscript that is not written out');
+    assert.deepEqual(completionTarget('a = 1\nnp.ar', 11), { from: 6, to: 11, token: 'np.ar' }, 'on its own line');
     assert.equal(commonPrefix(['np.arange', 'np.argmax', 'np.argmin']), 'np.ar');
     assert.equal(commonPrefix(['abc']), 'abc');
     assert.equal(commonPrefix(['abc', 'xyz']), '');

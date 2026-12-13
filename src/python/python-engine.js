@@ -4,7 +4,7 @@
 //   const engine = createPythonEngine();
 //   const out = await engine.run('import numpy as np\nnp.arange(5).sum()', {
 //       onOutput: ({ stream, text }) => ...   // 'stdout' | 'stderr' | 'package'
-//   });                                       // or { stream: 'figure', png }
+//   });                                       // or { stream: 'figure', png, key }
 //   out  ->  { ok: true, value: '10' }
 //        ->  { ok: false, error: { type: 'ZeroDivisionError', message: <traceback> } }
 //
@@ -73,6 +73,7 @@ export class PythonEngine {
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
         this._completions = new Map();   // id -> resolve
         this._fetches = new Map();   // id -> { resolve, reject }
+        this._figureFiles = new Map(); // id -> { resolve, reject }
         this._clears = new Map();   // id -> { resolve, reject }
         this._loads = new Map();   // id -> { waiter: { resolve, reject } | null, onOutput }
         this._seq = 0;
@@ -211,6 +212,14 @@ export class PythonEngine {
                 : { ok: false, error: message.error });
             return;
         }
+        if (message.type === 'figure-file') {
+            const waiter = this._figureFiles.get(message.id);
+            this._figureFiles.delete(message.id);
+            waiter?.resolve(message.ok
+                ? { ok: true, bytes: message.bytes }
+                : message.gone ? { ok: false, gone: true } : { ok: false, error: message.error });
+            return;
+        }
         if (message.type === 'cleared') {
             const waiter = this._clears.get(message.id);
             this._clears.delete(message.id);
@@ -233,7 +242,7 @@ export class PythonEngine {
         const run = this._runs.get(message.id);
         if (!run) return;
         if (message.type === 'figure') {
-            try { run.onOutput?.({ stream: 'figure', png: message.png }); } catch { /* the caller's own problem */ }
+            try { run.onOutput?.({ stream: 'figure', png: message.png, key: message.key || '' }); } catch { /* the caller's own problem */ }
             return;
         }
         if (message.type === 'result') {
@@ -251,7 +260,7 @@ export class PythonEngine {
      * Runs `code` in the console's namespace, after the runs already asked for.
      * @param {string} code
      * @param {object} [options]
-     * @param {(chunk: { stream: 'stdout'|'stderr'|'package', text: string } | { stream: 'figure', png: Uint8Array }) => void} [options.onOutput]
+     * @param {(chunk: { stream: 'stdout'|'stderr'|'package', text: string } | { stream: 'figure', png: Uint8Array, key: string }) => void} [options.onOutput]
      * @param {string} [options.filename] the name a traceback gives this code; `<console N>` without one
      * @param {string} [options.shown] the text a traceback reads that file's lines from, when `code` is a piece of it
      * @returns {Promise<{ ok: true, value: string|null } | { ok: false, error: { type: string, message: string } }>}
@@ -294,6 +303,30 @@ export class PythonEngine {
             this._fetches.set(id, { resolve, reject });
             worker.postMessage({ type: 'fetch', id, request });
         });
+    }
+
+    /**
+     * A matplotlib figure a run handed over, drawn again as a file of another
+     * kind. `key` is the one that came with its PNG. Python keeps the last
+     * few figures only, and none across a restart: `gone` says this one is no
+     * longer kept. After the runs already asked for; never starts Python.
+     * @param {string} key
+     * @param {'svg'|'pdf'} format
+     * @returns {Promise<{ ok: true, bytes: Uint8Array } | { ok: false, gone: true } | { ok: false, error: { type: string, message: string } }>}
+     */
+    figureFile(key, format) {
+        const worker = this._worker;
+        if (!worker || (this.state !== 'ready' && this.state !== 'running')) return Promise.reject(stoppedError());
+        const id = ++this._seq;
+        return new Promise((resolve, reject) => {
+            this._figureFiles.set(id, { resolve, reject });
+            worker.postMessage({ type: 'figure-file', id, key: String(key), format: String(format) });
+        });
+    }
+
+    /** Lets go of the figures Python keeps for figureFile: the console no longer shows them. */
+    forgetFigures() {
+        if (this._worker && (this.state === 'ready' || this.state === 'running')) this._worker.postMessage({ type: 'figures-forget' });
     }
 
     /**
@@ -435,6 +468,8 @@ export class PythonEngine {
         this._fetches.clear();
         const clears = [...this._clears.values()];
         this._clears.clear();
+        const figureFiles = [...this._figureFiles.values()];
+        this._figureFiles.clear();
         const completions = [...this._completions.values()];
         this._completions.clear();
         for (const resolve of completions) resolve([]);
@@ -445,6 +480,7 @@ export class PythonEngine {
         for (const load of loads) load.waiter?.reject(error);
         for (const fetch of fetches) fetch.reject(error);
         for (const clear of clears) clear.reject(error);
+        for (const file of figureFiles) file.reject(error);
     }
 }
 

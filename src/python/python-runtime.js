@@ -22,7 +22,10 @@
 //   { type: 'status', phase: 'starting' | 'ready' | 'failed', ... }
 //   { type: 'package', id, text }           a package being loaded for a run
 //   { type: 'stdout' | 'stderr', id, text }
-//   { type: 'figure', id, png: Uint8Array } a matplotlib figure the run left open
+//   { type: 'figure', id, png: Uint8Array, key } a matplotlib figure the run left open;
+//                                           `key` asks for it again (figureFile)
+//   { type: 'figure-file', id, ok, bytes }  that figure as SVG or PDF; `gone` when
+//                                           Python no longer keeps it
 //   { type: 'variables', list }             after every run: see python-helpers.js
 //   { type: 'result', id, ok: true, value: string | null }
 //   { type: 'result', id, ok: false, error: { type, message } }
@@ -83,7 +86,7 @@ export function cleanTraceback(text) {
 export function createPythonRuntime({ loadPyodide, indexURL, post }) {
     let pyodide = null;
     let starting = null;
-    let helpers = null;   // { run, variables, figures, complete, Load, fetch, clear }
+    let helpers = null;   // { run, variables, figures, complete, Load, fetch, clear, figureFile, forgetFigures }
     const loads = new Map();   // id -> the Python Load of a load on its way in
     let currentId = null;
     let runCount = 0;
@@ -121,7 +124,7 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 // among the user's variables.
                 const scope = instance.toPy({});
                 const made = instance.runPython(HELPERS_SOURCE, { globals: scope, filename: HELPERS_FILE });
-                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7) };
+                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7), figureFile: made.get(8), forgetFigures: made.get(9) };
                 const python = String(made.get(4));
                 made.destroy();
                 scope.destroy();
@@ -188,7 +191,10 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
             const images = helpers.figures();
             const list = images.toJs();
             images.destroy();
-            for (const png of list) post({ type: 'figure', id, png }, [png.buffer]);
+            for (let index = 0; index + 1 < list.length; index += 2) {
+                const png = list[index + 1];
+                post({ type: 'figure', id, png, key: String(list[index]) }, [png.buffer]);
+            }
         } catch { /* a figure that cannot be drawn is not the run's failure */ }
         postVariables();
     }
@@ -206,6 +212,26 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
             list = JSON.parse(String(helpers.complete(text, pyodide.globals)));
         } catch { /* nothing to offer */ }
         post({ type: 'completions', id, list });
+    }
+
+    // A figure the console shows, as a file of another kind: see figure_file
+    // in python-helpers.js.
+    async function figureFile(id, key, format) {
+        let answer = null;
+        try {
+            await start();
+            answer = helpers.figureFile(String(key), String(format));
+            if (answer === undefined || answer === null) {
+                post({ type: 'figure-file', id, ok: false, gone: true });
+                return;
+            }
+            const bytes = answer.toJs();
+            post({ type: 'figure-file', id, ok: true, bytes }, [bytes.buffer]);
+        } catch (err) {
+            post({ type: 'figure-file', id, ok: false, error: describe(err) });
+        } finally {
+            try { answer?.destroy?.(); } catch { /* already gone */ }
+        }
     }
 
     // The user's variables deleted: see clear in python-helpers.js.
@@ -291,6 +317,18 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         /** The values of variables: `{ axis, items }` in, `{ info, arrays }` out, after the runs already asked for. */
         fetch(id, request) {
             queue = queue.then(() => fetchValues(id, request));
+            return queue;
+        },
+        /** A figure of an earlier run as `format` ('svg', 'pdf'), after the runs already asked for. */
+        figureFile(id, key, format) {
+            queue = queue.then(() => figureFile(id, key, format));
+            return queue;
+        },
+        /** The figures kept for figureFile are let go (the console was cleared). */
+        forgetFigures() {
+            queue = queue.then(() => {
+                try { helpers?.forgetFigures(); } catch { /* nothing kept */ }
+            });
             return queue;
         },
         /** Deletes the variables the user's code made, after the runs already asked for; what the app loaded stays. */

@@ -102,24 +102,73 @@ export function inputIsComplete(text) {
 
 // ─── Completion ───────────────────────────────────────────────────────────
 
+// A name, and what can follow it on the way to an object: `.name`, or a
+// subscript whose key is written out — a string or a whole number. Not a
+// call: completing after `f(x).` would mean running `f`.
+const NAME = String.raw`[\p{L}_][\p{L}\p{N}_]*`;
+const SUBSCRIPT = String.raw`\[[ \t]*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|-?\d+)[ \t]*\]`;
+const CHAIN = `${NAME}(?:\\.${NAME}|${SUBSCRIPT})*`;
+// … ending at the caret: `np.linalg.no`, `df.`, `df["speed"].me`.
+const NAME_TARGET = new RegExp(`${CHAIN}\\.?$`, 'u');
+// … or with a key being typed: `df["sp`, `sig['`.
+const KEY_TARGET = new RegExp(`(${CHAIN})\\[[ \\t]*(?:(")((?:[^"\\\\\\n]|\\\\.)*)|(')((?:[^'\\\\\\n]|\\\\.)*))$`, 'u');
+const NAME_CHAR = /[\p{L}\p{N}_.]/u;
+// How far back on its line the caret's expression is looked for.
+const TARGET_REACH = 400;
+
 /**
- * The dotted name that ends at `caret`: what completion is asked about and
- * what its answer replaces. Null when there is none (after a space, a
- * bracket, a number).
+ * What completion is asked about at `caret`, and what its answer replaces:
+ *
+ * - the dotted name that ends there — `np.ar`, `df.`, and through a subscript
+ *   that is written out, `df["speed"].me`: `{ from, to, token }`;
+ * - the key being typed in a subscript — `df["sp`, `sig['`: the same, with
+ *   `kind: 'key'`, the `head` the key is asked of and the `quote` in use. The
+ *   answer is the whole subscript, so `to` takes the closing quote and
+ *   bracket when they are already there.
+ *
+ * Null when there is neither (after a space, a bracket, a number, a call).
+ *
  * @param {string} text
  * @param {number} caret
- * @returns {{ from: number, to: number, token: string } | null}
+ * @returns {{ from: number, to: number, token: string, kind?: 'key', head?: string, quote?: string } | null}
  */
 export function completionTarget(text, caret) {
     const source = String(text ?? '');
     const to = Math.max(0, Math.min(Number(caret) || 0, source.length));
-    let from = to;
-    while (from > 0 && /[\p{L}\p{N}_.]/u.test(source[from - 1])) from--;
-    // A name cannot start with a digit or a dot ("3.14", ".5").
-    while (from < to && /[\p{N}.]/u.test(source[from])) from++;
-    const token = source.slice(from, to);
-    if (!token || token.includes('..')) return null;
-    return { from, to, token };
+    const lineStart = source.lastIndexOf('\n', to - 1) + 1;
+    const start = Math.max(lineStart, to - TARGET_REACH);
+    const before = source.slice(start, to);
+    // The name must start where it is found: not in the middle of another
+    // name or of a number ("3.14", "1e5"), and not after a dot it has no
+    // object for ("f(x).real").
+    const starts = index => index === 0 ? start === lineStart || !NAME_CHAR.test(source[start - 1]) : !NAME_CHAR.test(before[index - 1]);
+
+    const key = KEY_TARGET.exec(before);
+    if (key && starts(key.index)) {
+        const quote = key[2] || key[4];
+        const typed = key[2] ? key[3] : key[5];
+        let end = to;
+        if (source[end] === quote) {
+            end++;
+            if (source[end] === ']') end++;
+        }
+        return { from: start + key.index, to: end, token: `${key[1]}[${quote}${typed}`, kind: 'key', head: key[1], quote };
+    }
+    const name = NAME_TARGET.exec(before);
+    if (!name || !starts(name.index)) return null;
+    return { from: start + name.index, to, token: name[0] };
+}
+
+/**
+ * What the list of completions shows for one answer: of "np.linalg.norm",
+ * "norm"; of `df["motor speed"]`, the key.
+ */
+export function completionLabel(item, target) {
+    const text = String(item ?? '');
+    if (target?.kind === 'key' && text.startsWith(`${target.head}[`) && text.length >= target.head.length + 4) {
+        return text.slice(target.head.length + 2, -2);
+    }
+    return text.slice(text.lastIndexOf('.') + 1);
 }
 
 /** What every one of `items` starts with. */

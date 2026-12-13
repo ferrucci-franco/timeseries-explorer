@@ -12,6 +12,7 @@
 //   -> { type: 'complete', id, text }
 //   -> { type: 'fetch', id, request }
 //   -> { type: 'clear', id }
+//   -> { type: 'figure-file', id, key, format } · { type: 'figures-forget' }
 //   -> { type: 'load-begin', id, spec } · { type: 'load-chunk', id, time, columns }
 //      · { type: 'load-end', id } · { type: 'load-abort', id }
 //   <- the messages listed in python-runtime.js
@@ -44,6 +45,8 @@ self.onmessage = event => {
     if (message.type === 'run') runtime.run(message.id, message.code, message.filename, message.shown);
     else if (message.type === 'complete') runtime.complete(message.id, message.text);
     else if (message.type === 'fetch') runtime.fetch(message.id, message.request);
+    else if (message.type === 'figure-file') runtime.figureFile(message.id, message.key, message.format);
+    else if (message.type === 'figures-forget') runtime.forgetFigures();
     else if (message.type === 'clear') runtime.clear(message.id);
     else if (message.type === 'load-begin') runtime.loadBegin(message.id, message.spec);
     else if (message.type === 'load-chunk') runtime.loadChunk(message.id, message.time, message.columns);
