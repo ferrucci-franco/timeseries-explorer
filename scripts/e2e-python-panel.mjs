@@ -17,9 +17,16 @@
 //     not reach the app's shortcuts; a new deployment does not reload the page
 //     while Python is on.
 //  7. Sizes: the edge moves with the keyboard, the panel takes the whole
-//     window and gives it back.
-//  8. Every text follows the language; the phone layout has no panel; a build
-//     without Python says so in the console.
+//     window and gives it back; put away, it is its toolbar alone — Run still
+//     runs, and the button that brings it back says what the console got.
+//  8. Every text follows the language, and the toolbar holds its buttons in
+//     each; the phone layout has no panel; a build without Python says so in
+//     the console.
+//
+// Along the way: the light of the state turns while Python works and only
+// then; a variable that can be drawn has a handle, and the list says what it
+// is for; the list is never wider than its column; Restart starts the console
+// again.
 //
 // Without public/pyodide/ (a checkout that never ran `npm run fetch:pyodide`)
 // only the last part runs. OMV_REQUIRE_PYODIDE=1 (CI) makes that a failure.
@@ -73,6 +80,8 @@ const consoleHas = (page, text, timeout = 120000) => page.waitForFunction(
     wanted => document.querySelector('.python-console-out')?.innerText.includes(wanted), text, { timeout });
 const variables = page => page.evaluate(() => [...document.querySelectorAll('.python-vars-table tbody tr')]
     .map(row => [...row.children].map(cell => cell.textContent)));
+// The light beside the state: which animation it has, if any.
+const lightTurns = page => page.evaluate(() => getComputedStyle(document.querySelector('.python-status-light')).animationName);
 const openMenuItem = async page => {
     await page.click('#extra-menu-btn');
     return page.locator('#extra-menu [data-action="extraPython"]');
@@ -125,6 +134,14 @@ try {
         assert.ok(Math.abs(plots.y + plots.height - dock.y) <= 1, 'the plots end where the dock starts');
         assert.equal(await page.locator('.python-btn-stop').isDisabled(), true, 'nothing to stop');
         assert.equal(await page.evaluate(() => window.app._pythonIsBusy()), true, 'a page with Python on is not reloaded for a new build');
+        // The state: a light that is still while Python waits, the words, and
+        // the "i" a click on it answers. The icons the panel draws are there.
+        assert.equal(await lightTurns(page), 'none', 'nothing turns while Python waits');
+        assert.equal(await page.locator('.python-status .python-status-info svg').count(), 1);
+        assert.equal(await page.locator('.python-status').innerText(), await page.locator('.python-status-text').innerText(), 'the state says only its words');
+        assert.equal(await page.locator('.python-btn-clear svg').count(), 1, 'Clear the console has its drawing');
+        assert.equal(await page.locator('.python-btn-clear').getAttribute('title'), 'Clear the console');
+        assert.equal(await page.locator('.python-vars-hint').isHidden(), true, 'nothing to drag yet');
 
         // ── 2. The editor ──────────────────────────────────────────────────
         const code = page.locator('.python-code');
@@ -171,6 +188,11 @@ try {
         const figure = await page.locator('.python-figure img').boundingBox();
         const out = await page.locator('.python-console-out').boundingBox();
         assert.ok(figure.height <= out.height, `a figure fits in the console (${figure.height} of ${out.height})`);
+        // What can be dragged to a plot has a handle, and the list says what
+        // it is for.
+        assert.equal(await page.locator('.python-vars-hint').innerText(), 'Drag a variable to a plot');
+        assert.equal(await page.locator('.python-vars-table tr[data-name="x"] .python-var-grip').count(), 1);
+        assert.equal(await page.locator('.python-vars-table tr[data-name="x"]').getAttribute('draggable'), 'true');
         assert.deepEqual(await variables(page), [
             ['t', 'ndarray · float64', '1000', '[0. 0.001 0.002 0.003 0.004 0.005]'],
             ['x', 'ndarray · float64', '1000', '[0. 0.0314 0.0629 0.0942 0.1255 0.1566]'],
@@ -345,6 +367,52 @@ try {
         await idle(page);
         assert.doesNotMatch(await consoleText(page), /“numpy” is not included/);
 
+        // ── 4c′. The list of variables is as wide as its column ────────────
+        // A bar across the bottom would take the place of the last row: the
+        // type and the value are cut short instead, and say themselves whole
+        // under the pointer.
+        await input.click();
+        await page.keyboard.type('a_rather_long_name_for_a_signal = x * 2; counts = np.arange(12)');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('.python-vars-table tbody tr[data-name="counts"]'));
+        await idle(page);
+        const listFits = () => page.evaluate(() => {
+            const scroll = document.querySelector('.python-vars-scroll');
+            scroll.scrollTop = scroll.scrollHeight;
+            const last = [...scroll.querySelectorAll('tbody tr')].at(-1).getBoundingClientRect();
+            const box = scroll.getBoundingClientRect();
+            const cut = cell => cell.scrollWidth > cell.clientWidth;
+            const row = scroll.querySelector('tr[data-name="a_rather_long_name_for_a_signal"]');
+            return {
+                width: Math.round(box.width),
+                sideways: scroll.scrollWidth - scroll.clientWidth,
+                lastRowBelow: Math.round(last.bottom - (box.top + scroll.clientHeight)),
+                value: getComputedStyle(row.querySelector('.python-var-value')).display !== 'none',
+                typeCut: cut(row.querySelector('.python-var-type')),
+                typeTitle: row.querySelector('.python-var-type').title,
+                valueTitle: row.querySelector('.python-var-value').title,
+            };
+        });
+        const sharesBefore = await page.evaluate(() => [...window.app._pythonPanel.columns]);
+        for (const share of [0.4, 0.22, 0.14, 0.1]) {
+            await page.evaluate(part => {
+                const app = window.app;
+                app._pythonPanel.columns = [(1 - part) * 0.55, (1 - part) * 0.45, part];
+                app._pythonApplyColumns();
+            }, share);
+            const fits = await listFits();
+            assert.equal(fits.sideways, 0, `a list ${fits.width} px wide does not scroll sideways`);
+            assert.ok(fits.lastRowBelow <= 1, `its last row is whole (${fits.lastRowBelow} px under the list, ${fits.width} px wide)`);
+            assert.equal(fits.typeTitle, 'ndarray · float64');
+            assert.match(fits.valueTitle, /^\[0\. /, 'the value is said whole under the pointer');
+            if (share === 0.4) assert.equal(fits.value, true, 'with room, the value is shown');
+            if (share === 0.1) assert.equal(fits.value, false, 'a narrow list drops the value before it grows sideways');
+        }
+        await page.evaluate(shares => {
+            window.app._pythonPanel.columns = shares;
+            window.app._pythonApplyColumns();
+        }, sharesBefore);
+
         // ── 4d. Clear: the user's variables go, Python and what the app loaded stay ──
         const names = () => page.evaluate(() => [...document.querySelectorAll('.python-vars-table tbody tr:not([data-column])')].map(row => row.dataset.name));
         assert.equal(await page.locator('.python-vars-clear span').last().innerText(), 'Clear');
@@ -423,6 +491,7 @@ try {
         const shown = (await consoleText(page)).length;
         assert.ok(shown < 400000, `the console holds what the budget allows, not the flood (${shown} characters)`);
         await page.waitForFunction(() => /^Running… \d+ s$/.test(document.querySelector('.python-status-text').textContent), null, { timeout: 20000 });
+        assert.equal(await lightTurns(page), 'python-working', 'the light turns while Python runs');
         assert.equal(await page.locator('.python-vars-clear').isDisabled(), true, 'nothing is cleared while Python runs');
         await page.click('.python-btn-stop');
         await page.waitForFunction(() => window.app._pythonEngine().state === 'off');
@@ -431,6 +500,7 @@ try {
         assert.deepEqual(await variables(page), [], 'its variables are gone, and the list says so');
         assert.equal(await page.locator('.python-vars-empty').isVisible(), true);
         assert.equal(await page.locator('.python-status-text').innerText(), 'Python is not started');
+        assert.equal(await lightTurns(page), 'none', 'and stops with it');
         // The next run starts a new one.
         await input.click();
         await page.keyboard.type('"again"');
@@ -441,6 +511,21 @@ try {
         await page.keyboard.press('Enter');
         await consoleHas(page, "NameError: name 'x' is not defined");
         await idle(page);
+
+        // ── 5b. Restart: a new Python, and a console that starts with it ───
+        assert.equal(await page.locator('.python-btn-restart').getAttribute('title'), 'Restart Python: a new one, with no variables. The console is cleared.');
+        await page.keyboard.type('before_restart = 1');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('.python-vars-table tbody tr[data-name="before_restart"]'));
+        await idle(page);
+        await page.click('.python-btn-restart');
+        await page.waitForFunction(() => /^Starting Python…[^\n]*\nPython 3\.\d+\.\d+ ready in /.test(document.querySelector('.python-console-out').innerText), null, { timeout: 120000 });
+        await idle(page);
+        assert.doesNotMatch(await consoleText(page), /NameError|flood|again|Python stopped/, 'what the old Python said is gone');
+        assert.equal(await page.locator('.python-figure img').count(), 0, 'and its figures');
+        assert.deepEqual(await variables(page), [], 'and its variables');
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-input', 'the console is ready to be typed in');
+        assert.ok((await code.inputValue()).startsWith('import numpy as np\n'), 'the script stays');
 
         // ── 6. Closing keeps Python and the script; keys stay in the panel ──
         assert.deepEqual(await page.evaluate(() => window.__keysSeen), [], 'no key typed in the panel reached the app');
@@ -488,6 +573,78 @@ try {
         await page.click('.python-btn-maximise');
         assert.equal(await heightOf(), Math.round(area.height) - 70, 'and back');
 
+        // ── 7b. Put away: one line under the plots ─────────────────────────
+        const minimise = page.locator('.python-btn-minimise');
+        assert.equal(await minimise.getAttribute('title'), 'Put the panel away: only this bar stays. Python goes on as it is.');
+        const plotTall = await plotHeight();
+        await minimise.click();
+        const bar = await page.locator('#python-dock').boundingBox();
+        const toolbar = await page.locator('.python-toolbar').boundingBox();
+        assert.ok(bar.height <= toolbar.height + 2 && bar.height < 50, `the dock is its toolbar (${bar.height} px)`);
+        assert.equal(await page.locator('.python-body').isHidden(), true);
+        assert.equal(await page.locator('.python-dock-resizer').isHidden(), true);
+        assert.ok(Math.abs(bar.y + bar.height - (area.y + area.height)) <= 1, 'at the bottom of the content area');
+        const plotsNow = await page.locator('#plots-area').boundingBox();
+        assert.ok(Math.abs(plotsNow.y + plotsNow.height - bar.y) <= 1, 'the plots end where the line starts');
+        await page.waitForFunction(([id, before]) => (window.app.plotManager.plots.get(id)?.div?._fullLayout?.height || 0) > before + 200, [panelId, plotTall]);
+        assert.equal(await minimise.getAttribute('title'), 'Show the panel again');
+        assert.equal(await minimise.getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.locator('.python-btn-editor').isDisabled(), true, 'no editor to show or hide');
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'minimise');
+        assert.equal(await state(page), 'ready', 'Python is as it was');
+        // The state still answers, over the line: there is no room under it.
+        await page.click('.python-status');
+        await page.waitForSelector('.python-info:not([hidden]) .python-info-main li');
+        const over = await page.locator('.python-info').boundingBox();
+        const stateBox = await page.locator('.python-status').boundingBox();
+        assert.ok(over.y >= 0 && over.y + over.height <= stateBox.y, 'the note opens over the state, inside the window');
+        await page.keyboard.press('Escape');
+        // Run runs from the line: the light turns, and what the console got
+        // is said on the button that brings the panel back.
+        await page.evaluate(() => window.app._pythonSetScript('import time\ntime.sleep(1.2)\nprint("from the line")\n'));
+        await page.click('.python-btn-run');
+        await page.waitForFunction(() => window.app._pythonEngine().state === 'running');
+        assert.equal(await lightTurns(page), 'python-working');
+        assert.equal(await page.locator('.python-btn-stop').isDisabled(), false);
+        await page.waitForFunction(() => document.querySelector('.python-btn-minimise').dataset.unseen === 'output', null, { timeout: 60000 });
+        await idle(page);
+        assert.equal(await minimise.getAttribute('title'), 'Show the panel again: the console has something new');
+        await page.evaluate(() => window.app._pythonSetScript('1 / 0\n'));
+        await page.click('.python-btn-run');
+        await page.waitForFunction(() => document.querySelector('.python-btn-minimise').dataset.unseen === 'error', null, { timeout: 60000 });
+        await idle(page);
+        assert.equal(await minimise.getAttribute('title'), 'Show the panel again: the console has an error');
+        // Back: the height it had, the console at its last line.
+        await minimise.click();
+        assert.equal(await heightOf(), Math.round(area.height) - 70, 'the height it had');
+        assert.equal(await page.locator('.python-body').isVisible(), true);
+        assert.equal(await minimise.getAttribute('data-unseen'), null, 'seen now');
+        assert.equal(await minimise.getAttribute('title'), 'Put the panel away: only this bar stays. Python goes on as it is.');
+        assert.equal(await page.locator('.python-btn-editor').isDisabled(), false);
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code');
+        assert.match(await consoleText(page), /from the line\n[\s\S]*ZeroDivisionError/);
+        const lastLine = await page.evaluate(() => {
+            const out = document.querySelector('.python-console-out');
+            return out.scrollHeight - out.clientHeight - out.scrollTop;
+        });
+        assert.ok(lastLine <= 2, 'the console shows its last line');
+        // From the line straight to the whole window, and back to the dock.
+        await minimise.click();
+        await page.click('.python-btn-maximise');
+        const whole = await page.locator('#python-dock').boundingBox();
+        assert.ok(Math.abs(whole.height - area.height) <= 1, 'the whole content area');
+        await page.click('.python-btn-maximise');
+        assert.equal(await heightOf(), Math.round(area.height) - 70);
+        // Closed while put away, it opens whole.
+        await minimise.click();
+        await page.click('#python-btn');
+        assert.equal(await page.locator('#python-dock').isHidden(), true);
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('#plots-area')).bottom !== '', null);
+        await page.click('#python-btn');
+        await page.waitForSelector('#python-dock:not([hidden])');
+        assert.equal(await heightOf(), Math.round(area.height) - 70, 'asked for again, the panel is whole');
+        assert.equal(await page.locator('.python-body').isVisible(), true);
+
         // ── 8. Languages; the phone layout ─────────────────────────────────
         await page.evaluate(() => window.app.setLanguage('es'));
         assert.equal(await page.locator('.python-btn-run .python-btn-label').innerText(), 'Ejecutar');
@@ -515,6 +672,22 @@ try {
             const missing = texts.filter(text => !text || /^(?:python|extra)[A-Z]\w+$/.test(text));
             assert.deepEqual(missing, [], `${language}: every text has a translation`);
         }
+        // The toolbar holds every button in each language, whatever the room.
+        await page.keyboard.press('Escape');
+        for (const width of [1400, 1180, 1000, 860, 700]) {
+            await page.setViewportSize({ width, height: 880 });
+            for (const language of ['es', 'fr', 'it', 'zh', 'en']) {
+                await page.evaluate(lang => window.app.setLanguage(lang), language);
+                const room = await page.evaluate(() => {
+                    const bar = document.querySelector('.python-toolbar');
+                    const edge = bar.getBoundingClientRect().right;
+                    const shown = [...bar.querySelectorAll('button')].filter(button => button.getBoundingClientRect().width > 0);
+                    return { over: bar.scrollWidth - bar.clientWidth, last: Math.round(Math.max(...shown.map(button => button.getBoundingClientRect().right)) - edge), buttons: shown.length };
+                });
+                assert.ok(room.over <= 0 && room.last <= 0, `${language}, ${width} px: the toolbar holds its ${room.buttons} buttons (${room.over} px over)`);
+            }
+        }
+        await page.setViewportSize({ width: 1400, height: 880 });
         await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
         await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
         assert.equal(await page.locator('#python-dock').isHidden(), true, 'the phone layout has no dock');

@@ -89,6 +89,35 @@ function element(tag, className, text) {
     return node;
 }
 
+/**
+ * The icons the panel draws itself, where no character says it: one 16 × 16
+ * drawing each, in the colour of the text around it.
+ */
+const ICONS = {
+    // Lines of text, crossed out: the console emptied.
+    clear: ['M2 4h6.5', 'M2 8h12', 'M2 12h12', 'M11 2.2l3.6 3.6', 'M14.6 2.2L11 5.8'],
+    // The line a window is put away to.
+    minimise: ['M3 12.5h10'],
+    // The panel back over its line.
+    expand: ['M3 12.5h10', 'M4.5 8L8 4.5 11.5 8'],
+    // "i" in a circle: what this Python includes.
+    info: ['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z', 'M8 7.3v3.9', 'M8 4.9v.2'],
+};
+
+function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.classList.add('python-icon');
+    for (const d of ICONS[name]) {
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        svg.append(path);
+    }
+    return svg;
+}
+
 /** Applies an edit of console-helpers.js so that the browser's undo knows it. */
 function applyEdit(textarea, edit) {
     if (!edit) return;
@@ -155,6 +184,8 @@ export function installPythonPanelMethods(ViewerApp) {
             const panel = this._pythonEnsurePanel();
             if (!panel.open) {
                 panel.open = true;
+                // Asked for again, it is shown whole.
+                panel.minimised = false;
                 panel.root.hidden = false;
                 this._pythonApplyLayout();
                 this._pythonUpdateGutter();
@@ -206,12 +237,15 @@ export function installPythonPanelMethods(ViewerApp) {
             // text beside the icon.
             const toolbar = element('div', 'python-toolbar');
             const buttons = {};
-            const button = (name, icon, key, label = '') => {
+            const button = (name, sign, key, label = '') => {
                 const node = element('button', `python-btn python-btn-${name}`);
                 node.type = 'button';
                 node.dataset.act = name;
                 node.dataset.tip = key;
-                node.append(element('span', 'python-btn-icon', icon));
+                // `sign` is a character, or the name of a drawing of ICONS.
+                const glyph = element('span', 'python-btn-icon');
+                glyph.append(ICONS[sign] ? icon(sign) : sign);
+                node.append(glyph);
                 if (label) {
                     const text = element('span', 'python-btn-label');
                     text.dataset.text = label;
@@ -222,14 +256,20 @@ export function installPythonPanelMethods(ViewerApp) {
             };
             const title = element('span', 'python-title');
             title.append(element('span', 'python-title-icon', '🐍'), element('span', '', 'Python'));
-            // The state of Python; a click says what this Python includes.
+            // The state of Python: a light that turns while Python works
+            // (it starts, it runs, signals go in), and the words for it. A
+            // click says what this Python includes: the "i" at the end.
             const status = element('button', 'python-status');
             status.type = 'button';
             status.setAttribute('aria-haspopup', 'dialog');
             status.setAttribute('aria-expanded', 'false');
+            const statusLight = element('span', 'python-status-light');
+            statusLight.setAttribute('aria-hidden', 'true');
             const statusText = element('span', 'python-status-text');
             statusText.setAttribute('aria-live', 'polite');
-            status.append(statusText, element('span', 'python-status-caret', '▾'));
+            const statusInfo = element('span', 'python-status-info');
+            statusInfo.append(icon('info'));
+            status.append(statusLight, statusText, statusInfo);
             toolbar.append(
                 title,
                 button('run', '▶', 'pythonRunTooltip', 'pythonRun'),
@@ -241,9 +281,10 @@ export function installPythonPanelMethods(ViewerApp) {
                 element('span', 'python-toolbar-sep'),
                 button('open', '📂', 'pythonOpenTooltip'),
                 button('save', '💾', 'pythonSaveTooltip'),
-                button('clear', '⌫', 'pythonClearTooltip'),
+                button('clear', 'clear', 'pythonClearTooltip'),
                 status,
                 button('editor', '◧', 'pythonHideEditorTooltip'),
+                button('minimise', 'minimise', 'pythonMinimiseTooltip'),
                 button('maximise', '⤢', 'pythonMaximiseTooltip'),
                 button('close', '✕', 'pythonCloseTooltip'),
             );
@@ -330,7 +371,17 @@ export function installPythonPanelMethods(ViewerApp) {
             table.append(thead, tbody);
             const varsEmpty = element('div', 'python-vars-empty');
             varsScroll.append(table, varsEmpty);
-            varsPane.append(varsHead, staleNotice, varsScroll);
+            // Said while there is a variable to draw: its row carries the
+            // same handle.
+            const dragHint = element('div', 'python-vars-hint');
+            dragHint.hidden = true;
+            const dragHintText = element('span');
+            dragHintText.dataset.text = 'pythonVarsDragHint';
+            // Drawn by the style sheet: it is not part of what the row says.
+            const dragHintGrip = element('span', 'python-var-grip');
+            dragHintGrip.setAttribute('aria-hidden', 'true');
+            dragHint.append(dragHintGrip, dragHintText);
+            varsPane.append(varsHead, staleNotice, dragHint, varsScroll);
 
             const splitters = [0, 1].map(index => {
                 const node = element('div', 'python-col-splitter');
@@ -380,12 +431,14 @@ export function installPythonPanelMethods(ViewerApp) {
                 root, host, resizer, toolbar, buttons, status, statusText, info, body, panes: [editorPane, consolePane, varsPane], splitters,
                 gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput, figureMenu,
                 figureMenuFor: null,    // { number, url, key, image }
-                refreshButton, clearVarsButton, staleNotice, staleButton,
+                refreshButton, clearVarsButton, staleNotice, staleButton, dragHint,
                 editorHidden: readLocal(EDITOR_KEY) === 'hidden',
                 variables: [],          // the list as Python last gave it
                 expandedVars: new Set(), // the tables shown column by column
                 open: false,
                 maximised: false,
+                minimised: false,       // only the toolbar is left
+                unseen: '',             // what the console got while put away: '', 'output' or 'error'
                 height: Number(readLocal(HEIGHT_KEY)) || 0,
                 columns,
                 history: new InputHistory(history),
@@ -441,6 +494,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 else if (act === 'save') this._pythonSaveScript();
                 else if (act === 'clear') this._pythonClearConsole();
                 else if (act === 'editor') this._pythonToggleEditor();
+                else if (act === 'minimise') this._pythonToggleMinimised();
                 else if (act === 'maximise') this._pythonToggleMaximised();
                 else if (act === 'close') this.closePythonPanel();
             });
@@ -611,28 +665,82 @@ export function installPythonPanelMethods(ViewerApp) {
         _pythonApplyLayout({ resizePlots = true } = {}) {
             const panel = this._pythonPanel;
             if (!panel) return;
-            const docked = panel.open && !panel.maximised;
+            const minimised = panel.open && panel.minimised;
+            const maximised = panel.open && panel.maximised && !minimised;
+            const docked = panel.open && !maximised;
+            // Put away, the dock is its toolbar: one line under the plots.
+            panel.root.classList.toggle('python-dock-min', minimised);
+            panel.root.classList.toggle('python-dock-max', maximised);
+            panel.body.hidden = minimised;
+            panel.resizer.hidden = minimised;
             if (panel.open) {
                 const hostHeight = panel.host.clientHeight || 600;
                 const wanted = panel.height || Math.round(hostHeight * 0.42);
                 const height = Math.round(Math.max(MIN_HEIGHT, Math.min(wanted, this._pythonMaxHeight())));
                 panel.root.style.setProperty('--python-dock-height', `${height}px`);
-                panel.host.style.setProperty('--python-dock-height', `${height}px`);
+                // What the plots give up: the dock's own height.
+                const taken = minimised ? Math.ceil(panel.root.getBoundingClientRect().height) : height;
+                panel.host.style.setProperty('--python-dock-height', `${taken}px`);
             }
             // What sits over the whole content area (the welcome page, a map)
             // ends where the dock starts.
             panel.host.classList.toggle('python-docked', docked);
-            panel.root.classList.toggle('python-dock-max', panel.open && panel.maximised);
-            panel.buttons.maximise.querySelector('.python-btn-icon').textContent = panel.maximised ? '⤡' : '⤢';
-            this._pythonSetTip(panel.buttons.maximise, panel.maximised ? 'pythonRestoreTooltip' : 'pythonMaximiseTooltip');
+            panel.buttons.maximise.querySelector('.python-btn-icon').textContent = maximised ? '⤡' : '⤢';
+            this._pythonSetTip(panel.buttons.maximise, maximised ? 'pythonRestoreTooltip' : 'pythonMaximiseTooltip');
+            panel.buttons.minimise.querySelector('.python-btn-icon').replaceChildren(icon(minimised ? 'expand' : 'minimise'));
+            this._pythonSetTip(panel.buttons.minimise, minimised ? 'pythonExpandTooltip' : 'pythonMinimiseTooltip');
+            panel.buttons.minimise.setAttribute('aria-expanded', String(!minimised));
+            // The editor is not there to show or hide.
+            panel.buttons.editor.disabled = minimised;
+            if (!minimised) this._pythonSetUnseen('');
             if (resizePlots) requestAnimationFrame(() => this.plotManager?.resizeAll?.());
         },
 
         _pythonToggleMaximised() {
             const panel = this._pythonPanel;
-            panel.maximised = !panel.maximised;
+            panel.maximised = panel.minimised ? true : !panel.maximised;
+            panel.minimised = false;
             this._pythonHideCompletion();
             this._pythonApplyLayout();
+            this._pythonUpdateGutter();
+        },
+
+        /**
+         * The panel put away: its toolbar stays, one line under the plots,
+         * and Python goes on as it was — Run, Stop and the state are there.
+         * Pressed again, the panel is back at the height it had.
+         */
+        _pythonToggleMinimised() {
+            const panel = this._pythonPanel;
+            panel.minimised = !panel.minimised;
+            if (panel.minimised) panel.maximised = false;
+            this._pythonHideCompletion();
+            this._pythonHideInfo();
+            this._pythonHideFigureMenu();
+            this._pythonApplyLayout();
+            if (panel.minimised) panel.buttons.minimise.focus();
+            else {
+                this._pythonUpdateGutter();
+                this._pythonFlush();
+                panel.output.scrollTop = panel.output.scrollHeight;
+                (panel.editorHidden ? panel.input : panel.code).focus();
+            }
+        },
+
+        /**
+         * What the console got while the panel is put away, said on the
+         * button that brings it back: an error, or just something new.
+         */
+        _pythonSetUnseen(kind) {
+            const panel = this._pythonPanel;
+            if (kind === 'output' && panel.unseen === 'error') return;
+            if (panel.unseen === kind) return;
+            panel.unseen = kind;
+            if (kind) panel.buttons.minimise.dataset.unseen = kind;
+            else delete panel.buttons.minimise.dataset.unseen;
+            if (panel.minimised) {
+                this._pythonSetTip(panel.buttons.minimise, kind === 'error' ? 'pythonExpandErrorTooltip' : kind ? 'pythonExpandOutputTooltip' : 'pythonExpandTooltip');
+            }
         },
 
         _pythonWireResizer(panel) {
@@ -1001,9 +1109,11 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonAppend('info', `${i18n.t('pythonInfoStopped')}\n`);
         },
 
+        /** A new Python, and a console that starts with it: what the old one said is cleared. */
         _pythonRestart() {
-            const engine = this._pythonEngine();
-            if (engine.stop()) this._pythonAppend('info', `${i18n.t('pythonInfoStopped')}\n`);
+            const panel = this._pythonPanel;
+            this._pythonEngine().stop();
+            this._pythonClearConsole({ focus: !panel.minimised });
             this._pythonStart();
         },
 
@@ -1218,6 +1328,7 @@ export function installPythonPanelMethods(ViewerApp) {
             if (last && last[0] === kind && kind !== 'echo' && kind !== 'ran') last[1] += text;
             else panel.pending.push([kind, text]);
             if (force) panel.forceScroll = true;
+            if (panel.minimised && (kind === 'stdout' || kind === 'stderr' || kind === 'error')) this._pythonSetUnseen(kind === 'error' ? 'error' : 'output');
             if (!panel.flushFrame) {
                 panel.flushFrame = requestAnimationFrame(() => {
                     panel.flushFrame = 0;
@@ -1270,6 +1381,7 @@ export function installPythonPanelMethods(ViewerApp) {
             const panel = this._pythonPanel;
             if (!panel || !png) return;
             const number = ++panel.figureCount;
+            if (panel.minimised) this._pythonSetUnseen('output');
             const url = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
             panel.figureUrls.push(url);
             const wrap = element('div', 'python-out python-figure');
@@ -1377,16 +1489,17 @@ export function installPythonPanelMethods(ViewerApp) {
             URL.revokeObjectURL(url);
         },
 
-        _pythonClearConsole() {
+        _pythonClearConsole({ focus = true } = {}) {
             const panel = this._pythonPanel;
             panel.pending = [];
+            this._pythonSetUnseen('');
             panel.output.replaceChildren();
             for (const url of panel.figureUrls) URL.revokeObjectURL(url);
             panel.figureUrls = [];
             // Python lets go of the figures it kept to draw them again.
             this._pythonHideFigureMenu();
             this._pythonEngine().forgetFigures();
-            panel.input.focus();
+            if (focus) panel.input.focus();
         },
 
         // ─── Variables ────────────────────────────────────────────────────
@@ -1396,6 +1509,14 @@ export function installPythonPanelMethods(ViewerApp) {
             if (!panel) return;
             panel.variables = list || [];
             const rows = [];
+            // The handle of a row that can be dragged to a plot; the style
+            // sheet draws it, so a name copied from the list is the name.
+            const grip = () => {
+                const node = element('span', 'python-var-grip');
+                node.setAttribute('aria-hidden', 'true');
+                return node;
+            };
+            let anyPlottable = false;
             for (const item of panel.variables) {
                 const row = element('tr');
                 row.dataset.name = item.name;
@@ -1418,13 +1539,16 @@ export function installPythonPanelMethods(ViewerApp) {
                     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
                     name.append(toggle);
                 }
-                name.append(element('span', '', item.name));
-                row.append(
-                    name,
-                    element('td', 'python-var-type', type),
-                    element('td', 'python-var-size', item.size || ''),
-                    element('td', 'python-var-value', item.preview || ''),
-                );
+                if (plottable) name.append(grip());
+                name.append(element('span', 'python-var-label', item.name));
+                // A narrow list cuts the type and the value short: each says
+                // itself whole under the pointer.
+                const typeCell = element('td', 'python-var-type', type);
+                typeCell.title = type;
+                const valueCell = element('td', 'python-var-value', item.preview || '');
+                if (item.preview) valueCell.title = item.preview;
+                row.append(name, typeCell, element('td', 'python-var-size', item.size || ''), valueCell);
+                if (plottable) anyPlottable = true;
                 rows.push(row);
                 if (!open) continue;
                 for (const column of item.columns) {
@@ -1436,8 +1560,14 @@ export function installPythonPanelMethods(ViewerApp) {
                     child.title = i18n.t(drawable ? 'pythonVarPlotTooltip' : 'pythonVarInsertTooltip');
                     child.draggable = pythonDraggable(item, column.name);
                     if (drawable) child.classList.add('python-var-plottable');
+                    const columnName = element('td', 'python-var-name');
+                    if (drawable) {
+                        columnName.append(grip());
+                        anyPlottable = true;
+                    }
+                    columnName.append(element('span', 'python-var-label', column.name));
                     child.append(
-                        element('td', 'python-var-name', column.name),
+                        columnName,
                         element('td', 'python-var-type', column.dtype || ''),
                         element('td', 'python-var-size', Number.isInteger(item.length) ? String(item.length) : ''),
                         element('td', 'python-var-value', ''),
@@ -1456,6 +1586,7 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonSyncClearVars();
             panel.varsEmpty.hidden = rows.length > 0;
             panel.tbody.parentElement.hidden = rows.length === 0;
+            panel.dragHint.hidden = !anyPlottable;
         },
 
         /** A script put in the editor from outside (a view, a project). It is not run. */

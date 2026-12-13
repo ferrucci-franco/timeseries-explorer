@@ -318,9 +318,9 @@ try {
     // Installed again without a notice: the yes was remembered.
     said = await say('pip install omvdemo', 'Installed: omvdemo 1.2.3.');
     assert.equal(await notice(page).count(), 0);
-    mark = (await consoleText(page)).length;
+    // Restart starts the console again with the new Python.
     await page.click('.python-btn-restart');
-    await page.waitForFunction(from => /Python [\d.]+ ready/.test(document.querySelector('.python-console-out').innerText.slice(from)), mark, { timeout: 180000 });
+    await page.waitForFunction(() => /^Starting Python…[^\n]*\nPython [\d.]+ ready/.test(document.querySelector('.python-console-out').innerText), null, { timeout: 180000 });
     await idle(page);
     assert.match(await say('import omvdemo', 'ModuleNotFoundError'), /No module named 'omvdemo'/, 'and gone after Restart');
     console.log('Stop stops a download; a restart leaves what the app ships');

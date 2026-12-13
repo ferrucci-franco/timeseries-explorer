@@ -253,7 +253,8 @@ panel does and what is next.
   `<textarea>`, which stays the browser's own
 - `../app/methods/python-panel-methods.js` — the panel: a dock under the plots
   (a sibling of `#plots-area` in `.content-area`, so the plots shrink and stay
-  visible) with a `<textarea>` editor, a console and the variables. Output
+  visible) with a `<textarea>` editor, a console and the variables; it can be
+  put away to its toolbar alone, one line under the plots. Output
   reaches the page once per frame and is capped per run, so a loop that prints
   for ever leaves Stop within reach. Keys typed in it do not propagate to the
   app's shortcuts, and `_versionCheckBusy` counts a running Python

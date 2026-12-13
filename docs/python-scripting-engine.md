@@ -238,11 +238,29 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
 
 - **Barra:** Ejecutar (Ctrl+Enter), Ejecutar selección (Mayús+Enter), Detener,
   Reiniciar, abrir y guardar un `.py`, limpiar la consola, el estado de Python
-  (con los segundos que lleva una ejecución), ocultar el editor, usar toda la
-  ventana, cerrar. El borde superior cambia la altura (arrastre, flechas,
-  doble clic). Cuando la barra se angosta, los rótulos se van de a uno
-  (`@container python-toolbar`, en `python.css`) y el estado es lo último que
-  se corta.
+  (con los segundos que lleva una ejecución), ocultar el editor, minimizar,
+  usar toda la ventana, cerrar. El borde superior cambia la altura (arrastre,
+  flechas, doble clic). Cuando la barra se angosta, los rótulos se van de a
+  uno (`@container python-toolbar`, en `python.css`), después abrir y guardar,
+  y al final el nombre del panel y los botones que tienen tecla; el estado se
+  acorta antes de que un botón salga del panel (un estado largo, como el de
+  una carga que cuenta filas, también). `e2e:python-panel` mide la barra en
+  los cinco idiomas a varios anchos. Los íconos que ningún carácter dice
+  (limpiar la consola, minimizar, la «i» del estado) los dibuja el panel
+  (`ICONS`, en `python-panel-methods.js`), del color del texto.
+- **La luz del estado.** A la izquierda del texto: gris con Python apagado,
+  verde cuando espera, y un anillo que **gira** mientras trabaja — arranca,
+  ejecuta, o entran señales (`data-state` y `data-loading` del panel). Con
+  «reducir movimiento» pedido al sistema, late en vez de girar.
+- **Minimizar** (el botón «–»): del panel queda la barra, una línea bajo los
+  gráficos, que toman el resto. Python sigue como estaba: Ejecutar, Detener y
+  el estado están en la barra. Si la consola recibe algo mientras tanto, el
+  botón que trae el panel de vuelta lleva un punto (rojo si es un error) y su
+  texto lo dice. Al volver, el panel tiene la altura que tenía y la consola
+  muestra su última línea. No se recuerda: pedido de nuevo con 🐍, el panel
+  se abre entero.
+- **Reiniciar** arranca un Python nuevo **y limpia la consola**: lo que dijo
+  el anterior no queda mezclado con lo del nuevo.
 - **El estado es un botón.** Un clic abre una nota con lo que trae este
   Python: la versión, los cuatro paquetes con que se empaqueta la app
   (`PYODIDE_PACKAGES`) y sus versiones, los que vienen con ellos, la biblioteca
@@ -303,12 +321,19 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   `python-helpers.js`; mensaje `figure-file` del worker). Para eso Python
   conserva las últimas doce figuras que entregó — una figura retiene los datos
   que dibuja —, las suelta cuando se limpia la consola, y no conserva ninguna
-  después de Detener o Reiniciar: entonces la consola dice que solo queda el
-  PNG. Cada figura lleva una clave con una marca propia de ese Python, así
+  después de Detener: entonces la consola dice que solo queda el PNG
+  (Reiniciar limpia la consola, y con ella las figuras). Cada figura lleva una clave con una marca propia de ese Python, así
   que la clave de una figura vieja nunca es la de otra figura. Si Python está
   ocupado, el dibujo espera a que termine y la consola lo dice.
 - **Variables:** nombre, tipo, tamaño y vista previa, después de cada
-  ejecución. Un clic escribe el nombre en la consola. **Limpiar** borra lo que
+  ejecución. Un clic escribe el nombre en la consola. La fila de lo que se
+  puede dibujar lleva un asa (⠿, dibujada por la hoja de estilos: no es parte
+  del nombre) y, mientras haya alguna, la lista dice para qué es: «Arrastra
+  una variable a un gráfico». La lista **nunca es más ancha que su columna**:
+  es una grilla (`subgrid`), no el diseño de tabla del navegador, así que el
+  tipo y el valor se acortan — y en una columna angosta el valor se va —
+  antes de que una barra horizontal ocupe el lugar de la última fila; cada
+  uno se dice entero bajo el puntero. **Limpiar** borra lo que
   la lista muestra y que creó el código del usuario, sin reiniciar Python
   (`clear`, en `python-helpers.js`; mensaje `clear` → `cleared` del worker):
   quedan los `import`, las funciones y lo que cargó la app — `sig`, `t`, `fs`
@@ -601,6 +626,13 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   que no trae; Limpiar; ocultar y mostrar el editor; un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
+  También: la luz del estado gira mientras Python trabaja y solo entonces; el
+  asa y el aviso de las variables que se arrastran; la lista de variables no
+  se desplaza de costado a ningún ancho y su última fila se ve entera;
+  Reiniciar limpia la consola; minimizar (la barra sola, los gráficos toman
+  el lugar, Ejecutar desde la barra, el punto de «hay algo nuevo» y el de
+  error, volver, pasar a toda la ventana, reabrir); y la barra contiene sus
+  botones en cada idioma a cinco anchos.
 
 - `npm run e2e:python-pip` — `pip install` en un navegador que no llega a
   ningún servidor, con los tres sustituidos: nada se pide antes del sí
@@ -618,7 +650,8 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   la página; el tema; que escribir en un guion de 3 000 líneas no traba),
   completar claves (`df["`, `sig["`, un dict, un nombre después de un índice,
   sin duplicar el cierre) y las figuras (PNG, SVG y PDF desde un clic o desde
-  el teclado; las últimas doce; ninguna después de reiniciar).
+  el teclado; las últimas doce; ninguna de un Python detenido; Reiniciar las
+  quita de la consola).
 
 - `npm run e2e:python-plot` — de Python a los gráficos, en un navegador: qué
   se arrastra y qué se despliega; el cuadro del eje y lo que trae elegido; un
