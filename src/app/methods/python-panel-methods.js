@@ -961,11 +961,13 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonSyncClearVars();
             panel.root.dataset.state = state;
             panel.root.dataset.loading = panel.load ? 'true' : 'false';
-            panel.buttons.stop.disabled = state !== 'starting' && state !== 'running';
+            // Stop also ends a read of a file that Python is not part of yet
+            // (the time of a file as an X axis, python-plot-methods.js).
+            panel.buttons.stop.disabled = state !== 'starting' && state !== 'running' && !panel.load;
             const stopTip = panel.load ? 'pythonStopLoadTooltip' : 'pythonStopTooltip';
             if (panel.buttons.stop.dataset.tip !== stopTip) this._pythonSetTip(panel.buttons.stop, stopTip);
             // One thing at a time for Python: signals go in when it is idle.
-            panel.buttons.load.disabled = state === 'starting' || state === 'running';
+            panel.buttons.load.disabled = state === 'starting' || state === 'running' || !!panel.load;
             panel.prompt.textContent = state === 'running' || state === 'starting' ? '···' : '>>>';
         },
 

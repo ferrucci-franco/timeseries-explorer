@@ -17,7 +17,10 @@
 //   · what the lazy file holds in memory is an overview, and is not what is
 //     read;
 //   · the list of what can be loaded: text columns are told apart;
-//   · cancel stops the read.
+//   · cancel stops the read;
+//   · the time alone, as the app reads it to draw a Python variable over the
+//     time of an open file (`_pythonFileTime`): the same bits, cropped and
+//     shifted, a calendar, the count past the limit, an unsound time.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
@@ -270,6 +273,84 @@ let checks = 0;
         assert.equal(chunks, 2, 'no chunk comes after the cancel');
     }
     console.log('lazy python load: cancel stops the read, lazy and in memory');
+}
+
+// ── The time alone, as the X axis of a Python variable ──────────────────────
+// A Python variable can be drawn over the time of an open file without that
+// time being loaded into Python (src/app/methods/python-plot-methods.js): the
+// app reads it with _pythonFileTime. The same numbers, lazy and in memory.
+{
+    const { installPythonPlotMethods } = await import(new URL('../src/app/methods/python-plot-methods.js', import.meta.url));
+    class App {}
+    installPythonPlotMethods(App);
+    const timeOf = (data, transform, options) => {
+        const app = new App();
+        app.plotManager = harness(data, transform);
+        return app._pythonFileTime('f', options);
+    };
+    const sameBits = (got, want, label) => {
+        assert.equal(got.rows, want.rows, `${label}: the same number of rows`);
+        assert.ok(got.time instanceof Float64Array && got.time.length === got.rows, `${label}: one value per row`);
+        assert.ok(Buffer.from(got.time.buffer).equals(Buffer.from(want.time.buffer)), `${label}: the time, bit for bit`);
+        assert.equal(got.sound, want.sound, label);
+    };
+    const lazy = await loadLazy('numeric.csv');
+    const eager = await eagerFrom(lazy);
+    for (const [label, transform] of [
+        ['whole', {}],
+        ['cropped and shifted', { cropStart: 12.5, cropEnd: 431.07, timeShift: -3.25 }],
+        ['cropped to nothing', { cropStart: 5000, cropEnd: 6000 }],
+    ]) {
+        const want = await timeOf(eager, transform);
+        const got = await timeOf(lazy, transform);
+        sameBits(got, want, `the time of a file, ${label}`);
+        assert.equal(got.sound, true);
+        if (label === 'whole') {
+            assert.equal(got.rows, ROWS);
+            assert.equal(got.time[ROWS - 1], (ROWS - 1) * 0.02);
+            // What a lazy file holds in memory is its overview: not what is read.
+            assert.ok(lazy.variables.t.data.length < ROWS / 10, 'the lazy file holds an overview');
+        }
+        if (label === 'cropped and shifted') {
+            assert.ok(got.rows > 20000 && got.rows < ROWS, `a crop leaves ${got.rows} of ${ROWS} rows`);
+            assert.equal(harness(lazy, transform)._seenColumnsInfo('f').rowsExact, false, 'a cropped lazy file is counted by reading it');
+        }
+        if (label === 'cropped to nothing') assert.equal(got.rows, 0);
+    }
+    // A calendar: milliseconds since 1970.
+    const lazyCalendar = await loadLazy('calendar.csv');
+    const eagerCalendar = await eagerFrom(lazyCalendar);
+    const calendarLazy = await timeOf(lazyCalendar, {});
+    sameBits(calendarLazy, await timeOf(eagerCalendar, {}), 'a calendar time');
+    assert.equal(calendarLazy.time[0], startMs);
+    assert.equal(calendarLazy.time[ROWS - 1], startMs + (ROWS - 1) * 250);
+    // The rows are counted as they come, for the panel's state.
+    const counted = [];
+    await timeOf(lazy, {}, { onRows: rows => counted.push(rows) });
+    assert.ok(counted.length >= 1 && counted.at(-1) === ROWS && counted.every((rows, i) => i === 0 || rows > counted[i - 1]));
+    // Past what may be kept, the rows are counted and the values let go.
+    for (const data of [lazy, eager]) {
+        const over = await timeOf(data, {}, { maxRows: 10000 });
+        assert.equal(over.time, null);
+        assert.equal(over.rows, ROWS, 'still counted whole: the message says how many');
+        const exact = await timeOf(data, {}, { maxRows: ROWS });
+        assert.equal(exact.time.length, ROWS);
+    }
+    // A time with a hole, or that goes back, is told apart.
+    for (const [label, spoil] of [['a NaN', time => { time[777] = NaN; }], ['a step back', time => { time[900] = time[899] - 1; }], ['an infinity', time => { time[ROWS - 1] = Infinity; }]]) {
+        const spoiled = structuredClone(eager);
+        spoil(spoiled.variables.t.data);
+        assert.equal((await timeOf(spoiled, {})).sound, false, `${label} is not a sound axis`);
+    }
+    const repeated = structuredClone(eager);
+    repeated.variables.t.data[900] = repeated.variables.t.data[899];
+    assert.equal((await timeOf(repeated, {})).sound, true, 'a repeated instant does not go back');
+    // Cancel.
+    for (const data of [lazy, eager]) {
+        const controller = new AbortController();
+        await assert.rejects(() => timeOf(data, {}, { signal: controller.signal, onRows: () => controller.abort() }), { name: 'AbortError' });
+    }
+    console.log(`lazy python load: the time of a file alone, for a Python plot's X axis — ${ROWS} rows, cropped, a calendar, counted, capped, cancelled`);
 }
 
 duck._conn.close();

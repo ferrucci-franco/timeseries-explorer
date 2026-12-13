@@ -24,6 +24,14 @@
 //  7. A view holds the script, not the values: no Python dataset nor its
 //     traces in it; the script comes back in the editor, not run.
 //  8. With no file open, a Python variable can still be drawn.
+//  9. The time of an open file as the X axis, with nothing loaded into
+//     Python: offered for a variable with as many values as the file has
+//     rows, and chosen; a dataset of that file's time class; out of date when
+//     the file's time moves (not when its gain does), and Refresh reads it
+//     again; a long read says how far it is and Stop cancels it; a file that
+//     was cropped or closed says so and the dataset stays as it was. A
+//     calendar file gives a calendar axis. The same file in memory and in
+//     memory-saving mode gives the same axis, bit for bit, whole and cropped.
 //
 // Without public/pyodide/ nothing runs. OMV_REQUIRE_PYODIDE=1 (CI) makes
 // that a failure.
@@ -67,6 +75,14 @@ const tank = () => {
     const lines = ['when,level'];
     for (let i = 0; i < 600; i++) lines.push(`${new Date(START_MS + i * 500).toISOString()},${(i % 7).toFixed(0)}`);
     return file('tank.csv', lines);
+};
+
+// Over 1 MB, so that a 1 MB threshold opens it in memory-saving mode.
+const LONG_ROWS = 150_000;
+const long = () => {
+    const lines = ['t,v'];
+    for (let i = 0; i < LONG_ROWS; i++) lines.push(`${(i * 0.001).toFixed(3)},${i % 97}`);
+    return file('long.csv', lines);
 };
 
 async function openApp() {
@@ -165,6 +181,15 @@ const rowBadge = (page, fileId) => page.evaluate(id => {
     const badge = document.querySelector(`#files-list .file-entry[data-file-id="${id}"] .file-entry-type:not(.file-entry-derived):not(.file-entry-memory)`);
     return badge ? { text: badge.textContent, warning: badge.classList.contains('file-entry-type-warning'), hidden: badge.hidden } : null;
 }, fileId);
+
+/** SHA-256 of a dataset's X axis, as the app holds it. */
+const axisDigest = (page, fileId) => page.evaluate(async id => {
+    const data = window.app.plotManager.files.get(id).data;
+    const time = data.variables[data.metadata.timeName].data;
+    const hash = await crypto.subtle.digest('SHA-256', new Float64Array(time).buffer);
+    return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}, fileId);
+const lightTurns = page => page.evaluate(() => getComputedStyle(document.querySelector('.python-status-light')).animationName);
 
 const SCRIPT = [
     'import numpy as np',
@@ -458,6 +483,221 @@ try {
         assert.equal(await page.evaluate(() => document.getElementById('drop-zone').classList.contains('active')), false);
         assert.deepEqual(errors, [], 'no page error (no file)');
         await context.close();
+    }
+
+    // ── 9: the time of an open file as the X axis ───────────────────────────
+    {
+        const { context, page, errors } = await openApp();
+        const motorId = await addFile(page, motor());
+        await openPanel(page);
+        await run(page, 'import numpy as np\ny = np.arange(2000.0) * 2\nshort = np.arange(10.0)\n');
+        assert.ok(!(await page.evaluate(() => window.app._pythonLoaded)), 'nothing was loaded into Python');
+
+        // Offered, and chosen: the variable has as many values as the file has rows.
+        await drag(page, 'y');
+        await page.waitForSelector('.modal-dialog-python-axis');
+        assert.equal(await page.locator('.modal-dialog-python-axis .modal-message').innerText(), 'What is it drawn over? A variable of the same length, the time of an open file with as many rows, or the row numbers.');
+        assert.deepEqual(await axisOptions(page), [
+            { name: 't', note: 'time of “motor.csv”', checked: true },
+            { name: 'index (0, 1, 2…)', note: '', checked: false },
+        ]);
+        assert.match(await page.locator('.python-axis-hint').innerText(), /^The time of that file as the app shows it now.*nothing is loaded into Python\.$/);
+        assert.equal(await page.locator('.python-axis-seconds input').isDisabled(), true, 'what a file\'s time is, is known');
+        await page.click('.python-axis-confirm');
+        await page.waitForSelector('.modal-dialog-python-axis', { state: 'detached' });
+        await idle(page);
+        const NAME = 'Python · t (motor.csv)';
+        let sets = await datasets(page);
+        assert.deepEqual(Object.keys(sets), [NAME], 'the dataset says whose time it is');
+        const over = sets[NAME];
+        assert.deepEqual({ ...over, id: null }, {
+            id: null, key: `file:${motorId}`, stale: false, variables: ['y'], timeName: 't', timeKind: 'numeric', timeUnit: '', independent: false, rows: ROWS, first: 0, last: 39.98,
+        }, 'a dataset on the file\'s own time, of its class');
+        assert.equal(await value(page, over.id, 'y', 10), 20);
+        assert.deepEqual(await traces(page), [`${over.id}:y`]);
+        assert.deepEqual(await page.evaluate(() => window.app._pythonEngine().variables.map(item => item.name).sort()), ['short', 'y'], 'the time never went into Python');
+        assert.ok(!(await page.evaluate(() => window.app._pythonLoaded)));
+        // A variable of another length is not offered that file.
+        await drag(page, 'short');
+        await page.waitForSelector('.modal-dialog-python-axis');
+        assert.deepEqual(await axisOptions(page), [{ name: 'index (0, 1, 2…)', note: '', checked: true }]);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.modal-dialog-python-axis', { state: 'detached' });
+        await idle(page);
+
+        // Out of date when the file's time moves — not when its values do.
+        await page.evaluate(id => window.app._updateFileTransform(id, { gain: 2 }), motorId);
+        assert.equal(await page.locator('.python-stale').isHidden(), true, 'a gain does not move the time');
+        assert.equal((await datasets(page))[NAME].stale, false);
+        await page.evaluate(id => window.app._updateFileTransform(id, { timeShift: 5 }), motorId);
+        assert.equal(await page.locator('.python-stale').isVisible(), true);
+        assert.match(await page.locator('.python-stale-text').innerText(), /^A file whose time is the X axis of Python variables has changed since\./);
+        assert.equal(await page.locator('.python-stale-reload').innerText(), 'Refresh plots', 'nothing to load again or to run');
+        assert.deepEqual(await rowBadge(page, over.id), { text: 'out of date', warning: true, hidden: false });
+        assert.equal((await datasets(page))[NAME].first, 0, 'nothing is read again by itself');
+        await page.click('.python-stale-reload');
+        await page.waitForFunction(id => {
+            const data = window.app.plotManager.files.get(id).data;
+            return data.variables[data.metadata.timeName].data[0] === 5;
+        }, over.id, { timeout: 60000 });
+        await idle(page);
+        sets = await datasets(page);
+        assert.deepEqual([sets[NAME].first, sets[NAME].last, sets[NAME].rows, sets[NAME].stale], [5, 44.98, ROWS, false], 'the time as the file shows it now');
+        assert.equal(await page.locator('.python-stale').isHidden(), true);
+        assert.deepEqual(await rowBadge(page, over.id), { text: 'Python', warning: false, hidden: false });
+
+        // A long read says how far it is, and Stop cancels it: Python stays.
+        await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const original = pm._seenColumns.bind(pm);
+            window.__seenColumns = pm._seenColumns;
+            pm._seenColumns = async function* slow(id, names, options = {}) {
+                for await (const chunk of original(id, names, { ...options, chunkRows: 50 })) {
+                    await new Promise(resolve => setTimeout(resolve, 120));
+                    if (options.signal?.aborted) {
+                        const error = new Error('Aborted');
+                        error.name = 'AbortError';
+                        throw error;
+                    }
+                    yield chunk;
+                }
+            };
+        });
+        await page.click('.python-vars-refresh');
+        await page.waitForFunction(() => /^Reading the time… \d+ %$/.test(document.querySelector('.python-status-text').textContent), null, { timeout: 30000 });
+        assert.equal(await lightTurns(page), 'python-working', 'the light turns while the time is read');
+        assert.equal(await page.locator('.python-btn-stop').isDisabled(), false);
+        await page.click('.python-btn-stop');
+        await consoleHas(page, `“${NAME}” stays as it was: Not drawn: reading the time of “motor.csv” was cancelled.`);
+        await idle(page);
+        assert.equal(await page.evaluate(() => window.app._pythonEngine().state), 'ready', 'Python was not stopped');
+        assert.equal(await value(page, over.id, 'y', 10), 20);
+        await page.evaluate(() => { window.app.plotManager._seenColumns = window.__seenColumns; });
+
+        // A crop: the file has fewer rows than the variable has values.
+        await page.evaluate(id => window.app._updateFileTransform(id, { cropStart: 10, cropEnd: 20 }), motorId);
+        assert.equal(await page.locator('.python-stale').isVisible(), true);
+        await page.click('.python-stale-reload');
+        await consoleHas(page, `“${NAME}” stays as it was: y has 2,000 values and its X axis has `);
+        await idle(page);
+        const kept = Number((await consoleText(page)).match(/y has 2,000 values and its X axis has ([\d,]+)\./)[1].replace(/,/g, ''));
+        assert.ok(kept > 400 && kept < 600, `the crop leaves ${kept} rows`);
+        assert.equal((await datasets(page))[NAME].rows, ROWS, 'as it was');
+        await run(page, `y = y[:${kept}]\n`);
+        await page.click('.python-vars-refresh');
+        await page.waitForFunction(([id, rows]) => {
+            const data = window.app.plotManager.files.get(id).data;
+            return data.variables[data.metadata.timeName].data.length === rows;
+        }, [over.id, kept], { timeout: 60000 });
+        await idle(page);
+        sets = await datasets(page);
+        assert.deepEqual([sets[NAME].first, sets[NAME].last, sets[NAME].stale], [15, 25, false], 'the rows of the crop, shifted as the file is');
+
+        // The file whose time is in Python as the loaded `t` is not listed twice.
+        assert.equal((await page.evaluate(id => window.app._pythonLoadFile(id, ['a'], 'numpy'), motorId)).ok, true);
+        await idle(page);
+        await drag(page, 'y');
+        await page.waitForSelector('.modal-dialog-python-axis');
+        assert.deepEqual(await axisOptions(page), [
+            { name: 't', note: 'time loaded from “motor.csv”', checked: true },
+            { name: 'index (0, 1, 2…)', note: '', checked: false },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.modal-dialog-python-axis', { state: 'detached' });
+        await idle(page);
+
+        // The file closed: the dataset stays, and says why it cannot be read again.
+        await page.evaluate(id => window.app.removeFile(id, { confirmed: true }), motorId);
+        assert.equal(Object.keys(await datasets(page)).includes(NAME), true, 'a snapshot outlives its file');
+        await page.click('.python-vars-refresh');
+        await consoleHas(page, `“${NAME}” stays as it was: The file “motor.csv”, whose time is the X axis, is no longer open.`);
+        await idle(page);
+        assert.equal(await value(page, over.id, 'y', 10), 20);
+        assert.deepEqual(errors, [], 'no page error (the time of a file)');
+        await context.close();
+    }
+
+    // A calendar file: a calendar axis.
+    {
+        const { context, page, errors } = await openApp();
+        const tankId = await addFile(page, tank());
+        await openPanel(page);
+        await run(page, 'import numpy as np\nfilled = np.linspace(0.0, 1.0, 600)\n');
+        await drag(page, 'filled');
+        await page.waitForSelector('.modal-dialog-python-axis');
+        assert.deepEqual(await axisOptions(page), [
+            { name: 'when', note: 'time of “tank.csv”', checked: true },
+            { name: 'index (0, 1, 2…)', note: '', checked: false },
+        ]);
+        await page.click('.python-axis-confirm');
+        await page.waitForSelector('.modal-dialog-python-axis', { state: 'detached' });
+        await idle(page);
+        const set = (await datasets(page))['Python · when (tank.csv)'];
+        assert.deepEqual([set.key, set.timeKind, set.timeName, set.rows, set.first, set.last], [`file:${tankId}`, 'datetime', 'when', 600, START_MS, START_MS + 599 * 500]);
+        assert.equal(await value(page, set.id, 'filled', 599), 1);
+        assert.deepEqual(errors, [], 'no page error (a calendar file)');
+        await context.close();
+    }
+
+    // The same file in memory and in memory-saving mode: the same axis.
+    {
+        const payload = long();
+        assert.ok(payload.buffer.length > 1024 * 1024, 'the file is over the threshold');
+        const NAME = 'Python · t (long.csv)';
+        const results = {};
+        for (const mode of ['memory', 'lazy']) {
+            const { context, page, errors } = await openApp();
+            await page.evaluate(mb => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: mb }), mode === 'lazy' ? 1 : 4000);
+            const id = await addFile(page, payload);
+            assert.equal(await page.evaluate(fileId => !!window.app.plotManager.files.get(fileId).data._duckdb, id), mode === 'lazy', `the file is open ${mode === 'lazy' ? 'in memory-saving mode' : 'in memory'}`);
+            await openPanel(page);
+            await run(page, `import numpy as np\nv = np.arange(${LONG_ROWS}.0)\n`);
+            await dragOver(page, 'v', 't');
+            let set = (await datasets(page))[NAME];
+            assert.deepEqual([set.key, set.timeKind, set.rows, set.first, set.last], [`file:${id}`, 'numeric', LONG_ROWS, 0, Number(((LONG_ROWS - 1) * 0.001).toFixed(3))], `${mode}: every row of the file`);
+            if (mode === 'lazy') {
+                const held = await page.evaluate(fileId => window.app.plotManager.files.get(fileId).data.variables.t.data.length, id);
+                assert.ok(held < LONG_ROWS, `what the lazy file holds in memory is an overview (${held} rows): not what was read`);
+            }
+            const whole = await axisDigest(page, set.id);
+
+            // As seen: cropped and shifted.
+            await page.evaluate(fileId => window.app._updateFileTransform(fileId, { timeShift: 5, cropStart: 12.3456, cropEnd: 100.5 }), id);
+            assert.equal(await page.locator('.python-stale').isVisible(), true);
+            if (mode === 'lazy') {
+                // Its rows are not counted until they are read: offered while
+                // it may fit, not chosen, and the dialog says so.
+                await drag(page, 'v');
+                await page.waitForSelector('.modal-dialog-python-axis');
+                assert.deepEqual(await axisOptions(page), [
+                    { name: 't', note: 'time of “long.csv”', checked: false },
+                    { name: 'index (0, 1, 2…)', note: '', checked: true },
+                ]);
+                await page.locator('.python-axis-option').first().click();
+                assert.match(await page.locator('.python-axis-hint').innerText(), /its rows are counted when it is drawn\.$/);
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('.modal-dialog-python-axis', { state: 'detached' });
+                await idle(page);
+            }
+            await page.click('.python-stale-reload');
+            await consoleHas(page, `“${NAME}” stays as it was: v has 150,000 values and its X axis has `);
+            await idle(page);
+            const rows = Number((await consoleText(page)).match(/v has 150,000 values and its X axis has ([\d,]+)\./)[1].replace(/,/g, ''));
+            await run(page, `v = v[:${rows}]\n`);
+            await page.click('.python-vars-refresh');
+            await page.waitForFunction(([fileId, wanted]) => {
+                const data = window.app.plotManager.files.get(fileId).data;
+                return data.variables[data.metadata.timeName].data.length === wanted;
+            }, [set.id, rows], { timeout: 120000 });
+            await idle(page);
+            set = (await datasets(page))[NAME];
+            assert.equal(set.stale, false);
+            results[mode] = { whole, rows, first: set.first, last: set.last, cropped: await axisDigest(page, set.id) };
+            assert.deepEqual(errors, [], `no page error (${mode})`);
+            await context.close();
+        }
+        assert.ok(results.lazy.rows > 80000 && results.lazy.rows < 90000, `the crop leaves ${results.lazy.rows} rows`);
+        assert.deepEqual(results.lazy, results.memory, 'the same axis in both modes, bit for bit: whole, and cropped and shifted');
     }
 
     console.log('e2e python-plot: ok');

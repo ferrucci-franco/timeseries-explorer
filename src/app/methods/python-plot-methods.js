@@ -5,7 +5,8 @@
 // dragged, and belongs to that trace in that plot:
 //
 //   a numpy array        the dialog "X axis for …" asks, every time: an array
-//                        of the same length, or the row numbers;
+//                        of the same length, the time of an open file with as
+//                        many rows, or the row numbers;
 //   a column of df, a    its index — dates, or the time the app loaded — with
 //   Series               no question; any other numeric index opens the same
 //                        dialog with the index chosen;
@@ -25,10 +26,17 @@
 // `axis` and each `source` are how the values are asked of Python again, so
 // the same drag again — or Run, or the row's Reload — refreshes them in place.
 //
+// The time of an open file is an axis too, without loading anything into
+// Python: `axis` is then { kind: 'file', fileId, fileName }, and its values
+// are read by the app from the file as it is seen — its crop, its time shift
+// and display — every row, in memory or in memory-saving mode
+// (PlotManager._seenColumns). Python is asked for the variables alone.
+//
 // They are SNAPSHOTS. Nothing is computed again by itself when the file the
 // signals were loaded from changes (a crop, a shift, a reload): the datasets
 // are marked out of date, and the panel offers to load the signals again and
-// run the script. The values are never written to a view or a project: the
+// run the script. A dataset over a file's time is out of date when that file
+// changes, and Refresh reads the time again. The values are never written to a view or a project: the
 // script is, and it is run again by the user.
 import i18n from '../../i18n/index.js';
 import PythonAxisDialog from '../../ui/python-axis-dialog.js';
@@ -77,6 +85,15 @@ function sameValues(a, b) {
 }
 
 const sameSource = (a, b) => a.name === b.name && (a.column ?? null) === (b.column ?? null);
+
+function abortError() {
+    const error = new Error('Aborted');
+    error.name = 'AbortError';
+    return error;
+}
+
+/** The rows of a file's time read at once: about 2 MB. */
+const TIME_CHUNK_ROWS = 262144;
 
 export function installPythonPlotMethods(ViewerApp) {
     Object.assign(ViewerApp.prototype, {
@@ -133,6 +150,22 @@ export function installPythonPlotMethods(ViewerApp) {
                     recipe: { kind: 'variable', name: other.name },
                 });
             }
+            // The time of each open file that has as many rows as the variable
+            // has values: nothing of it needs to be in Python.
+            // The file whose time is already there as the loaded `t` is not
+            // listed twice.
+            const loadedFrom = options.some(option => option.loadedTime) ? this._pythonLoaded?.numpy?.fileId : null;
+            const files = this._pythonAxisFiles(item.length).filter(file => file.id !== loadedFrom);
+            for (const file of files) {
+                options.push({
+                    id: `file:${file.id}`,
+                    label: file.timeName,
+                    note: fill('pythonAxisNoteFile', { file: file.name }),
+                    hint: i18n.t(file.rowsExact ? 'pythonAxisHintFile' : 'pythonAxisHintFileCount'),
+                    canBeSeconds: false,
+                    recipe: { kind: 'file', fileId: file.id, fileName: file.name },
+                });
+            }
             options.push({
                 id: 'rows',
                 label: i18n.t('pythonAxisRows'),
@@ -140,7 +173,11 @@ export function installPythonPlotMethods(ViewerApp) {
                 canBeSeconds: false,
                 recipe: { kind: 'rows' },
             });
-            const preselected = index ? 'index' : (options.find(option => option.loadedTime)?.id || 'rows');
+            // What is most likely meant comes chosen: the index, the time the
+            // app loaded, the time of a file of that very length.
+            const sameLength = files.find(file => file.rowsExact);
+            const preselected = index ? 'index'
+                : (options.find(option => option.loadedTime)?.id || (sameLength ? `file:${sameLength.id}` : 'rows'));
             const picked = await PythonAxisDialog.open({ name: expression, options, preselected });
             if (!picked) return null;
             // The array the app loaded as `t` is the loaded time, under any
@@ -149,10 +186,38 @@ export function installPythonPlotMethods(ViewerApp) {
             return { axis: picked.option.recipe, seconds: !!picked.seconds };
         },
 
+        /**
+         * The open files whose time can be the X axis of `length` values: as
+         * many rows, as the file is seen (with its crop). A Python dataset is
+         * not one of them. For a file in memory-saving mode with a crop the
+         * rows are not counted until they are read: it is offered while it
+         * may fit (`rowsExact` false), and held to the count when drawn.
+         * @returns {{ id: string, name: string, timeName: string, timeKind: string, rows: number, rowsExact: boolean }[]}
+         */
+        _pythonAxisFiles(length) {
+            const files = [];
+            if (!Number.isInteger(length) || length <= 0) return files;
+            for (const [id, entry] of this.files || []) {
+                if (entry?.python) continue;
+                const info = this.plotManager._seenColumnsInfo(id);
+                if (!info || !(info.rowsExact ? info.rows === length : info.rows >= length)) continue;
+                files.push({
+                    id,
+                    name: this._fileDisplayName?.(entry) || entry.name || String(id),
+                    timeName: info.timeName,
+                    timeKind: info.timeKind,
+                    rows: info.rows,
+                    rowsExact: info.rowsExact,
+                });
+            }
+            return files;
+        },
+
         /** The dataset an axis belongs to: the same axis, the same dataset. */
         _pythonAxisKey(spec, rows) {
             const axis = spec.axis;
             if (axis.kind === 'loaded') return 'loaded';
+            if (axis.kind === 'file') return `file:${axis.fileId}`;
             if (axis.kind === 'rows') return `rows:${rows}`;
             const mode = spec.seconds ? 's' : 'x';
             if (axis.kind === 'index') return `index:${axis.of}:${mode}`;
@@ -164,14 +229,18 @@ export function installPythonPlotMethods(ViewerApp) {
          * @returns {{ kind: 'calendar'|'seconds'|'index'|'other', name: string }}
          */
         _pythonAxisClass(spec, info, axis) {
-            const record = info.loaded ? this._pythonLoaded?.[info.loaded] : null;
+            // The time of a file — the one the signals were loaded from, or an
+            // open one read by the app — is of that file's class.
+            const record = info.file || (info.loaded ? this._pythonLoaded?.[info.loaded] : null);
             const own = info.label || spec.axis.name || (spec.axis.of ? `${spec.axis.of}.index` : '');
-            if (info.dates) return { kind: 'calendar', name: record?.timeName || own || 'time' };
+            // Two files may both call their time "time": the dataset says whose.
+            const of = info.file ? { of: info.file.fileName } : {};
+            if (info.dates) return { kind: 'calendar', name: record?.timeName || own || 'time', ...of };
             if (record) {
-                if (record.timeKind !== 'index') return { kind: 'seconds', name: record.timeName || own || 't', unit: '' };
+                if (record.timeKind !== 'index') return { kind: 'seconds', name: record.timeName || own || 't', unit: '', ...of };
                 // The rows of an index file: an index while they are 0, 1, 2…;
                 // a piece of them is an axis of its own.
-                return isRowIndex(axis) ? { kind: 'index', name: 'index' } : { kind: 'other', name: record.timeName || own || 'index' };
+                return isRowIndex(axis) ? { kind: 'index', name: 'index', ...of } : { kind: 'other', name: record.timeName || own || 'index', ...of };
             }
             if (spec.axis.kind === 'rows') return { kind: 'index', name: 'index' };
             return spec.seconds ? { kind: 'seconds', name: own || 't', unit: 's' } : { kind: 'other', name: own || 'x' };
@@ -179,11 +248,17 @@ export function installPythonPlotMethods(ViewerApp) {
 
         /** The name of the dataset an axis gets: "Python · f". */
         _pythonDatasetName(spec, cls) {
-            const label = cls.kind === 'index' ? i18n.t('pythonDatasetIndex') : cls.name;
+            const label = this._pythonAxisLabel(cls);
             const base = fill('pythonDatasetName', { axis: spec.seconds ? `${label} (s)` : label });
             const taken = new Set([...this.files.values()].map(entry => entry.name));
             if (!taken.has(base)) return base;
             for (let n = 2; ; n++) if (!taken.has(`${base} (${n})`)) return `${base} (${n})`;
+        },
+
+        /** What an axis is called: its name, and the file whose time it is. */
+        _pythonAxisLabel(cls) {
+            const label = cls.kind === 'index' ? i18n.t('pythonDatasetIndex') : cls.name;
+            return cls.of ? `${label} (${cls.of})` : label;
         },
 
         // ─── The data ─────────────────────────────────────────────────────
@@ -247,9 +322,15 @@ export function installPythonPlotMethods(ViewerApp) {
          * @returns {Promise<{ info: object, axis: Float64Array, values: (Float64Array|null)[] } | { failed: string }>}
          */
         async _pythonFetch(spec, sources) {
+            if (spec.axis.kind === 'file') return this._pythonFetchOverFile(spec, sources);
+            return this._pythonAsk(spec, spec.axis, sources);
+        },
+
+        /** The question itself: `axis` is what Python is asked for. */
+        async _pythonAsk(spec, axis, sources) {
             let answer;
             try {
-                answer = await this._pythonEngine().fetch({ axis: spec.axis, items: sources, maxValues: this._pythonLoadLimit() });
+                answer = await this._pythonEngine().fetch({ axis, items: sources, maxValues: this._pythonLoadLimit() });
             } catch (err) {
                 return { failed: this._pythonErrorText(err) };
             }
@@ -260,6 +341,117 @@ export function installPythonPlotMethods(ViewerApp) {
             let next = 1;
             for (const entry of info.items) values.push(entry.ok ? answer.arrays[next++] : null);
             return { info, axis: answer.arrays[0], values };
+        },
+
+        /**
+         * The time of an open file, as it is seen: every row, read from the
+         * file itself when it is in memory-saving mode — never its overview.
+         * The panel's state counts the rows while a long read runs, and Stop
+         * cancels it.
+         * @param {string} fileId
+         * @param {{ signal?: AbortSignal, onRows?: (rows: number) => void, maxRows?: number }} [options]
+         *   past `maxRows` the rows are counted and no longer kept (`time` is null)
+         * @returns {Promise<{ time: Float64Array|null, rows: number, sound: boolean }>}
+         *   `sound`: every value is a number and none goes back
+         */
+        async _pythonFileTime(fileId, { signal = null, onRows = null, maxRows = Infinity } = {}) {
+            const chunks = [];
+            let rows = 0;
+            let sound = true;
+            let last = -Infinity;
+            for await (const chunk of this.plotManager._seenColumns(fileId, [], { signal, chunkRows: TIME_CHUNK_ROWS })) {
+                const time = chunk.time;
+                for (let i = 0; sound && i < time.length; i++) {
+                    const value = time[i];
+                    // Not finite, or before the one above it.
+                    if (!(value >= last) || value === Infinity) sound = false;
+                    last = value;
+                }
+                rows += time.length;
+                if (rows <= maxRows) chunks.push(time);
+                else chunks.length = 0;
+                onRows?.(rows);
+            }
+            if (signal?.aborted) throw abortError();
+            if (rows > maxRows) return { time: null, rows, sound };
+            const time = new Float64Array(rows);
+            let at = 0;
+            for (const chunk of chunks) {
+                time.set(chunk, at);
+                at += chunk.length;
+            }
+            return { time, rows, sound };
+        },
+
+        /**
+         * An axis that is the time of an open file, and the variables on it.
+         * The rows of the file decide: a variable of another length is left
+         * out and says so, as over any other axis.
+         */
+        async _pythonFetchOverFile(spec, sources) {
+            const panel = this._pythonPanel;
+            const { fileId } = spec.axis;
+            const entry = this.files.get(fileId);
+            const seen = entry && !entry.python ? this.plotManager._seenColumnsInfo(fileId) : null;
+            const fileName = entry ? (this._fileDisplayName?.(entry) || entry.name || String(fileId)) : (spec.axis.fileName || String(fileId));
+            if (!seen) return { failed: fill('pythonPlotFileClosed', { file: fileName }) };
+            const limit = this._pythonLoadLimit();
+            const perRow = sources.length + 1;
+            // What the file shows now: a later change of it marks the dataset
+            // out of date.
+            const signature = this._pythonTimeSignature(fileId);
+            const read = async () => {
+                const controller = new AbortController();
+                const load = { controller, rows: 0, total: seen.rowsExact ? seen.rows : 0, fileName, reading: true };
+                if (panel) {
+                    panel.load = load;
+                    this._pythonSyncState();
+                }
+                try {
+                    return await this._pythonFileTime(fileId, {
+                        signal: controller.signal,
+                        maxRows: Math.floor(limit / perRow),
+                        onRows: rows => {
+                            load.rows = rows;
+                            this._pythonSyncState();
+                        },
+                    });
+                } finally {
+                    if (panel?.load === load) panel.load = null;
+                    this._pythonSyncState();
+                }
+            };
+            const tooLarge = rows => ({ failed: fill('pythonPlotTooLarge', { rows: i18n.formatNumber(rows), limit: i18n.formatNumber(limit) }) });
+            let timeRead = null;
+            let fetched = null;
+            try {
+                // A cropped file in memory-saving mode is counted by reading it.
+                if (!seen.rowsExact) timeRead = await read();
+                const rows = timeRead ? timeRead.rows : seen.rows;
+                if (rows * perRow > limit) return tooLarge(rows);
+                fetched = await this._pythonAsk(spec, { kind: 'rows', rows }, sources);
+                if (fetched.failed) return fetched;
+                // With no variable of that length there is nothing to read
+                // the time for: each says its own length.
+                if (!timeRead && fetched.values.some(Boolean)) {
+                    timeRead = await read();
+                    // The file changed between the count and the read.
+                    if (timeRead.rows !== rows) return { failed: fill('pythonPlotFileChanged', { file: fileName }) };
+                }
+            } catch (err) {
+                if (err?.name === 'AbortError') return { failed: fill('pythonPlotFileCancelled', { file: fileName }) };
+                return { failed: fill('pythonPlotFileFailed', { file: fileName, detail: String(err?.message || err) }) };
+            }
+            if (timeRead && !timeRead.time) return tooLarge(timeRead.rows);
+            if (timeRead && !timeRead.sound) return { failed: fill('pythonPlotFileAxisBad', { file: fileName }) };
+            const info = {
+                ...fetched.info,
+                dates: seen.timeKind === 'calendar',
+                label: null,
+                loaded: null,
+                file: { fileName, timeName: seen.timeName, timeKind: seen.timeKind },
+            };
+            return { info, axis: timeRead ? timeRead.time : fetched.axis, values: fetched.values, signature };
         },
 
         /** Why an axis could not be had, in words. */
@@ -400,7 +592,16 @@ export function installPythonPlotMethods(ViewerApp) {
             });
             const cls = this._pythonAxisClass(spec, info, axis);
             const stale = this._pythonSourcesChanged();
-            const record = { key, axis: spec.axis, seconds: !!spec.seconds, variables, stale };
+            const record = {
+                key,
+                axis: spec.axis,
+                seconds: !!spec.seconds,
+                variables,
+                stale,
+                staleWhy: stale ? 'loaded' : '',
+                // Of the file whose time is the axis, as it was read.
+                signature: fetched.signature || null,
+            };
             const existing = fileId ? this.files.get(fileId) : null;
             if (existing) {
                 const data = this._pythonBuildData(cls, axis, columns, existing.python.label);
@@ -420,7 +621,7 @@ export function installPythonPlotMethods(ViewerApp) {
                 this._renderFilesList?.();
                 return fileId;
             }
-            const label = cls.kind === 'index' ? i18n.t('pythonDatasetIndex') : cls.name;
+            const label = this._pythonAxisLabel(cls);
             const data = this._pythonBuildData(cls, axis, columns, label);
             const id = `f${this._nextFileId++}`;
             const transform = this._defaultFileTransform();
@@ -556,19 +757,52 @@ export function installPythonPlotMethods(ViewerApp) {
         },
 
         /**
+         * What the time of a file is read from, as a mark that changes when
+         * what is seen of it does: the file read again or grown, its crop, its
+         * time shift, how its time is displayed.
+         */
+        _pythonTimeSignature(fileId) {
+            const manager = this.plotManager;
+            const held = manager.files.get(fileId);
+            if (!held?.data) return null;
+            return {
+                time: manager._getTimeVar(fileId)?.data || null,
+                source: held.data._duckdb?.source || null,
+                rows: Number(held.data._duckdb?.totalRows ?? 0),
+                kind: manager._seenTimeKind(fileId),
+                // A gain or an offset moves the values, not the time.
+                transform: JSON.stringify(Object.entries(held.transform || {}).filter(([part]) => part !== 'gain' && part !== 'yOffset')),
+            };
+        },
+
+        /** Whether the file whose time is a dataset's axis is no longer what was read. */
+        _pythonAxisFileChanged(recipe) {
+            const then = recipe?.axis?.kind === 'file' ? recipe.signature : null;
+            if (!then) return false;
+            const now = this._pythonTimeSignature(recipe.axis.fileId);
+            // A file that was closed changed nothing in what was read.
+            if (!now) return false;
+            return ['time', 'source', 'rows', 'kind', 'transform'].some(part => now[part] !== then[part]);
+        },
+
+        /**
          * Marks the Python datasets out of date when a file the signals came
-         * from changed. Called wherever the list of files is drawn again,
-         * which every such change does.
+         * from changed — all of them: any variable may be made of those
+         * signals — and the dataset drawn over a file's time when that file
+         * changed. Called wherever the list of files is drawn again, which
+         * every such change does.
          */
         _pythonCheckStale() {
             const datasets = this._pythonDatasets?.() || [];
             let changed = false;
-            if (datasets.length && this._pythonSourcesChanged()) {
-                for (const [, entry] of datasets) {
-                    if (!entry.python.stale) {
-                        entry.python.stale = true;
-                        changed = true;
-                    }
+            const loaded = datasets.length > 0 && this._pythonSourcesChanged();
+            for (const [, entry] of datasets) {
+                const why = loaded ? 'loaded' : this._pythonAxisFileChanged(entry.python) ? 'axis' : '';
+                if (!why) continue;
+                if (!entry.python.stale || (why === 'loaded' && entry.python.staleWhy !== 'loaded')) {
+                    entry.python.stale = true;
+                    entry.python.staleWhy = why;
+                    changed = true;
                 }
             }
             this._pythonSyncPlots();
@@ -602,8 +836,21 @@ export function installPythonPlotMethods(ViewerApp) {
             if (!panel?.refreshButton) return;
             const datasets = this._pythonDatasets();
             panel.refreshButton.hidden = datasets.length === 0;
-            const stale = datasets.some(([, entry]) => entry.python.stale);
-            panel.staleNotice.hidden = !stale;
+            const stale = datasets.filter(([, entry]) => entry.python.stale);
+            panel.staleNotice.hidden = stale.length === 0;
+            // What it says and offers: the signals loaded again and the
+            // script run — or, when only the time of a file moved, the plots
+            // refreshed.
+            const why = stale.some(([, entry]) => entry.python.staleWhy !== 'axis') ? 'loaded' : 'axis';
+            if (stale.length && panel.staleNotice.dataset.why !== why) {
+                panel.staleNotice.dataset.why = why;
+                const say = (node, key) => {
+                    node.dataset.text = key;
+                    node.textContent = i18n.t(key);
+                };
+                say(panel.staleNotice.querySelector('.python-stale-text'), why === 'axis' ? 'pythonStaleNoticeAxis' : 'pythonStaleNotice');
+                say(panel.staleButton, why === 'axis' ? 'pythonRefresh' : 'pythonStaleReload');
+            }
         },
 
         /**
@@ -614,6 +861,11 @@ export function installPythonPlotMethods(ViewerApp) {
         async _pythonReloadAndRun() {
             const panel = this._pythonPanel;
             if (!panel || panel.load || panel.reloading) return;
+            // Only the time of a file moved: nothing to load again or to run.
+            if (!panel.staleNotice.hidden && panel.staleNotice.dataset.why === 'axis') {
+                await this._pythonRefreshPlots();
+                return;
+            }
             if (this._pythonEngine().state !== 'ready') {
                 this._pythonAppend('info', `${i18n.t('pythonPlotBusy')}\n`);
                 return;
@@ -643,7 +895,7 @@ export function installPythonPlotMethods(ViewerApp) {
                 recipe.variables.map(variable => pythonVariableExpression(variable.source)).join(', '),
                 i18n.t('pythonDatasetSnapshot'),
             ];
-            if (recipe.stale) lines.push(i18n.t('pythonStaleTooltip'));
+            if (recipe.stale) lines.push(i18n.t(recipe.staleWhy === 'axis' ? 'pythonStaleTooltipAxis' : 'pythonStaleTooltip'));
             return lines.filter(Boolean).join('\n');
         },
 
