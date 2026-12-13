@@ -123,6 +123,27 @@ html.compact .content-area.python-docked > .gridded-view {
     /* Its buttons lose their labels by the room the toolbar has, not the
        window: the sidebar and the split of the page take from it. */
     container: python-toolbar / inline-size;
+    /* And when even their icons do not fit, the bar scrolls sideways, as the
+       bar of a plot does: no button leaves it (ui/toolbar-scroll.js turns the
+       mouse wheel into that scroll). */
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.python-toolbar::-webkit-scrollbar {
+    height: 6px;
+}
+
+.python-toolbar.is-scrollable {
+    cursor: ew-resize;
+}
+
+/* What the bar holds keeps its size; only the state gives (below). */
+.python-toolbar > * {
+    flex-shrink: 0;
 }
 
 /* The Python logo with its "™" (ui/python-logo.js). The logo is the Python
@@ -266,8 +287,8 @@ html.compact .content-area.python-docked > .gridded-view {
 /* The state of Python, at the right: a light, the words, and the "i" a click
    answers — what this Python includes. */
 .python-status {
-    /* A long state (a load counting its rows) is cut short before a button
-       leaves the panel. */
+    /* A long state (a load counting its rows) is cut short before the bar
+       has to scroll. */
     flex: 0 1 auto;
     min-width: 6.5rem;
     max-width: 19rem;
@@ -1146,32 +1167,6 @@ html.compact .content-area.python-docked > .gridded-view {
 @container python-toolbar (max-width: 900px) {
     .python-btn-label,
     .python-title > span:not(.python-title-icon) {
-        display: none;
-    }
-}
-
-/* A sliver: what opens and saves the script leaves (Ctrl+S still saves). */
-@container python-toolbar (max-width: 720px) {
-    .python-btn-open,
-    .python-btn-save,
-    .python-toolbar-sep {
-        display: none;
-    }
-}
-
-/* Narrower still: the name of the panel and the switch of the editor, then
-   what has a key (Shift+Enter runs the line, Clear is one more click). */
-@container python-toolbar (max-width: 520px) {
-    .python-title,
-    .python-btn-editor,
-    .python-btn-layout {
-        display: none;
-    }
-}
-
-@container python-toolbar (max-width: 440px) {
-    .python-btn-run-selection,
-    .python-btn-clear {
         display: none;
     }
 }

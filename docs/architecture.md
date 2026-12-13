@@ -188,6 +188,11 @@ Reusable UI building blocks outside the main app class.
 
 - `layout-manager.js`
   - recursive split-panel workspace
+- `toolbar-scroll.js`
+  - a toolbar that does not fit scrolls sideways instead of losing controls:
+    the mouse wheel over it, and the classes that say where it can go. The bar
+    of each plot panel and the bar of the Python panel use it; their style
+    sheets give the thin scrollbar, in the theme's colours.
 - `modal.js`
   - custom modal dialogs
 - `app-fullscreen.js`

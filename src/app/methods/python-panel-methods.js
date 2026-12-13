@@ -49,6 +49,7 @@ import { colourSegments, echoSegments, lineWindow, tokenizePython } from '../../
 import { PYODIDE_PACKAGES, PYODIDE_TOOLS, PYODIDE_REMOTE_HOST, PYPI_FILES_HOST, PYPI_HOST, normalisedPackage, packageOfModule } from '../../python/pyodide-assets.js';
 import Modal from '../../ui/modal.js';
 import { pythonLogo } from '../../ui/python-logo.js';
+import { bindToolbarScroll } from '../../ui/toolbar-scroll.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
 import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
 
@@ -665,6 +666,19 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.staleButton.addEventListener('click', () => this._pythonReloadAndRun());
 
             // ── Sizes ──
+            // A bar narrower than its buttons scrolls, as a plot's does
+            // (ui/toolbar-scroll.js). Its scrollbar makes it a little taller:
+            // put away, the dock is that bar, and the plots follow it.
+            bindToolbarScroll(panel.toolbar);
+            if (typeof ResizeObserver === 'function') {
+                let barHeight = 0;
+                new ResizeObserver(() => {
+                    const height = panel.toolbar.offsetHeight;
+                    if (height === barHeight) return;
+                    barHeight = height;
+                    if (panel.open && panel.minimised) this._pythonApplyLayout();
+                }).observe(panel.toolbar);
+            }
             this._pythonWireResizer(panel);
             panel.splitters.forEach((splitter, index) => this._pythonWireSplitter(panel, splitter, index));
             globalThis.addEventListener('resize', () => {

@@ -793,21 +793,117 @@ try {
             const missing = texts.filter(text => !text || /^(?:python|extra)[A-Z]\w+$/.test(text));
             assert.deepEqual(missing, [], `${language}: every text has a translation`);
         }
-        // The toolbar holds every button in each language, whatever the room.
+        // The toolbar keeps every button in each language, whatever the room:
+        // the labels go as it narrows, and when even the icons do not fit it
+        // scrolls sideways, as the bar of a plot does — no button leaves it.
         await page.keyboard.press('Escape');
-        for (const width of [1400, 1180, 1000, 860, 700]) {
-            await page.setViewportSize({ width, height: 880 });
+        const measureBar = () => page.evaluate(() => {
+            const bar = document.querySelector('.python-toolbar');
+            const box = bar.getBoundingClientRect();
+            const shown = [...bar.querySelectorAll('button')].filter(button => button.getBoundingClientRect().width > 0);
+            return {
+                over: bar.scrollWidth - bar.clientWidth,
+                last: Math.round(Math.max(...shown.map(button => button.getBoundingClientRect().right)) - box.right),
+                first: Math.round(box.left - Math.min(...shown.map(button => button.getBoundingClientRect().left))),
+                buttons: shown.map(button => button.className).sort(),
+                scrollable: bar.classList.contains('is-scrollable'),
+                left: bar.scrollLeft,
+                height: Math.round(box.height),
+            };
+        });
+        const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await page.setViewportSize({ width: 1400, height: 880 });
+        await page.evaluate(() => window.app.setLanguage('en'));
+        const every = (await measureBar()).buttons;
+        assert.ok(every.some(name => name.includes('python-btn-open')) && every.some(name => name.includes('python-btn-layout')));
+        let scrolled = 0;
+        // The room is the dock's: under 700 px of window the phone layout
+        // takes over, so the narrowest are a dock held to that width (as the
+        // sidebar and a split of the page leave it).
+        const holdDock = width => page.evaluate((px) => { document.querySelector('#python-dock').style.maxWidth = px ? `${px}px` : ''; }, width);
+        for (const width of [1400, 1180, 1000, 860, 700, 560, 420]) {
+            await page.setViewportSize({ width: Math.max(width, 700), height: 880 });
+            await holdDock(width < 700 ? width : 0);
             for (const language of ['es', 'fr', 'it', 'zh', 'en']) {
                 await page.evaluate(lang => window.app.setLanguage(lang), language);
-                const room = await page.evaluate(() => {
-                    const bar = document.querySelector('.python-toolbar');
-                    const edge = bar.getBoundingClientRect().right;
-                    const shown = [...bar.querySelectorAll('button')].filter(button => button.getBoundingClientRect().width > 0);
-                    return { over: bar.scrollWidth - bar.clientWidth, last: Math.round(Math.max(...shown.map(button => button.getBoundingClientRect().right)) - edge), buttons: shown.length };
-                });
-                assert.ok(room.over <= 0 && room.last <= 0, `${language}, ${width} px: the toolbar holds its ${room.buttons} buttons (${room.over} px over)`);
+                await page.evaluate(() => { document.querySelector('.python-toolbar').scrollLeft = 0; });
+                await settled();
+                const room = await measureBar();
+                // Under 821 px there is no list of variables, so nothing to put the console under.
+                const expected = Math.max(width, 700) > 820 ? every : every.filter(name => !name.includes('python-btn-layout'));
+                assert.deepEqual(room.buttons, expected, `${language}, ${width} px: no button leaves the toolbar`);
+                assert.ok(room.first <= 0, `${language}, ${width} px: the toolbar starts at its first button`);
+                assert.equal(room.scrollable, room.over > 1, `${language}, ${width} px: the toolbar says whether it scrolls`);
+                if (width >= 1000) assert.ok(room.over <= 0 && room.last <= 0, `${language}, ${width} px: the toolbar holds its ${room.buttons.length} buttons (${room.over} px over)`);
+                if (room.over <= 0) {
+                    assert.ok(room.last <= 0, `${language}, ${width} px: the last button is inside`);
+                    continue;
+                }
+                // It scrolls: the end of the bar brings its last button in.
+                scrolled += 1;
+                await page.evaluate(() => { const bar = document.querySelector('.python-toolbar'); bar.scrollLeft = bar.scrollWidth; });
+                await settled();
+                const end = await measureBar();
+                assert.ok(end.left > 0 && end.last <= 0, `${language}, ${width} px: scrolled to its end, the last button is in view (${end.last} px out)`);
             }
         }
+        assert.ok(scrolled > 0, 'a width at which the toolbar scrolls was measured');
+        // The mouse wheel over the bar scrolls it sideways, and the page stays
+        // where it is; what was out of view is then there to click.
+        await holdDock(420);
+        await page.evaluate(() => { document.querySelector('.python-toolbar').scrollLeft = 0; });
+        await settled();
+        const narrow = await measureBar();
+        assert.ok(narrow.over > 20 && narrow.last > 0, `at 420 px the toolbar is wider than its room (${narrow.over} px)`);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.python-toolbar')).overflowX), 'auto');
+        // Its scrollbar is the thin one of a plot's bar, in the theme's colours in both.
+        const barColours = await page.evaluate(() => {
+            const theme = getComputedStyle(document.body);
+            const probe = document.createElement('i');
+            probe.style.scrollbarColor = `${theme.getPropertyValue('--scrollbar-thumb')} ${theme.getPropertyValue('--scrollbar-track')}`;
+            document.body.append(probe);
+            const wanted = getComputedStyle(probe).scrollbarColor;
+            probe.remove();
+            const of = selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.scrollbarWidth, style.scrollbarColor]; };
+            return { wanted, python: of('.python-toolbar'), plot: of('.layout-panel-toolbar') };
+        });
+        assert.notEqual(barColours.wanted, 'auto');
+        assert.deepEqual(barColours.python, ['thin', barColours.wanted], 'the bar of the Python panel');
+        assert.deepEqual(barColours.plot, ['thin', barColours.wanted], 'the bar of a plot');
+        const barBox = await page.locator('.python-toolbar').boundingBox();
+        await page.mouse.move(barBox.x + barBox.width / 2, barBox.y + barBox.height / 2 - 2);
+        for (let turn = 0; turn < 12; turn++) await page.mouse.wheel(0, 120);
+        await page.waitForFunction(() => {
+            const bar = document.querySelector('.python-toolbar');
+            return bar.scrollLeft >= bar.scrollWidth - bar.clientWidth - 1;
+        });
+        assert.equal(await page.evaluate(() => window.scrollY + document.scrollingElement.scrollTop), 0, 'the page did not scroll with it');
+        assert.ok((await measureBar()).last <= 0, 'the wheel brought the last button in');
+        // Put away, the dock is that bar, scrollbar included, and the plots end where it starts.
+        await page.locator('.python-btn-minimise').click();
+        await page.waitForFunction(() => document.querySelector('#python-dock').classList.contains('python-dock-min'));
+        await settled();
+        const put = await page.evaluate(() => {
+            const dock = document.querySelector('#python-dock');
+            const bar = dock.querySelector('.python-toolbar');
+            return {
+                dock: Math.ceil(dock.getBoundingClientRect().height),
+                bar: Math.ceil(bar.getBoundingClientRect().height),
+                taken: parseFloat(getComputedStyle(dock.parentElement).getPropertyValue('--python-dock-height')),
+                over: bar.scrollWidth - bar.clientWidth,
+            };
+        });
+        assert.ok(put.over > 0, 'put away, the bar still scrolls');
+        assert.ok(put.dock >= put.bar && Math.abs(put.taken - put.dock) <= 1, `the plots give up the height of the bar and its scrollbar (${put.taken} of ${put.dock})`);
+        await page.evaluate(() => { const bar = document.querySelector('.python-toolbar'); bar.scrollLeft = bar.scrollWidth; });
+        await page.locator('.python-btn-minimise').click();
+        await page.waitForFunction(() => !document.querySelector('#python-dock').classList.contains('python-dock-min'));
+        // Wide again, nothing is left scrolled.
+        await holdDock(0);
+        await page.setViewportSize({ width: 1400, height: 880 });
+        await settled();
+        const wide = await measureBar();
+        assert.ok(wide.over <= 0 && wide.left === 0 && !wide.scrollable, 'wide again, the toolbar does not scroll');
         await page.setViewportSize({ width: 1400, height: 880 });
         await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
         await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
