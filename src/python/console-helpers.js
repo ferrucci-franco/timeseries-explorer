@@ -294,13 +294,24 @@ export function runTarget(value, start, end) {
 
 // ─── The console's history ────────────────────────────────────────────────
 
-/** What was run from the input line, newest last; ↑ and ↓ walk it. */
+/**
+ * What was run from the input line, newest last; ↑ and ↓ walk it. With text
+ * on the line, they walk only the entries that start with it: type `x`, and
+ * ↑ brings back the lines that began with `x`, most recent first.
+ */
 export class InputHistory {
     constructor(items = [], limit = 200) {
         this.limit = limit;
         this.items = items.filter(item => typeof item === 'string' && item.trim()).slice(-limit);
+        this.reset();
+    }
+
+    /** Back to the end: the next ↑ starts a walk of its own. */
+    reset() {
         this.position = this.items.length;
         this.draft = '';
+        this.prefix = '';
+        this.shown = null;
     }
 
     /** Remembers `text` (not twice in a row) and goes back to the end. */
@@ -310,23 +321,53 @@ export class InputHistory {
             this.items.push(entry);
             if (this.items.length > this.limit) this.items.splice(0, this.items.length - this.limit);
         }
-        this.position = this.items.length;
-        this.draft = '';
+        this.reset();
     }
 
-    /** The entry before; `current` is kept to come back to. Null at the top. */
+    /**
+     * The entry before that starts with what was typed; `current`, the text
+     * on the line, is kept to come back to. Null when there is none further
+     * up. A line edited since the last step is something newly typed: the
+     * walk starts again from it.
+     */
     previous(current) {
-        if (this.position === 0) return null;
-        if (this.position === this.items.length) this.draft = String(current ?? '');
-        this.position--;
-        return this.items[this.position];
+        const text = String(current ?? '');
+        if (this.position >= this.items.length || text !== this.shown) {
+            this.position = this.items.length;
+            this.draft = text;
+            this.prefix = text;
+        }
+        for (let at = this.position - 1; at >= 0; at--) {
+            const item = this.items[at];
+            // The same line twice in a row would look like a key that did nothing.
+            if (!item.startsWith(this.prefix) || item === text) continue;
+            this.position = at;
+            this.shown = item;
+            return item;
+        }
+        return null;
     }
 
-    /** The entry after, the draft after the last one. Null when already there. */
-    next() {
+    /**
+     * The entry after, of the same walk; what was being typed after the last
+     * one. Null when already there, or when the line was edited since.
+     */
+    next(current) {
         if (this.position >= this.items.length) return null;
-        this.position++;
-        return this.position === this.items.length ? this.draft : this.items[this.position];
+        if (current !== undefined && String(current) !== this.shown) {
+            this.reset();
+            return null;
+        }
+        for (let at = this.position + 1; at < this.items.length; at++) {
+            const item = this.items[at];
+            if (!item.startsWith(this.prefix) || item === this.shown) continue;
+            this.position = at;
+            this.shown = item;
+            return item;
+        }
+        const draft = this.draft;
+        this.reset();
+        return draft;
     }
 }
 

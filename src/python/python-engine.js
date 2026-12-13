@@ -73,6 +73,7 @@ export class PythonEngine {
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
         this._completions = new Map();   // id -> resolve
         this._fetches = new Map();   // id -> { resolve, reject }
+        this._clears = new Map();   // id -> { resolve, reject }
         this._loads = new Map();   // id -> { waiter: { resolve, reject } | null, onOutput }
         this._seq = 0;
         this._listeners = new Set();
@@ -210,6 +211,14 @@ export class PythonEngine {
                 : { ok: false, error: message.error });
             return;
         }
+        if (message.type === 'cleared') {
+            const waiter = this._clears.get(message.id);
+            this._clears.delete(message.id);
+            waiter?.resolve(message.ok
+                ? { ok: true, removed: message.removed || 0, kept: Array.isArray(message.kept) ? message.kept.map(String) : [] }
+                : { ok: false, error: message.error });
+            return;
+        }
         const load = this._loads.get(message.id);
         if (load) {
             if (message.type === 'load') {
@@ -284,6 +293,24 @@ export class PythonEngine {
         return new Promise((resolve, reject) => {
             this._fetches.set(id, { resolve, reject });
             worker.postMessage({ type: 'fetch', id, request });
+        });
+    }
+
+    /**
+     * Deletes the variables the user's code made — what the list of variables
+     * shows — and keeps what the app loaded (`sig`, `t`, `fs`, `df`), the
+     * modules imported and the functions defined. Python stays as it is: no
+     * restart, the packages stay loaded. After the runs already asked for;
+     * never starts Python.
+     * @returns {Promise<{ ok: true, removed: number, kept: string[] } | { ok: false, error: { type: string, message: string } }>}
+     */
+    clearVariables() {
+        const worker = this._worker;
+        if (!worker || (this.state !== 'ready' && this.state !== 'running')) return Promise.reject(stoppedError());
+        const id = ++this._seq;
+        return new Promise((resolve, reject) => {
+            this._clears.set(id, { resolve, reject });
+            worker.postMessage({ type: 'clear', id });
         });
     }
 
@@ -406,6 +433,8 @@ export class PythonEngine {
         this._loads.clear();
         const fetches = [...this._fetches.values()];
         this._fetches.clear();
+        const clears = [...this._clears.values()];
+        this._clears.clear();
         const completions = [...this._completions.values()];
         this._completions.clear();
         for (const resolve of completions) resolve([]);
@@ -415,6 +444,7 @@ export class PythonEngine {
         for (const run of runs) run.reject(error);
         for (const load of loads) load.waiter?.reject(error);
         for (const fetch of fetches) fetch.reject(error);
+        for (const clear of clears) clear.reject(error);
     }
 }
 

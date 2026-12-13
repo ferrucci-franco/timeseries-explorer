@@ -1,8 +1,8 @@
 # Python en la app — el motor, el panel, la medición y el estudio del eje
 
-Estado: **12 de diciembre de 2026.** Hay Python en la app: el intérprete
-empaquetado, un motor que ejecuta código en un worker, y un **panel** (☰ →
-Python) con editor, consola y lista de variables (sección 6), que **carga
+Estado: **13 de diciembre de 2026.** Hay Python en la app: el intérprete
+empaquetado, un motor que ejecuta código en un worker, y un **panel** (el
+botón 🐍 de la barra superior) con editor, consola y lista de variables (sección 6), que **carga
 señales** de un archivo abierto como `sig`, `t` y `fs` o como `df` (sección
 7) y **lleva las variables de Python a los gráficos**, arrastrándolas (sección
 8). Lo que lee el usuario es el tema **Python** de la Ayuda (`helpSec18…`, en
@@ -219,7 +219,8 @@ abiertos y dijo "adelante, hacé todo":
 
 ## 6. El panel
 
-☰ → **Python** lo abre y lo cierra. Es una franja bajo los gráficos, en el
+El botón 🐍 de la barra superior lo abre y lo cierra (queda marcado mientras
+está abierto), y también ☰ → **Python**. Es una franja bajo los gráficos, en el
 área de contenido: los gráficos se achican y se siguen viendo. Abrirlo arranca
 Python; cerrarlo no lo detiene, y las variables están cuando se vuelve a abrir.
 No se ofrece donde no hay worker en que correrlo (la página portable abierta
@@ -227,8 +228,20 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
 
 - **Barra:** Ejecutar (Ctrl+Enter), Ejecutar selección (Mayús+Enter), Detener,
   Reiniciar, abrir y guardar un `.py`, limpiar la consola, el estado de Python
-  (con los segundos que lleva una ejecución), usar toda la ventana, cerrar. El
-  borde superior cambia la altura (arrastre, flechas, doble clic).
+  (con los segundos que lleva una ejecución), ocultar el editor, usar toda la
+  ventana, cerrar. El borde superior cambia la altura (arrastre, flechas,
+  doble clic). Cuando la barra se angosta, los rótulos se van de a uno
+  (`@container python-toolbar`, en `python.css`) y el estado es lo último que
+  se corta.
+- **El estado es un botón.** Un clic abre una nota con lo que trae este
+  Python: la versión, los cuatro paquetes con que se empaqueta la app
+  (`PYODIDE_PACKAGES`) y sus versiones, los que vienen con ellos, la biblioteca
+  estándar. Sale del manifiesto del build (`engine.manifest()`), así que no
+  hace falta que Python esté encendido. Escape o un clic afuera la cierran.
+  Un `import` de un paquete que este Python no trae lo dice después de la
+  traza, y señala la nota.
+- **Ocultar el editor** (◧): la consola toma su lugar; el guion sigue ahí y
+  Ejecutar lo ejecuta. Se recuerda en el navegador (`omv.python.editor`).
 - **Editor:** un `<textarea>` con números de línea. Tab y Mayús+Tab mueven la
   sangría (cuatro espacios), Enter conserva la de la línea y agrega un nivel
   después de `:`, Retroceso en la sangría borra un nivel, Ctrl+/ comenta,
@@ -243,10 +256,17 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   las figuras de matplotlib (clic para guardar la imagen) y los avisos de la
   app. En la línea de entrada, Enter ejecuta cuando lo escrito está completo
   (un bloque espera su línea vacía, como en la consola de Python), ↑ y ↓
-  recorren lo ejecutado, Tab completa: una respuesta se escribe, varias se
-  listan.
+  recorren lo ejecutado — con algo escrito en la línea, solo las entradas que
+  empiezan así (`InputHistory`, en `console-helpers.js`); una línea que se
+  edita empieza el recorrido de nuevo —, Escape vacía la línea, Tab completa:
+  una respuesta se escribe, varias se listan.
 - **Variables:** nombre, tipo, tamaño y vista previa, después de cada
-  ejecución. Un clic escribe el nombre en la consola.
+  ejecución. Un clic escribe el nombre en la consola. **Limpiar** borra lo que
+  la lista muestra y que creó el código del usuario, sin reiniciar Python
+  (`clear`, en `python-helpers.js`; mensaje `clear` → `cleared` del worker):
+  quedan los `import`, las funciones y lo que cargó la app — `sig`, `t`, `fs`
+  y `df`, reconocidos por identidad, así que un `fs = 3` del usuario sí se
+  borra.
 - **Detener** mata el worker y borra las variables; la consola lo dice, y la
   ejecución siguiente arranca un Python nuevo.
 
@@ -433,12 +453,12 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   que distribuye la app esté cableado.
 - `npm run test:python-engine` — el motor con el intérprete real, en Node:
   valores, espacio de variables, salida, trazas (también la de un trozo de un
-  texto más largo), la lista de variables, completar, cola, Detener, y cada
-  manera de no tener Python.
+  texto más largo), la lista de variables, completar, cola, Detener, limpiar
+  las variables (lo que cargó la app queda) y cada manera de no tener Python.
 - `npm run test:python-console` — lo que el panel decide a partir del texto:
   si la entrada está completa, el nombre bajo el cursor, Tab, Enter, Retroceso
-  y Ctrl+/ sobre la sangría, qué líneas ejecuta "la línea", el historial y el
-  tope de salida.
+  y Ctrl+/ sobre la sangría, qué líneas ejecuta "la línea", el historial
+  (también por cómo empieza la línea) y el tope de salida.
 - `npm run e2e:python-engine` — en un navegador, con todo otro servidor
   inalcanzable: nada se pide al abrir; numpy solo trae numpy; pandas, scipy y
   matplotlib dan resultados correctos; Detener corta un bucle que no termina y
@@ -447,8 +467,10 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
 - `npm run e2e:python-panel` — el panel en un navegador: abrirlo achica los
   gráficos y arranca Python; el editor sangra como Python; Ctrl+Enter ejecuta
   y se ven la salida, la figura y las variables; Mayús+Enter ejecuta la línea y
-  la traza cuenta las líneas del editor; la consola (bloques, historial,
-  completar con un arreglo de numpy); un bucle que imprime sin fin no traba la
+  la traza cuenta las líneas del editor; la consola (bloques, historial — entero
+  y por prefijo —, Escape, completar con un arreglo de numpy); el botón de la
+  barra superior; la nota de lo que trae este Python y el aviso de un paquete
+  que no trae; Limpiar; ocultar y mostrar el editor; un bucle que imprime sin fin no traba la
   página, se corta y se detiene; cerrar conserva Python y el guion; tamaños;
   los cinco idiomas; el teléfono no lo tiene; un build sin Python lo dice.
 

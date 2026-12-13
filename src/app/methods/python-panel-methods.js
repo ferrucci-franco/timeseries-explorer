@@ -1,7 +1,7 @@
 // The Python panel: a dock under the plots with a script editor, a console
 // and the list of variables (docs/python-scripting-engine.md).
 //
-//   ☰ → Python            opens and closes it (togglePythonPanel)
+//   the 🐍 of the top bar, or ☰ → Python     opens and closes it (togglePythonPanel)
 //
 // It talks to the app's one Python (src/python/python-engine.js, through
 // _pythonEngine): every run of the editor and every line of the console go to
@@ -38,6 +38,7 @@ import {
     PYTHON_WORKER_LOST,
 } from '../../python/python-engine.js';
 import { PYTHON_VARIABLE_DRAG_TYPE, pythonVariableExpression } from '../../python/python-drag.js';
+import { PYODIDE_PACKAGES } from '../../python/pyodide-assets.js';
 import { readLocal, writeLocal } from '../demo-mode.js';
 import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
 
@@ -48,6 +49,7 @@ const HEIGHT_KEY = 'omv.python.height';
 const COLUMNS_KEY = 'omv.python.columns';
 const DRAFT_KEY = 'omv.python.draft';
 const HISTORY_KEY = 'omv.python.history';
+const EDITOR_KEY = 'omv.python.editor';
 
 const MIN_HEIGHT = 150;
 /** What stays of the plots above a dock dragged all the way up. */
@@ -128,8 +130,9 @@ export function installPythonPanelMethods(ViewerApp) {
                 panel.root.hidden = false;
                 this._pythonApplyLayout();
                 this._pythonUpdateGutter();
+                this._pythonSyncTopbar();
             }
-            panel.code.focus();
+            (panel.editorHidden ? panel.input : panel.code).focus();
             // The user asked for Python: it starts now, so the first run does
             // not wait for it. A start that fails says why in the console.
             this._pythonStart();
@@ -139,9 +142,22 @@ export function installPythonPanelMethods(ViewerApp) {
             const panel = this._pythonPanel;
             if (!panel?.open) return;
             this._pythonHideCompletion();
+            this._pythonHideInfo();
             panel.open = false;
             panel.root.hidden = true;
             this._pythonApplyLayout();
+            this._pythonSyncTopbar();
+        },
+
+        /**
+         * The Python button of the top bar: there where Python is offered,
+         * pressed while the panel is open.
+         */
+        _pythonSyncTopbar() {
+            const button = document.getElementById('python-btn');
+            if (!button) return;
+            button.hidden = !this._pythonIsOffered();
+            button.setAttribute('aria-pressed', String(!!this._pythonPanel?.open));
         },
 
         // ─── Building ─────────────────────────────────────────────────────
@@ -178,14 +194,20 @@ export function installPythonPanelMethods(ViewerApp) {
             };
             const title = element('span', 'python-title');
             title.append(element('span', 'python-title-icon', '🐍'), element('span', '', 'Python'));
-            const status = element('span', 'python-status');
-            status.setAttribute('aria-live', 'polite');
+            // The state of Python; a click says what this Python includes.
+            const status = element('button', 'python-status');
+            status.type = 'button';
+            status.setAttribute('aria-haspopup', 'dialog');
+            status.setAttribute('aria-expanded', 'false');
+            const statusText = element('span', 'python-status-text');
+            statusText.setAttribute('aria-live', 'polite');
+            status.append(statusText, element('span', 'python-status-caret', '▾'));
             toolbar.append(
                 title,
                 button('run', '▶', 'pythonRunTooltip', 'pythonRun'),
                 button('run-selection', '▷', 'pythonRunSelectionTooltip', 'pythonRunSelection'),
                 button('stop', '■', 'pythonStopTooltip', 'pythonStop'),
-                button('restart', '↻', 'pythonRestartTooltip'),
+                button('restart', '↻', 'pythonRestartTooltip', 'pythonRestart'),
                 element('span', 'python-toolbar-sep'),
                 button('load', '📥', 'pythonLoadTooltip', 'pythonLoad'),
                 element('span', 'python-toolbar-sep'),
@@ -193,6 +215,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 button('save', '💾', 'pythonSaveTooltip'),
                 button('clear', '⌫', 'pythonClearTooltip'),
                 status,
+                button('editor', '◧', 'pythonHideEditorTooltip'),
                 button('maximise', '⤢', 'pythonMaximiseTooltip'),
                 button('close', '✕', 'pythonCloseTooltip'),
             );
@@ -242,7 +265,14 @@ export function installPythonPanelMethods(ViewerApp) {
             const refreshLabel = element('span');
             refreshLabel.dataset.text = 'pythonRefresh';
             refreshButton.append(element('span', 'python-btn-icon', '⟳'), refreshLabel);
-            varsHead.append(varsTitle, refreshButton);
+            // The user's variables deleted; Python stays as it is.
+            const clearVarsButton = element('button', 'python-vars-clear');
+            clearVarsButton.type = 'button';
+            clearVarsButton.dataset.tip = 'pythonClearVarsTooltip';
+            const clearVarsLabel = element('span');
+            clearVarsLabel.dataset.text = 'pythonClearVars';
+            clearVarsButton.append(element('span', 'python-btn-icon', '🧹'), clearVarsLabel);
+            varsHead.append(varsTitle, refreshButton, clearVarsButton);
             // Said when a file the signals were loaded from changed since.
             const staleNotice = element('div', 'python-stale');
             staleNotice.hidden = true;
@@ -285,12 +315,17 @@ export function installPythonPanelMethods(ViewerApp) {
             completion.setAttribute('role', 'listbox');
             completion.hidden = true;
 
+            // What this Python includes, shown under its state.
+            const info = element('div', 'python-info');
+            info.setAttribute('role', 'dialog');
+            info.hidden = true;
+
             const fileInput = element('input');
             fileInput.type = 'file';
             fileInput.accept = '.py,.txt,text/x-python,text/plain';
             fileInput.hidden = true;
 
-            root.append(resizer, toolbar, body, completion, fileInput);
+            root.append(resizer, toolbar, body, completion, info, fileInput);
             host.append(root);
 
             let columns = DEFAULT_COLUMNS;
@@ -305,9 +340,10 @@ export function installPythonPanelMethods(ViewerApp) {
             } catch { /* none */ }
 
             const panel = {
-                root, host, resizer, toolbar, buttons, status, body, panes: [editorPane, consolePane, varsPane], splitters,
+                root, host, resizer, toolbar, buttons, status, statusText, info, body, panes: [editorPane, consolePane, varsPane], splitters,
                 gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput,
-                refreshButton, staleNotice, staleButton,
+                refreshButton, clearVarsButton, staleNotice, staleButton,
+                editorHidden: readLocal(EDITOR_KEY) === 'hidden',
                 variables: [],          // the list as Python last gave it
                 expandedVars: new Set(), // the tables shown column by column
                 open: false,
@@ -335,6 +371,7 @@ export function installPythonPanelMethods(ViewerApp) {
 
             this._pythonWirePanel(panel);
             this._pythonApplyColumns();
+            this._pythonApplyEditor();
             this._pythonRefreshTexts();
             this._pythonRenderVariables(this._pythonEngine().variables);
             this._pythonSyncState();
@@ -362,6 +399,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 else if (act === 'open') panel.fileInput.click();
                 else if (act === 'save') this._pythonSaveScript();
                 else if (act === 'clear') this._pythonClearConsole();
+                else if (act === 'editor') this._pythonToggleEditor();
                 else if (act === 'maximise') this._pythonToggleMaximised();
                 else if (act === 'close') this.closePythonPanel();
             });
@@ -470,6 +508,19 @@ export function installPythonPanelMethods(ViewerApp) {
             // before the user acts here.
             panel.root.addEventListener('pointerenter', () => this._pythonCheckStale?.());
             panel.refreshButton.addEventListener('click', () => this._pythonRefreshPlots());
+            panel.clearVarsButton.addEventListener('click', () => this._pythonClearVariables());
+            panel.status.addEventListener('click', () => this._pythonToggleInfo());
+            // The note closes on a click anywhere else, and on Escape.
+            document.addEventListener('pointerdown', event => {
+                if (panel.info.hidden || panel.info.contains(event.target) || panel.status.contains(event.target)) return;
+                this._pythonHideInfo();
+            });
+            panel.root.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && !panel.info.hidden) {
+                    this._pythonHideInfo();
+                    panel.status.focus();
+                }
+            });
             panel.staleButton.addEventListener('click', () => this._pythonReloadAndRun());
 
             // ── Sizes ──
@@ -478,6 +529,7 @@ export function installPythonPanelMethods(ViewerApp) {
             globalThis.addEventListener('resize', () => {
                 if (!panel.open) return;
                 this._pythonHideCompletion();
+                this._pythonHideInfo();
                 this._pythonApplyLayout({ resizePlots: false });
             });
         },
@@ -565,7 +617,37 @@ export function installPythonPanelMethods(ViewerApp) {
 
         _pythonApplyColumns() {
             const panel = this._pythonPanel;
-            panel.panes.forEach((pane, index) => { pane.style.flex = `${panel.columns[index]} 1 0`; });
+            // Shares that add up to less than one would leave room unused:
+            // with the editor hidden, the other two are counted over what
+            // is left.
+            const shown = panel.editorHidden ? (1 - panel.columns[0]) || 1 : 1;
+            panel.panes.forEach((pane, index) => { pane.style.flex = `${panel.columns[index] / shown} 1 0`; });
+        },
+
+        /** The editor shown or hidden; the console and the variables share its room. */
+        _pythonApplyEditor() {
+            const panel = this._pythonPanel;
+            const hidden = panel.editorHidden;
+            panel.panes[0].hidden = hidden;
+            panel.splitters[0].hidden = hidden;
+            panel.root.classList.toggle('python-editor-hidden', hidden);
+            this._pythonApplyColumns();
+            const button = panel.buttons.editor;
+            button.setAttribute('aria-pressed', String(!hidden));
+            this._pythonSetTip(button, hidden ? 'pythonShowEditorTooltip' : 'pythonHideEditorTooltip');
+        },
+
+        _pythonToggleEditor() {
+            const panel = this._pythonPanel;
+            panel.editorHidden = !panel.editorHidden;
+            writeLocal(EDITOR_KEY, panel.editorHidden ? 'hidden' : 'shown');
+            this._pythonHideCompletion();
+            this._pythonApplyEditor();
+            if (panel.editorHidden) panel.input.focus();
+            else {
+                this._pythonUpdateGutter();
+                panel.code.focus();
+            }
         },
 
         _pythonWireSplitter(panel, splitter, index) {
@@ -587,7 +669,10 @@ export function installPythonPanelMethods(ViewerApp) {
                 widths[index] = left;
                 widths[index + 1] = pair - left;
                 const total = widths.reduce((sum, width) => sum + width, 0) || 1;
-                panel.columns = widths.map(width => width / total);
+                // A hidden editor has no width: it keeps the share it had,
+                // and the other two divide the rest.
+                const editorShare = panel.editorHidden ? panel.columns[0] : 0;
+                panel.columns = widths.map((width, at) => (panel.editorHidden && at === 0 ? editorShare : (width / total) * (1 - editorShare)));
                 this._pythonApplyColumns();
             });
             const finish = event => {
@@ -624,6 +709,9 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.input.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
             panel.output.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
             panel.varsEmpty.textContent = i18n.t('pythonVarsEmpty');
+            // Its own text is the state: the tooltip says what a click shows.
+            panel.status.title = i18n.t('pythonInfoTooltip');
+            if (!panel.info.hidden) this._pythonRenderInfo();
             this._pythonRenderVariables(panel.variables);
             this._pythonSyncState();
         },
@@ -694,7 +782,8 @@ export function installPythonPanelMethods(ViewerApp) {
             }
             // A load of signals says how far it is (python-load-methods.js).
             if (panel.load && state !== 'off') text = this._pythonLoadStatus(panel.load);
-            panel.status.textContent = text;
+            panel.statusText.textContent = text;
+            this._pythonSyncClearVars();
             panel.root.dataset.state = state;
             panel.root.dataset.loading = panel.load ? 'true' : 'false';
             panel.buttons.stop.disabled = state !== 'starting' && state !== 'running';
@@ -703,6 +792,116 @@ export function installPythonPanelMethods(ViewerApp) {
             // One thing at a time for Python: signals go in when it is idle.
             panel.buttons.load.disabled = state === 'starting' || state === 'running';
             panel.prompt.textContent = state === 'running' || state === 'starting' ? '···' : '>>>';
+        },
+
+        /** Variables are cleared when Python is idle and has some. */
+        _pythonSyncClearVars() {
+            const panel = this._pythonPanel;
+            panel.clearVarsButton.disabled = this._pythonEngine().state !== 'ready' || !!panel.load || !panel.variables.length;
+        },
+
+        /**
+         * Deletes the variables the user's code made. What the app loaded
+         * stays, and so do the imports and the functions: Python is not
+         * restarted. The plots drawn from Python's variables are snapshots,
+         * and stay as they are.
+         */
+        async _pythonClearVariables() {
+            const panel = this._pythonPanel;
+            const engine = this._pythonEngine();
+            if (engine.state !== 'ready' || panel.load) return;
+            let answer = null;
+            try {
+                answer = await engine.clearVariables();
+            } catch (err) {
+                this._pythonSayEngineError(err);
+                return;
+            }
+            if (!answer.ok) {
+                this._pythonAppend('error', answer.error?.message || '');
+                return;
+            }
+            const said = [answer.removed ? fill('pythonClearedVars', { count: i18n.formatNumber(answer.removed) }) : i18n.t('pythonClearedNone')];
+            if (answer.kept.length) said.push(fill('pythonClearedKept', { names: answer.kept.join(', ') }));
+            this._pythonAppend('info', `${said.join(' ')}\n`, { force: true });
+        },
+
+        // ─── What this Python includes ────────────────────────────────────
+
+        _pythonToggleInfo() {
+            const panel = this._pythonPanel;
+            if (!panel.info.hidden) {
+                this._pythonHideInfo();
+                return;
+            }
+            this._pythonHideCompletion();
+            panel.info.hidden = false;
+            panel.status.setAttribute('aria-expanded', 'true');
+            this._pythonRenderInfo();
+        },
+
+        _pythonHideInfo() {
+            const panel = this._pythonPanel;
+            if (!panel || panel.info.hidden) return;
+            panel.info.hidden = true;
+            panel.status.setAttribute('aria-expanded', 'false');
+        },
+
+        /**
+         * The note under the state: the version of Python, the packages the
+         * app ships (the four asked for, then what they bring), and the
+         * standard library. Read from the build's own manifest, so it is true
+         * of this build and needs no Python started.
+         */
+        async _pythonRenderInfo() {
+            const panel = this._pythonPanel;
+            const manifest = await this._pythonEngine().manifest();
+            if (panel.info.hidden) return;
+            const nodes = [];
+            if (!manifest) {
+                nodes.push(element('p', 'python-info-note', i18n.t(this._pythonIsOffered() ? 'pythonErrNotInBuild' : 'pythonErrNoWorkers')));
+            } else {
+                nodes.push(element('div', 'python-info-title', fill('pythonInfoTitle', { python: manifest.python || '', pyodide: manifest.pyodide || '' })));
+                const main = manifest.packages.filter(entry => PYODIDE_PACKAGES.includes(entry.name));
+                const others = manifest.packages.filter(entry => !PYODIDE_PACKAGES.includes(entry.name));
+                main.sort((a, b) => PYODIDE_PACKAGES.indexOf(a.name) - PYODIDE_PACKAGES.indexOf(b.name));
+                nodes.push(element('div', 'python-info-label', i18n.t('pythonInfoIncluded')));
+                const list = element('ul', 'python-info-main');
+                for (const entry of main) {
+                    const item = element('li');
+                    item.append(element('b', '', entry.name), ` ${entry.version}`);
+                    list.append(item);
+                }
+                nodes.push(list);
+                if (others.length) {
+                    nodes.push(element('div', 'python-info-label', i18n.t('pythonInfoAlso')));
+                    nodes.push(element('p', 'python-info-also', others.map(entry => `${entry.name} ${entry.version}`).join(', ')));
+                }
+                nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoStdlib')));
+                nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoLazy')));
+            }
+            panel.info.setAttribute('aria-label', i18n.t('pythonInfoTooltip'));
+            panel.info.replaceChildren(...nodes);
+            // Under the state, its right edge on the state's; over it when
+            // there is no room below.
+            const anchor = panel.status.getBoundingClientRect();
+            const box = panel.info.getBoundingClientRect();
+            const left = Math.max(4, Math.min(anchor.right - box.width, globalThis.innerWidth - box.width - 4));
+            const below = anchor.bottom + box.height + 6 <= globalThis.innerHeight;
+            panel.info.style.left = `${Math.round(left)}px`;
+            panel.info.style.top = `${Math.round(below ? anchor.bottom + 4 : Math.max(4, anchor.top - box.height - 4))}px`;
+        },
+
+        /**
+         * The package a failed import asked for, when this Python does not
+         * have it: "No module named 'sklearn'" → "sklearn". Empty for a
+         * module of the packages shipped (a typo in `numpy.linlag` is not a
+         * missing package).
+         */
+        _pythonMissingModule(error) {
+            if (error?.type !== 'ModuleNotFoundError') return '';
+            const name = /No module named '([^']+)'/.exec(String(error.message || ''))?.[1]?.split('.')[0] || '';
+            return name && !PYODIDE_PACKAGES.includes(name) ? name : '';
         },
 
         _pythonStop() {
@@ -755,8 +954,12 @@ export function installPythonPanelMethods(ViewerApp) {
             };
             try {
                 const answer = await this._pythonEngine().run(code, { onOutput, filename, shown });
-                if (!answer.ok) this._pythonAppend('error', answer.error?.message || '');
-                else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
+                if (!answer.ok) {
+                    this._pythonAppend('error', answer.error?.message || '');
+                    // An import of something this Python does not have: what it has.
+                    const missing = this._pythonMissingModule(answer.error);
+                    if (missing) this._pythonAppend('info', `${fill('pythonModuleMissing', { name: missing, list: PYODIDE_PACKAGES.join(', ') })}\n`);
+                } else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
                 return !!answer.ok;
             } catch (err) {
                 this._pythonSayEngineError(err);
@@ -992,6 +1195,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 }
             }
             panel.tbody.replaceChildren(...rows);
+            this._pythonSyncClearVars();
             panel.varsEmpty.hidden = rows.length > 0;
             panel.tbody.parentElement.hidden = rows.length === 0;
         },
@@ -1110,10 +1314,21 @@ export function installPythonPanelMethods(ViewerApp) {
             }
             if (event.key === 'ArrowDown' && !mod && !event.shiftKey && !event.altKey) {
                 if (area.value.slice(area.selectionEnd).includes('\n')) return;
-                const entry = panel.history.next();
+                const entry = panel.history.next(area.value);
                 if (entry === null) return;
                 event.preventDefault();
                 this._pythonSetInput(entry);
+                return;
+            }
+            // Escape empties the line (with the list of names open, it closed
+            // the list: _pythonCompletionKey). Ctrl+Z brings the text back.
+            if (event.key === 'Escape' && !mod && !event.altKey) {
+                event.preventDefault();
+                panel.history.reset();
+                if (area.value) {
+                    replaceAll(area, '');
+                    this._pythonSizeInput();
+                }
                 return;
             }
             if (event.key === 'Backspace' && !mod && !event.altKey) {

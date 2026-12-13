@@ -519,6 +519,7 @@ export function installCompactMethods(ViewerClass) {
         // keeps running, with its variables.
         if (want) this.closePythonPanel?.();
         root.classList.toggle('compact', want);
+        this._pythonSyncTopbar?.();
         this._syncCompactViewportMeta();
         // Empty panels say how to fill them, which differs between layouts.
         this.plotManager.compactLayout = want;

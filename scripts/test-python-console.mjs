@@ -188,13 +188,14 @@ check('a piece of the script', () => {
 check('history', () => {
     const history = new InputHistory(['a', 'b', '', 7, 'c']);
     assert.deepEqual(history.items, ['a', 'b', 'c'], 'only text, and not the empty');
-    assert.equal(history.previous('typing'), 'c');
+    // An empty line walks every entry.
+    assert.equal(history.previous(''), 'c');
     assert.equal(history.previous('c'), 'b');
     assert.equal(history.previous('b'), 'a');
     assert.equal(history.previous('a'), null, 'the top');
     assert.equal(history.next(), 'b');
     assert.equal(history.next(), 'c');
-    assert.equal(history.next(), 'typing', 'back to what was being typed');
+    assert.equal(history.next(), '', 'back to what was being typed');
     assert.equal(history.next(), null);
     history.add('c');
     assert.deepEqual(history.items, ['a', 'b', 'c'], 'not twice in a row');
@@ -204,6 +205,35 @@ check('history', () => {
     const short = new InputHistory([], 3);
     for (const entry of ['1', '2', '3', '4', '5']) short.add(entry);
     assert.deepEqual(short.items, ['3', '4', '5'], 'the oldest go first');
+});
+
+check('history, by what the line starts with', () => {
+    const history = new InputHistory(['x = 1', 'y = 2', 'x.mean()', 'print(x)', 'x = 1', 'z']);
+    assert.equal(history.previous('x'), 'x = 1', 'the most recent that starts with x');
+    assert.equal(history.previous('x = 1'), 'x.mean()', 'the same line is not offered twice in a row');
+    assert.equal(history.previous('x.mean()'), 'x = 1', 'an older run of the same line is its own entry');
+    assert.equal(history.previous('x = 1'), null, 'the top of those that start with x');
+    assert.equal(history.next('x = 1'), 'x.mean()');
+    assert.equal(history.next('x.mean()'), 'x = 1');
+    assert.equal(history.next('x = 1'), 'x', 'back to what was typed');
+    assert.equal(history.next('x'), null);
+    // An entry that is exactly what is typed is not an answer.
+    assert.equal(new InputHistory(['z', 'zz']).previous('zz'), null);
+    assert.equal(new InputHistory(['z', 'zz']).previous('z'), 'zz');
+    // Nothing starts with it: the line stays as it is.
+    assert.equal(history.previous('q'), null);
+    // A recalled line edited is something newly typed: the walk starts again.
+    assert.equal(history.previous('pr'), 'print(x)');
+    assert.equal(history.previous('y'), 'y = 2', 'edited to "y" since: the entries that start with y');
+    assert.equal(history.next('y = 2'), 'y');
+    assert.equal(history.previous('pr'), 'print(x)');
+    assert.equal(history.next('edited'), null, 'edited since: there is no walk to go down');
+    assert.equal(history.previous(''), 'z', 'and an empty line walks everything');
+    // Escape (reset) forgets the walk.
+    assert.equal(history.previous('z'), 'x = 1');
+    history.reset();
+    assert.equal(history.next('x = 1'), null);
+    assert.equal(history.previous(''), 'z');
 });
 
 check('the output budget', () => {

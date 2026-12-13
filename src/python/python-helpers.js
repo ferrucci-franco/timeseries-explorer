@@ -67,7 +67,9 @@ def _index_kind(index):
 # What the last loads handed over, to tell it from what the user made: the
 # array given as "t" (by identity) with the class of the file's time and its
 # first instant, and the name given to df's index.
-_LOADED = {"t": None, "kind": None, "start": None, "index": None}
+# "objects" holds what a load set in the namespace, by name: a name that
+# still holds that very object is the app's, not the user's (see clear).
+_LOADED = {"t": None, "kind": None, "start": None, "index": None, "objects": {}}
 
 
 def _from_load(index):
@@ -146,6 +148,29 @@ def variables(namespace):
     ]
     rows.sort(key=lambda row: row["name"].lower())
     return json.dumps(rows)
+
+
+def _loaded_by_app(name, value):
+    objects = _LOADED["objects"]
+    return name in objects and objects[name] is value
+
+
+def clear(namespace):
+    # Deletes the variables the list shows: the data the user's code made.
+    # What the app loaded (sig, t, fs, df) stays while the name still holds
+    # it, and so do the modules imported and the functions and classes
+    # defined, which the list never showed.
+    removed = 0
+    kept = []
+    for name, value in list(namespace.items()):
+        if not isinstance(name, str) or name.startswith("_") or isinstance(value, _HIDDEN):
+            continue
+        if _loaded_by_app(name, value):
+            kept.append(name)
+            continue
+        del namespace[name]
+        removed += 1
+    return json.dumps({"removed": removed, "kept": sorted(kept, key=str.lower)})
 
 
 def figures():
@@ -318,6 +343,7 @@ class Load:
             index.name = self.time_name
             namespace["df"] = pd.DataFrame(data, index=index, copy=False)
             _LOADED["index"] = self.time_name
+            _LOADED["objects"]["df"] = namespace["df"]
         else:
             columns = {}
             for name, parts in zip(self.names, self.columns):
@@ -332,6 +358,7 @@ class Load:
             namespace["t"] = t
             namespace["fs"] = info["fs"]
             _LOADED.update(t=t, kind=self.time_kind, start=info["start"])
+            _LOADED["objects"].update(sig=namespace["sig"], t=t, fs=namespace["fs"])
         return json.dumps(info)
 
 
@@ -496,5 +523,5 @@ def fetch(namespace, request):
         return [json.dumps(info)]
 
 
-[run, variables, figures, complete, platform.python_version(), Load, fetch]
+[run, variables, figures, complete, platform.python_version(), Load, fetch, clear]
 `;
