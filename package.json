@@ -182,6 +182,7 @@
     "test:python-engine": "node scripts/test-python-engine.mjs",
     "test:python-console": "node scripts/test-python-console.mjs",
     "test:python-highlight": "node scripts/test-python-highlight.mjs",
+    "test:python-logo": "node scripts/test-python-logo.mjs",
     "test:lazy-python-load": "node scripts/test-lazy-python-load.mjs",
     "test:crash-reporting": "node scripts/test-crash-reporting.mjs",
     "test:text-file-formats": "node scripts/test-text-file-formats.mjs",

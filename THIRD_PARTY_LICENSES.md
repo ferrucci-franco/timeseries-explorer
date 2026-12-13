@@ -61,6 +61,22 @@ A package the user installs with `pip install` is not part of the app: it is
 downloaded by the user's browser, from Python's package index or from the
 folder Pyodide publishes, when they ask for it, under its own licence.
 
+### The name "Python" and the Python logo
+
+The app shows the Python logo (the two snakes) on what opens and names its
+Python panel, to say that it contains the Python programming language. The logo
+is drawn as the Python Software Foundation provides it — the shapes and colours
+of `PC/icons/logo.svg` in <https://github.com/python/cpython>, unaltered — and
+always with a "™" beside it (`src/ui/python-logo.js`;
+`scripts/test-python-logo.mjs` fails if either changes). That use is the one the
+PSF Trademark Usage Policy allows without prior approval
+(<https://www.python.org/psf/trademarks/>, "Uses that Never Require Approval").
+It does not mean that the PSF sponsors or endorses Time Series Explorer.
+
+"Python" and the Python logos are trademarks or registered trademarks of the
+Python Software Foundation, used by Time Series Explorer with permission from
+the Foundation.
+
 ## Natural Earth coastlines and borders (`public/geo/natural-earth-*.json`)
 
 Coastline and country-border lines at 1:110m and 1:50m, derived from

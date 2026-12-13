@@ -288,6 +288,12 @@ try {
         assert.equal(await page.locator('.python-btn-load .python-btn-label').innerText(), 'Señales…');
         await openDialog(page);
         assert.equal(await page.locator('.modal-dialog-python-load .modal-title').innerText(), 'Cargar señales en Python');
+        // Its icon is the Python logo, with the ™ it never goes without.
+        assert.deepEqual(await page.evaluate(() => {
+            const logo = document.querySelector('.modal-dialog-python-load .modal-icon .python-logo');
+            const art = logo?.querySelector('svg')?.getBoundingClientRect();
+            return logo && { paths: logo.querySelectorAll('svg path').length, shown: art.width > 30 && art.height > 30, mark: logo.querySelector('.python-logo-tm').textContent };
+        }), { paths: 2, shown: true, mark: '™' });
         assert.equal((await dialogRows(page))[2].note, 'texto, no números');
         await page.keyboard.press('Escape');
 

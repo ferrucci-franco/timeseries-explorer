@@ -86,6 +86,28 @@ const openMenuItem = async page => {
     await page.click('#extra-menu-btn');
     return page.locator('#extra-menu [data-action="extraPython"]');
 };
+/**
+ * The Python logo in one place (src/ui/python-logo.js): the PSF's two shapes
+ * in its colours, painted as they are, and the "™" beside them, in view.
+ */
+const logoIn = (page, selector) => page.evaluate((sel) => {
+    const logo = document.querySelector(`${sel} .python-logo`) || document.querySelector(`${sel}.python-logo`);
+    if (!logo) return null;
+    const art = logo.querySelector('svg');
+    const mark = logo.querySelector('.python-logo-tm');
+    const artBox = art.getBoundingClientRect();
+    const markBox = mark.getBoundingClientRect();
+    const style = getComputedStyle(art);
+    return {
+        fills: [...art.querySelectorAll('path')].map(path => getComputedStyle(path).fill),
+        square: Math.abs(artBox.width - artBox.height) < 0.5 && artBox.width >= 14,
+        plain: style.filter === 'none' && style.opacity === '1' && style.transform === 'none',
+        mark: mark.textContent,
+        markShown: markBox.width > 0 && markBox.height >= 6 && getComputedStyle(mark).visibility === 'visible',
+        markBeside: markBox.left >= artBox.right - 0.5,
+    };
+}, selector);
+const PSF_LOGO = { fills: ['rgb(54, 106, 150)', 'rgb(255, 200, 54)'], square: true, plain: true, mark: '™', markShown: true, markBeside: true };
 
 try {
     if (manifest) {
@@ -114,7 +136,10 @@ try {
         assert.equal(await state(page), 'off');
         assert.equal(await page.locator('#python-dock').count(), 0, 'nothing of the panel before it is asked for');
         assert.equal(await page.evaluate(() => window.app._pythonIsBusy()), false);
-        await (await openMenuItem(page)).click();
+        const menuItem = await openMenuItem(page);
+        await menuItem.waitFor({ state: 'visible' });
+        assert.deepEqual(await logoIn(page, '#extra-menu [data-action="extraPython"]'), PSF_LOGO, '☰ → Python has the logo, with its ™');
+        await menuItem.click();
         await page.waitForSelector('#python-dock:not([hidden])');
         await idle(page);
         await consoleHas(page, 'ready in');
@@ -123,6 +148,12 @@ try {
         // The top bar has its button, pressed while the panel is open.
         assert.equal(await page.locator('#python-btn').isVisible(), true);
         assert.equal(await page.locator('#python-btn').getAttribute('aria-pressed'), 'true');
+        // Its icon is the Python logo, as the PSF gives it and with its ™ —
+        // pressed or not; and the panel's title has it beside the word.
+        assert.deepEqual(await logoIn(page, '#python-btn'), PSF_LOGO, 'the logo of the top bar');
+        assert.deepEqual(await logoIn(page, '.python-title'), PSF_LOGO, 'the logo of the title');
+        assert.equal(await page.locator('.python-title > span:not(.python-logo)').innerText(), 'Python', 'and the title still reads Python');
+        assert.equal(await page.locator('#python-btn').getAttribute('aria-label'), 'Python', 'the button is named by its label, not by the picture');
         assert.equal(await page.locator('.python-btn-restart .python-btn-label').innerText(), 'Restart', 'Restart says what it is');
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code', 'the editor has the focus');
         await page.waitForFunction(([id, before]) => {
@@ -344,6 +375,7 @@ try {
         assert.deepEqual(await page.locator('.python-info-main li b').allInnerTexts(), ['numpy', 'pandas', 'scipy', 'matplotlib']);
         assert.match(await page.locator('.python-info-main li').first().innerText(), /^numpy \d+\.\d+/, 'with its version');
         assert.match(info, /python-dateutil \d/, 'and what they bring');
+        assert.match(info, /“Python” and the Python logos are trademarks or registered trademarks of the Python Software Foundation/, 'and whose the name and the logo are');
         assert.match(info, /standard library/);
         const note = await page.locator('.python-info').boundingBox();
         assert.ok(note.x >= 0 && note.y >= 0 && note.x + note.width <= 1400 && note.y + note.height <= 880, 'inside the window');
@@ -475,6 +507,94 @@ try {
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code');
         assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.editor')), 'shown');
 
+        // ── 4f. The console under the list of variables ───────────────────
+        {
+            const box = selector => page.locator(selector).boundingBox();
+            const panes = async () => ({
+                body: await box('.python-body'),
+                editor: await box('.python-editor-pane'),
+                console: await box('.python-console-pane'),
+                vars: await box('.python-vars-pane'),
+            });
+            const near = (a, b, slack = 1.5) => Math.abs(a - b) <= slack;
+            const layout = page.locator('.python-btn-layout');
+            assert.equal(await layout.getAttribute('aria-pressed'), 'false');
+            assert.equal(await layout.getAttribute('title'), 'Put the console under the list of variables');
+            const beside = await panes();
+            const listed = await names();
+            assert.ok(beside.vars.x >= beside.console.x + beside.console.width - 1, 'side by side: the list at the right of the console');
+            assert.ok(near(beside.console.height, beside.body.height) && near(beside.vars.height, beside.body.height));
+
+            await layout.click();
+            let stacked = await panes();
+            assert.ok(near(stacked.editor.height, stacked.body.height), 'the editor keeps the whole height');
+            assert.ok(near(stacked.editor.x, stacked.body.x), 'at the left');
+            assert.ok(stacked.vars.x >= stacked.editor.x + stacked.editor.width - 1, 'the list at the right of the editor');
+            assert.ok(near(stacked.vars.x, stacked.console.x) && near(stacked.vars.width, stacked.console.width), 'the list and the console in one column');
+            assert.ok(near(stacked.vars.y, stacked.body.y), 'the list on top');
+            assert.ok(stacked.console.y >= stacked.vars.y + stacked.vars.height - 1, 'the console under the list');
+            assert.ok(near(stacked.console.y + stacked.console.height, stacked.body.y + stacked.body.height), 'down to the bottom of the panel');
+            assert.ok(near(stacked.vars.x + stacked.vars.width, stacked.body.x + stacked.body.width), 'and to its right edge');
+            assert.equal(await layout.getAttribute('aria-pressed'), 'true');
+            assert.equal(await layout.getAttribute('title'), 'Put the console beside the list of variables');
+            assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.layout')), 'stacked', 'kept for the next visit');
+            assert.equal(await page.locator('.python-input').isVisible(), true);
+            assert.deepEqual(await names(), listed, 'the same list');
+
+            // The edge between the two lies flat, and moves up and down.
+            const flat = await box('.python-col-splitter[data-split="1"]');
+            assert.ok(flat.width > 20 * flat.height, 'a horizontal edge');
+            assert.equal(await page.locator('.python-col-splitter[data-split="1"]').getAttribute('aria-orientation'), 'horizontal');
+            await page.mouse.move(flat.x + 40, flat.y + 2);
+            await page.mouse.down();
+            await page.mouse.move(flat.x + 40, flat.y + 2 + 40, { steps: 4 });
+            await page.mouse.up();
+            let moved = await panes();
+            assert.ok(near(moved.vars.height, stacked.vars.height + 40, 3), `the list is 40 px taller (${stacked.vars.height} → ${moved.vars.height})`);
+            assert.ok(near(moved.console.height, stacked.console.height - 40, 3), 'the console gave them');
+            // The edge of the editor moves the whole column.
+            const upright = await box('.python-col-splitter[data-split="0"]');
+            await page.mouse.move(upright.x + 2, upright.y + 30);
+            await page.mouse.down();
+            await page.mouse.move(upright.x + 2 - 90, upright.y + 30, { steps: 4 });
+            await page.mouse.up();
+            stacked = moved;
+            moved = await panes();
+            assert.ok(near(moved.editor.width, stacked.editor.width - 90, 3), `the editor is 90 px narrower (${stacked.editor.width} → ${moved.editor.width})`);
+            assert.ok(near(moved.vars.width, stacked.vars.width + 90, 3) && near(moved.console.width, moved.vars.width));
+            assert.ok(near(moved.vars.height, stacked.vars.height, 2), 'the heights stay');
+            const keptStack = JSON.parse(await page.evaluate(() => localStorage.getItem('omv.python.stack')));
+            assert.ok(Array.isArray(keptStack) && keptStack.length === 2 && keptStack.every(part => part > 0 && part < 1), 'the shares are kept');
+            // The console answers there as anywhere.
+            await input.click();
+            await page.keyboard.type('print("under the list")');
+            await page.keyboard.press('Enter');
+            await consoleHas(page, 'under the list');
+            await idle(page);
+
+            // It is the editor's company that is laid out: with the editor
+            // hidden the two stand side by side, and the button is not there.
+            await page.click('.python-btn-editor');
+            assert.equal(await layout.isHidden(), true);
+            const alone = await panes();
+            assert.ok(alone.vars.x >= alone.console.x + alone.console.width - 1 && near(alone.console.height, alone.body.height), 'side by side without the editor');
+            assert.equal(await page.locator('.python-col-splitter[data-split="1"]').getAttribute('aria-orientation'), 'vertical');
+            await page.click('.python-btn-editor');
+            assert.equal(await layout.isVisible(), true);
+            const again = await panes();
+            assert.ok(again.console.y >= again.vars.y + again.vars.height - 1 && near(again.editor.width, moved.editor.width, 2), 'stacked again, as it was');
+
+            // And back: the three columns as they were.
+            await layout.click();
+            const back = await panes();
+            for (const pane of ['editor', 'console', 'vars']) {
+                assert.ok(near(back[pane].x, beside[pane].x, 2) && near(back[pane].width, beside[pane].width, 2) && near(back[pane].height, beside[pane].height, 2),
+                    `${pane}: where it was side by side`);
+            }
+            assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.layout')), 'columns');
+            assert.equal(await layout.getAttribute('aria-pressed'), 'false');
+        }
+
         // ── 5. A loop that prints for ever ─────────────────────────────────
         await input.click();
         await page.keyboard.type('while True: print("flood " * 20)');
@@ -590,6 +710,7 @@ try {
         assert.equal(await minimise.getAttribute('title'), 'Show the panel again');
         assert.equal(await minimise.getAttribute('aria-expanded'), 'false');
         assert.equal(await page.locator('.python-btn-editor').isDisabled(), true, 'no editor to show or hide');
+        assert.equal(await page.locator('.python-btn-layout').isDisabled(), true, 'nor panes to lay out');
         assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'minimise');
         assert.equal(await state(page), 'ready', 'Python is as it was');
         // The state still answers, over the line: there is no room under it.

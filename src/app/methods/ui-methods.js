@@ -47,6 +47,7 @@ import {
     shrinkScreenshot,
 } from '../feedback-transport.js';
 import { fitPopoverToViewport } from '../../ui/popover-fit.js';
+import { pythonLogo } from '../../ui/python-logo.js';
 
 // Which sentence the user reads when the send did not go through. The kinds
 // come from FeedbackSendError; anything unforeseen reads as the server one,
@@ -1912,7 +1913,7 @@ proto._renderExtraMenu = function() {
         iconSpan.className = 'extra-menu-icon';
         if (options.iconClass) iconSpan.classList.add(options.iconClass);
         if (options.iconHtml) iconSpan.innerHTML = icon;
-        else iconSpan.textContent = icon;
+        else iconSpan.append(icon);
 
         const name = document.createElement('span');
         name.className = 'example-name';
@@ -1983,7 +1984,7 @@ proto._renderExtraMenu = function() {
     // Python in the app (python-panel-methods.js): not where there is no
     // worker to run it in, nor on the phone layout, which has no room for it.
     const pythonItem = this._pythonIsOffered?.()
-        ? makeAction('🐍', 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
+        ? makeAction(pythonLogo(), 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
         : null;
 
     const helpItem = makeAction('?', 'help', () => {

@@ -15,6 +15,7 @@
 // they are not (a lazy file with a crop).
 import i18n from '../i18n/index.js';
 import Modal from './modal.js';
+import { pythonLogo } from './python-logo.js';
 
 const REASON_KEYS = {
     text: 'pythonLoadReasonText',
@@ -55,8 +56,10 @@ export default class PythonLoadDialog {
             const overlay = element('div', 'modal-overlay');
             const modal = element('div', 'modal-dialog modal-dialog-python-load');
             const content = element('div', 'modal-content');
+            const icon = element('div', 'modal-icon');
+            icon.append(pythonLogo());
             content.append(
-                element('div', 'modal-icon', '🐍'),
+                icon,
                 element('div', 'modal-title', i18n.t('pythonLoadTitle')),
                 element('div', 'modal-message', i18n.t('pythonLoadBody')),
             );
