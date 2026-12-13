@@ -270,12 +270,15 @@ panel does and what is next.
   `python-drag.js` — Python variables onto the plots: a row of the list of
   variables dragged to a panel (the plot manager's `onPythonVariableDrop`).
   The axis is asked ("X axis for …") or known (the loaded time, a pandas
-  index), and its class comes from what it is. The values come from
+  index), and its class comes from what it is. It can be the time of an open
+  file with as many rows: the app reads it from the file itself
+  (`_pythonFileTime` over `_seenColumns`: every row as seen, in memory or
+  lazy), so nothing of the file goes into Python. The values come from
   `engine.fetch()` and live in a dataset per axis, "Python · f": a file entry
   with `entry.python` (the axis and each variable's source, so they can be
   asked again). They are snapshots — refreshed by Run, "Refresh plots", the
-  dataset's Reload — marked out of date when the file the signals came from
-  changes, and never saved: a view holds the script
+  dataset's Reload — marked out of date when the file the signals came from, or
+  the file whose time is their axis, changes, and never saved: a view holds the script
 
 ### `src/i18n`
 

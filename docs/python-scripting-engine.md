@@ -442,7 +442,7 @@ soltar:
 
 | Lo que se arrastra | Su eje X |
 |---|---|
-| Un arreglo de numpy | El cuadro **"Eje X para «y»"**, cada vez: los arreglos del mismo largo y "índice (0, 1, 2…)". Viene elegido el `t` que cargó la app, si tiene ese largo; si no, el índice. La app no le asigna tiempo a un arreglo por tener el largo correcto |
+| Un arreglo de numpy | El cuadro **"Eje X para «y»"**, cada vez: los arreglos del mismo largo, **el tiempo de cada archivo abierto que tiene esas filas** y "índice (0, 1, 2…)". Viene elegido el `t` que cargó la app, si tiene ese largo; si no, el tiempo de un archivo con exactamente esas filas; si no, el índice. La app no le asigna tiempo a un arreglo por tener el largo correcto: lo propone, y se elige |
 | Una señal de `sig` | El tiempo que la app cargó con ella. Sin preguntar |
 | Una columna de un DataFrame, una Serie | Su índice. Fechas, o el índice que puso la app al cargar (se reconoce por su nombre, que pandas conserva al cortar, filtrar o suavizar): sin preguntar. Otro índice numérico: el mismo cuadro, con el índice elegido. Un índice de texto se rechaza, con una explicación |
 
@@ -451,6 +451,8 @@ La clase del eje sale de **lo que el eje es**, sin preguntar:
 - el `t` que cargó la app (por identidad, se llame como se llame) → el tiempo
   del archivo, de su misma clase; en un archivo con fechas el gráfico muestra
   las fechas, aunque `t` cuente segundos;
+- el tiempo de un archivo abierto → el tiempo de ese archivo, de su misma
+  clase (segundos, calendario o índice de fila);
 - fechas → calendario;
 - "índice" → índice de fila;
 - cualquier otro arreglo → **un eje propio**, rotulado con el nombre de la
@@ -470,10 +472,39 @@ mismo arrastre otra vez no agrega nada. Se puede usar como cualquier archivo:
 análisis, herramientas de datos, transformación, guardar como CSV, cerrar.
 
 ```js
-entry.python = { key, axis, seconds, variables: [{ name, source }], stale, label }
+entry.python = { key, axis, seconds, variables: [{ name, source }], stale, staleWhy, signature, label }
 // axis:   { kind: 'loaded' } | { kind: 'variable', name } | { kind: 'rows' } | { kind: 'index', of }
+//         | { kind: 'file', fileId, fileName }
 // source: { name, column? }     cómo se le vuelve a pedir a Python
 ```
+
+**El tiempo de un archivo como eje** (`{ kind: 'file' }`). Para dibujar `y`
+sobre el tiempo de `motor.csv` no hace falta cargar ese tiempo en Python: la
+app lo lee ella misma del archivo y a Python le pide solo las variables
+(`fetch` con `{ kind: 'rows', rows: N }`, que rechaza la que no tenga N
+valores).
+
+- **Qué se ofrece.** Los archivos abiertos (no los conjuntos de Python) cuyas
+  filas, *como se ven ahora*, son las de la variable. De un archivo lazy con
+  recorte las filas no se saben sin leerlo: se ofrece mientras pueda alcanzar,
+  no viene elegido, y el cuadro dice que se cuentan al dibujar. El archivo
+  cuyo tiempo ya está en la lista como el `t` cargado no aparece dos veces.
+- **Qué se lee.** `_pythonFileTime` recorre `_seenColumns` sin columnas: el
+  tiempo como se ve — recorte, desplazamiento, escala — y **todas las filas**,
+  en memoria o lazy; el mismo código en los dos modos, así que el eje es el
+  mismo bit a bit. Mientras lee, el estado dice "Leyendo el tiempo… N %", la
+  luz gira y **Detener** corta la lectura sin detener Python. Un tiempo con
+  huecos o que retrocede no sirve de eje, y se dice.
+- **El conjunto** se llama "Python · t (motor.csv)" (clave `file:<id>`), uno
+  por archivo.
+- **Desactualizado, por el eje.** El conjunto guarda la firma del tiempo del
+  archivo (`_pythonTimeSignature`: sus datos, sus filas, su clase, y de la
+  transformación lo que mueve el tiempo — no la ganancia ni el offset). Si
+  cambia, el conjunto se marca desactualizado (`staleWhy: 'axis'`) y, como
+  Python no tiene nada que volver a cargar, el aviso ofrece **Actualizar
+  gráficos**. Si con el cambio el archivo tiene otras filas que la variable,
+  el conjunto queda como estaba y la consola da los dos números. Si el archivo
+  se cerró, también, y se dice.
 
 **Son fotos** (sección 7 de las notas):
 
@@ -505,7 +536,8 @@ Límites, dichos:
 
 - Un arrastre lleva como mucho lo que una carga: 50 millones de números
   (filas × (variables del conjunto + el eje)). Más allá no se dibuja, y la
-  consola lo dice.
+  consola lo dice. Vale igual cuando el eje es el tiempo de un archivo: la
+  lectura se detiene al pasar el límite.
 - **Mezclar clases.** Un índice de fila sobre un panel de tiempo se rechaza
   como la app rechaza hoy esa mezcla, con su explicación (el conjunto queda
   para otro panel). Un eje propio **no** se rechaza sobre un panel de tiempo:
@@ -659,13 +691,23 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   segundos, índice, calendario); lo que no es una señal y por qué; que son
   fotos (la consola no cambia nada; Actualizar, Ejecutar y Recargar sí);
   desactualizado y "Volver a cargar y ejecutar"; pandas y fechas; que una
-  vista guarda el guion y no los valores; y sin ningún archivo abierto.
+  vista guarda el guion y no los valores; sin ningún archivo abierto; y el
+  tiempo de un archivo abierto como eje: qué ofrece el cuadro y qué trae
+  elegido, que nada del archivo entra en Python, el aviso con "Actualizar
+  gráficos" tras un desplazamiento (y ninguno tras una ganancia), la lectura
+  con su porcentaje y Detener, un recorte que deja otras filas, el archivo
+  cerrado, un calendario, y el mismo CSV de 150 000 filas en memoria y en
+  modo de ahorro — entero, y recortado y desplazado — con el mismo eje bit a
+  bit.
 
 - `npm run test:lazy-python-load` — `_seenColumns` sobre el mismo CSV cargado
   lazy en un DuckDB-WASM real y en memoria: el tiempo y cada columna, bit a
   bit, con todas las transformaciones, tres tamaños de trozo, un calendario
   (también mostrado como transcurrido), un eje generado, sin columnas, y
-  cancelar.
+  cancelar. Y `_pythonFileTime`, el tiempo solo como eje X de una variable de
+  Python: lazy y en memoria bit a bit (entero, recortado y desplazado,
+  recortado a nada, un calendario), el avance, el límite de filas, un tiempo
+  que no sirve de eje y cancelar.
 - `npm run e2e:python-load` — en un navegador: el cuadro (qué ofrece, qué
   recuerda, el límite), las dos formas, `sig` de solo lectura, lo que se ve
   con recorte y ganancia, un calendario, un paso no uniforme, y el mismo CSV

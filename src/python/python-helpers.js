@@ -657,11 +657,15 @@ def _item(namespace, item):
 
 def fetch(namespace, request):
     # The values of variables, to draw them: an axis and the signals on it.
-    #   request  {"axis": {"kind": "variable", "name"} | {"kind": "loaded"} | {"kind": "rows"} | {"kind": "index", "of"},
+    #   request  {"axis": {"kind": "variable", "name"} | {"kind": "loaded"} | {"kind": "rows", "rows"?} | {"kind": "index", "of"},
     #             "items": [{"name", "column"?}], "maxValues"?}
     #   answer   [info as JSON, the axis, then one array per item that is "ok"]
     # A request that cannot be met as a whole says why in info["code"]; an item
     # that cannot be drawn says so in its own entry, and the others come.
+    # "rows" is the positions 0, 1, 2…: as many as the first variable has, or
+    # as many as the request says — the app then puts an axis of its own in
+    # their place (the time of an open file), and each variable is held to
+    # that length.
     # "loaded" is the time the app handed over with the signals, whatever "t"
     # names now; a variable that IS that array is the same axis. On a calendar
     # file it comes back as the file's own instants, not as seconds.
@@ -700,8 +704,10 @@ def fetch(namespace, request):
             axis = np.round(_LOADED["start"] + source * 1000.0, 3) if dates and source.shape[0] else source
             label = None
         elif wanted["kind"] == "rows":
-            rows = kept[0][1].shape[0] if kept else 0
-            axis, dates, label = np.arange(rows, dtype=np.float64), False, None
+            rows = wanted.get("rows")
+            if rows is None:
+                rows = kept[0][1].shape[0] if kept else 0
+            axis, dates, label = np.arange(int(rows), dtype=np.float64), False, None
         elif wanted["kind"] == "index":
             if wanted["of"] not in namespace or pd is None or not isinstance(namespace[wanted["of"]], (pd.Series, pd.DataFrame)):
                 raise _NotPlottable("axis-missing")

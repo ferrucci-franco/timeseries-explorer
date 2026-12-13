@@ -260,10 +260,11 @@ export function installPythonLoadMethods(ViewerApp) {
         /** The status line of a load in progress. */
         _pythonLoadStatus(load) {
             if (load.controller.signal.aborted) return i18n.t('pythonStatusLoadCancelling');
+            // `reading`: the time of a file, read for a plot (python-plot-methods.js).
             if (load.total > 0) {
-                return fill('pythonStatusLoadingPercent', { percent: Math.min(100, Math.floor(100 * load.rows / load.total)) });
+                return fill(load.reading ? 'pythonStatusReadingPercent' : 'pythonStatusLoadingPercent', { percent: Math.min(100, Math.floor(100 * load.rows / load.total)) });
             }
-            return fill('pythonStatusLoadingRows', { rows: i18n.formatNumber(load.rows) });
+            return fill(load.reading ? 'pythonStatusReadingRows' : 'pythonStatusLoadingRows', { rows: i18n.formatNumber(load.rows) });
         },
     });
 }
