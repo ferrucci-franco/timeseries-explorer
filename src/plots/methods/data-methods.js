@@ -2947,6 +2947,13 @@ proto._autoLimitAnalysisRange = function(plot, state, mode = plot?.mode, options
     // expands the selector, recomputes must honor that explicit range even when
     // the estimate is slow.
     if (options.initial !== true) return false;
+    // The same holds for every later BUILD of the panel, which also comes here
+    // as "initial": the data read again, a Python dataset refreshed, a
+    // transform, the mode left and entered again. The range the user set
+    // (`rangeByUser`, noted by every range gesture and by Reset) is theirs: a
+    // rebuild that cut it back to the preview undid a choice — Full, picked
+    // because the whole signal was wanted — with nobody touching the controls.
+    if (state.rangeByUser === true) return false;
     // Re-entering a mode whose range is STILL the automatic preview rebuilds
     // the pane with a fresh full-width view, which draws that range a few
     // pixels across again and puts both its edges back inside one grab

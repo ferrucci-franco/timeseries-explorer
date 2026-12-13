@@ -91,7 +91,7 @@ const GROUPS = [
         ['e2e:3d-display-pinch', 27],
         ['e2e:3d-view-gestures', 177],
         ['e2e:interarrival-preview', 13],
-        ['e2e:analysis-range-mode', 9],
+        ['e2e:analysis-range-mode', 25],
         ['e2e:lazy-fit-worker', 29],
         ['e2e:lazy-netcdf', 15],
         ['e2e:lazy-project-view', 21],

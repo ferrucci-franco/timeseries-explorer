@@ -13,6 +13,15 @@
 // and once more round, since the second lap is the one that used to fail on
 // the panels that do rebuild.
 //
+// And the range the user set stays theirs. A panel is built again whenever its
+// data is — a file read again, a transform, a Python dataset refreshed by Run —
+// and every build asked the automatic preview what it thought. The report: a
+// Fourier analysis of the whole of a long recording, asked for with Full, went
+// back to its fast first block when a Python script was run again. So: every
+// range gesture notes that the range is the user's (checked in each analysis),
+// and a Fourier panel over a signal long enough to be cut for real, set to
+// Full, is still on Full after its data changes.
+//
 // Needs a Chromium for Playwright. Run with `npm run e2e:analysis-range-mode`.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -149,6 +158,118 @@ async function roundTrip(page, index, name) {
         await press(page, index, true);
         await expectMode(page, index, true, `${name}: Selection → Full (lap ${lap})`);
     }
+    // Whose range it is now: the user's, so no later build of the panel cuts it.
+    const owner = await page.evaluate((i) => {
+        const pm = window.app.plotManager;
+        const plot = pm.plots.get(document.querySelectorAll('.layout-panel')[i].dataset.id);
+        const state = pm._analysisStateForMode(plot, plot.mode);
+        return state ? state.rangeByUser === true : null;
+    }, index);
+    if (owner !== null) assert.equal(owner, true, `${name}: the range is noted as the user's`);
+}
+
+// A signal long enough for its Fourier analysis to be cut for real: the whole
+// of it is a 2^24-point transform, estimated at about 8 s.
+const LONG_ROWS = 2 ** 23 + 1024;
+
+async function userRangeSurvivesRebuild(context) {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e.stack || e.message)));
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    const lines = ['t,y'];
+    for (let i = 0; i < 200; i++) lines.push(`${(i * 0.001).toFixed(3)},${Math.sin(i / 9).toFixed(4)}`);
+    await page.setInputFiles('#file-input', [{ name: 'long.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n') + '\n') }]);
+    await page.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
+    // The file's data replaced by a long one, as a reload or a refreshed
+    // Python dataset replaces it (PlotManager.updateFileData).
+    await page.evaluate((rows) => {
+        const app = window.app;
+        const pm = app.plotManager;
+        const fileId = [...pm.files.keys()][0];
+        const panelEl = document.querySelector('.layout-panel');
+        app.setActiveFile(fileId);
+        window.__long = (phase) => {
+            const data = pm.files.get(fileId).data;
+            const t = new Float64Array(rows);
+            const y = new Float64Array(rows);
+            for (let i = 0; i < rows; i++) {
+                t[i] = i * 0.001;
+                y[i] = Math.sin(i / 50 + phase);
+            }
+            return {
+                ...data,
+                metadata: { ...data.metadata, numTimesteps: rows, timeStart: 0, timeEnd: t[rows - 1] },
+                variables: { ...data.variables, t: { ...data.variables.t, data: t }, y: { ...data.variables.y, data: y } },
+            };
+        };
+        pm.updateFileData(fileId, window.__long(0));
+        pm.addTrace(panelEl.dataset.id, 'y', panelEl);
+        // Each build of the panel consults the automatic range once.
+        window.__builds = 0;
+        const prepare = pm._prepareFftAutoRange;
+        pm._prepareFftAutoRange = async function(...args) {
+            const result = await prepare.apply(this, args);
+            if (args[3]?.initial === true) window.__builds += 1;
+            return result;
+        };
+    }, LONG_ROWS);
+    await page.locator('.timeseries-analysis-menu-btn').first().waitFor();
+    const fftState = () => page.evaluate(() => {
+        const pm = window.app.plotManager;
+        const plot = pm.plots.get(document.querySelector('.layout-panel').dataset.id);
+        const state = plot.fft || {};
+        return {
+            mode: plot.mode,
+            full: state.rangeFull === true,
+            preview: state.autoRangeLimited === true,
+            notice: !!state.autoRangeWarning,
+            byUser: state.rangeByUser === true,
+        };
+    });
+    await page.locator('.timeseries-analysis-menu-btn').first().click();
+    await page.locator('.panel-analysis-menu .analysis-card[data-mark="fft"]').click();
+    await page.waitForFunction(() => window.__builds === 1, null, { timeout: 60000 });
+    // Opened by nobody's choice: the fast first block, and its notice.
+    assert.deepEqual(await fftState(), { mode: 'fft', full: false, preview: true, notice: true, byUser: false },
+        'a long signal opens on the fast first block');
+    await expectMode(page, 0, false, 'Fourier: the preview shows as a selection');
+
+    await press(page, 0, true);
+    await expectMode(page, 0, true, 'Fourier: Full, asked for');
+    assert.deepEqual(await fftState(), { mode: 'fft', full: true, preview: false, notice: false, byUser: true });
+    // The whole of it, computed: the result the user had on screen.
+    await page.waitForFunction(() => {
+        const status = document.querySelector('.fft-status');
+        return !!status && status.classList.contains('fft-status-ready');
+    }, null, { timeout: 180000 });
+    assert.match(await page.locator('.fft-status').innerText(), /8,389,632/, 'the transform of every sample');
+
+    // The data changes — what running a Python script again does to its
+    // datasets — and the panel is built again.
+    await page.evaluate(() => {
+        const pm = window.app.plotManager;
+        pm.updateFileData([...pm.files.keys()][0], window.__long(1));
+    });
+    await page.waitForFunction(() => window.__builds === 2, null, { timeout: 60000 });
+    assert.deepEqual(await fftState(), { mode: 'fft', full: true, preview: false, notice: false, byUser: true },
+        'the range the user set is still Full after the panel is built again');
+    await expectMode(page, 0, true, 'Fourier: the block still says Full');
+    assert.equal(await page.evaluate(() => /262,144/.test(document.querySelector('.layout-panel').innerText)), false,
+        'no notice of a block that was not cut');
+
+    // Left and entered again: still the user's.
+    await page.locator('.timeseries-analysis-menu-btn').first().click();
+    await page.locator('.panel-analysis-menu .analysis-card[data-mark="histogram"]').click();
+    await page.waitForFunction(() => window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id).mode === 'histogram');
+    await page.locator('.timeseries-analysis-menu-btn').first().click();
+    await page.locator('.panel-analysis-menu .analysis-card[data-mark="fft"]').click();
+    await page.waitForFunction(() => window.__builds === 3, null, { timeout: 60000 });
+    assert.deepEqual(await fftState(), { mode: 'fft', full: true, preview: false, notice: false, byUser: true },
+        'and after the analysis is left and entered again');
+    assert.deepEqual(errors, [], 'no page error');
+    await page.close();
 }
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
@@ -223,6 +344,10 @@ try {
 
     assert.deepEqual(failures, [], 'every analysis goes to Selection and back to Full');
     assert.deepEqual(errors, [], 'no page error');
+    await page.close();
+
+    await userRangeSurvivesRebuild(context);
+    console.log('  a Full the user set survives the panel being built again (a long signal, its data changed)');
     console.log('Analysis range mode: Full ⇄ Selection in every analysis, both ways.');
 } finally {
     await browser.close();

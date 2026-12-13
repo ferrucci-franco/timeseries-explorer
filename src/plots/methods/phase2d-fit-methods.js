@@ -1213,6 +1213,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
     proto._clearPhase2dAutoRangeNotice = function(plot, state = this._ensurePhase2dState(plot)) {
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         if (Array.isArray(state.warnings)) state.warnings = [];
         plot?.phase2dFitOptions?.querySelector('.phase2d-auto-range-warning')?.remove();
         this._setPhase2dFitStatus(plot, '', 'muted');
