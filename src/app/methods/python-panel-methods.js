@@ -214,6 +214,7 @@ export function installPythonPanelMethods(ViewerApp) {
             if (!panel?.open) return;
             this._pythonHideCompletion();
             this._pythonHideInfo();
+            this._pythonHideFigureMenu();
             panel.open = false;
             panel.root.hidden = true;
             this._pythonApplyLayout();
@@ -428,8 +429,17 @@ export function installPythonPanelMethods(ViewerApp) {
             fileInput.accept = '.py,.txt,text/x-python,text/plain';
             fileInput.hidden = true;
 
-            root.append(resizer, toolbar, body, completion, info, figureMenu, fileInput);
+            root.append(resizer, toolbar, body, fileInput);
             host.append(root);
+            // What floats over the page — the list of names, the note on
+            // what this Python includes, the menu of a figure — lives on the
+            // page itself, not in the dock: the dock is a layer of its own
+            // (z-index 12, over the welcome page), and inside it no z-index
+            // reaches over the top bar, which then covered the top of the
+            // note when it opened upwards.
+            const floats = element('div', 'python-floats');
+            floats.append(completion, info, figureMenu);
+            document.body.append(floats);
 
             let columns = DEFAULT_COLUMNS;
             try {
@@ -449,7 +459,7 @@ export function installPythonPanelMethods(ViewerApp) {
 
             const panel = {
                 root, host, resizer, toolbar, buttons, status, statusText, info, body, panes: [editorPane, consolePane, varsPane], splitters,
-                gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, fileInput, figureMenu,
+                gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, floats, fileInput, figureMenu,
                 figureMenuFor: null,    // { number, url, key, image }
                 refreshButton, clearVarsButton, staleNotice, staleButton, dragHint,
                 editorHidden: readLocal(EDITOR_KEY) === 'hidden',
@@ -499,9 +509,11 @@ export function installPythonPanelMethods(ViewerApp) {
             engine.subscribe(state => this._pythonOnEngineState(state));
             engine.onVariables(list => this._pythonRenderVariables(list));
 
-            // What is typed here is Python, not a shortcut of the app's.
+            // What is typed here is Python, not a shortcut of the app's — in
+            // the dock and in what floats from it (the figure menu's keys).
             for (const type of ['keydown', 'keyup', 'keypress']) {
                 panel.root.addEventListener(type, event => event.stopPropagation());
+                panel.floats.addEventListener(type, event => event.stopPropagation());
             }
 
             panel.toolbar.addEventListener('click', event => {
@@ -639,7 +651,9 @@ export function installPythonPanelMethods(ViewerApp) {
                 if (panel.info.hidden || panel.info.contains(event.target) || panel.status.contains(event.target)) return;
                 this._pythonHideInfo();
             });
-            panel.root.addEventListener('keydown', event => {
+            // In the dock, and in the menu and the note, which float on the
+            // page (the menu has the focus while it is open).
+            const escape = event => {
                 if (event.key === 'Escape' && !panel.figureMenu.hidden) {
                     this._pythonHideFigureMenu({ focus: true });
                     return;
@@ -648,7 +662,9 @@ export function installPythonPanelMethods(ViewerApp) {
                     this._pythonHideInfo();
                     panel.status.focus();
                 }
-            });
+            };
+            panel.root.addEventListener('keydown', escape);
+            panel.floats.addEventListener('keydown', escape);
             panel.figureMenu.addEventListener('click', event => {
                 const format = event.target.closest?.('button[data-format]')?.dataset.format;
                 const figure = panel.figureMenuFor;

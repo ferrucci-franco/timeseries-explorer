@@ -42,6 +42,24 @@ import { createServer } from 'vite';
 
 import { PYODIDE_DIR, PYODIDE_MANIFEST, readPyodideManifest } from '../src/python/pyodide-assets.js';
 
+
+// The points of a floating box where the page shows something else: its
+// corners and its middle, just inside. Empty when the box is on top.
+const coveredCorners = (page, selector) => page.evaluate(sel => {
+    const box = document.querySelector(sel);
+    const rect = box.getBoundingClientRect();
+    const points = {
+        'top left': [rect.left + 6, rect.top + 6],
+        'top right': [rect.right - 6, rect.top + 6],
+        middle: [(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2],
+        'bottom left': [rect.left + 6, rect.bottom - 6],
+        'bottom right': [rect.right - 6, rect.bottom - 6],
+    };
+    return Object.entries(points)
+        .filter(([, [x, y]]) => !box.contains(document.elementFromPoint(x, y)))
+        .map(([name, [x, y]]) => `${name}: ${document.elementFromPoint(x, y)?.className || document.elementFromPoint(x, y)?.tagName}`);
+}, selector);
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(projectRoot, 'public', PYODIDE_DIR, PYODIDE_MANIFEST);
 const required = /^(1|true|yes)$/i.test(process.env.OMV_REQUIRE_PYODIDE || '');
@@ -379,9 +397,21 @@ try {
         assert.match(info, /standard library/);
         const note = await page.locator('.python-info').boundingBox();
         assert.ok(note.x >= 0 && note.y >= 0 && note.x + note.width <= 1400 && note.y + note.height <= 880, 'inside the window');
+        assert.deepEqual(await coveredCorners(page, '.python-info'), [], 'and nothing of the page over it');
         assert.equal(await page.locator('.python-status').getAttribute('aria-expanded'), 'true');
         await page.keyboard.press('Escape');
         assert.equal(await page.locator('.python-info').isHidden(), true, 'Escape closes it');
+        // In a low window the note, opened upwards, reaches the top bar of
+        // the app: it is drawn over it, not under it.
+        await page.setViewportSize({ width: 1400, height: 640 });
+        await page.click('.python-status');
+        await page.waitForSelector('.python-info:not([hidden]) .python-info-main li');
+        const low = await page.locator('.python-info').boundingBox();
+        const topBar = await page.locator('#python-btn').boundingBox();
+        assert.ok(low.y < topBar.y + topBar.height, `the note reaches the top bar (${Math.round(low.y)} < ${Math.round(topBar.y + topBar.height)})`);
+        assert.deepEqual(await coveredCorners(page, '.python-info'), [], 'and is drawn over the top bar, not under it');
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 1400, height: 880 });
         await page.click('.python-status');
         await page.waitForSelector('.python-info:not([hidden])');
         await page.locator('.python-console-out').click({ position: { x: 5, y: 5 } });
@@ -719,6 +749,7 @@ try {
         const over = await page.locator('.python-info').boundingBox();
         const stateBox = await page.locator('.python-status').boundingBox();
         assert.ok(over.y >= 0 && over.y + over.height <= stateBox.y, 'the note opens over the state, inside the window');
+        assert.deepEqual(await coveredCorners(page, '.python-info'), [], 'over the plots, not under them');
         await page.keyboard.press('Escape');
         // Run runs from the line: the light turns, and what the console got
         // is said on the button that brings the panel back.
