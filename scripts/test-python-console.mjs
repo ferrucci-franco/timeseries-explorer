@@ -21,7 +21,9 @@ import {
     completionLabel,
     completionTarget,
     dedent,
+    dotOpensCompletion,
     enterEdit,
+    inStringOrComment,
     inputIsComplete,
     openAtEnd,
     outputBudget,
@@ -140,6 +142,34 @@ check('the name under the caret', () => {
     assert.equal(commonPrefix(['abc']), 'abc');
     assert.equal(commonPrefix(['abc', 'xyz']), '');
     assert.equal(commonPrefix([]), '');
+});
+
+check('a dot typed opens the list', () => {
+    const typed = text => dotOpensCompletion(text, text.length);
+    assert.equal(typed('np.'), true);
+    assert.equal(typed('t = np.'), true);
+    assert.equal(typed('x = np.linalg.'), true);
+    assert.equal(typed('df["speed"].'), true, 'after a subscript that is written out');
+    assert.equal(typed('a = 1\n    sig.'), true, 'on its own line, indented');
+    assert.equal(typed('señal.'), true);
+    assert.equal(typed('3.'), false, 'a number');
+    assert.equal(typed('x = 1e5.'), false);
+    assert.equal(typed('f(x).'), false, 'after a call');
+    assert.equal(typed('a..'), false);
+    assert.equal(typed('.'), false);
+    assert.equal(typed('np'), false, 'no dot');
+    assert.equal(typed('name = "file.'), false, 'in a string');
+    assert.equal(typed("name = 'np."), false);
+    assert.equal(typed('"""a docstring\nabout np.'), false, 'in a triple-quoted string over lines');
+    assert.equal(typed('# see np.'), false, 'in a comment');
+    assert.equal(typed('x = 1  # np.'), false);
+    assert.equal(typed('s = "a" + np.'), true, 'after a string that is closed');
+    assert.equal(typed('# a comment\nnp.'), true, 'after a comment on the line before');
+    assert.equal(typed('s = "it\\"s" + np.'), true, 'an escaped quote does not close a string');
+    assert.equal(dotOpensCompletion('np. + 1', 3), true, 'where the caret is, not at the end');
+    assert.equal(inStringOrComment('x = "a', 6), true);
+    assert.equal(inStringOrComment('x = "a"\ny', 9), false);
+    assert.equal(inStringOrComment('x = "a\ny', 8), false, 'a one-line string ends with its line');
 });
 
 check('Tab', () => {

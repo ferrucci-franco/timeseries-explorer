@@ -202,6 +202,60 @@ export function completionTarget(text, caret) {
 }
 
 /**
+ * Whether `caret` stands in a string or a comment of `text`: the scan of
+ * openAtEnd, which also reads a one-line string and a comment as open.
+ * @param {string} text
+ * @param {number} caret
+ * @returns {boolean}
+ */
+export function inStringOrComment(text, caret) {
+    const source = String(text ?? '').slice(0, Math.max(0, Number(caret) || 0));
+    let quote = '';
+    let index = 0;
+    while (index < source.length) {
+        const char = source[index];
+        if (quote) {
+            if (char === '\\') { index += 2; continue; }
+            if (source.startsWith(quote, index)) { index += quote.length; quote = ''; continue; }
+            if (char === '\n' && quote.length === 1) quote = '';
+            index++;
+            continue;
+        }
+        if (char === '#') {
+            const end = source.indexOf('\n', index);
+            if (end < 0) return true;
+            index = end;
+            continue;
+        }
+        if (char === '"' || char === "'") {
+            const triple = char.repeat(3);
+            quote = source.startsWith(triple, index) ? triple : char;
+            index += quote.length;
+            continue;
+        }
+        index++;
+    }
+    return !!quote;
+}
+
+/**
+ * Whether a dot just typed at `caret` opens the list of names by itself, as
+ * in any editor: after a name (`np.`, `df["speed"].`), and not in a number
+ * (`3.`), a string (`"file.`) or a comment (`# see np.`).
+ * @param {string} text
+ * @param {number} caret  where the caret is, just after the dot
+ * @returns {boolean}
+ */
+export function dotOpensCompletion(text, caret) {
+    const source = String(text ?? '');
+    const at = Number(caret) || 0;
+    if (at < 2 || source[at - 1] !== '.') return false;
+    const target = completionTarget(source, at);
+    if (!target || target.kind === 'key') return false;
+    return !inStringOrComment(source, at);
+}
+
+/**
  * What the list of completions shows for one answer: of "np.linalg.norm",
  * "norm"; of `df["motor speed"]`, the key.
  */
