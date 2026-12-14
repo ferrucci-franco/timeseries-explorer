@@ -1,10 +1,20 @@
 /* The Python panel: a dock under the plots
    (src/app/methods/python-panel-methods.js). */
 
-.python-dock {
+.python-dock,
+.python-floats {
     --python-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
     --python-font-size: 13px;
     --python-line: 19px;
+}
+
+/* The list of names, the note on this Python and the menu of a figure are
+   on the page, not in the dock (python-panel-methods.js): over everything. */
+.python-floats {
+    display: contents;
+}
+
+.python-dock {
     /* The colours of the code (src/python/python-highlight.js). */
     --py-comment: #5f7e3a;
     --py-string: #a4361e;
