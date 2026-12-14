@@ -73,6 +73,7 @@ export class PythonEngine {
         this._catalogue = null;
         this._runs = new Map();   // id -> { resolve, reject, onOutput }
         this._completions = new Map();   // id -> resolve
+        this._helps = new Map();         // id -> resolve
         this._fetches = new Map();   // id -> { resolve, reject }
         this._figureFiles = new Map(); // id -> { resolve, reject }
         this._clears = new Map();   // id -> { resolve, reject }
@@ -197,6 +198,12 @@ export class PythonEngine {
         }
         if (message.type === 'variables') {
             this._setVariables(Array.isArray(message.list) ? message.list : []);
+            return;
+        }
+        if (message.type === 'help') {
+            const resolve = this._helps.get(message.id);
+            this._helps.delete(message.id);
+            resolve?.(message.answer && typeof message.answer === 'object' ? message.answer : { ok: false });
             return;
         }
         if (message.type === 'completions') {
@@ -500,6 +507,35 @@ export class PythonEngine {
     }
 
     /**
+     * What `text` names ("np.linspace", "df.mean", "x"), how it is called and
+     * its documentation, asked of the live objects: see help_on in
+     * python-helpers.js. Never starts Python, never rejects: with no
+     * interpreter the answer is `{ ok: false, reason: 'off' }`, while it
+     * starts or runs, or when it does not answer in time, `reason: 'busy'`,
+     * and for a name it does not know, `{ ok: false }`.
+     * @param {string} text
+     * @param {{ timeoutMs?: number }} [options]
+     * @returns {Promise<object>}
+     */
+    help(text, { timeoutMs = 4000 } = {}) {
+        const worker = this._worker;
+        if (!worker) return Promise.resolve({ ok: false, reason: 'off' });
+        if (this.state !== 'ready') return Promise.resolve({ ok: false, reason: 'busy' });
+        const id = ++this._seq;
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this._helps.delete(id);
+                resolve({ ok: false, reason: 'busy' });
+            }, timeoutMs);
+            this._helps.set(id, answer => {
+                clearTimeout(timer);
+                resolve(answer);
+            });
+            worker.postMessage({ type: 'help', id, text: String(text ?? '') });
+        });
+    }
+
+    /**
      * Stops Python now, whatever it is doing. The variables are lost; every
      * run still waiting rejects with PYTHON_STOPPED.
      * @returns {boolean} whether there was something to stop
@@ -531,6 +567,9 @@ export class PythonEngine {
         const completions = [...this._completions.values()];
         this._completions.clear();
         for (const resolve of completions) resolve([]);
+        const helps = [...this._helps.values()];
+        this._helps.clear();
+        for (const resolve of helps) resolve({ ok: false, reason: 'off' });
         this._setVariables([]);
         this._setState('off');
         waiter?.reject(error);

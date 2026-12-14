@@ -309,6 +309,23 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   con `np.piecewise` debajo) cierra la lista y es un Enter. Cada cambio que hace el panel pasa por
   el "insertar texto" del navegador, así que Ctrl+Z lo deshace. El borrador se
   guarda en el navegador y vuelve en la visita siguiente.
+- **Ayuda** (`src/app/methods/python-help-methods.js`): qué es un nombre, cómo
+  se llama y su documentación, pedidos al Python vivo como el autocompletado
+  (`help_on` en `src/python/python-helpers.js`: busca el objeto por su nombre
+  con `_resolved`, nunca ejecuta lo escrito). Varias entradas, para que nadie
+  tenga que saber un atajo: el botón **? Ayuda** de la barra (el nombre bajo el
+  cursor del editor o de la consola, el último que se usó), un clic derecho
+  sobre un nombre (un menú propio con "Ayuda sobre np.linspace" y cortar,
+  copiar, pegar, seleccionar todo; fuera de un nombre, el menú del
+  navegador), Ctrl+I como en Spyder, y `np.linspace?` en la consola como en
+  IPython, que escribe la ayuda en la consola. El recuadro va bajo la línea si
+  cabe; si no, sobre los gráficos con su borde inferior en el del panel, para
+  no tapar la barra ni el código. Sin pedirlo, al escribir `(` después de un
+  nombre aparece la firma sobre la línea, con el argumento que se escribe en
+  negrita (`callAt` y `activeParameter` en `console-helpers.js`); la firma de
+  una función de C que Python no puede leer (`np.sin`) sale de la primera
+  línea de su documentación. Mientras Python corre no se le pregunta: el
+  recuadro lo dice.
 - **Colores:** el editor, la línea de entrada de la consola y el código que la
   consola ejecutó se colorean (comentarios, cadenas, números, palabras clave,
   `True`/`False`/`None`, los nombres con que Python viene, el nombre que da un

@@ -1,5 +1,5 @@
 // The Python the app runs beside the user's: what runs a piece of code, lists
-// the variables, hands over the figures and completes a name. It is defined
+// the variables, hands over the figures, completes a name and finds its help. It is defined
 // once, in a namespace of its own, so none of it shows up among the user's
 // variables (src/python/python-runtime.js runs it).
 //
@@ -366,6 +366,94 @@ def complete(text, namespace):
         python = set(dir(builtins)) | set(keyword.kwlist) | set(keyword.softkwlist)
         found = own + sorted((n for n in python if wanted(n, text) and n not in namespace), key=str.lower)
     return json.dumps(found[:300])
+
+
+def _signature_from_doc(name, doc):
+    # A function written in C often has no signature Python can read
+    # (numpy's ufuncs: np.sin), but its documentation opens with it:
+    # "sin(x, /, out=None, *, where=True, ...)". Taken from there, with the
+    # kind of each parameter read from the / and the * between them.
+    first = doc.split(chr(10), 1)[0].strip()
+    if not (first.startswith(name + "(") and first.endswith(")")):
+        return None, None
+    inner = first[len(name) + 1:-1].replace("[", "").replace("]", "")
+    items, depth, start = [], 0, 0
+    for index, char in enumerate(inner):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            items.append(inner[start:index].strip())
+            start = index + 1
+    items.append(inner[start:].strip())
+    params, keyword_only = [], False
+    for item in items:
+        if not item:
+            continue
+        if item == "/":
+            for param in params:
+                param["kind"] = "POSITIONAL_ONLY"
+            continue
+        if item == "*":
+            keyword_only = True
+            continue
+        if item.startswith("**"):
+            kind = "VAR_KEYWORD"
+        elif item.startswith("*"):
+            kind, keyword_only = "VAR_POSITIONAL", True
+        else:
+            kind = "KEYWORD_ONLY" if keyword_only else "POSITIONAL_OR_KEYWORD"
+        params.append({"text": item, "name": item.lstrip("*").split("=")[0].split(":")[0].strip(), "kind": kind})
+    return first[len(name):], params
+
+
+def help_on(text, namespace):
+    # What the panel's help shows for a name: what it is, how it is called
+    # and its documentation, asked of the live object - found by its name, as
+    # a completion is, never by running what was typed (_resolved).
+    #   {"ok": true, "name", "kind": "module" | "class" | "function" | "value",
+    #    "type", "signature", "params": [{"text", "name", "kind"}] | null,
+    #    "doc", "value", "size"}
+    # "kind" of a parameter is inspect's: POSITIONAL_ONLY, ..., VAR_KEYWORD.
+    import inspect
+    try:
+        found = _resolved(text, namespace)
+    except Exception:
+        return json.dumps({"ok": False, "name": text})
+    if inspect.ismodule(found):
+        kind = "module"
+    elif inspect.isclass(found):
+        kind = "class"
+    elif callable(found):
+        kind = "function"
+    else:
+        kind = "value"
+    of = type(found)
+    module = getattr(of, "__module__", "") or ""
+    answer = {
+        "ok": True, "name": text, "kind": kind,
+        "type": (module + "." if module not in ("builtins", "") else "") + getattr(of, "__qualname__", of.__name__),
+        "signature": None, "params": None, "doc": "", "value": "", "size": "",
+    }
+    try:
+        doc = inspect.getdoc(of if kind == "value" else found) or ""
+    except Exception:
+        doc = ""
+    answer["doc"] = doc[:200000]
+    if kind in ("class", "function"):
+        try:
+            signature = inspect.signature(found)
+            answer["signature"] = str(signature)
+            answer["params"] = [{"text": str(param), "name": param.name, "kind": param.kind.name} for param in signature.parameters.values()]
+        except (TypeError, ValueError):
+            short = getattr(found, "__name__", "") or text.rpartition(".")[2]
+            answer["signature"], answer["params"] = _signature_from_doc(short, doc)
+    if kind == "value":
+        row = _describe(text, found)
+        answer["value"] = row["preview"]
+        answer["size"] = row["size"]
+    return json.dumps(answer)
 
 
 def _normalised(name):
@@ -752,5 +840,5 @@ def fetch(namespace, request):
         return [json.dumps(info)]
 
 
-[run, variables, figures, complete, platform.python_version(), Load, fetch, clear, figure_file, forget_figures, pip]
+[run, variables, figures, complete, platform.python_version(), Load, fetch, clear, figure_file, forget_figures, pip, help_on]
 `;

@@ -1169,7 +1169,8 @@ html.compact .content-area.python-docked > .gridded-view {
 
 @container python-toolbar (max-width: 1010px) {
     .python-btn-load .python-btn-label,
-    .python-btn-stop .python-btn-label {
+    .python-btn-stop .python-btn-label,
+    .python-btn-restart .python-btn-label {
         display: none;
     }
 }
@@ -1415,4 +1416,212 @@ html.compact .content-area.python-docked > .gridded-view {
 .python-pip-notice .modal-message {
     white-space: pre-line;
     text-align: left;
+}
+
+/* ── Help (src/app/methods/python-help-methods.js) ── */
+
+/* What a name is and its documentation: the Help button, a right-click on
+   the name, Ctrl+I. */
+.python-help {
+    position: fixed;
+    z-index: 6000;
+    width: min(40rem, calc(100vw - 8px));
+    max-height: min(28rem, calc(100vh - 8px));
+    overflow: auto;
+    padding: 0.55rem 0.75rem 0.65rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.python-help[hidden],
+.python-help [hidden] {
+    display: none;
+}
+
+.python-help-head {
+    position: sticky;
+    top: -0.55rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    margin: -0.55rem -0.75rem 0.35rem;
+    padding: 0.5rem 0.4rem 0.35rem 0.75rem;
+    background: var(--bg-primary);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.python-help-name {
+    font-family: var(--python-mono);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.python-help-kind {
+    flex: 1 1 auto;
+    color: var(--text-secondary);
+    font-size: 0.76rem;
+}
+
+.python-help-close {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 0 0.4rem;
+    font: inherit;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.python-help-close:hover,
+.python-help-close:focus-visible {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    outline: none;
+}
+
+.python-help-signature,
+.python-help-value,
+.python-help-doc {
+    margin: 0 0 0.45rem;
+    font-family: var(--python-mono);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.python-help-signature {
+    color: var(--primary-color);
+}
+
+.python-help-note {
+    margin: 0 0 0.45rem;
+    color: var(--text-secondary);
+}
+
+.python-help-doc {
+    margin-bottom: 0;
+}
+
+.python-help-doc.is-empty {
+    color: var(--text-secondary);
+    font-family: inherit;
+}
+
+/* The signature of the function whose arguments are being typed, over the
+   line. It lets the pointer through. */
+.python-signature {
+    position: fixed;
+    z-index: 6000;
+    max-width: min(48rem, calc(100vw - 8px));
+    padding: 0.2rem 0.5rem;
+    font-family: var(--python-mono);
+    font-size: 12px;
+    line-height: 1.45;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    pointer-events: none;
+}
+
+.python-signature[hidden] {
+    display: none;
+}
+
+.python-signature-line {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.python-signature-name {
+    color: var(--primary-color);
+}
+
+.python-signature-active {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.python-signature-summary {
+    margin-top: 0.1rem;
+    color: var(--text-secondary);
+    font-family: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A right-click on a name. */
+.python-menu {
+    position: fixed;
+    z-index: 6000;
+    min-width: 11rem;
+    max-width: min(26rem, calc(100vw - 8px));
+    padding: 0.3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 0.82rem;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.python-menu[hidden] {
+    display: none;
+}
+
+.python-menu-item {
+    padding: 0.35rem 0.5rem;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.python-menu-item:hover:not(:disabled),
+.python-menu-item:focus-visible {
+    background: var(--bg-secondary);
+    outline: none;
+}
+
+.python-menu-item:disabled {
+    color: var(--text-secondary);
+    opacity: 0.6;
+    cursor: default;
+}
+
+.python-menu-help {
+    font-weight: 600;
+}
+
+.python-menu-sep {
+    height: 1px;
+    margin: 0.2rem 0.3rem;
+    background: var(--border-color);
+}
+
+/* `np.linspace?` in the console: the help, written there. */
+.python-out-help {
+    border-left: 2px solid var(--border-color);
+    padding-left: 0.5rem;
 }

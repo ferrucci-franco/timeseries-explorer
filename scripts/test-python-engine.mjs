@@ -16,6 +16,9 @@
 //     functions or the private names; a preview that stays short;
 //   · completion of names, attributes, keywords and builtins, asked of the
 //     live objects;
+//   · help on a name: what it is, its signature and parameters (from the
+//     documentation's first line when Python cannot read one), its
+//     documentation; never by running what was typed;
 //   · runs asked for together run one after the other;
 //   · the states the engine goes through;
 //   · stop() rejects what was waiting, and the next run starts a new
@@ -122,6 +125,8 @@ class StandInWorker {
             this.runtime.run(message.id, message.code, message.filename, message.shown);
         } else if (message.type === 'complete') {
             this.runtime.complete(message.id, message.text);
+        } else if (message.type === 'help') {
+            this.runtime.help(message.id, message.text);
         } else if (message.type === 'load-begin') {
             this.loadsBegun = (this.loadsBegun || 0) + 1;
             this.runtime.loadBegin(message.id, message.spec);
@@ -346,6 +351,73 @@ await check('completion', async () => {
     assert.deepEqual(await engine.complete('tw'), []);
     await busy;
     assert.equal(await namesNow(), before, 'completion leaves no name behind');
+});
+
+await check('help on a name', async () => {
+    const namesNow = () => value('sorted(k for k in globals() if not k.startswith("_"))');
+    await value([
+        'import json, math',
+        'def scaled(v, factor=2.0, *, offset=0):',
+        '    """Scale v.',
+        '',
+        '    The longer text."""',
+        '    return v * factor + offset',
+        'class Thing:',
+        '    """A thing."""',
+        '    def __init__(self, size, /, name="x"):',
+        '        self.size = size',
+        'class Opaque:',
+        '    """opaque(x, /, y=1, *, z=2, **more)',
+        '',
+        '    Documented by its first line."""',
+        '    __signature__ = 5',
+        '    def __call__(self, *args, **kwargs):',
+        '        return 0',
+        'opaque = Opaque()',
+        'level = 3.5',
+        'box = {"inner": scaled}',
+    ].join('\n'));
+    const before = await namesNow();
+    const fn = await engine.help('scaled');
+    assert.equal(fn.ok, true);
+    assert.equal(fn.kind, 'function');
+    assert.equal(fn.signature, '(v, factor=2.0, *, offset=0)');
+    assert.deepEqual(fn.params.map(p => [p.name, p.kind]), [['v', 'POSITIONAL_OR_KEYWORD'], ['factor', 'POSITIONAL_OR_KEYWORD'], ['offset', 'KEYWORD_ONLY']]);
+    assert.deepEqual(fn.params.map(p => p.text), ['v', 'factor=2.0', 'offset=0']);
+    assert.equal(fn.doc, 'Scale v.\n\nThe longer text.', 'the documentation, without its indentation');
+    const cls = await engine.help('Thing');
+    assert.equal(cls.kind, 'class');
+    assert.equal(cls.signature, "(size, /, name='x')", 'a class is called as its __init__');
+    assert.equal(cls.doc, 'A thing.');
+    const module = await engine.help('json');
+    assert.equal(module.kind, 'module');
+    assert.equal(module.signature, null);
+    assert.match(module.doc, /JSON/);
+    assert.equal((await engine.help('json.dumps')).params[0].name, 'obj', 'a dotted name');
+    assert.equal((await engine.help('box["inner"]')).signature, '(v, factor=2.0, *, offset=0)', 'through a written subscript');
+    const builtin = await engine.help('math.sin');
+    assert.equal(builtin.kind, 'function');
+    assert.equal(builtin.signature, '(x, /)');
+    // No signature Python can read: the first line of the documentation.
+    const opaque = await engine.help('opaque');
+    assert.equal(opaque.kind, 'function');
+    assert.equal(opaque.signature, '(x, /, y=1, *, z=2, **more)');
+    assert.deepEqual(opaque.params.map(p => [p.name, p.kind]), [['x', 'POSITIONAL_ONLY'], ['y', 'POSITIONAL_OR_KEYWORD'], ['z', 'KEYWORD_ONLY'], ['more', 'VAR_KEYWORD']]);
+    // A value: what it is, and the documentation of its type.
+    const data = await engine.help('level');
+    assert.equal(data.kind, 'value');
+    assert.equal(data.type, 'float');
+    assert.equal(data.value, '3.5');
+    assert.match(data.doc, /floating[- ]point number/i);
+    assert.equal((await engine.help('nothing_here')).ok, false, 'a name Python does not know');
+    assert.equal((await engine.help('scaled(1)')).ok, false, 'a call is never run to find its help');
+    assert.equal(await namesNow(), before, 'help leaves no name behind');
+    // While Python is busy it is not asked.
+    const busy = engine.run('import asyncio\nawait asyncio.sleep(0.05)');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(await engine.help('scaled'), { ok: false, reason: 'busy' });
+    await busy;
+    await value('del scaled, Thing, Opaque, opaque, level, box, json, math');
 });
 
 await check('completion of keys, and through a subscript', async () => {
