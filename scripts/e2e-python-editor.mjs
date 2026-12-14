@@ -10,7 +10,8 @@
 //  2. Keys. `df["` + Tab lists the columns of a table, `sig["` the loaded
 //     signals, `d["` the keys of a dict; a name is completed after a subscript
 //     (`df["speed"].me`); the closing quote and bracket already there are not
-//     doubled.
+//     doubled. A dot typed after a name opens the list by itself (`df.`), in
+//     the editor and the console, but not in a comment, a string or a number.
 //  3. Figures. A click on a figure asks how to save it: the PNG the console
 //     shows, or the figure drawn again by Python as SVG or PDF. Python keeps
 //     the last figures only, and none of a Python that was stopped: then the console says
@@ -389,7 +390,55 @@ try {
     await page.keyboard.press('Enter');
     assert.equal(await code.inputValue(), 'y = sig["motor speed"]');
     assert.ok((await coloured(page, '.python-code')).includes('string:"motor speed"'), 'and what a completion wrote is coloured');
-    console.log('keys: the columns of a table, the loaded signals, a dict; a name after a subscript');
+    // A dot typed after a name opens the list by itself, in the editor and
+    // in the console, and the list follows what is typed after it.
+    await setScript(page, 'y = df');
+    await code.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('.');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    const names = await completionItems(page);
+    assert.ok(names.includes('mean') && names.includes('columns'), `the names of a table, after the dot: ${names.slice(0, 8)}`);
+    assert.equal(await code.inputValue(), 'y = df.', 'the list writes nothing by itself');
+    await page.keyboard.type('mea');
+    await page.waitForFunction(() => document.querySelectorAll('.python-complete-item').length === 1);
+    await page.keyboard.press('Enter');
+    assert.equal(await code.inputValue(), 'y = df.mean');
+    // Typed in one go, faster than Python answers for the dot alone.
+    await setScript(page, '');
+    await code.click();
+    await page.keyboard.type('df.medi');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    assert.deepEqual(await completionItems(page), ['median'], 'the list is of what was typed last');
+    await page.keyboard.press('Escape');
+    // Not in a comment, a string or a number.
+    for (const text of ['# see df.', 'f = "df.', 'x = 3.']) {
+        await setScript(page, '');
+        await code.click();
+        await page.keyboard.type(text);
+        await page.waitForTimeout(400);
+        assert.equal(await completionItems(page), null, `no list after ${text}`);
+    }
+    await input.click();
+    await page.keyboard.type('d.');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden);
+    assert.ok((await completionItems(page)).includes('keys'), 'and in the console');
+    await page.keyboard.press('Escape');
+    await clearInput(page);
+    // A name that is whole keeps its Enter, with longer names still listed.
+    await page.keyboard.type('import numpy as np');
+    await page.keyboard.press('Enter');
+    await idle(page);
+    await setScript(page, '');
+    await code.click();
+    await page.keyboard.type('x = np.pi');
+    await page.waitForFunction(() => !document.querySelector('.python-complete').hidden
+        && document.querySelector('.python-complete-item')?.textContent === 'pi');
+    assert.ok((await completionItems(page)).includes('piecewise'), 'np.piecewise is listed under np.pi');
+    await page.keyboard.press('Enter');
+    assert.equal(await code.inputValue(), 'x = np.pi\n', 'Enter goes to a new line');
+    assert.equal(await completionItems(page), null);
+    console.log('keys: the columns of a table, the loaded signals, a dict; a name after a subscript; a dot opens the list');
 
     // ── 3. Figures ─────────────────────────────────────────────────────────
     await page.click('.python-btn-clear');

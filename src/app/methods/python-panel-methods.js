@@ -29,6 +29,7 @@ import {
     commonPrefix,
     completionLabel,
     completionTarget,
+    dotOpensCompletion,
     enterEdit,
     inputIsComplete,
     outputBudget,
@@ -538,12 +539,12 @@ export function installPythonPanelMethods(ViewerApp) {
             });
 
             // ── Editor ──
-            panel.code.addEventListener('input', () => {
+            panel.code.addEventListener('input', event => {
                 this._pythonKeepLeft(panel.code);
                 this._pythonUpdateGutter();
                 this._pythonColour(panel.code);
                 this._pythonKeepDraft();
-                if (panel.complete?.textarea === panel.code) this._pythonComplete(panel.code, { typing: true });
+                this._pythonCompleteAsTyped(panel.code, event);
             });
             panel.code.addEventListener('scroll', () => {
                 panel.gutter.scrollTop = panel.code.scrollTop;
@@ -574,10 +575,10 @@ export function installPythonPanelMethods(ViewerApp) {
                 });
             }
 
-            panel.input.addEventListener('input', () => {
+            panel.input.addEventListener('input', event => {
                 this._pythonSizeInput();
                 this._pythonColour(panel.input);
-                if (panel.complete?.textarea === panel.input) this._pythonComplete(panel.input, { typing: true });
+                this._pythonCompleteAsTyped(panel.input, event);
             });
             panel.input.addEventListener('scroll', () => this._pythonColour(panel.input));
             panel.input.addEventListener('keydown', event => this._pythonInputKey(event));
@@ -1919,6 +1920,31 @@ export function installPythonPanelMethods(ViewerApp) {
         // ─── Completion ───────────────────────────────────────────────────
 
         /**
+         * After a key typed in the editor or the console: an open list follows
+         * what is typed, and a dot typed after a name opens it (`np.` lists
+         * what numpy has), as in any editor. Nothing is written for the user:
+         * the list is only shown. Ctrl+Space (and Tab, in the console) still
+         * asks at any point of a name.
+         */
+        _pythonCompleteAsTyped(textarea, event) {
+            const panel = this._pythonPanel;
+            if (panel.complete?.textarea === textarea) {
+                this._pythonComplete(textarea, { typing: true });
+                return;
+            }
+            if (event?.inputType !== 'insertText' || event.data !== '.') return;
+            if (textarea.selectionStart !== textarea.selectionEnd) return;
+            if (!dotOpensCompletion(textarea.value, textarea.selectionStart)) return;
+            // Following the typing from now on, before the answer is back:
+            // what is typed while Python answers asks again, with the longer
+            // name, instead of losing the list (an answer for `np.` that comes
+            // after `np.li` was typed is dropped). The list itself is shown
+            // only once there is something in it.
+            panel.complete = { textarea, items: [], index: 0, target: null, byDot: true };
+            this._pythonComplete(textarea, { typing: true });
+        },
+
+        /**
          * Asks Python what can follow the name under the caret, or which keys
          * the subscript being typed can take (`df["` lists the columns). One
          * answer is written; several are listed, after writing what they all
@@ -1933,6 +1959,9 @@ export function installPythonPanelMethods(ViewerApp) {
                 this._pythonHideCompletion();
                 return;
             }
+            // A list the dot opened stays the dot's while it follows the
+            // typing; Tab, Ctrl+Space or an arrow make it the user's own.
+            const byDot = typing && panel.complete?.textarea === textarea && !!panel.complete.byDot;
             const items = await this._pythonEngine().complete(asked.token);
             if (seq !== panel.completeSeq) return;
             const now = completionTarget(textarea.value, textarea.selectionStart);
@@ -1955,7 +1984,7 @@ export function installPythonPanelMethods(ViewerApp) {
                     return;
                 }
             }
-            panel.complete = { textarea, items, index: 0, target: asked };
+            panel.complete = { textarea, items, index: 0, target: asked, byDot };
             this._pythonShowCompletion();
         },
 
@@ -2006,9 +2035,21 @@ export function installPythonPanelMethods(ViewerApp) {
         _pythonCompletionKey(event, textarea) {
             const panel = this._pythonPanel;
             const state = panel.complete;
-            if (!state || state.textarea !== textarea || panel.completion.hidden) return false;
+            if (!state || state.textarea !== textarea) return false;
+            // Tab on a list the dot opened — shown, or still on its way — is
+            // the Tab it would be without that list: the one answer, or what
+            // all share, is written, or the list is the user's; the next Tab
+            // takes the name chosen. The same keys give the same text however
+            // fast Python answered.
+            if (event.key === 'Tab' && state.byDot && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                event.preventDefault();
+                this._pythonComplete(textarea);
+                return true;
+            }
+            if (panel.completion.hidden) return false;
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
+                state.byDot = false;
                 const count = state.items.length;
                 state.index = (state.index + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
                 panel.completion.querySelectorAll('.python-complete-item').forEach((node, index) => {
@@ -2018,6 +2059,14 @@ export function installPythonPanelMethods(ViewerApp) {
                 return true;
             }
             if (event.key === 'Enter' || event.key === 'Tab') {
+                // The list a dot opened is still there when the name is
+                // whole (`np.pi`, with np.piecewise below it): Enter on what
+                // is already written closes it and is an Enter.
+                const now = completionTarget(textarea.value, textarea.selectionStart);
+                if (event.key === 'Enter' && now && state.items[state.index] === textarea.value.slice(now.from, now.to)) {
+                    this._pythonHideCompletion();
+                    return false;
+                }
                 event.preventDefault();
                 this._pythonAcceptCompletion();
                 return true;

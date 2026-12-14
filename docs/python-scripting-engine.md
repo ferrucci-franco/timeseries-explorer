@@ -297,7 +297,16 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
 - **Editor:** un `<textarea>` con números de línea. Tab y Mayús+Tab mueven la
   sangría (cuatro espacios), Enter conserva la de la línea y agrega un nivel
   después de `:`, Retroceso en la sangría borra un nivel, Ctrl+/ comenta,
-  Ctrl+Espacio completa, Ctrl+S guarda. Cada cambio que hace el panel pasa por
+  Ctrl+Espacio completa, Ctrl+S guarda. Un punto escrito después de un nombre
+  (`np.`, `df["speed"].`) abre la lista sola, en el editor y en la consola, y
+  la lista sigue lo que se escribe; no en un comentario, una cadena o un
+  número (`dotOpensCompletion` en `src/python/console-helpers.js`). La lista
+  se pide al Python vivo, así que `np.` no ofrece nada hasta que se ejecutó
+  el `import`. Sobre esa lista, Tab hace lo que haría sin ella (escribe la
+  única respuesta o lo que todas comparten, o deja la lista como propia) y el
+  Tab siguiente toma el nombre elegido: las mismas teclas dan el mismo texto
+  conteste Python rápido o no. Enter sobre un nombre ya completo (`np.pi`,
+  con `np.piecewise` debajo) cierra la lista y es un Enter. Cada cambio que hace el panel pasa por
   el "insertar texto" del navegador, así que Ctrl+Z lo deshace. El borrador se
   guarda en el navegador y vuelve en la visita siguiente.
 - **Colores:** el editor, la línea de entrada de la consola y el código que la
