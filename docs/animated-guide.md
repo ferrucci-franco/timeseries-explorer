@@ -154,7 +154,7 @@ desktop demos: the phone demo is not lengthened for them.
 
 "The same filter in Python" (`python-filter`, group "With Python") filters a
 noisy shaft speed (the data of `data-tools`, without its spikes) with the
-**Digital filter** of the data tools — Butterworth low-pass, order 4, 1 Hz,
+**Filter** of the data tools — Butterworth low-pass, order 4, 1 Hz,
 forward, from the steady state of the first sample — then opens the Python
 panel, hands it the signals with **Signals…**, types a script that does the
 same with `scipy.signal` (`butter(..., output="sos")`, `sosfilt` started at

@@ -2,7 +2,7 @@
 
 > Status: **implemented**.
 > Scope: four new entries in the sidebar *Data tools* picker — *Fill missing
-> data*, *Detrend*, *Digital filter* and *Resample*. The original four tools are
+> data*, *Detrend*, *Filter* (first called *Digital filter*) and *Resample*. The original four tools are
 > untouched. §§1–4b and 5–7 cover filling and resampling; §9 covers detrending
 > and filtering.
 
@@ -548,7 +548,7 @@ non-finite. For a linear detrend the panel reports the drift it removed, per
 second on a real time axis and per sample without one — the one number that
 makes a detrend checkable, since the result looks trendless either way.
 
-### Digital filter
+### Filter
 
 `a₀·y[n] = b₀·x[n] + b₁·x[n−1] + … − a₁·y[n−1] − …`. The coefficients come from
 one of two places, chosen at the top of the panel:

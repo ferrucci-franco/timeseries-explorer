@@ -546,7 +546,7 @@ covers. The phone has pages of its own:
     family, and one line of what it does (there is no hover to say it):
     *Clean* (remove outliers, fill NaN, collapse repeated timestamps),
     *Calculus* (derivative, integral), *Smooth and filter* (moving average,
-    detrend, digital filter), *Resample and compare* (resample,
+    detrend, filter), *Resample and compare* (resample,
     cross-correlation, edge interval and rate). A tool a memory-saving file cannot run is a dimmed
     tile that says so;
   - the file's **transformations as cards**, in chain order: the result on

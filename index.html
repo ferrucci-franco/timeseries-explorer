@@ -361,7 +361,7 @@
                         <option value="movingAverage" data-i18n="dataToolMovingAverage">Moving average</option>
                         <option value="interpolate" data-i18n="dataToolInterpolate">Fill missing data</option>
                         <option value="detrend" data-i18n="dataToolDetrend">Detrend</option>
-                        <option value="filter" data-i18n="dataToolFilter">Digital filter</option>
+                        <option value="filter" data-i18n="dataToolFilter">Filter</option>
                         <option value="interarrival" data-i18n="dataToolInterarrival">Edge interval and rate</option>
                         <option value="resample" data-i18n="dataToolResample">Resample</option>
                         <option value="xcorr" data-i18n="dataToolXcorr">Cross-correlation</option>
@@ -646,7 +646,7 @@
                         <div class="data-tool-controls collapsed" data-tool-kind="filter">
                             <div class="data-tool-label-row data-tool-group-row first">
                                 <label class="options-subgroup-label" for="filter-source" data-i18n="dataToolFilterCoefficients">Coefficients</label>
-                                <button id="filter-help-toggle" class="tree-control-btn derived-help-toggle data-tool-help-toggle" title="Digital filter help" data-i18n-title="dataToolFilterHelpTitle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filter-help-popover">
+                                <button id="filter-help-toggle" class="tree-control-btn derived-help-toggle data-tool-help-toggle" title="Filter help" data-i18n-title="dataToolFilterHelpTitle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="filter-help-popover">
                                     <span>?</span>
                                 </button>
                             </div>
@@ -957,7 +957,7 @@
                             </div>
 
                             <div id="filter-help-popover" class="derived-help-popover data-tool-help-popover data-tool-help-wide" role="dialog" aria-labelledby="filter-help-title" hidden>
-                                <div class="derived-help-title" id="filter-help-title" data-i18n="dataToolFilterHelpTitle">Digital filter help</div>
+                                <div class="derived-help-title" id="filter-help-title" data-i18n="dataToolFilterHelpTitle">Filter help</div>
                                 <div class="derived-help-row">
                                     <span class="derived-help-label" data-i18n="dataToolFilterHelpEquationLabel">What it computes</span>
                                     <span class="filter-help-equation" data-i18n-rich="dataToolFilterHelpEquation">a₀·y[n] = b₀·x[n] + b₁·x[n−1] + … − a₁·y[n−1] − a₂·y[n−2] − …</span>

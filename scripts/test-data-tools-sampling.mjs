@@ -727,7 +727,7 @@ const numericFile = (harness, { name = 'run', step = 1, count = 11, kind = 'nume
     assert.equal(h._detrendDescription({ method: 'polynomial', order: 3 }), 'polynomial order 3');
     assert.equal(h._detrendDescription({ method: 'linear' }), 'least-squares line');
     assert.equal(h._dataToolLabel('detrend'), 'Detrend');
-    assert.equal(h._dataToolLabel('filter'), 'Digital filter');
+    assert.equal(h._dataToolLabel('filter'), 'Filter');
     // The drift is quoted per second on a real time axis and per sample without one.
     assert.match(h._detrendNote({ slope: 0.25, usedTimeAxis: true }, { method: 'linear' }), /0\.25 per second/);
     assert.match(h._detrendNote({ slope: 0.25, usedTimeAxis: false }, { method: 'linear' }), /per sample/);

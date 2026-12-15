@@ -751,11 +751,11 @@ export const GUIDE_CHAPTERS = [
 
             // ── A designed low-pass ──
             d.say(say(
-                '<b>Digital filter</b>, on the signal just made',
-                '<b>Filtre numérique</b>, sur le signal qui vient d’être créé',
-                '<b>Filtro digital</b>, sobre la señal recién creada',
-                '<b>Filtro digitale</b>, sul segnale appena creato',
-                '<b>数字滤波器</b>，作用在刚生成的信号上',
+                '<b>Filter</b>, on the signal just made',
+                '<b>Filtre</b>, sur le signal qui vient d’être créé',
+                '<b>Filtro</b>, sobre la señal recién creada',
+                '<b>Filtro</b>, sul segnale appena creato',
+                '<b>滤波器</b>，作用在刚生成的信号上',
             ));
             await open('filter');
             await pickLast();
@@ -2800,11 +2800,11 @@ export const GUIDE_CHAPTERS = [
         id: 'python-filter', g: 'python', icon: 'π', est: 70000,
         t: say('The same filter in Python', 'Le même filtre en Python', 'El mismo filtro en Python', 'Lo stesso filtro in Python', '用 Python 做同一个滤波'),
         d: say(
-            'Filter a signal with the <b>Digital filter</b> of the data tools, then do it again in the <b>Python</b> panel with scipy — Butterworth, order 4, the same start — and compare: the two results are the same numbers, to rounding. <b>Signals…</b> hands the file’s signals to Python; a variable of Python is dragged onto a plot like any signal. Python runs in the browser: nothing to install.',
-            'Filtrez un signal avec le <b>Filtre numérique</b> des outils de données, puis refaites-le dans le panneau <b>Python</b> avec scipy — Butterworth, ordre 4, le même départ — et comparez : les deux résultats sont les mêmes nombres, à l’arrondi près. <b>Signaux…</b> passe les signaux du fichier à Python ; une variable de Python se glisse sur un graphique comme n’importe quel signal. Python tourne dans le navigateur : rien à installer.',
-            'Filtre una señal con el <b>Filtro digital</b> de las herramientas de datos, hágalo de nuevo en el panel <b>Python</b> con scipy — Butterworth, orden 4, el mismo arranque — y compare: los dos resultados son los mismos números, salvo el redondeo. <b>Señales…</b> pasa las señales del archivo a Python; una variable de Python se arrastra a un gráfico como cualquier señal. Python corre en el navegador: nada que instalar.',
-            'Filtra un segnale con il <b>Filtro digitale</b> degli strumenti dati, poi rifallo nel pannello <b>Python</b> con scipy — Butterworth, ordine 4, la stessa partenza — e confronta: i due risultati sono gli stessi numeri, a meno dell’arrotondamento. <b>Segnali…</b> passa i segnali del file a Python; una variabile di Python si trascina su un grafico come qualsiasi segnale. Python gira nel browser: niente da installare.',
-            '先用数据工具的<b>数字滤波器</b>对信号滤波，再在 <b>Python</b> 面板里用 scipy 做一遍——Butterworth、4 阶、相同的起始状态——然后比较：两个结果是同一组数字，只差舍入误差。<b>信号…</b>把文件里的信号交给 Python；Python 的变量可以像任何信号一样拖到图上。Python 在浏览器里运行：无需安装。',
+            'Filter a signal with the <b>Filter</b> of the data tools, then do it again in the <b>Python</b> panel with scipy — Butterworth, order 4, the same start — and compare: the two results are the same numbers, to rounding. <b>Signals…</b> hands the file’s signals to Python; a variable of Python is dragged onto a plot like any signal. Python runs in the browser: nothing to install.',
+            'Filtrez un signal avec le <b>Filtre</b> des outils de données, puis refaites-le dans le panneau <b>Python</b> avec scipy — Butterworth, ordre 4, le même départ — et comparez : les deux résultats sont les mêmes nombres, à l’arrondi près. <b>Signaux…</b> passe les signaux du fichier à Python ; une variable de Python se glisse sur un graphique comme n’importe quel signal. Python tourne dans le navigateur : rien à installer.',
+            'Filtre una señal con el <b>Filtro</b> de las herramientas de datos, hágalo de nuevo en el panel <b>Python</b> con scipy — Butterworth, orden 4, el mismo arranque — y compare: los dos resultados son los mismos números, salvo el redondeo. <b>Señales…</b> pasa las señales del archivo a Python; una variable de Python se arrastra a un gráfico como cualquier señal. Python corre en el navegador: nada que instalar.',
+            'Filtra un segnale con il <b>Filtro</b> degli strumenti dati, poi rifallo nel pannello <b>Python</b> con scipy — Butterworth, ordine 4, la stessa partenza — e confronta: i due risultati sono gli stessi numeri, a meno dell’arrotondamento. <b>Segnali…</b> passa i segnali del file a Python; una variabile di Python si trascina su un grafico come qualsiasi segnale. Python gira nel browser: niente da installare.',
+            '先用数据工具的<b>滤波器</b>对信号滤波，再在 <b>Python</b> 面板里用 scipy 做一遍——Butterworth、4 阶、相同的起始状态——然后比较：两个结果是同一组数字，只差舍入误差。<b>信号…</b>把文件里的信号交给 Python；Python 的变量可以像任何信号一样拖到图上。Python 在浏览器里运行：无需安装。',
         ),
         async setup(d) {
             await d.loadText('shaft_speed.csv', shaftSpeedCsv({ spikes: false }));
@@ -2834,14 +2834,14 @@ export const GUIDE_CHAPTERS = [
             await d.reveal(tools);
             await d.cam(tools, 1.5, 700);
             d.say(say(
-                '<b>Data tools</b> → <b>Digital filter</b> on <b>speed</b>',
-                '<b>Outils de données</b> → <b>Filtre numérique</b> sur <b>speed</b>',
-                '<b>Herramientas de datos</b> → <b>Filtro digital</b> sobre <b>speed</b>',
-                '<b>Strumenti dati</b> → <b>Filtro digitale</b> su <b>speed</b>',
-                '<b>数据工具</b> → 对 <b>speed</b> 用<b>数字滤波器</b>',
+                '<b>Data tools</b> → <b>Filter</b> on <b>speed</b>',
+                '<b>Outils de données</b> → <b>Filtre</b> sur <b>speed</b>',
+                '<b>Herramientas de datos</b> → <b>Filtro</b> sobre <b>speed</b>',
+                '<b>Strumenti dati</b> → <b>Filtro</b> su <b>speed</b>',
+                '<b>数据工具</b> → 对 <b>speed</b> 用<b>滤波器</b>',
             ));
             await d.tap('.data-tool-tile[data-tool="filter"]', { after: 200 });
-            if (!await d.until(() => d.$('#data-tool-select').value === 'filter' && source.getClientRects().length, 4000)) throw new Error('guide: the digital filter did not open');
+            if (!await d.until(() => d.$('#data-tool-select').value === 'filter' && source.getClientRects().length, 4000)) throw new Error('guide: the filter did not open');
             await d.reveal(source);
             await d.choose(source, 'speed', { after: 300 });
             const cutoff = d.$('#filter-design-cutoff');
