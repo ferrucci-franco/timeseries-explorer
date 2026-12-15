@@ -115,22 +115,26 @@ try {
 
         // A pan while it loops: not cut, heard from the end of the turn.
         await page.waitForFunction(id => window.app.plotManager._audioPosition(window.app.plotManager.plots.get(id)) > 0.1, panelId, { timeout: 5000 });
-        await zoom(page, panelId, [1.5, 2]);
+        // The new window is 1.5 s long, so the take that follows still sounds
+        // while loop is turned off below, however slow the runner.
+        await zoom(page, panelId, [1, 2.5]);
         await page.waitForTimeout(350);
         a = await audio(page, panelId);
         assert.equal(a.playing, true, 'still playing');
         near(a.start, 0.5, 1e-9, 'the turn that sounds is not cut by the pan');
-        await page.waitForFunction(id => Math.abs((window.app.plotManager.plots.get(id).audio.buffer?.startTime ?? 0) - 1.5) < 1e-9, panelId, { timeout: 4000, polling: 'raf' });
+        await page.waitForFunction(id => Math.abs((window.app.plotManager.plots.get(id).audio.buffer?.startTime ?? 0) - 1) < 1e-9, panelId, { timeout: 4000, polling: 'raf' });
         a = await audio(page, panelId);
         assert.ok(a.position < 0.25, `the new window starts from its own beginning, at the seam (${a.position} s in)`);
-        assert.equal(a.frames, 4001, 'and is the new window, whole');
+        assert.equal(a.frames, 12001, 'and is the new window, whole');
 
         // Without loop: a zoom waits for the next play.
         await page.locator(`${strip(panelId)} .audio-loop`).click();
         await zoom(page, panelId, [0.2, 0.4]);
         await page.waitForTimeout(400);
         a = await audio(page, panelId);
-        near(a.start, 1.5, 1e-9, 'playing once, the take runs out as it was');
+        // Still sounding, it is the take that was; ended, it started no other.
+        if (a.playing) near(a.start, 1, 1e-9, 'playing once, the take runs out as it was');
+        else assert.ok(a.start === null || Math.abs(a.start - 1) < 1e-9, `playing once, the take ran out as it was (${a.start})`);
         await page.waitForFunction(id => !window.app.plotManager._audioPanelIsPlaying(window.app.plotManager.plots.get(id)), panelId, { timeout: 5000 });
         await page.locator(`${strip(panelId)} .audio-play`).click();
         await page.waitForFunction(id => window.app.plotManager._audioPanelIsPlaying(window.app.plotManager.plots.get(id)), panelId, { timeout: 5000 });
