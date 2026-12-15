@@ -295,6 +295,7 @@
     "test:feedback-transport": "node scripts/test-feedback-transport.mjs",
     "test:feedback-worker": "node scripts/test-feedback-worker.mjs",
     "test:help-layout": "node scripts/test-help-layout.mjs",
+    "test:pointer-label": "node scripts/test-pointer-label.mjs",
     "test:settings-layout": "node scripts/test-settings-layout.mjs",
     "test:edge-toggle": "node scripts/test-edge-toggle.mjs",
     "inspect:pypsa": "node scripts/inspect-pypsa-netcdf.mjs",

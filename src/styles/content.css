@@ -3069,6 +3069,12 @@
     line-height: 1.35;
     pointer-events: none;
     white-space: nowrap;
+    /* Placed where it fits (src/ui/pointer-label.js); a line longer than the
+       window (many file names) is cut rather than run off its edge. */
+    max-width: calc(100vw - 12px);
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
 }
 
