@@ -15,6 +15,8 @@ import assert from 'node:assert/strict';
 
 import {
     InputHistory,
+    activeParameter,
+    callAt,
     backspaceEdit,
     commentEdit,
     commonPrefix,
@@ -23,6 +25,8 @@ import {
     dedent,
     dotOpensCompletion,
     enterEdit,
+    helpQuery,
+    helpTarget,
     inStringOrComment,
     inputIsComplete,
     openAtEnd,
@@ -170,6 +174,75 @@ check('a dot typed opens the list', () => {
     assert.equal(inStringOrComment('x = "a', 6), true);
     assert.equal(inStringOrComment('x = "a"\ny', 9), false);
     assert.equal(inStringOrComment('x = "a\ny', 8), false, 'a one-line string ends with its line');
+});
+
+check('the name the help is about', () => {
+    const at = (text, position) => helpTarget(text, position)?.token ?? null;
+    const line = 'x = np.linspace(0, 1)';
+    assert.equal(at(line, 8), 'np.linspace', 'in the middle of the last word');
+    assert.equal(at(line, 15), 'np.linspace', 'at its end');
+    assert.equal(at(line, 5), 'np', 'on the first word: that word');
+    assert.equal(at(line, 4), 'np', 'at its start');
+    assert.deepEqual(helpTarget(line, 8), { from: 4, to: 15, token: 'np.linspace' });
+    assert.equal(at(line, 17), 'np.linspace', 'on an argument that is a number: the call');
+    assert.equal(at(line, 19), 'np.linspace', 'after a comma');
+    assert.equal(at('np.linspace(x', 13), 'x', 'on a name inside a call: the name');
+    assert.equal(at('df["speed"].mean()', 14), 'df["speed"].mean', 'through a written subscript');
+    assert.equal(at('x = ', 4), null);
+    assert.equal(at('', 0), null);
+    assert.equal(at('df["sp', 6), null, 'in a key being written');
+    assert.equal(at('np.', 3), 'np', 'a dot at the end is not part of the name');
+});
+
+check('the call the caret is in', () => {
+    const call = text => callAt(text, text.length);
+    assert.deepEqual(call('np.linspace('), { callee: 'np.linspace', from: 0, open: 11, index: 0, keyword: '' });
+    assert.deepEqual(call('y = np.linspace(0, 1, num='), { callee: 'np.linspace', from: 4, open: 15, index: 2, keyword: 'num' });
+    assert.equal(call('f(a, g(b, c').callee, 'g', 'the innermost call');
+    assert.equal(call('f(a, g(b, c').index, 1);
+    assert.equal(call('f(a, g(b), c').callee, 'f', 'a call that is closed is left');
+    assert.equal(call('f(a, g(b), c').index, 2);
+    assert.equal(call('f(x[1, 2], ').index, 1, 'commas in a bracket are not the call\'s');
+    assert.equal(call('f(x[1, ').callee, 'f', 'in a bracket inside a call');
+    assert.equal(call('f(x[1, ').index, 0);
+    assert.equal(call('f("a, b", ').index, 1, 'nor are commas in a string');
+    assert.equal(call('f("(", ').callee, 'f', 'nor brackets');
+    assert.equal(call('f(a == b').keyword, '', '== is not a keyword');
+    assert.equal(call('f(\n    a,\n    b=').keyword, 'b', 'over several lines');
+    assert.equal(call('f(x)'), null, 'closed');
+    assert.equal(call('x = [1, '), null, 'a list is not a call');
+    assert.equal(call('f(x)('), null, 'a function with no name');
+    assert.equal(call('print("f('), null, 'in a string');
+    assert.equal(call('f(  # a comment'), null, 'in a comment');
+    assert.equal(call('(1 + '), null);
+});
+
+check('the parameter an argument goes to', () => {
+    const p = (name, kind = 'POSITIONAL_OR_KEYWORD') => ({ name, kind });
+    const linspace = [p('start'), p('stop'), p('num'), p('endpoint'), p('dtype', 'KEYWORD_ONLY')];
+    assert.equal(activeParameter(linspace, 0), 0);
+    assert.equal(activeParameter(linspace, 2), 2);
+    assert.equal(activeParameter(linspace, 4), -1, 'a keyword-only parameter has no place');
+    assert.equal(activeParameter(linspace, 0, 'dtype'), 4, 'by its name');
+    assert.equal(activeParameter(linspace, 1, 'nope'), -1);
+    const star = [p('x', 'POSITIONAL_ONLY'), p('args', 'VAR_POSITIONAL'), p('k', 'KEYWORD_ONLY'), p('more', 'VAR_KEYWORD')];
+    assert.equal(activeParameter(star, 0), 0);
+    assert.equal(activeParameter(star, 5), 1, '*args takes every place after');
+    assert.equal(activeParameter(star, 0, 'x'), 3, 'a positional-only name goes to **more');
+    assert.equal(activeParameter(star, 0, 'k'), 2);
+    assert.equal(activeParameter(null, 0), -1);
+});
+
+check('name? in the console', () => {
+    assert.equal(helpQuery('np.linspace?'), 'np.linspace');
+    assert.equal(helpQuery('  np.linspace ? '), 'np.linspace');
+    assert.equal(helpQuery('?df.mean'), 'df.mean');
+    assert.equal(helpQuery('df["speed"].mean?'), 'df["speed"].mean');
+    assert.equal(helpQuery('np.linspace'), '');
+    assert.equal(helpQuery('x = 1 if a else b?'), '');
+    assert.equal(helpQuery('f(x)?'), '', 'not a call');
+    assert.equal(helpQuery('print("why?")'), '');
+    assert.equal(helpQuery('?'), '');
 });
 
 check('Tab', () => {

@@ -281,6 +281,136 @@ export function commonPrefix(items) {
     return prefix;
 }
 
+// ─── Help ─────────────────────────────────────────────────────────────────
+
+const NAME_PART = /[\p{L}\p{N}_]/u;
+
+/**
+ * The name the help is about at `position`: the dotted name the caret (or
+ * the pointer) is in, up to the end of the word it is on — on `linspace` of
+ * `np.linspace(0, 1)`, "np.linspace"; on `np`, "np". When `position` is on
+ * no name, the function whose parentheses it is in (`np.linspace(0, |`).
+ * Null when there is neither, or in a key being written (`df["sp`).
+ * @param {string} text
+ * @param {number} position
+ * @returns {{ from: number, to: number, token: string } | null}
+ */
+export function helpTarget(text, position) {
+    const source = String(text ?? '');
+    let end = Math.max(0, Math.min(Number(position) || 0, source.length));
+    while (end < source.length && NAME_PART.test(source[end])) end++;
+    const name = completionTarget(source, end);
+    if (name && name.kind !== 'key') {
+        const token = name.token.replace(/\.$/, '');
+        if (token) return { from: name.from, to: name.from + token.length, token };
+    }
+    const call = callAt(source, position);
+    return call ? { from: call.from, to: call.from + call.callee.length, token: call.callee } : null;
+}
+
+/**
+ * The call the caret is in, with what is typed of its arguments: of
+ * `np.linspace(0, num=|`, `{ callee: 'np.linspace', open: 11, index: 1,
+ * keyword: 'num' }` — `index` counts the arguments before the caret's,
+ * `keyword` names the one being written as `name=`. The innermost call
+ * whose `(` is still open; a bracket inside it (`f(x[1, |`) is not one.
+ * Strings and comments are skipped. Null outside any call, or after a
+ * call whose function has no name (`f(x)(|`).
+ * @param {string} text
+ * @param {number} caret
+ * @returns {{ callee: string, from: number, open: number, index: number, keyword: string } | null}
+ */
+export function callAt(text, caret) {
+    const source = String(text ?? '').slice(0, Math.max(0, Number(caret) || 0));
+    const open = [];   // { char, at, commas, segment }
+    let quote = '';
+    let index = 0;
+    while (index < source.length) {
+        const char = source[index];
+        if (quote) {
+            if (char === '\\') { index += 2; continue; }
+            if (source.startsWith(quote, index)) { index += quote.length; quote = ''; continue; }
+            if (char === '\n' && quote.length === 1) quote = '';
+            index++;
+            continue;
+        }
+        if (char === '#') {
+            const end = source.indexOf('\n', index);
+            if (end < 0) return null;
+            index = end;
+            continue;
+        }
+        if (char === '"' || char === "'") {
+            const triple = char.repeat(3);
+            quote = source.startsWith(triple, index) ? triple : char;
+            index += quote.length;
+            continue;
+        }
+        if (char === '(' || char === '[' || char === '{') {
+            open.push({ char, at: index, commas: 0, segment: index + 1 });
+        } else if (char === ')' || char === ']' || char === '}') {
+            open.pop();
+        } else if (char === ',' && open.length) {
+            const last = open[open.length - 1];
+            last.commas++;
+            last.segment = index + 1;
+        }
+        index++;
+    }
+    if (quote) return null;
+    let depth = open.length - 1;
+    while (depth >= 0 && open[depth].char !== '(') depth--;
+    if (depth < 0) return null;
+    const call = open[depth];
+    const before = completionTarget(source, call.at);
+    if (!before || before.kind === 'key' || before.token.endsWith('.')) return null;
+    const segment = source.slice(call.segment, depth === open.length - 1 ? source.length : open[depth + 1].at);
+    const keyword = /^\s*([\p{L}_][\p{L}\p{N}_]*)\s*=(?!=)/u.exec(segment)?.[1] || '';
+    return { callee: before.token, from: before.from, open: call.at, index: call.commas, keyword };
+}
+
+/**
+ * Which of a signature's parameters the argument being written goes to:
+ * by its name when it is written `name=`, by its place otherwise (`*args`
+ * takes every place after the ones before it). -1 when none does.
+ * @param {Array<{ name: string, kind: string }>} params  inspect's kinds
+ * @param {number} index  the arguments before it
+ * @param {string} [keyword]
+ * @returns {number}
+ */
+export function activeParameter(params, index, keyword = '') {
+    const list = Array.isArray(params) ? params : [];
+    if (keyword) {
+        const named = list.findIndex(param => param.name === keyword && param.kind !== 'POSITIONAL_ONLY' && !param.kind.startsWith('VAR_'));
+        if (named >= 0) return named;
+        return list.findIndex(param => param.kind === 'VAR_KEYWORD');
+    }
+    let place = 0;
+    for (let at = 0; at < list.length; at++) {
+        const kind = list[at].kind;
+        if (kind === 'VAR_POSITIONAL') return at;
+        if (kind !== 'POSITIONAL_ONLY' && kind !== 'POSITIONAL_OR_KEYWORD') break;
+        if (place === index) return at;
+        place++;
+    }
+    return -1;
+}
+
+/**
+ * `np.linspace?` (or `?np.linspace`), typed in the console as IPython takes
+ * it: the name whose help is asked for. Empty for anything else.
+ * @param {string} text
+ * @returns {string}
+ */
+export function helpQuery(text) {
+    const typed = String(text ?? '').trim();
+    const match = /^\?\s*(.+)$/.exec(typed) || /^(.+?)\s*\?$/.exec(typed);
+    if (!match) return '';
+    const name = match[1].trim();
+    const target = completionTarget(name, name.length);
+    return target && target.from === 0 && target.kind !== 'key' && target.token === name ? name : '';
+}
+
 // ─── Editing ──────────────────────────────────────────────────────────────
 
 function lineBounds(value, start, end = start) {

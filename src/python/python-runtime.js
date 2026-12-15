@@ -30,6 +30,7 @@
 //   { type: 'result', id, ok: true, value: string | null }
 //   { type: 'result', id, ok: false, error: { type, message } }
 //   { type: 'completions', id, list }       the answer to complete()
+//   { type: 'help', id, answer }            the answer to help(): see help_on in python-helpers.js
 //   { type: 'fetched', id, ok: true, info, arrays }   the answer to fetch(): Float64Arrays, transferred
 //   { type: 'fetched', id, ok: false, error: { type, message } }
 //   { type: 'cleared', id, ok: true, removed, kept }  the answer to clear(): how many variables went, and the names that stayed
@@ -87,7 +88,7 @@ export function cleanTraceback(text) {
 export function createPythonRuntime({ loadPyodide, indexURL, post }) {
     let pyodide = null;
     let starting = null;
-    let helpers = null;   // { run, variables, figures, complete, Load, fetch, clear, figureFile, forgetFigures }
+    let helpers = null;   // { run, variables, figures, complete, Load, fetch, clear, figureFile, forgetFigures, pip, helpOn }
     const loads = new Map();   // id -> the Python Load of a load on its way in
     let currentId = null;
     let runCount = 0;
@@ -125,7 +126,7 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 // among the user's variables.
                 const scope = instance.toPy({});
                 const made = instance.runPython(HELPERS_SOURCE, { globals: scope, filename: HELPERS_FILE });
-                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7), figureFile: made.get(8), forgetFigures: made.get(9), pip: made.get(10) };
+                helpers = { run: made.get(0), variables: made.get(1), figures: made.get(2), complete: made.get(3), Load: made.get(5), fetch: made.get(6), clear: made.get(7), figureFile: made.get(8), forgetFigures: made.get(9), pip: made.get(10), helpOn: made.get(11) };
                 const python = String(made.get(4));
                 made.destroy();
                 scope.destroy();
@@ -213,6 +214,15 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
             list = JSON.parse(String(helpers.complete(text, pyodide.globals)));
         } catch { /* nothing to offer */ }
         post({ type: 'completions', id, list });
+    }
+
+    async function helpText(id, text) {
+        let answer = { ok: false, name: text };
+        try {
+            await start();
+            answer = JSON.parse(String(helpers.helpOn(text, pyodide.globals)));
+        } catch { /* no help to give */ }
+        post({ type: 'help', id, answer });
     }
 
     // ── pip ──
@@ -435,6 +445,11 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         /** The names that can follow `text`, after the runs already asked for. */
         complete(id, text) {
             queue = queue.then(() => completeText(id, String(text ?? '')));
+            return queue;
+        },
+        /** What `text` names, how it is called and its documentation. */
+        help(id, text) {
+            queue = queue.then(() => helpText(id, String(text ?? '')));
             return queue;
         },
     };

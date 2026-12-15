@@ -12,6 +12,11 @@
 //     (`df["speed"].me`); the closing quote and bracket already there are not
 //     doubled. A dot typed after a name opens the list by itself (`df.`), in
 //     the editor and the console, but not in a comment, a string or a number.
+//  2b. Help. The signature of a function while its arguments are typed, the
+//     argument being written in bold; the help on a name by Ctrl+I, by the
+//     Help button and by a right-click on it (a menu, which keeps cut, copy,
+//     paste and select all); a name Python does not know says what to do;
+//     `name?` in the console writes the help there.
 //  3. Figures. A click on a figure asks how to save it: the PNG the console
 //     shows, or the figure drawn again by Python as SVG or PDF. Python keeps
 //     the last figures only, and none of a Python that was stopped: then the console says
@@ -439,6 +444,120 @@ try {
     assert.equal(await code.inputValue(), 'x = np.pi\n', 'Enter goes to a new line');
     assert.equal(await completionItems(page), null);
     console.log('keys: the columns of a table, the loaded signals, a dict; a name after a subscript; a dot opens the list');
+
+    // ── 2b. Help ───────────────────────────────────────────────────────────
+    const helpShown = () => page.evaluate(() => {
+        const box = document.querySelector('.python-help');
+        if (!box || box.hidden) return null;
+        const text = selector => { const node = box.querySelector(selector); return node && !node.hidden ? node.textContent : null; };
+        return { name: text('.python-help-name'), kind: text('.python-help-kind'), signature: text('.python-help-signature'), value: text('.python-help-value'), note: text('.python-help-note'), doc: text('.python-help-doc') };
+    });
+    const signatureShown = () => page.evaluate(() => {
+        const hint = document.querySelector('.python-signature');
+        return hint && !hint.hidden ? { text: hint.querySelector('.python-signature-line').textContent, active: hint.querySelector('.python-signature-active')?.textContent ?? null } : null;
+    });
+    // Where on the screen a character of the editor is.
+    const charPoint = (index) => code.evaluate((area, at) => {
+        const style = getComputedStyle(area);
+        const before = area.value.slice(0, at);
+        const line = before.split('\n').length - 1;
+        const column = at - (before.lastIndexOf('\n') + 1);
+        const width = window.app._pythonPanel.charWidth || 7.8;
+        const rect = area.getBoundingClientRect();
+        return {
+            x: rect.left + parseFloat(style.paddingLeft) + (column + 0.5) * width - area.scrollLeft,
+            y: rect.top + parseFloat(style.paddingTop) + (line + 0.5) * parseFloat(style.lineHeight) - area.scrollTop,
+        };
+    }, index);
+
+    // The signature, while the arguments are typed: the argument in bold.
+    await setScript(page, 'y = np.linspace');
+    await code.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('(0, ');
+    await page.waitForFunction(() => !document.querySelector('.python-signature')?.hidden);
+    let hint = await signatureShown();
+    assert.match(hint.text, /^linspace\(start, stop, num=50, endpoint=True/);
+    assert.equal(hint.active, 'stop', 'the second argument');
+    await page.keyboard.type('1, endpoint=');
+    await page.waitForFunction(() => document.querySelector('.python-signature-active')?.textContent === 'endpoint=True');
+    await page.keyboard.type('False');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal((await signatureShown()).active, 'endpoint=True', 'and it follows the caret');
+    await page.keyboard.press('End');
+    await page.keyboard.type(')');
+    await page.waitForFunction(() => document.querySelector('.python-signature').hidden);
+    assert.equal(await code.inputValue(), 'y = np.linspace(0, 1, endpoint=False)', 'the signature writes nothing');
+    // Ctrl+I on a name: its help.
+    await code.evaluate(area => area.setSelectionRange(9, 9));
+    await page.keyboard.press('Control+i');
+    await page.waitForFunction(() => !document.querySelector('.python-help')?.hidden && document.querySelector('.python-help-doc')?.textContent);
+    let help = await helpShown();
+    assert.equal(help.name, 'np.linspace');
+    assert.equal(help.kind, 'function');
+    assert.match(help.signature, /^linspace\(start, stop, num=50/);
+    assert.match(help.doc, /Return evenly spaced numbers over a specified interval/);
+    assert.equal(await page.evaluate(() => document.activeElement?.className), 'python-code', 'the caret stays in the editor');
+    await page.keyboard.press('Escape');
+    assert.equal(await helpShown(), null, 'Escape closes it');
+    // The Help button: the name at the cursor.
+    await code.evaluate(area => area.setSelectionRange(5, 5));
+    await page.click('.python-btn-help');
+    await page.waitForFunction(() => document.querySelector('.python-help-name')?.textContent === 'np');
+    help = await helpShown();
+    assert.equal(help.kind, 'module', 'on np: the module');
+    await page.click('.python-btn-help');
+    assert.equal(await helpShown(), null, 'pressed again, it closes');
+    // A right-click on a name: the menu, the help first.
+    let point = await charPoint(10);
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await page.waitForSelector('.python-menu:not([hidden])');
+    assert.deepEqual(await page.locator('.python-menu-item').allInnerTexts(), ['Help on np.linspace', 'Cut', 'Copy', 'Paste', 'Select all']);
+    assert.equal(await page.locator('.python-menu-cut').isDisabled(), true, 'nothing selected to cut');
+    await page.click('.python-menu-help');
+    await page.waitForFunction(() => document.querySelector('.python-help-name')?.textContent === 'np.linspace');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await page.waitForSelector('.python-menu:not([hidden])');
+    await page.click('.python-menu-select-all');
+    assert.deepEqual(await code.evaluate(area => [area.selectionStart, area.selectionEnd]), [0, 'y = np.linspace(0, 1, endpoint=False)'.length], 'its editing works');
+    // Off a name (past the end of the line), the browser keeps its own menu.
+    point = await charPoint(36);
+    await page.mouse.click(point.x + 200, point.y, { button: 'right' });
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.python-menu').isHidden(), true);
+    await page.keyboard.press('Escape');
+    // A name Python does not know yet says what to do.
+    await setScript(page, 'w = scipy.signal');
+    await code.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Control+i');
+    await page.waitForFunction(() => /scipy\.signal/.test(document.querySelector('.python-help-note')?.textContent || ''));
+    assert.match((await helpShown()).note, /^Python does not know scipy\.signal yet: run the line that imports or defines it/);
+    await page.keyboard.press('Escape');
+    // In the console, `name?` writes the help there; a value says what it is.
+    await input.click();
+    await page.keyboard.type('level = 3.5');
+    await page.keyboard.press('Enter');
+    await idle(page);
+    await page.keyboard.type('level?');
+    await page.keyboard.press('Enter');
+    await consoleHas(page, 'level — float');
+    await page.keyboard.type('np.linspace?');
+    await page.keyboard.press('Enter');
+    await consoleHas(page, 'Return evenly spaced numbers over a specified interval');
+    const helpOut = await page.locator('.python-out-help').last().innerText();
+    assert.match(helpOut, /^np\.linspace — function\nlinspace\(start, stop, num=50/);
+    assert.equal(await inputValue(page), '');
+    // Ctrl+I in the console, on what is typed.
+    await page.keyboard.type('np.sin');
+    await page.keyboard.press('Control+i');
+    await page.waitForFunction(() => document.querySelector('.python-help-name')?.textContent === 'np.sin');
+    assert.match((await helpShown()).signature, /^sin\(x, \/, out=None/, 'a ufunc: its signature from its documentation');
+    await page.keyboard.press('Escape');
+    assert.equal(await inputValue(page), 'np.sin', 'Escape closed the help, not the line');
+    await clearInput(page);
+    console.log('help: the signature while typing; Ctrl+I, the Help button and a right-click; name? in the console');
 
     // ── 3. Figures ─────────────────────────────────────────────────────────
     await page.click('.python-btn-clear');

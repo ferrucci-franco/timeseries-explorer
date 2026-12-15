@@ -215,6 +215,7 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonHideCompletion();
             this._pythonHideInfo();
             this._pythonHideFigureMenu();
+            this._pythonHideHelpFloats();
             panel.open = false;
             panel.root.hidden = true;
             this._pythonApplyLayout();
@@ -297,6 +298,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 button('open', '📂', 'pythonOpenTooltip'),
                 button('save', '💾', 'pythonSaveTooltip'),
                 button('clear', 'clear', 'pythonClearTooltip'),
+                button('help', '?', 'pythonHelpTooltip', 'pythonHelp'),
                 status,
                 button('editor', '◧', 'pythonHideEditorTooltip'),
                 button('layout', 'stack', 'pythonStackTooltip'),
@@ -527,6 +529,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 else if (act === 'open') panel.fileInput.click();
                 else if (act === 'save') this._pythonSaveScript();
                 else if (act === 'clear') this._pythonClearConsole();
+                else if (act === 'help') this._pythonHelpButton();
                 else if (act === 'editor') this._pythonToggleEditor();
                 else if (act === 'layout') this._pythonToggleStacked();
                 else if (act === 'minimise') this._pythonToggleMinimised();
@@ -557,16 +560,24 @@ export function installPythonPanelMethods(ViewerApp) {
                 this._pythonColour(panel.code);
                 this._pythonKeepDraft();
                 this._pythonCompleteAsTyped(panel.code, event);
+                this._pythonHelpAfterInput(panel.code, event);
             });
             panel.code.addEventListener('scroll', () => {
                 panel.gutter.scrollTop = panel.code.scrollTop;
                 this._pythonColour(panel.code);
                 this._pythonHideCompletion();
+                this._pythonHideHelp();
+                this._pythonHideMenu();
+                this._pythonSignatureFollowCaret(panel.code);
             });
             panel.code.addEventListener('keydown', event => this._pythonEditorKey(event));
-            panel.code.addEventListener('keyup', () => this._pythonKeepLeft(panel.code));
+            panel.code.addEventListener('keyup', () => {
+                this._pythonKeepLeft(panel.code);
+                this._pythonSignatureFollowCaret(panel.code);
+            });
             panel.code.addEventListener('blur', () => setTimeout(() => {
                 if (panel.complete?.textarea === panel.code && document.activeElement !== panel.code) this._pythonHideCompletion();
+                if (panel.help?.state?.area === panel.code && document.activeElement !== panel.code) this._pythonHideSignature();
             }, 150));
 
             // ── Console ──
@@ -591,12 +602,23 @@ export function installPythonPanelMethods(ViewerApp) {
                 this._pythonSizeInput();
                 this._pythonColour(panel.input);
                 this._pythonCompleteAsTyped(panel.input, event);
+                this._pythonHelpAfterInput(panel.input, event);
             });
             panel.input.addEventListener('scroll', () => this._pythonColour(panel.input));
             panel.input.addEventListener('keydown', event => this._pythonInputKey(event));
             panel.input.addEventListener('blur', () => setTimeout(() => {
                 if (panel.complete?.textarea === panel.input && document.activeElement !== panel.input) this._pythonHideCompletion();
+                if (panel.help?.state?.area === panel.input && document.activeElement !== panel.input) this._pythonHideSignature();
             }, 150));
+            panel.input.addEventListener('keyup', () => this._pythonSignatureFollowCaret(panel.input));
+            // The help: the last of the two that was used is the one the
+            // Help button asks about; a right-click on a name offers it;
+            // a click moves the caret, and a signature shown follows it.
+            for (const area of [panel.code, panel.input]) {
+                area.addEventListener('focus', () => { panel.lastArea = area; });
+                area.addEventListener('contextmenu', event => this._pythonContextMenu(area, event));
+                area.addEventListener('mouseup', () => this._pythonSignatureFollowCaret(area));
+            }
             // A click on the console's empty space is a click on its input,
             // unless it selected text to copy.
             panel.output.addEventListener('click', event => {
@@ -654,6 +676,14 @@ export function installPythonPanelMethods(ViewerApp) {
             // In the dock, and in the menu and the note, which float on the
             // page (the menu has the focus while it is open).
             const escape = event => {
+                if (event.key === 'Escape' && panel.help && !panel.help.menu.hidden) {
+                    this._pythonHideMenu({ focus: true });
+                    return;
+                }
+                if (event.key === 'Escape' && panel.help && !panel.help.box.hidden) {
+                    this._pythonHideHelp({ focus: true });
+                    return;
+                }
                 if (event.key === 'Escape' && !panel.figureMenu.hidden) {
                     this._pythonHideFigureMenu({ focus: true });
                     return;
@@ -770,6 +800,7 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonHideCompletion();
             this._pythonHideInfo();
             this._pythonHideFigureMenu();
+            this._pythonHideHelpFloats();
             this._pythonApplyLayout();
             if (panel.minimised) panel.buttons.minimise.focus();
             else {
@@ -1412,6 +1443,9 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonSizeInput();
             this._pythonColour(panel.input);
             this._pythonHideCompletion();
+            this._pythonHideHelpFloats();
+            // `np.linspace?` asks for the help, as in IPython.
+            if (this._pythonConsoleHelp(code)) return;
             // `pip install name` is pip's, not Python's.
             const pip = pipCommand(code);
             if (pip) this._pythonPip(pip);
@@ -1815,6 +1849,7 @@ export function installPythonPanelMethods(ViewerApp) {
             const area = panel.code;
             const mod = event.ctrlKey || event.metaKey;
             if (this._pythonCompletionKey(event, area)) return;
+            if (this._pythonHelpKey(event, area)) return;
             if (event.key === 'Enter') {
                 event.preventDefault();
                 if (mod) this._pythonRunScript();
@@ -1871,6 +1906,7 @@ export function installPythonPanelMethods(ViewerApp) {
             const area = panel.input;
             const mod = event.ctrlKey || event.metaKey;
             if (this._pythonCompletionKey(event, area)) return;
+            if (this._pythonHelpKey(event, area)) return;
             if (event.key === 'Enter') {
                 event.preventDefault();
                 const atEnd = area.selectionStart === area.value.length && area.selectionEnd === area.value.length;

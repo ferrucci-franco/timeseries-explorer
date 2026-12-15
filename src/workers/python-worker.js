@@ -10,6 +10,7 @@
 //   -> { type: 'init', indexURL }      once, before anything else
 //   -> { type: 'run', id, code, filename?, shown? }
 //   -> { type: 'complete', id, text }
+//   -> { type: 'help', id, text }
 //   -> { type: 'fetch', id, request }
 //   -> { type: 'clear', id }
 //   -> { type: 'pip', id, request }     the one message that may ask another host
@@ -45,6 +46,7 @@ self.onmessage = event => {
     if (!runtime) return;
     if (message.type === 'run') runtime.run(message.id, message.code, message.filename, message.shown);
     else if (message.type === 'complete') runtime.complete(message.id, message.text);
+    else if (message.type === 'help') runtime.help(message.id, message.text);
     else if (message.type === 'fetch') runtime.fetch(message.id, message.request);
     else if (message.type === 'pip') runtime.pip(message.id, message.request);
     else if (message.type === 'figure-file') runtime.figureFile(message.id, message.key, message.format);

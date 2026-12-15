@@ -36,6 +36,7 @@ import { installPythonMethods } from './methods/python-methods.js';
 import { installPythonPanelMethods } from './methods/python-panel-methods.js';
 import { installPythonLoadMethods } from './methods/python-load-methods.js';
 import { installPythonPlotMethods } from './methods/python-plot-methods.js';
+import { installPythonHelpMethods } from './methods/python-help-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -526,5 +527,6 @@ installPythonMethods(OpenModelicaViewer);
 installPythonPanelMethods(OpenModelicaViewer);
 installPythonLoadMethods(OpenModelicaViewer);
 installPythonPlotMethods(OpenModelicaViewer);
+installPythonHelpMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;
