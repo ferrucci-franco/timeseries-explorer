@@ -150,6 +150,25 @@ on a fixed time, and point at the cards, the chips, the fields and the sliders
 by `data-card`, `data-scenario`, `data-preset` and `data-param`. Both are
 desktop demos: the phone demo is not lengthened for them.
 
+## The Python demo
+
+"The same filter in Python" (`python-filter`, group "With Python") filters a
+noisy shaft speed (the data of `data-tools`, without its spikes) with the
+**Digital filter** of the data tools — Butterworth low-pass, order 4, 1 Hz,
+forward, from the steady state of the first sample — then opens the Python
+panel, hands it the signals with **Signals…**, types a script that does the
+same with `scipy.signal` (`butter(..., output="sos")`, `sosfilt` started at
+`sosfilt_zi(sos) * x[0]`) and prints the largest difference from the app's
+`speed filtered`. The demo reads that number back and fails above 10⁻¹², the
+bound its caption states (it is 7·10⁻¹³ on values of about 10). It ends by
+dragging `y` from Python's list of variables onto the plot, where it covers
+the app's curve.
+
+It needs Python: `public/pyodide/` (`npm run fetch:pyodide`), which the
+browser checks of CI fetch. The script's lines are at most 36 characters, what
+the editor of the frame shows; the editor gets the text through its `input`
+event, so the completion list that a typed dot opens stays shut.
+
 ## Adding a demo
 
 Add an entry to `GUIDE_CHAPTERS` in `src/ui/guide-chapters.js`:
@@ -332,7 +351,7 @@ live path breaks.
 ## Opening one demo from elsewhere
 
 ```js
-app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'remove-outliers', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'phone', 'tablet'
+app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'remove-outliers', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'python-filter', 'phone', 'tablet'
 ```
 
 opens the guide on that demo. A "tip of the day", or a "show me" link next to a
