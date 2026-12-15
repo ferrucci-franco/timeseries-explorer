@@ -942,7 +942,11 @@ try {
         await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
         assert.equal(await page.locator('#python-dock').isVisible(), true, 'the phone layout on a large window keeps the dock');
         assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), true);
+        // While a field of the panel has the focus, a smaller viewport is
+        // taken for the on-screen keyboard and the layout waits; it follows
+        // once the field lets go.
         await page.setViewportSize({ width: 390, height: 800 });
+        await page.evaluate(() => document.activeElement?.blur());
         await page.waitForFunction(() => document.querySelector('#python-dock').hidden);
         assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false, "a phone's screen has no room for the dock");
         assert.equal(await state(page), 'ready', 'Python itself keeps running');
