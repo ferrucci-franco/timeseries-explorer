@@ -936,12 +936,17 @@ try {
         const wide = await measureBar();
         assert.ok(wide.over <= 0 && wide.left === 0 && !wide.scrollable, 'wide again, the toolbar does not scroll');
         await page.setViewportSize({ width: 1400, height: 880 });
+        // The phone layout chosen on a computer's window has room for the
+        // dock: it stays, and More offers Python. A phone's screen has none.
         await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
         await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
-        assert.equal(await page.locator('#python-dock').isHidden(), true, 'the phone layout has no dock');
-        assert.equal(await page.locator('#python-btn').isHidden(), true, 'nor its button');
-        assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false);
+        assert.equal(await page.locator('#python-dock').isVisible(), true, 'the phone layout on a large window keeps the dock');
+        assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), true);
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.waitForFunction(() => document.querySelector('#python-dock').hidden);
+        assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false, "a phone's screen has no room for the dock");
         assert.equal(await state(page), 'ready', 'Python itself keeps running');
+        await page.setViewportSize({ width: 1400, height: 880 });
         await page.evaluate(() => window.app._setCompactLayoutOverride('auto'));
         await page.waitForFunction(() => !document.documentElement.classList.contains('compact'));
         assert.equal(await page.locator('#python-btn').isVisible(), true, 'back with the full layout');
@@ -975,6 +980,46 @@ try {
         assert.deepEqual(errors, []);
         await context.close();
         console.log('a build without Python says so in the panel');
+    }
+    // ── The phone layout: Python in More where the window has room ────────
+    // Needs no Python: the dock opens and says what it lacks.
+    {
+        const { context, page, errors } = await openApp({
+            route: context => context.route(`**/${PYODIDE_DIR}/**`, route => route.fulfill({ status: 404, body: 'Not found' })),
+        });
+        const moreLabels = async () => {
+            await page.locator('.compact-nav-btn[data-sheet="more"]').click();
+            await page.waitForSelector('.compact-page-more');
+            const labels = await page.locator('.compact-page-more .compact-menu-label').allInnerTexts();
+            await page.locator('.compact-sheet-close').click();
+            return labels;
+        };
+        await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
+        await page.waitForFunction(() => document.documentElement.classList.contains('compact'));
+        assert.ok((await moreLabels()).includes('Python'), 'on a large window, More offers Python');
+        await page.locator('.compact-nav-btn[data-sheet="more"]').click();
+        await page.locator('.compact-page-more .compact-menu-btn', { hasText: 'Python' }).click();
+        await page.waitForSelector('#python-dock:not([hidden])');
+        assert.equal(await page.evaluate(() => window.app._compact.sheet), null, 'the sheet makes way for the dock');
+        assert.equal(await page.locator('#python-dock').isVisible(), true, 'the dock is shown in the phone layout');
+        const box = await page.evaluate(() => {
+            const r = sel => document.querySelector(sel).getBoundingClientRect();
+            return { panel: r('.compact-active-panel').bottom, dock: r('#python-dock').top };
+        });
+        assert.ok(Math.abs(box.panel - box.dock) <= 2, `the plot ends where the dock starts (${box.panel} / ${box.dock})`);
+        await consoleHas(page, 'This copy of the app was built without Python.');
+        // Made as small as a phone, there is no room: the dock goes, and so
+        // does the entry.
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.waitForFunction(() => document.querySelector('#python-dock').hidden);
+        assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false);
+        assert.ok(!(await moreLabels()).includes('Python'), "on a phone's screen, More does not offer Python");
+        await page.setViewportSize({ width: 1400, height: 880 });
+        await page.waitForFunction(() => window.app._pythonIsOffered());
+        assert.ok((await moreLabels()).includes('Python'), 'large again, More offers it again');
+        assert.deepEqual(errors, []);
+        await context.close();
+        console.log('the phone layout offers Python where the window has room for it');
     }
     console.log('e2e python-panel: ok');
 } finally {

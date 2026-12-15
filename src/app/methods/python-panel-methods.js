@@ -174,11 +174,13 @@ export function installPythonPanelMethods(ViewerApp) {
     Object.assign(ViewerApp.prototype, {
         /**
          * Whether this page offers Python: it needs a worker (the portable
-         * page opened from a file has none for it) and room for a dock (the
-         * phone layout has none).
+         * page opened from a file has none for it) and room for a dock (a
+         * phone's screen has none; the phone layout chosen on a larger
+         * window has, and offers it in More).
          */
         _pythonIsOffered() {
-            return canUseWorkers('python') && !this._compactIsActive?.();
+            if (!canUseWorkers('python')) return false;
+            return !this._compactIsActive?.() || !!this._compactHasDesktopRoom?.();
         },
 
         /** Whether leaving the page now would lose something of Python's. */

@@ -1160,14 +1160,33 @@ try {
     assert.equal(await page.locator('.compact-cursor-chip').isVisible(), false, 'a new analysis closes the cursors, and their reading');
     await page.locator('.compact-sheet-close').click();
 
-    // ── Plots: one at a time, chosen from the Plot sheet ────────────────────
+    // ── Plots: one at a time, chosen from the app bar's menu ────────────────
+    // "Plot 1 of 1 ▾" drops down the list of plots, over the plot: no sheet.
     await page.locator('.compact-plot-selector').click();
-    await page.waitForFunction(() => window.app._compact.sheet === 'plot');
-    await page.locator('.compact-page-plot .compact-secondary-btn', { hasText: 'New plot' }).click();
+    await page.waitForSelector('.compact-plot-menu');
+    assert.equal(await page.evaluate(() => window.app._compact.sheet), null, 'the app bar drops down its menu, not a sheet');
+    assert.equal(await page.locator('.compact-plot-selector').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('.compact-plot-menu .compact-plot-item').count(), 1, 'the menu lists the plots');
+    await page.locator('.compact-plot-menu .compact-new-plot-btn').click();
+    assert.equal(await page.locator('.compact-plot-menu').count(), 0, 'a choice closes the menu');
     s = await state();
     assert.equal(s.panels, 2, 'a new plot was added');
     assert.equal(s.appBar, 'Plot 2 of 2', 'and it is the one on screen');
     assert.equal(await page.locator('#plots-area .layout-panel:visible').count(), 1, 'one plot is shown at a time');
+    await page.locator('.compact-plot-selector').click();
+    assert.equal(await page.locator('.compact-plot-menu .compact-plot-item').count(), 2, 'the menu lists both plots');
+    assert.equal(await page.locator('.compact-plot-menu .compact-plot-item.is-active .compact-plot-number').innerText(), '2');
+    await page.locator('.compact-plot-menu .compact-plot-item').first().click();
+    assert.equal((await state()).appBar, 'Plot 1 of 2', 'a tap on a plot in the menu puts it on screen');
+    await page.locator('.compact-plot-selector').click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.compact-plot-menu').count(), 0, 'Escape closes the menu');
+    await page.locator('.compact-plot-selector').click();
+    await page.locator('.compact-plot-menu .compact-plot-item').nth(1).click();
+    assert.equal((await state()).appBar, 'Plot 2 of 2');
+    // The Plot sheet holds the same list, at its foot.
+    await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+    await page.waitForFunction(() => window.app._compact.sheet === 'plot');
     // Data offers both plots as targets; choosing one there makes it the plot on screen.
     await page.locator('.compact-page-plot .compact-primary-btn', { hasText: 'Choose signals' }).click();
     await page.waitForFunction(() => window.app._compact.sheet === 'data');
@@ -1302,7 +1321,8 @@ try {
     await page.locator('.compact-sheet-close').click();
 
     // ── 2D (x–y): a tap is an X, then a Y ───────────────────────────────────
-    await page.locator('.compact-plot-selector').click();
+    await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+    await page.waitForFunction(() => window.app._compact.sheet === 'plot');
     assert.equal(await page.locator('.compact-sheet-close').getAttribute('aria-label'), 'Hide', 'a sheet is hidden, not closed');
     await page.locator('.compact-plot-types [data-plot-type="phase2d"]').click();
     // The time series on it would be lost: asked first.

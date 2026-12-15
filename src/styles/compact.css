@@ -5979,3 +5979,44 @@ html.compact .audio-strip-loading {
 html.compact .audio-loading-cancel {
     min-height: 40px;
 }
+
+/* ── The plots menu: "Plot 1 of 4 ▾" in the app bar drops it down ───── */
+.compact-plot-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1240;
+    background: transparent;
+}
+
+.compact-plot-menu {
+    position: fixed;
+    top: calc(var(--compact-chrome-top) + 6px);
+    left: calc(var(--compact-chrome-left, 0px) + 8px);
+    z-index: 1250;
+    width: min(340px, calc(100vw - var(--compact-chrome-left, 0px) - 16px - var(--sar, 0px)));
+    max-height: calc(100dvh - var(--compact-chrome-top) - var(--compact-chrome-bottom, 0px) - 20px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.compact-plot-menu .compact-action-row {
+    margin-top: 0;
+}
+
+.compact-plot-selector[aria-expanded="true"] .compact-plot-selector-caret {
+    transform: rotate(180deg);
+}
+
+.compact-plot-selector-caret {
+    display: inline-flex;
+    transition: transform 0.15s ease;
+}

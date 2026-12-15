@@ -291,9 +291,11 @@ Each destination opens a sheet.
 ### 4.4 One plot at a time
 
 The desktop split tree is kept intact in state but is not drawn in compact mode. The
-user sees one panel at a time and switches with the **plot selector** in the app bar,
-a list of plots with a short summary of each. The selector also offers **New plot**
-and **Remove plot**. Returning to the desktop layout shows the original split
+user sees one panel at a time and switches with the **plot selector** in the app bar:
+a tap on "Plot 1 of 4 ▾" drops down a list of plots with a short summary of each,
+over the plot and any open sheet. The selector also offers **New plot** and **Remove
+plot**; a choice, a tap beside the list or Escape closes it. The Plot sheet holds the
+same list at its foot. Returning to the desktop layout shows the original split
 geometry.
 
 Horizontal swipe is **not** used to switch plots, because one-finger drag belongs to
@@ -390,6 +392,10 @@ More holds everything app-level.
   (§3.1) and the file limits (§9).
 - Language, theme, help, feedback and version.
 - **Install app** (§8.1) when the browser allows it.
+- **Python**, only where the window has room for its dock: compact mode chosen by hand
+  on a window the automatic choice would give the desktop layout (§3.1). The dock opens
+  under the plot, as on the desktop; made as small as a phone's screen, the window
+  closes it (Python keeps running) and More no longer offers it.
 
 Hidden in compact mode, because they are desktop-only or meaningless on a phone:
 
