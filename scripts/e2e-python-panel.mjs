@@ -1013,8 +1013,10 @@ try {
         assert.ok(Math.abs(box.panel - box.dock) <= 2, `the plot ends where the dock starts (${box.panel} / ${box.dock})`);
         await consoleHas(page, 'This copy of the app was built without Python.');
         // Made as small as a phone, there is no room: the dock goes, and so
-        // does the entry.
+        // does the entry (once the console's field lets go: until then the
+        // smaller viewport is taken for the on-screen keyboard).
         await page.setViewportSize({ width: 390, height: 800 });
+        await page.evaluate(() => document.activeElement?.blur());
         await page.waitForFunction(() => document.querySelector('#python-dock').hidden);
         assert.equal(await page.evaluate(() => window.app._pythonIsOffered()), false);
         assert.ok(!(await moreLabels()).includes('Python'), "on a phone's screen, More does not offer Python");
