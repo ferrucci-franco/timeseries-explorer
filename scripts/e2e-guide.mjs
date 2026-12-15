@@ -71,8 +71,9 @@ try {
 
     const storageBefore = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
 
-    // ── Every demo, to its end ──
-    for (const chapter of GUIDE_CHAPTERS) {
+    // Play one demo until it loops or stops. Returns its last state, and
+    // whether it was seen in demo mode and where its first plot area began.
+    const play = async (chapter) => {
         await page.evaluate(({ id, speed }) => {
             const app = window.app;
             app.openGuide(id);
@@ -85,23 +86,33 @@ try {
         // Seen at some point of the run: at its end the frame is already
         // loading again for the next loop.
         let sawDemoMode = false;
+        let plotLeft = null;
         for (;;) {
             await page.waitForTimeout(250);
             state = await page.evaluate(() => {
                 const guide = window.app._guide;
                 const frame = document.querySelector('.guide iframe')?.contentWindow;
+                const gd = frame?.document?.querySelector('.layout-panel .js-plotly-plot');
                 return {
                     loops: guide.loops,
                     error: guide.lastError ? String(guide.lastError.stack || guide.lastError) : '',
                     caption: guide.cap?.textContent || '',
                     demo: !!frame?.document?.documentElement?.classList.contains('demo'),
                     frameUrl: frame?.location?.search || '',
+                    plotLeft: gd?._fullLayout?.xaxis ? gd.getBoundingClientRect().left + gd._fullLayout.xaxis._offset : null,
                 };
             });
             sawDemoMode ||= state.demo && /[?&]demo(&|$)/.test(state.frameUrl);
+            plotLeft ??= state.plotLeft;
             if (state.error || state.loops > 0) break;
             assert.ok(Date.now() - started < DEMO_TIMEOUT_MS, `${chapter.id}: did not finish (last caption: "${state.caption}")`);
         }
+        return { state, sawDemoMode, plotLeft, started };
+    };
+
+    // ── Every demo, to its end ──
+    for (const chapter of GUIDE_CHAPTERS) {
+        const { state, sawDemoMode, started } = await play(chapter);
         assert.equal(state.error, '', `${chapter.id}: stopped at "${state.caption}"`);
         assert.equal(sawDemoMode, true, `${chapter.id}: the frame is the app in demo mode`);
         assert.equal(
@@ -109,6 +120,29 @@ try {
             `${chapter.id}: opened by its id`);
         await page.evaluate(() => window.app._guide.close());
         console.log(`  ${chapter.id}: ok (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+    }
+
+    // ── A plot whose border falls between two pixels ──
+    // A mouse event carries whole pixels. Where the fonts put the border of a
+    // plot between two pixels, a range edge drawn on it was pressed just
+    // outside the plot, and the demo dragged nothing (the left edge of the
+    // integral, at the start of the record). Shift the frame's page by a
+    // fraction of a pixel, and that demo still drags both edges.
+    await context.addInitScript(() => {
+        if (window.top === window) return;
+        addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            style.textContent = 'body { margin-left: 0.4px !important; }';
+            document.head.append(style);
+        });
+    });
+    {
+        const chapter = GUIDE_CHAPTERS.find(c => c.id === 'measure');
+        const { state, plotLeft } = await play(chapter);
+        assert.ok(Number.isFinite(plotLeft) && plotLeft % 1 !== 0, `the plot's border falls between two pixels (${plotLeft})`);
+        assert.equal(state.error, '', `measure, border between pixels: stopped at "${state.caption}"`);
+        await page.evaluate(() => window.app._guide.close());
+        console.log('  measure, plot border between pixels: ok');
     }
 
     // The demos loaded files, split panels and changed settings — in the frame.

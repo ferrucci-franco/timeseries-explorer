@@ -23,6 +23,7 @@ export const GUIDE_GROUPS = {
     signals: say('New signals', 'Nouveaux signaux', 'Nuevas señales', 'Nuovi segnali', '新信号'),
     analysis: say('Analysis', 'Analyse', 'Análisis', 'Analisi', '分析'),
     tools: say('With your tools', 'Avec vos outils', 'Con sus herramientas', 'Con i tuoi strumenti', '配合你的工具'),
+    python: say('With Python', 'Avec Python', 'Con Python', 'Con Python', '配合 Python'),
     phone: say('On a phone or a tablet', 'Sur téléphone ou tablette', 'En un teléfono o una tableta', 'Su telefono o tablet', '在手机或平板上'),
 };
 
@@ -88,10 +89,10 @@ function buildingCsv() {
 
 // The speed of a motor shaft read from an encoder: a ramp up, a plateau, a
 // ramp down, with measurement noise and four glitches of the counter.
-function shaftSpeedCsv() {
+function shaftSpeedCsv({ spikes = true } = {}) {
     const rnd = random(5);
     const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
-    const glitches = new Map([[310, 7], [777, -6], [1130, 7], [1502, -5]]);
+    const glitches = new Map(spikes ? [[310, 7], [777, -6], [1130, 7], [1502, -5]] : []);
     const lines = ['time [s],speed [rad/s]'];
     for (let i = 0; i < 2000; i++) {
         const t = i / 100;
@@ -270,6 +271,17 @@ function plotAt(gd, x, fy = 0.5) {
     return [r.left + xa._offset + xa.l2p(Number(x)), r.top + ya._offset + ya._length * fy];
 }
 
+/** Where the plot area of a plot begins and ends, in client pixels. */
+function plotAreaEdges(gd) {
+    const xa = gd._fullLayout.xaxis;
+    const left = gd.getBoundingClientRect().left + xa._offset;
+    return [left, left + xa._length];
+}
+
+// How far inside the plot area a range edge on its border is pressed (the
+// app grabs an edge within 12 px of it).
+const EDGE_PRESS_INSET_PX = 3;
+
 /** The time-series plot of a panel — with an analysis on, the pane that keeps the signal. */
 function timePlot(d, panelIndex = 0) {
     return d.app.plotManager.plots.get(d.panel(panelIndex)?.dataset.id)?.div || null;
@@ -307,8 +319,34 @@ async function dragRangeEdge(d, key, to, { fy = 0.5, panelIndex = 0 } = {}) {
     const field = d.panel(panelIndex).querySelector(`[data-analysis-range-key="${key}"][data-analysis-range-role="slider"]`);
     if (!field) throw new Error(`guide: no range bound ${key}`);
     const gd = timePlot(d, panelIndex);
-    await d.drag(plotAt(gd, Number(field.value), fy), plotAt(gd, to, fy), { ms: 1100 });
+    const from = plotAt(gd, Number(field.value), fy);
+    // A bound at the start (or the end) of the record is drawn on the border
+    // of the plot, and a mouse event carries whole pixels: pressed on the
+    // border itself, where the border falls between two pixels (it depends on
+    // the fonts), the press lands just outside the plot, which grabs nothing.
+    // A few pixels inside, it is still on the line.
+    const [left, right] = plotAreaEdges(gd);
+    from[0] = Math.min(Math.max(from[0], Math.ceil(left) + EDGE_PRESS_INSET_PX), Math.floor(right) - EDGE_PRESS_INSET_PX);
+    await d.drag(from, plotAt(gd, to, fy), { ms: 1100 });
 }
+
+// The script the Python demo types: the app's designed filter, done again
+// with scipy (Butterworth low-pass of order 4 at 1 Hz, run forward from the
+// steady state of the first sample, which is what the app's "Steady state"
+// start means), and the largest difference from the app's result.
+const PYTHON_FILTER_SCRIPT = [
+    // (lines short enough for the editor of the demo's frame)
+    'from scipy import signal',
+    'x = sig["speed"]',
+    'sos = signal.butter(4, 1, fs=fs,',
+    '                    output="sos")',
+    'zi = signal.sosfilt_zi(sos) * x[0]',
+    'y, _ = signal.sosfilt(sos, x, zi=zi)',
+    'app = sig["speed filtered"]',
+    'err = abs(y - app).max()',
+    'print(f"max |y - app| = {err:.1e}")',
+    '',
+].join('\n');
 
 // ─── The chapters ──────────────────────────────────────────────────────────
 
@@ -2755,6 +2793,188 @@ export const GUIDE_CHAPTERS = [
             await d.park(500);
             await d.wait(1400);
             line.on = false;
+        },
+    },
+
+    {
+        id: 'python-filter', g: 'python', icon: 'π', est: 70000,
+        t: say('The same filter in Python', 'Le même filtre en Python', 'El mismo filtro en Python', 'Lo stesso filtro in Python', '用 Python 做同一个滤波'),
+        d: say(
+            'Filter a signal with the <b>Digital filter</b> of the data tools, then do it again in the <b>Python</b> panel with scipy — Butterworth, order 4, the same start — and compare: the two results are the same numbers, to rounding. <b>Signals…</b> hands the file’s signals to Python; a variable of Python is dragged onto a plot like any signal. Python runs in the browser: nothing to install.',
+            'Filtrez un signal avec le <b>Filtre numérique</b> des outils de données, puis refaites-le dans le panneau <b>Python</b> avec scipy — Butterworth, ordre 4, le même départ — et comparez : les deux résultats sont les mêmes nombres, à l’arrondi près. <b>Signaux…</b> passe les signaux du fichier à Python ; une variable de Python se glisse sur un graphique comme n’importe quel signal. Python tourne dans le navigateur : rien à installer.',
+            'Filtre una señal con el <b>Filtro digital</b> de las herramientas de datos, hágalo de nuevo en el panel <b>Python</b> con scipy — Butterworth, orden 4, el mismo arranque — y compare: los dos resultados son los mismos números, salvo el redondeo. <b>Señales…</b> pasa las señales del archivo a Python; una variable de Python se arrastra a un gráfico como cualquier señal. Python corre en el navegador: nada que instalar.',
+            'Filtra un segnale con il <b>Filtro digitale</b> degli strumenti dati, poi rifallo nel pannello <b>Python</b> con scipy — Butterworth, ordine 4, la stessa partenza — e confronta: i due risultati sono gli stessi numeri, a meno dell’arrotondamento. <b>Segnali…</b> passa i segnali del file a Python; una variabile di Python si trascina su un grafico come qualsiasi segnale. Python gira nel browser: niente da installare.',
+            '先用数据工具的<b>数字滤波器</b>对信号滤波，再在 <b>Python</b> 面板里用 scipy 做一遍——Butterworth、4 阶、相同的起始状态——然后比较：两个结果是同一组数字，只差舍入误差。<b>信号…</b>把文件里的信号交给 Python；Python 的变量可以像任何信号一样拖到图上。Python 在浏览器里运行：无需安装。',
+        ),
+        async setup(d) {
+            await d.loadText('shaft_speed.csv', shaftSpeedCsv({ spikes: false }));
+            d.app.plotManager._handleVariableDrop(d.panel(0).dataset.id, ['speed'], d.panel(0), { axis: 'y' });
+            await d.until(() => d.$('.layout-panel .js-plotly-plot')?._fullLayout, 6000);
+        },
+        async run(d) {
+            const app = d.app;
+            const engine = () => app._pythonEngine?.();
+            // Python is idle: nothing running, loading or being drawn.
+            const idle = () => engine()?.state === 'ready' && !app._pythonPanel?.load && !app._pythonPanel?.plotting && !app._pythonPanel?.reloading;
+            const gd = () => d.$('.layout-panel .js-plotly-plot');
+            const traces = () => gd()?.data?.length || 0;
+
+            d.say(say(
+                'A noisy speed: filter it with the app, then with Python',
+                'Une vitesse bruitée : filtrons-la avec l’application, puis avec Python',
+                'Una velocidad con ruido: la filtramos con la app, y después con Python',
+                'Una velocità rumorosa: filtriamola con l’app, poi con Python',
+                '一条带噪声的转速：先用应用滤波，再用 Python',
+            ));
+            await d.wait(2000);
+
+            // ── The app's filter ──
+            const tools = d.$('.data-tools-section');
+            const source = d.$('#outlier-variable');
+            await d.reveal(tools);
+            await d.cam(tools, 1.5, 700);
+            d.say(say(
+                '<b>Data tools</b> → <b>Digital filter</b> on <b>speed</b>',
+                '<b>Outils de données</b> → <b>Filtre numérique</b> sur <b>speed</b>',
+                '<b>Herramientas de datos</b> → <b>Filtro digital</b> sobre <b>speed</b>',
+                '<b>Strumenti dati</b> → <b>Filtro digitale</b> su <b>speed</b>',
+                '<b>数据工具</b> → 对 <b>speed</b> 用<b>数字滤波器</b>',
+            ));
+            await d.tap('.data-tool-tile[data-tool="filter"]', { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === 'filter' && source.getClientRects().length, 4000)) throw new Error('guide: the digital filter did not open');
+            await d.reveal(source);
+            await d.choose(source, 'speed', { after: 300 });
+            const cutoff = d.$('#filter-design-cutoff');
+            await d.reveal(cutoff);
+            await d.cam(tools, 1.5, 500);
+            d.say(say(
+                'Butterworth low-pass, order 4, cut-off <b>1 Hz</b>',
+                'Passe-bas de Butterworth, ordre 4, coupure à <b>1 Hz</b>',
+                'Pasa bajos Butterworth, orden 4, corte en <b>1 Hz</b>',
+                'Passa-basso di Butterworth, ordine 4, taglio a <b>1 Hz</b>',
+                'Butterworth 低通，4 阶，截止频率 <b>1 Hz</b>',
+            ));
+            await d.type(cutoff, '1');
+            await d.wait(900);
+            const createAndPlot = d.$('#data-tool-create-plot');
+            await d.reveal(createAndPlot);
+            // (one row per signal made, in the list under the tools; the plot
+            // already counts the preview among its curves)
+            const made = () => d.$$('#data-tool-table .data-tool-row').length;
+            const before = made();
+            await d.tap(createAndPlot, { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === '' && made() > before, 8000)) throw new Error('guide: the filter did not create its signal');
+            await d.cam(null, null, 800);
+            d.say(say(
+                '<b>speed filtered</b>: made by the app',
+                '<b>speed filtered</b> : calculé par l’application',
+                '<b>speed filtered</b>: hecha por la app',
+                '<b>speed filtered</b>: calcolato dall’app',
+                '<b>speed filtered</b>：由应用计算',
+            ));
+            await d.park(500);
+            await d.wait(1600);
+
+            // ── Python ──
+            d.say(say(
+                'The <b>Python</b> button of the top bar opens the panel',
+                'Le bouton <b>Python</b> de la barre du haut ouvre le panneau',
+                'El botón <b>Python</b> de la barra superior abre el panel',
+                'Il pulsante <b>Python</b> della barra in alto apre il pannello',
+                '顶栏的 <b>Python</b> 按钮打开面板',
+            ));
+            await d.tap('#python-btn', { after: 300 });
+            if (!await d.until(() => d.$('#python-dock:not([hidden])'), 4000)) throw new Error('guide: the Python panel did not open');
+            const dock = d.$('#python-dock');
+            await d.cam(dock, 1.2, 700);
+            d.say(say(
+                'Python starts in the browser — nothing to install',
+                'Python démarre dans le navigateur — rien à installer',
+                'Python arranca en el navegador — nada que instalar',
+                'Python parte nel browser — niente da installare',
+                'Python 在浏览器里启动——无需安装',
+            ));
+            if (!await d.until(idle, 120000)) throw new Error('guide: Python did not start');
+            await d.wait(600);
+
+            d.say(say(
+                '<b>Signals…</b>: the file’s signals into Python, as <b>sig</b>, <b>t</b> and <b>fs</b>',
+                '<b>Signaux…</b> : les signaux du fichier dans Python, en <b>sig</b>, <b>t</b> et <b>fs</b>',
+                '<b>Señales…</b>: las señales del archivo a Python, como <b>sig</b>, <b>t</b> y <b>fs</b>',
+                '<b>Segnali…</b>: i segnali del file in Python, come <b>sig</b>, <b>t</b> e <b>fs</b>',
+                '<b>信号…</b>：把文件里的信号交给 Python，即 <b>sig</b>、<b>t</b> 和 <b>fs</b>',
+            ));
+            await d.tap('.python-btn-load', { after: 300 });
+            if (!await d.until(() => d.$('.modal-dialog-python-load .python-load-confirm'), 4000)) throw new Error('guide: no Signals dialog');
+            await d.cam(d.$('.modal-dialog-python-load'), 1.3, 600);
+            await d.wait(900);
+            await d.tap('.python-load-confirm', { after: 300 });
+            if (!await d.until(() => !d.$('.modal-dialog-python-load') && idle()
+                && d.$('.python-vars-table tbody tr[data-name="sig"]'), 30000)) throw new Error('guide: the signals were not loaded');
+            await d.cam(dock, 1.2, 600);
+            await d.wait(800);
+
+            d.say(say(
+                'The same filter with <b>scipy.signal</b>: the same design, the same start',
+                'Le même filtre avec <b>scipy.signal</b> : la même conception, le même départ',
+                'El mismo filtro con <b>scipy.signal</b>: el mismo diseño, el mismo arranque',
+                'Lo stesso filtro con <b>scipy.signal</b>: lo stesso progetto, la stessa partenza',
+                '用 <b>scipy.signal</b> 做同一个滤波：同样的设计，同样的起始状态',
+            ));
+            await d.type('.python-code', PYTHON_FILTER_SCRIPT, { enter: false, speed: 28 });
+            await d.wait(500);
+            await d.tap('.python-btn-run', { after: 200 });
+            const out = () => d.$('.python-console-out')?.innerText || '';
+            if (!await d.until(() => /max \|y - app\| = /.test(out()) && idle(), 120000)) {
+                throw new Error(`guide: the script did not print its comparison (${out().slice(-300)})`);
+            }
+            const found = out().match(/max \|y - app\| = (\S+)/);
+            const difference = found ? Number(found[1]) : NaN;
+            // What the caption says: under 10⁻¹², on values of about 10.
+            if (!(difference < 1e-12)) throw new Error(`guide: Python and the app differ by ${found?.[1]}`);
+            d.say(say(
+                'At most 10⁻¹² apart, on values of about 10: rounding — the same numbers',
+                'Au plus 10⁻¹² d’écart, sur des valeurs d’environ 10 : l’arrondi — les mêmes nombres',
+                'Como mucho 10⁻¹² de diferencia, sobre valores de alrededor de 10: redondeo — los mismos números',
+                'Al massimo 10⁻¹² di scarto, su valori di circa 10: arrotondamento — gli stessi numeri',
+                '在约为 10 的数值上，差异至多 10⁻¹²：只是舍入——同一组数字',
+            ));
+            await d.wait(2600);
+
+            // ── Python's result on the plot ──
+            const row = d.$('.python-vars-table tbody tr[data-name="y"]:not([data-column])');
+            if (!row) throw new Error('guide: no y in the list of variables');
+            d.say(say(
+                'Drag <b>y</b> from Python’s variables onto the plot',
+                'Glissez <b>y</b> des variables de Python sur le graphique',
+                'Arrastre <b>y</b> de las variables de Python al gráfico',
+                'Trascina <b>y</b> dalle variabili di Python sul grafico',
+                '把 Python 变量里的 <b>y</b> 拖到图上',
+            ));
+            await d.cam(null, null, 600);
+            const shown = traces();
+            await d.dragDrop(row, plotArea(gd(), 0.55, 0.45), { label: 'y' });
+            if (!await d.until(() => d.$('.modal-dialog-python-axis .python-axis-confirm'), 6000)) throw new Error('guide: no X axis question');
+            d.say(say(
+                'Over <b>t</b>, the time Python was given',
+                'Sur <b>t</b>, le temps donné à Python',
+                'Sobre <b>t</b>, el tiempo que recibió Python',
+                'Su <b>t</b>, il tempo dato a Python',
+                '以 <b>t</b>（交给 Python 的时间）为横轴',
+            ));
+            await d.wait(1200);
+            await d.tap('.python-axis-confirm', { after: 300 });
+            if (!await d.until(() => !d.$('.modal-dialog-python-axis') && idle() && traces() > shown, 20000)) throw new Error('guide: y was not drawn');
+            await d.cam(gd(), 1.15, 800);
+            d.say(say(
+                '<b>y</b> lies on <b>speed filtered</b>: one curve on the other',
+                '<b>y</b> recouvre <b>speed filtered</b> : une courbe sur l’autre',
+                '<b>y</b> cae sobre <b>speed filtered</b>: una curva sobre la otra',
+                '<b>y</b> si sovrappone a <b>speed filtered</b>: una curva sull’altra',
+                '<b>y</b> 与 <b>speed filtered</b> 完全重合：一条压在另一条上',
+            ));
+            await d.park(500);
+            await d.wait(3000);
         },
     },
 
