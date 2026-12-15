@@ -70,13 +70,14 @@
     bottom: var(--python-dock-height, 0px);
 }
 
-/* The phone layout has no room for it. */
-html.compact .python-dock {
+/* A phone's screen has no room for it. The phone layout chosen on a larger
+   window has (compact-methods.js, _compactSyncPython). */
+html.compact:not(.compact-python-room) .python-dock {
     display: none;
 }
 
-html.compact .content-area.python-docked > .drop-zone,
-html.compact .content-area.python-docked > .gridded-view {
+html.compact:not(.compact-python-room) .content-area.python-docked > .drop-zone,
+html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-view {
     bottom: 0;
 }
 

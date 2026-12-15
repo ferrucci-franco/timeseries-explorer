@@ -42,6 +42,7 @@ import { lazyGapsFromBuckets } from '../../data/missing-buckets-sql.js';
 import { TIME_UNITS, formatTimeValue, pickTimeUnit } from '../../utils/time-unit-format.js';
 import { ANALYSIS_ART, analysisDescKey } from '../analysis-gallery.js';
 import { PLOT_TYPES, PLOT_TYPE_ART, plotTypeDescKey, plotTypeOf } from '../plot-type-gallery.js';
+import { placePointerLabel } from '../../ui/pointer-label.js';
 
 // Above this many gaps (or NaN runs) in view, the per-item intervals are not
 // materialized at all: they would be coalesced into a wall anyway, and a wrong
@@ -492,9 +493,7 @@ export function installPlotMarksMethods(TargetClass) {
             }
             label.innerHTML = hit.text;
             label.style.borderColor = this._nanStripColor(1);
-            label.style.left = `${event.clientX + 12}px`;
-            label.style.top = `${event.clientY + 12}px`;
-            label.style.display = 'block';
+            placePointerLabel(label, event);
         });
     };
 

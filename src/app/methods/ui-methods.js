@@ -1982,7 +1982,8 @@ proto._renderExtraMenu = function() {
     const createDataItem = makeAction('∿', 'extraCreateData', () => this.openCreateData(), { titleKey: 'extraCreateDataTooltip' });
 
     // Python in the app (python-panel-methods.js): not where there is no
-    // worker to run it in, nor on the phone layout, which has no room for it.
+    // worker to run it in, nor on a phone's screen, which has no room for
+    // it. The phone layout on a larger window offers it, in More.
     const pythonItem = this._pythonIsOffered?.()
         ? makeAction(pythonLogo(), 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
         : null;

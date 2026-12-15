@@ -18,6 +18,7 @@ import {
     layoutOverrideToStore,
     normalizeLayoutOverride,
     shouldUseCompactLayout,
+    viewportWantsCompact,
 } from '../../ui/compact-layout.js';
 import { DEMO_LAYOUT, DEMO_MODE } from '../demo-mode.js';
 import { button, el, section } from './compact-dom.js';
@@ -83,6 +84,9 @@ const MENU_GROUPS = [
         { action: 'extraLoadSessionProject', icon: 'folder' },
     ] },
     { titleKey: 'compactMenuTools', items: [
+        // Only on a window with room for its dock (_pythonIsOffered); the
+        // icon is the menu's own, the Python logo.
+        { action: 'extraPython', icon: null, closeSheet: true },
         { action: 'extraCreateData', icon: 'wave' },
         { action: 'extraConvertToParquet', icon: 'convert' },
         { action: 'extraDisplaySettings', icon: 'gear' },
@@ -302,6 +306,24 @@ export function installCompactMethods(ViewerClass) {
         return !!this._compact?.active;
     };
 
+    // The phone layout chosen by hand on a window that is not a phone's (a
+    // computer, a tablet): there is room for what a phone has none for, as
+    // the Python dock under the plot.
+    proto._compactHasDesktopRoom = function() {
+        const { width, height } = this._compactViewportSize();
+        return !viewportWantsCompact(width, height);
+    };
+
+    // A phone's screen has no room for the Python dock: it closes, and
+    // Python itself keeps running, with its variables. On a larger window
+    // the phone layout keeps it, and More offers it.
+    proto._compactSyncPython = function() {
+        const room = !this._compact?.active || this._compactHasDesktopRoom();
+        if (!room) this.closePythonPanel?.();
+        document.documentElement.classList.toggle('compact-python-room', !!this._compact?.active && room);
+        this._pythonSyncTopbar?.();
+    };
+
     proto._compactViewportSize = function() {
         return effectiveViewportSize({
             innerWidth: window.innerWidth,
@@ -343,8 +365,9 @@ export function installCompactMethods(ViewerClass) {
         const appBar = el('header', 'compact-appbar');
         appBar.id = 'compact-appbar';
         appBar.hidden = true;
-        this._compactPlotButton = button('compact-plot-selector', '', () => this._openCompactSheet('plot', { toggle: false }), { icon: '' });
+        this._compactPlotButton = button('compact-plot-selector', '', () => this._toggleCompactPlotMenu(), { icon: '' });
         this._compactPlotButton.setAttribute('aria-haspopup', 'dialog');
+        this._compactPlotButton.setAttribute('aria-expanded', 'false');
         this._compactPlotLabel = el('span', 'compact-plot-selector-label');
         const caret = el('span', 'compact-plot-selector-caret');
         caret.innerHTML = SVG.caret;
@@ -505,6 +528,9 @@ export function installCompactMethods(ViewerClass) {
         root.classList.toggle('compact-landscape', want && landscape);
         this._syncCompactSizeButton?.();
         if (!changed) {
+            // A window made smaller than a computer's has no room left for
+            // the Python dock; made larger, it has.
+            if (want) this._compactSyncPython();
             // Turned, the hidden sheet's pill appears or goes with the rail.
             if (turned) this._syncCompactSheetRestore?.();
             if (want && turned) {
@@ -515,11 +541,9 @@ export function installCompactMethods(ViewerClass) {
             return;
         }
         this._compact.active = want;
-        // The phone layout has no room for the Python dock; Python itself
-        // keeps running, with its variables.
-        if (want) this.closePythonPanel?.();
+        if (!want) this._closeCompactPlotMenu?.({ restoreFocus: false });
         root.classList.toggle('compact', want);
-        this._pythonSyncTopbar?.();
+        this._compactSyncPython();
         this._syncCompactViewportMeta();
         // Empty panels say how to fill them, which differs between layouts.
         this.plotManager.compactLayout = want;
@@ -884,6 +908,7 @@ export function installCompactMethods(ViewerClass) {
 
     proto._openCompactSheet = function(id, { toggle = true, focus = null, returnTo = null } = {}) {
         if (!this._compact?.active) return;
+        this._closeCompactPlotMenu?.({ restoreFocus: false });
         if (this._compact.sheet === id && toggle) {
             this._closeCompactSheet();
             return;
@@ -1610,21 +1635,22 @@ export function installCompactMethods(ViewerClass) {
 
     // ─── Plot ─────────────────────────────────────────────────────
 
-    proto._buildCompactPlotPage = function() {
+    // The plots, one row each, with New plot and Remove this plot: in the
+    // Plot sheet and in the menu the app bar's "Plot 1 of 4" drops down.
+    // `done` runs after a choice, to redraw the sheet or close the menu.
+    proto._compactBuildPlotChoices = function(done) {
         const pm = this.plotManager;
-        const node = el('div', 'compact-page compact-page-plot');
         const panelId = this._compactActivePanelId();
         const plot = panelId ? pm.plots.get(panelId) : null;
-
-        const plots = section(i18n.t('compactPlots'));
         const list = el('div', 'compact-list');
         const ids = this._compactPanelIds();
         ids.forEach((id, index) => {
             const summary = this._compactPanelSummary(id);
             const item = button(`compact-list-btn compact-plot-item${id === panelId ? ' is-active' : ''}`, '', () => {
-                this._setCompactActivePanel(id);
-                this._renderCompactSheetContent();
+                if (id !== this._compactActivePanelId()) this._setCompactActivePanel(id);
+                done();
             });
+            item.dataset.panelId = id;
             item.setAttribute('aria-current', id === panelId ? 'true' : 'false');
             const number = el('span', 'compact-plot-number', String(index + 1));
             const text = el('span', 'compact-plot-text');
@@ -1632,15 +1658,14 @@ export function installCompactMethods(ViewerClass) {
             item.append(number, text);
             list.appendChild(item);
         });
-        plots.appendChild(list);
         const plotActions = el('div', 'compact-action-row');
-        plotActions.appendChild(button('compact-secondary-btn', i18n.t('compactNewPlot'), () => {
+        plotActions.appendChild(button('compact-secondary-btn compact-new-plot-btn', i18n.t('compactNewPlot'), () => {
             const before = new Set(this._compactPanelIds());
             this.layoutManager.splitPanel(this._compactActivePanelId(), 'h', false);
             const created = this._compactPanelIds().find(id => !before.has(id));
             if (created) this._setCompactActivePanel(created);
             this._updateActionButtons?.();
-            this._renderCompactSheetContent();
+            done();
         }));
         // The only plot can be removed too: the layout always keeps one panel
         // (as the desktop does), so it is replaced by a new, empty plot — no
@@ -1663,11 +1688,77 @@ export function installCompactMethods(ViewerClass) {
                 this._compactSyncTreeMarks?.();
                 this._compactUpdateAppBar?.();
                 this._updateActionButtons?.();
-                this._renderCompactSheetContent();
+                done();
             });
             plotActions.appendChild(removeBtn);
         }
-        plots.appendChild(plotActions);
+        return [list, plotActions];
+    };
+
+    // The app bar's "Plot 1 of 4 ▾" drops down the list of plots, right
+    // under it, over the plot and any open sheet: a tap on one puts it on
+    // screen. The Plot sheet holds the same list, at its foot.
+    proto._toggleCompactPlotMenu = function() {
+        if (this._compactPlotMenu) this._closeCompactPlotMenu();
+        else this._openCompactPlotMenu();
+    };
+
+    proto._openCompactPlotMenu = function() {
+        if (!this._compact?.active || this._compactPlotMenu) return;
+        const menu = el('div', 'compact-plot-menu');
+        menu.id = 'compact-plot-menu';
+        menu.setAttribute('role', 'dialog');
+        menu.setAttribute('aria-label', i18n.t('compactPlots'));
+        const after = () => {
+            this._closeCompactPlotMenu({ restoreFocus: false });
+            this._compactUpdateAppBar?.();
+            // A sheet that is open speaks of the plot on screen.
+            if (this._compact.sheet) this._renderCompactSheetContent();
+        };
+        menu.append(...this._compactBuildPlotChoices(after));
+        const backdrop = el('div', 'compact-plot-menu-backdrop');
+        // A tap beside the menu closes it, and does nothing else.
+        backdrop.addEventListener('pointerdown', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this._closeCompactPlotMenu();
+        });
+        const onKey = (event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            event.preventDefault();
+            this._closeCompactPlotMenu();
+        };
+        document.addEventListener('keydown', onKey, true);
+        document.body.append(backdrop, menu);
+        this._compactPlotMenu = { menu, backdrop, onKey };
+        this._compactPlotButton.setAttribute('aria-expanded', 'true');
+        menu.querySelector('.compact-plot-item.is-active')?.focus({ preventScroll: true });
+        menu.querySelector('.compact-plot-item.is-active')?.scrollIntoView({ block: 'nearest' });
+    };
+
+    proto._closeCompactPlotMenu = function({ restoreFocus = true } = {}) {
+        const open = this._compactPlotMenu;
+        if (!open) return;
+        this._compactPlotMenu = null;
+        document.removeEventListener('keydown', open.onKey, true);
+        open.menu.remove();
+        open.backdrop.remove();
+        this._compactPlotButton?.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) {
+            try { this._compactPlotButton?.focus({ preventScroll: true }); } catch (_) { /* gone */ }
+        }
+    };
+
+
+    proto._buildCompactPlotPage = function() {
+        const pm = this.plotManager;
+        const node = el('div', 'compact-page compact-page-plot');
+        const panelId = this._compactActivePanelId();
+        const plot = panelId ? pm.plots.get(panelId) : null;
+
+        const plots = section(i18n.t('compactPlots'));
+        plots.append(...this._compactBuildPlotChoices(() => this._renderCompactSheetContent()));
 
         const typeSection = section(i18n.t('compactPlotType'));
         const typeRow = el('div', 'compact-list compact-radio-list compact-plot-types');
@@ -2389,11 +2480,16 @@ export function installCompactMethods(ViewerClass) {
         for (const item of menu.querySelectorAll('.extra-menu-item[data-action]')) {
             if (!MENU_HIDDEN.has(item.dataset.action)) sources.set(item.dataset.action, item);
         }
-        const row = (source, icon) => menuRow(
+        const row = (source, icon, { closeSheet = false } = {}) => menuRow(
             icon,
             source.querySelector('.example-name')?.textContent || source.textContent,
             source.title || '',
-            () => source.click(),
+            () => {
+                // What opens under the plot (the Python dock) is not hidden
+                // behind the sheet that opened it.
+                if (closeSheet) this._closeCompactSheet();
+                source.click();
+            },
         );
         const sections = [];
         const known = new Set(MENU_GROUPS.flatMap(group => group.items.map(entry => entry.action)));
@@ -2401,7 +2497,9 @@ export function installCompactMethods(ViewerClass) {
             const list = el('div', 'compact-list compact-menu-list');
             for (const entry of group.items) {
                 const source = sources.get(entry.action);
-                if (source) list.appendChild(row(source, SVG[entry.icon]));
+                if (!source) continue;
+                const icon = entry.icon ? SVG[entry.icon] : (source.querySelector('.extra-menu-icon')?.innerHTML || '');
+                list.appendChild(row(source, icon, { closeSheet: !!entry.closeSheet }));
             }
             // Anything new lands in Tools, with the desktop menu's own icon.
             if (index === 1) {
