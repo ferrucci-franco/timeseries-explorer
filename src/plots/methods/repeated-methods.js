@@ -281,7 +281,7 @@ export function installPlotRepeatedMethods(TargetClass) {
             }
             label.innerHTML = best.text;
             label.style.borderColor = best.color;
-            placePointerLabel(label, event);
+            placePointerLabel(label, event, { within: div });
         });
     };
 

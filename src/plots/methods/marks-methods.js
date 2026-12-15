@@ -493,7 +493,7 @@ export function installPlotMarksMethods(TargetClass) {
             }
             label.innerHTML = hit.text;
             label.style.borderColor = this._nanStripColor(1);
-            placePointerLabel(label, event);
+            placePointerLabel(label, event, { within: div });
         });
     };
 

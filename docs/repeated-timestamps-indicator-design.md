@@ -104,8 +104,10 @@ top of the plot area (`y0: 0.985` to `1` in paper coordinates):
   no hover, so this is a small label of our own (`_ensureRepeatedHover`,
   `.repeated-hover-label`) that names the nearest marked column within 7 px. It sits
   right of and below the pointer where it fits, and on the other side where it does
-  not (`src/ui/pointer-label.js`, shared with the NaN/Inf strip's label), so a plot at
-  the window's right edge does not push it off the screen.
+  not (`src/ui/pointer-label.js`, shared with the NaN/Inf strip's label), held inside
+  the visible part of the plot, not merely the window: a plot at the window's right
+  edge does not push it off the screen, and in the phone layout it does not go under
+  the side sheet that stands beside the plot.
 
 ### Rendering and cost
 
