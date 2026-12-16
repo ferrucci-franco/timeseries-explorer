@@ -697,8 +697,12 @@ try {
         await page.waitForSelector('#python-dock:not([hidden])');
         assert.ok((await code.inputValue()).startsWith('import numpy as np\n'), 'and so is the script');
         assert.ok((await variables(page)).some(row => row[0] === 'kept' && row[3] === '42'));
-        // The draft is there after the page is opened again.
-        await page.waitForFunction(() => (localStorage.getItem('omv.python.draft') || '').includes('y = rms("text")'));
+        // The script is kept for when the page is opened again (with the
+        // other tabs of the editor: e2e-python-editor.mjs).
+        await page.waitForFunction(() => {
+            const kept = JSON.parse(localStorage.getItem('omv.python.tabs') || 'null');
+            return kept?.tabs?.[kept.active]?.text.includes('y = rms("text")');
+        });
 
         // ── 7. Sizes ───────────────────────────────────────────────────────
         const heightOf = async () => Math.round((await page.locator('#python-dock').boundingBox()).height);

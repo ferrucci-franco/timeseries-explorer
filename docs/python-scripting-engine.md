@@ -217,7 +217,8 @@ abiertos y dijo "adelante, hacé todo":
      después");
    - guardar valores de Python: se guarda el código y se vuelve a ejecutar.
      **[acordado]** ("no guardar los valores");
-   - el teléfono, las pestañas y los `import` entre ellas, la versión portable.
+   - el teléfono, los `import` de una pestaña a otra, la versión portable. Las
+     pestañas del editor sí están (sección 6, **Pestañas**).
 
 **[abierto]**, del dueño:
 
@@ -246,7 +247,7 @@ No se ofrece donde no hay worker en que correrlo (la página portable abierta
 desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
 
 - **Barra:** Ejecutar (Ctrl+Enter), Ejecutar selección (Mayús+Enter), Detener,
-  Reiniciar, abrir y guardar un `.py`, limpiar la consola, el estado de Python
+  Reiniciar, abrir un `.py` (en una pestaña nueva) y guardar el de la pestaña visible, limpiar la consola, el estado de Python
   (con los segundos que lleva una ejecución), ocultar el editor, minimizar,
   usar toda la ventana, cerrar. El borde superior cambia la altura (arrastre,
   flechas, doble clic). Cuando la barra se angosta, los rótulos se van de a
@@ -307,8 +308,45 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   Tab siguiente toma el nombre elegido: las mismas teclas dan el mismo texto
   conteste Python rápido o no. Enter sobre un nombre ya completo (`np.pi`,
   con `np.piecewise` debajo) cierra la lista y es un Enter. Cada cambio que hace el panel pasa por
-  el "insertar texto" del navegador, así que Ctrl+Z lo deshace. El borrador se
-  guarda en el navegador y vuelve en la visita siguiente.
+  el "insertar texto" del navegador, así que Ctrl+Z lo deshace.
+- **Pestañas:** el editor tiene varios guiones abiertos, uno por pestaña, en
+  una fila sobre los números de línea (con el aspecto de las pestañas de la
+  barra superior, un tamaño menor). La pestaña visible es la que usan
+  Ejecutar, Ejecutar selección, Guardar y los atajos del editor. Cada una es un
+  `<textarea>` propio, así que conserva su texto, su cursor y su historial de
+  Ctrl+Z mientras se mira otra.
+  - **+** abre un guion vacío con un nombre libre (`script.py`, `script 2.py`, …).
+  - **Abrir** (📂) abre el `.py` en una pestaña nueva. Si ya hay una pestaña
+    con ese nombre (el navegador no dice de qué carpeta viene un archivo: el
+    mismo nombre es el mismo archivo), la muestra, y si su texto es otro toma
+    el del archivo — preguntando antes si tiene cambios sin guardar —, como
+    una edición que Ctrl+Z deshace. La única pestaña de un editor en el que no
+    se escribió nada (vacía, sin nada que guardar) toma el archivo en vez de
+    quedar vacía al lado.
+  - Un **punto** junto al nombre dice que la pestaña tiene cambios sin guardar:
+    su texto no es el que tenía al abrirse ni al guardarse por última vez.
+    Guardar (Ctrl+S) lo quita, y deshacer hasta el texto guardado también.
+  - **×** (o el botón del medio del ratón, o Supr con la pestaña enfocada)
+    cierra la pestaña; con cambios sin guardar pregunta antes. Cerrar la
+    última deja un `script.py` vacío: el editor nunca se queda sin pestaña.
+    Las flechas pasan de una pestaña a otra; Enter o Espacio la muestran.
+  - Las pestañas, su texto, cuál se ve y qué no se guardó se recuerdan en el
+    navegador (`omv.python.tabs`) y vuelven al abrir la página (un guion de
+    más de 400 000 caracteres no se guarda: su pestaña vuelve vacía). El guion
+    único del editor anterior (`omv.python.draft`) pasa a ser la primera
+    pestaña, una vez.
+  - Para la etapa 2 de los asistentes (`docs/ai-control-design.md`) hay una
+    pequeña API interna, que todavía ningún comando usa:
+    `_pythonOpenTab({ name, text, saved, activate })` abre un guion en una
+    pestaña propia (un nombre tomado recibe un número; `activate: false` no
+    cambia la pestaña que el usuario está viendo) y devuelve su id;
+    `_pythonRunTab(id)` lo ejecuta como el botón Ejecutar, se vea o no;
+    `_pythonTabs()` y `_pythonTabIsDirty(id)` dicen qué hay abierto y qué no
+    se guardó; `_pythonCloseTab(id, { force })` la cierra. Así un asistente
+    deja su guion al lado del del usuario, nunca encima.
+  - Fuera, por ahora: renombrar una pestaña (el nombre es el del archivo o el
+    libre que se le dio), reordenarlas, y que un `import` encuentre otra
+    pestaña.
 - **Ayuda** (`src/app/methods/python-help-methods.js`): qué es un nombre, cómo
   se llama y su documentación, pedidos al Python vivo como el autocompletado
   (`help_on` en `src/python/python-helpers.js`: busca el objeto por su nombre
@@ -571,9 +609,11 @@ valores).
   "desactualizado" y el panel ofrece **Volver a cargar y ejecutar**, que carga
   de nuevo las mismas señales como se ven ahora, ejecuta el guion y actualiza
   los gráficos.
-- **Vistas y proyectos** guardan el **guion** del editor, nunca los valores:
-  los conjuntos de Python y sus trazas no entran. Al abrir la vista el guion
-  vuelve al editor y **no se ejecuta**.
+- **Vistas y proyectos** guardan el **guion** del editor — el de la pestaña
+  visible —, nunca los valores: los conjuntos de Python y sus trazas no
+  entran. Al abrir la vista el guion vuelve al editor, en una pestaña propia
+  (las abiertas quedan como estaban; si ya hay una con ese nombre y ese
+  texto, se muestra esa), y **no se ejecuta**.
 
 Cómo viaja: `engine.fetch({ axis, items, maxValues })` pide el eje y las
 variables a Python (`fetch`, en `python-helpers.js`), que los entrega como
@@ -733,9 +773,16 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   de desplazar hacia abajo y hacia el costado; solo las líneas a la vista en
   la página; el tema; que escribir en un guion de 3 000 líneas no traba),
   completar claves (`df["`, `sig["`, un dict, un nombre después de un índice,
-  sin duplicar el cierre) y las figuras (PNG, SVG y PDF desde un clic o desde
+  sin duplicar el cierre), las figuras (PNG, SVG y PDF desde un clic o desde
   el teclado; las últimas doce; ninguna de un Python detenido; Reiniciar las
-  quita de la consola).
+  quita de la consola) y las pestañas (una nueva con nombre libre; ejecutar
+  cada una con Ejecutar, Ctrl+Enter y Mayús+Enter; texto, cursor y Ctrl+Z
+  propios; Guardar quita el punto, y deshacer hasta lo guardado también;
+  `_pythonRunTab` y `_pythonOpenTab` sin cambiar la pestaña visible; cerrar
+  sin y con cambios sin guardar, Cancelar y confirmar; la última deja un
+  `script.py` vacío; abrir un archivo en la pestaña vacía, en una nueva, uno
+  ya abierto, reemplazarlo con y sin cambios sin guardar; recargar la página;
+  el borrador del editor anterior).
 
 - `npm run e2e:python-plot` — de Python a los gráficos, en un navegador: qué
   se arrastra y qué se despliega; el cuadro del eje y lo que trae elegido; un
