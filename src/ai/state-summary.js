@@ -226,6 +226,35 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
 }
 
 /**
+ * What the Signals… button, or run_python's "load", put in Python and is
+ * there still: the variable it made, the file, the signals.
+ */
+function pythonLoaded(app, engine) {
+    const names = new Set((engine?.variables || []).map(variable => variable.name));
+    const out = [];
+    for (const form of ['numpy', 'pandas']) {
+        const record = app._pythonLoaded?.[form];
+        const holder = form === 'pandas' ? 'df' : 'sig';
+        if (!record || !names.has(holder)) continue;
+        const entry = {
+            form,
+            variables: form === 'pandas' ? ['df'] : ['sig', 't', 'fs'],
+            file: app.plotManager.files.has(record.fileId) ? record.fileId : null,
+            file_name: record.fileName,
+            signals: record.names.slice(0, 50),
+            rows: record.rows,
+        };
+        if (record.names.length > 50) entry.signals_more = record.names.length - 50;
+        if (form === 'numpy') entry.fs = Number.isFinite(record.fs) ? record.fs : null;
+        out.push(entry);
+    }
+    if (out.length && app._pythonSourcesChanged?.()) {
+        out.forEach(entry => { entry.note = 'A file changed since it was loaded: load again for what it shows now.'; });
+    }
+    return out;
+}
+
+/**
  * @param {object} app the OpenModelicaViewer
  * @param {{ detail?: 'brief'|'full' }} [options]
  */
@@ -246,6 +275,8 @@ export function buildStateSummary(app, { detail = 'brief' } = {}) {
         panel_open: !!app._pythonPanel?.open,
         variables: engine?.variables?.length || 0,
     };
+    const loaded = pythonLoaded(app, engine);
+    if (loaded.length) python.loaded = loaded;
     const body = {
         app: {
             edition: app.capabilities?.isDesktop ? 'desktop' : 'web',

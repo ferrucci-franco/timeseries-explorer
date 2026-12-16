@@ -36,6 +36,8 @@ export const CONFIRM_TIMEOUT_MS = 120000;
 export const PYTHON_OUTPUT_CHARS = 20000;
 export const PYTHON_DEFAULT_TIMEOUT_S = 120;
 export const PYTHON_MAX_TIMEOUT_S = 600;
+// The most signals one run_python call names in "load" ("all" is not counted).
+export const PYTHON_LOAD_MAX_SIGNALS = 500;
 
 export const FFT_WINDOWS = ['none', 'hann', 'hamming', 'blackman', 'flattop'];
 export const FFT_ZERO_PADDING = [1, 2, 4, 8, 16];
@@ -91,6 +93,20 @@ const DEFS = {
                 properties: { start: { $ref: '#/$defs/AxisValue' }, end: { $ref: '#/$defs/AxisValue' } },
             },
         ],
+    },
+    PythonLoad: {
+        type: 'object', additionalProperties: false, required: ['signals'],
+        description: 'Signals of one file to load into Python before the code runs: their names as get_state lists them, or "all".',
+        properties: {
+            file: { $ref: '#/$defs/FileRef' },
+            signals: {
+                oneOf: [
+                    { const: 'all' },
+                    { type: 'array', minItems: 1, maxItems: PYTHON_LOAD_MAX_SIGNALS, items: { type: 'string', minLength: 1 } },
+                ],
+            },
+            form: { enum: ['numpy', 'pandas'], default: 'numpy' },
+        },
     },
     Wait: {
         type: 'number', minimum: 0, maximum: MAX_WAIT_S, default: DEFAULT_WAIT_S,
@@ -209,12 +225,22 @@ export const COMMANDS = [
             'matplotlib figure as an image. A Python error is not a failure of the command: read it and fix',
             'the code. The output is cut at ' + PYTHON_OUTPUT_CHARS + ' characters. Past timeout_s the',
             'interpreter is stopped and its variables are lost.',
+            'The files\' signals are NOT in Python until loaded: give "load" and the app loads them before',
+            'the code runs, as its Signals… button does, every row as the file is shown (crop, time shift,',
+            'gain, offset), also on a lazy file. Form "numpy" (default) makes sig["name"] (a dict of',
+            'read-only arrays: copy before changing), t (seconds; seconds from the first row on a calendar',
+            'axis) and fs (Hz, or None when the step is not uniform); form "pandas" makes df["name"] with',
+            'the time as index. A new load of a form replaces what that form held. get_state lists in',
+            'python.loaded what is there already. This Python runs inside the app (Pyodide) and cannot',
+            'read the user\'s disk: load the signals here, do not look for the data file elsewhere.',
+            'Give "code", "load" or both.',
         ].join(' '),
         inputSchema: objectSchema({
             code: { type: 'string', minLength: 1, maxLength: 100000 },
+            load: { $ref: '#/$defs/PythonLoad' },
             timeout_s: { type: 'number', minimum: 1, maximum: PYTHON_MAX_TIMEOUT_S, default: PYTHON_DEFAULT_TIMEOUT_S },
             figures: { enum: ['none', 'png'], default: 'png' },
-        }, ['code']),
+        }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         confirm: 'once',
         privacy: 'python',

@@ -319,7 +319,8 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   privacy level and Pause, asks the user where the catalog says, and calls the
   code the GUI calls (`_handleVariableDrop`, `_requestModeChange`, the options
   setters `_setFftOptions` / `_setHistogramOptions` and the range setters, then
-  `whenAnalysisSettled`; `_pythonRunCode`; `removeFile`). So a command on a lazy
+  `whenAnalysisSettled`; `_pythonLoadFile`, the Signals… button's load, for
+  `run_python`'s `load`, then `_pythonRunCode`; `removeFile`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands

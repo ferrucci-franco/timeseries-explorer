@@ -15,7 +15,9 @@
 //     the answer is cancelled_by_user and the previous settings are back;
 //   - the privacy level and Pause refuse what they must;
 //   - run_python asks once (No, then Yes), runs in the panel and answers the
-//     output and the error (where Pyodide is there: npm run fetch:pyodide);
+//     output and the error; its "load" hands the file's signals to Python as
+//     the Signals… button does, every row in both modes, the same numbers
+//     (where Pyodide is there: npm run fetch:pyodide);
 //   - close_file asks every time, names the assistant, has the focus on No;
 //     No keeps the file, Yes closes it.
 //
@@ -189,23 +191,64 @@ async function scenario(mode) {
     assert.deepEqual(state.result.plots[0].signals, [{ file: fileId, name: 'a' }]);
 
     // ─── run_python ───────────────────────────────────────────────────
+    await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
+    // A wrong name is said before the user is asked anything.
+    answer = await call('run_python', { load: { signals: ['A'] }, code: 'pass' });
+    assert.equal(answer.error?.code, 'signal_not_found', JSON.stringify(answer));
+    assert.deepEqual(answer.error.did_you_mean, ['a']);
     if (mode === 'memory') {
-        await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
-        let pending = call('run_python', { code: 'print(1 + 1)' });
+        const pending = call('run_python', { code: 'print(1 + 1)' });
         await answerConfirm(page, { yes: false, expect: /Python/ });
         assert.equal((await pending).error?.code, 'denied_by_user');
-        if (havePyodide) {
-            pending = call('run_python', { code: 'print(1 + 1)', timeout_s: 300 });
-            await answerConfirm(page, { yes: true });
-            answer = await pending;
-            assert.ok(answer.ok, JSON.stringify(answer));
-            assert.equal(answer.result.ok, true);
-            assert.equal(answer.result.stdout, '2\n');
-            // Asked once per connection: no dialog this time.
-            answer = await call('run_python', { code: 'value = 3\n1 / 0' });
-            assert.equal(answer.result.ok, false);
-            assert.equal(answer.result.error.type, 'ZeroDivisionError');
-            assert.ok(answer.result.variables.some(v => v.name === 'value'));
+    }
+    if (havePyodide) {
+        let pending = call('run_python', { code: 'print(1 + 1)', timeout_s: 300 });
+        await answerConfirm(page, { yes: true, expect: /Python/ });
+        answer = await pending;
+        assert.ok(answer.ok, JSON.stringify(answer));
+        assert.equal(answer.result.ok, true);
+        assert.equal(answer.result.stdout, '2\n');
+        // Asked once per connection: no dialog from here on.
+        answer = await call('run_python', { code: 'value = 3\n1 / 0' });
+        assert.equal(answer.result.ok, false);
+        assert.equal(answer.result.error.type, 'ZeroDivisionError');
+        assert.ok(answer.result.variables.some(v => v.name === 'value'));
+
+        // The file's signals into Python first, as the Signals… button does:
+        // every row, also on the lazy file. The time axis is t, not a signal.
+        answer = await call('run_python', {
+            load: { signals: ['a', 'b', 'time'] },
+            code: 'import numpy as np\nprint(len(t), len(sig["a"]))\n(float(np.sum(sig["a"])), float(np.sum(sig["b"])), float(t[0]), float(t[-1]), fs)',
+            timeout_s: 300,
+        });
+        assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 800));
+        assert.deepEqual(answer.result.loaded.signals, ['a', 'b']);
+        assert.equal(answer.result.loaded.form, 'numpy');
+        assert.equal(answer.result.loaded.rows, ROWS);
+        assert.ok(Math.abs(answer.result.loaded.fs - 1 / DT) < 1e-6, `fs ${answer.result.loaded.fs}`);
+        assert.equal(answer.result.loaded.not_loaded[0].name, 'time');
+        assert.ok(answer.result.loaded.variables.sig && answer.result.loaded.variables.t);
+        assert.equal(answer.result.stdout, `${ROWS} ${ROWS}\n`);
+        out.python = answer.result.value;
+        // "all" in pandas, with no code: only the load.
+        answer = await call('run_python', { load: { signals: 'all', form: 'pandas' } });
+        assert.ok(answer.ok, JSON.stringify(answer));
+        assert.equal(answer.result.loaded.form, 'pandas');
+        assert.deepEqual(answer.result.loaded.signals, ['a', 'b']);
+        assert.ok(answer.result.variables.some(v => v.name === 'df'));
+        answer = await call('run_python', { code: 'df.shape' });
+        assert.equal(answer.result.value, `(${ROWS}, 2)`);
+        // get_state says what Python holds.
+        state = await call('get_state', {});
+        assert.deepEqual(state.result.python.loaded.map(l => [l.form, l.file, l.signals]),
+            [['numpy', fileId, ['a', 'b']], ['pandas', fileId, ['a', 'b']]]);
+        // Nothing that can be loaded, and neither code nor load.
+        answer = await call('run_python', { load: { signals: ['time'] } });
+        assert.equal(answer.error?.code, 'nothing_to_load', JSON.stringify(answer));
+        answer = await call('run_python', {});
+        assert.equal(answer.error?.code, 'invalid_arguments');
+
+        if (mode === 'memory') {
             // A figure left open goes back as an image.
             answer = await call('run_python', { code: 'import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])', timeout_s: 300 });
             assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 500));
@@ -213,11 +256,11 @@ async function scenario(mode) {
             assert.equal(answer.images?.length, 1);
             assert.equal(answer.images[0].mimeType, 'image/png');
             assert.ok(answer.images[0].data.startsWith('iVBOR'), 'a PNG, in base64');
-            const shown = await page.evaluate(() => document.getElementById('python-dock')?.textContent || '');
-            assert.match(shown, new RegExp(CLIENT), 'the panel says who ran it');
-        } else {
-            console.log('e2e ai-commands: public/pyodide/ is not there (npm run fetch:pyodide), so run_python was checked up to the question only');
         }
+        const shown = await page.evaluate(() => document.getElementById('python-dock')?.textContent || '');
+        assert.match(shown, new RegExp(CLIENT), 'the panel says who ran it');
+    } else {
+        console.log('e2e ai-commands: public/pyodide/ is not there (npm run fetch:pyodide), so run_python was checked up to the question only');
     }
 
     // ─── close_file ───────────────────────────────────────────────────
@@ -254,6 +297,7 @@ try {
     });
     assert.deepEqual(results.lazy.histogram, results.memory.histogram, 'the same bins and counts');
     assert.deepEqual(results.lazy.histogramRange, results.memory.histogramRange, 'the same bins and counts over the range');
+    assert.equal(results.lazy.python, results.memory.python, 'Python is given the same numbers');
     console.log('e2e ai-commands: memory and lazy answer the same');
 } finally {
     await browser.close();
