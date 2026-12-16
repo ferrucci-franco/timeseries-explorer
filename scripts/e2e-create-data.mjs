@@ -494,7 +494,15 @@ try {
     const input = page.locator('.create-data-formula-input');
     await input.fill('');
     await input.pressSequentially('0.8*x');
-    const options = () => page.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts();
+    // The names of the list as it is shown: it waits for the list to be on
+    // screen. allInnerTexts() alone also reads a list that is hidden, so a
+    // check could pass on a closed list — and the Escape below then closed
+    // the page instead (seen once in CI).
+    const list = page.locator('#create-data-suggestions:not([hidden])');
+    const options = async () => {
+        await list.waitFor();
+        return list.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts();
+    };
     assert.deepEqual(await options(), ['x'], 'autocomplete offers the signal above, by name');
     assert.equal(await page.locator('.create-data-suggestion .derived-suggestion-kind').innerText(), 'signal');
     await page.keyboard.press('Enter');
@@ -509,6 +517,7 @@ try {
     assert.ok((await options()).includes('pi'), 'constants');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator(PAGE).count(), 1, 'Escape closes the list, not the page');
+    assert.equal(await page.locator('#create-data-suggestions').isHidden(), true, 'the list is closed');
     await input.pressSequentially('i + 0*t');
     assert.deepEqual(await options(), ['t', 'tan()', 'tanh()'], 't, the time in seconds, first');
     await page.keyboard.press('Escape');
