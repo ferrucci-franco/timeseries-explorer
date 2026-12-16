@@ -1,0 +1,261 @@
+// The commands an AI assistant calls (src/ai/commands.js), run in the real
+// app the way the desktop's MCP server runs them (app._aiRunner(), with the
+// app's own confirmation dialog), on the same CSV open in memory and in
+// memory-saving (lazy) mode:
+//
+//   - get_state describes the file (rows, time range, signals) and the plots,
+//     the same in both modes but for the mode itself;
+//   - add_signal plots a signal, says what was already there, and refuses an
+//     unknown signal (with close names) and the time axis;
+//   - set_analysis turns on Fourier and the histogram with settings and a
+//     range, waits for the result and answers its summary: the same peaks and
+//     the same bins in both modes (every row is read on the lazy file);
+//     "none" goes back to the time series;
+//   - on the lazy file, Cancel pressed in the app while set_analysis waits:
+//     the answer is cancelled_by_user and the previous settings are back;
+//   - the privacy level and Pause refuse what they must;
+//   - run_python asks once (No, then Yes), runs in the panel and answers the
+//     output and the error (where Pyodide is there: npm run fetch:pyodide);
+//   - close_file asks every time, names the assistant, has the focus on No;
+//     No keeps the file, Yes closes it.
+//
+// Needs a Chromium for Playwright. Run with `npm run e2e:ai-commands`.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import './support/e2e-navigation-log.mjs';
+import { createServer } from 'vite';
+import { PYODIDE_DIR, PYODIDE_MANIFEST } from '../src/python/pyodide-assets.js';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const havePyodide = existsSync(path.join(projectRoot, 'public', PYODIDE_DIR, PYODIDE_MANIFEST));
+if (!havePyodide && process.env.OMV_REQUIRE_PYODIDE === '1') {
+    throw new Error(`public/${PYODIDE_DIR}/ is missing: npm run fetch:pyodide`);
+}
+
+const ROWS = 60000;
+const DT = 0.01;
+const lines = ['time,a,b'];
+for (let i = 0; i < ROWS; i++) {
+    const t = i * DT;
+    const a = Math.sin(2 * Math.PI * 5 * t) + 0.5 * Math.sin(2 * Math.PI * 12.5 * t) + ((i * 7919) % 101) / 1000;
+    lines.push(`${t.toFixed(2)},${a.toFixed(6)},${(1 + t / 100).toFixed(6)}`);
+}
+const file = { name: 'ai-commands.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n') + '\n') };
+const CLIENT = 'Test Assistant';
+
+const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server.listen();
+const browser = await chromium.launch();
+const results = {};
+
+async function openApp(mode) {
+    const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    if (mode === 'lazy') {
+        await page.evaluate(() => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: 1 }));
+    }
+    await page.setInputFiles('#file-input', [file]);
+    await page.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 120000 });
+    const lazy = await page.evaluate(() => !![...window.app.plotManager.files.values()][0].data._duckdb);
+    assert.equal(lazy, mode === 'lazy', `${mode}: the file opened in the mode asked`);
+    await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'results'));
+    const call = (name, args, connection = 'conn-1') => page.evaluate(
+        ({ name, args, client, connection }) => window.app._aiRunner().call(name, args, { client, connection }),
+        { name, args, client: CLIENT, connection },
+    );
+    return { page, errors, call };
+}
+
+// The app's own question: who asks, focus on No; answered with a click.
+async function answerConfirm(page, { yes, expect }) {
+    await page.waitForSelector('.modal-dialog-ai', { timeout: 20000 });
+    const seen = await page.evaluate(() => ({
+        requester: document.querySelector('.modal-dialog-ai .modal-requester')?.textContent || '',
+        message: document.querySelector('.modal-dialog-ai .modal-message')?.textContent || '',
+    }));
+    await page.waitForFunction(() => document.activeElement?.classList.contains('modal-btn-cancel'), null, { timeout: 5000 });
+    assert.match(seen.requester, new RegExp(CLIENT));
+    if (expect) assert.match(seen.message, expect);
+    await page.click(`.modal-dialog-ai ${yes ? '.modal-btn-confirm' : '.modal-btn-cancel'}`);
+    await page.waitForFunction(() => !document.querySelector('.modal-dialog-ai'), null, { timeout: 5000 });
+    return seen;
+}
+
+async function scenario(mode) {
+    const { page, errors, call } = await openApp(mode);
+    const out = {};
+
+    // ─── get_state ────────────────────────────────────────────────────
+    let state = await call('get_state', {});
+    assert.ok(state.ok, JSON.stringify(state));
+    const [f] = state.result.files;
+    assert.equal(f.mode, mode === 'lazy' ? 'lazy' : 'memory');
+    assert.equal(f.rows, ROWS);
+    assert.equal(f.time.kind, 'seconds');
+    assert.equal(f.time.start, 0);
+    assert.equal(f.time.end, (ROWS - 1) * DT);
+    assert.deepEqual(f.variables.first.map(v => v.name).sort(), ['a', 'b']);
+    assert.equal(state.result.plots.length, 1);
+    assert.equal(state.result.plots[0].empty, true);
+    assert.match(state.result.revision, /^[0-9a-f]+$/);
+    const fileId = f.id;
+    const plotId = state.result.plots[0].id;
+
+    // ─── add_signal ───────────────────────────────────────────────────
+    let answer = await call('add_signal', { plot: { index: 1 }, signals: [{ name: 'a' }] });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual(answer.result.added, [{ file: fileId, name: 'a' }]);
+    answer = await call('add_signal', { plot: plotId, signals: [{ file: fileId, name: 'a' }] });
+    assert.deepEqual(answer.result.already_there, [{ file: fileId, name: 'a' }]);
+    answer = await call('add_signal', { plot: 'active', signals: [{ name: 'A' }] });
+    assert.equal(answer.error.code, 'signal_not_found');
+    assert.deepEqual(answer.error.did_you_mean, ['a']);
+    answer = await call('add_signal', { plot: 'active', signals: [{ name: 'time' }] });
+    assert.equal(answer.error.code, 'signal_is_time_axis');
+    answer = await call('add_signal', { plot: { index: 7 }, signals: [{ name: 'a' }] });
+    assert.equal(answer.error.code, 'plot_not_found');
+    answer = await call('add_signal', { plot: 'active', signals: [{ name: 'a', color: 'red' }] });
+    assert.equal(answer.error.code, 'invalid_arguments');
+
+    // ─── set_analysis: Fourier ────────────────────────────────────────
+    answer = await call('set_analysis', { plot: 'active', analysis: 'fft', params: { windowType: 'hann' }, wait_s: 120 });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.equal(answer.result.status, 'done', JSON.stringify(answer.result));
+    assert.equal(answer.result.settings.windowType, 'hann');
+    const spectrum = answer.result.result.spectra[0];
+    assert.deepEqual(spectrum.signal, { file: fileId, name: 'a' });
+    const top = spectrum.peaks.slice(0, 2).map(p => p.frequency).sort((x, y) => x - y);
+    assert.ok(Math.abs(top[0] - 5) < 0.05 && Math.abs(top[1] - 12.5) < 0.05, `peaks at 5 and 12.5 Hz: ${JSON.stringify(spectrum.peaks.slice(0, 3))}`);
+    out.fft = spectrum;
+
+    // ─── set_analysis: histogram, then a range ────────────────────────
+    answer = await call('set_analysis', { plot: 'active', analysis: 'histogram', params: { binMode: 'count', binCount: 40 }, wait_s: 120 });
+    assert.equal(answer.result?.status, 'done', JSON.stringify(answer));
+    assert.equal(answer.result.result.bins.count, 40);
+    assert.equal(answer.result.result.signals[0].binned, ROWS);
+    out.histogram = answer.result.result;
+    answer = await call('set_analysis', { plot: 'active', analysis: 'histogram', range: { start: 100, end: 200 }, wait_s: 120 });
+    assert.equal(answer.result?.status, 'done', JSON.stringify(answer));
+    assert.deepEqual(answer.result.range, { start: 100, end: 200 });
+    assert.equal(answer.result.result.signals[0].finite, 10001, 'every row of [100 s, 200 s]');
+    out.histogramRange = answer.result.result;
+
+    // ─── Cancel pressed in the app while the command waits ────────────
+    if (mode === 'lazy') {
+        await page.evaluate(() => {
+            const source = [...window.app.plotManager.files.values()][0].data._duckdb.source;
+            window.__hang = true;
+            const hang = signal => new Promise((resolve, reject) => {
+                const fail = () => { const e = new Error('cancelled'); e.name = 'AbortError'; reject(e); };
+                if (signal.aborted) fail(); else signal.addEventListener('abort', fail, { once: true });
+            });
+            const query = source._interactiveQuery.bind(source);
+            source._interactiveQuery = (sql, options = {}) => (window.__hang && options?.signal ? hang(options.signal) : query(sql, options));
+            const stream = source.streamColumns.bind(source);
+            source.streamColumns = (data, names, options = {}) => (window.__hang && options?.signal
+                ? (async function* hung() { await hang(options.signal); })()
+                : stream(data, names, options));
+        });
+        const pending = call('set_analysis', { plot: 'active', analysis: 'histogram', params: { binCount: 60 }, wait_s: 120 });
+        await page.waitForSelector('.analysis-computing-indicator.active .analysis-cancel-btn', { timeout: 30000 });
+        await page.click('.analysis-computing-indicator.active .analysis-cancel-btn');
+        answer = await pending;
+        assert.equal(answer.result?.status, 'cancelled_by_user', JSON.stringify(answer));
+        assert.equal(answer.result.settings.binCount, 40, 'the previous setting is back');
+        await page.evaluate(() => { window.__hang = false; });
+    }
+
+    // ─── Privacy level and Pause ──────────────────────────────────────
+    await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'structure'));
+    answer = await call('set_analysis', { plot: 'active', analysis: 'fft' });
+    assert.equal(answer.error?.code, 'privacy_level');
+    assert.ok((await call('get_state', {})).ok, 'structure still allows get_state');
+    await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'results'));
+    await page.evaluate(() => { window.app._aiPaused = true; });
+    assert.equal((await call('get_state', {})).error?.code, 'paused');
+    await page.evaluate(() => { window.app._aiPaused = false; });
+
+    // ─── Back to the time series ──────────────────────────────────────
+    answer = await call('set_analysis', { plot: 'active', analysis: 'none' });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    state = await call('get_state', { detail: 'full' });
+    assert.equal(state.result.plots[0].analysis, 'none');
+    assert.deepEqual(state.result.plots[0].signals, [{ file: fileId, name: 'a' }]);
+
+    // ─── run_python ───────────────────────────────────────────────────
+    if (mode === 'memory') {
+        await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
+        let pending = call('run_python', { code: 'print(1 + 1)' });
+        await answerConfirm(page, { yes: false, expect: /Python/ });
+        assert.equal((await pending).error?.code, 'denied_by_user');
+        if (havePyodide) {
+            pending = call('run_python', { code: 'print(1 + 1)', timeout_s: 300 });
+            await answerConfirm(page, { yes: true });
+            answer = await pending;
+            assert.ok(answer.ok, JSON.stringify(answer));
+            assert.equal(answer.result.ok, true);
+            assert.equal(answer.result.stdout, '2\n');
+            // Asked once per connection: no dialog this time.
+            answer = await call('run_python', { code: 'value = 3\n1 / 0' });
+            assert.equal(answer.result.ok, false);
+            assert.equal(answer.result.error.type, 'ZeroDivisionError');
+            assert.ok(answer.result.variables.some(v => v.name === 'value'));
+            // A figure left open goes back as an image.
+            answer = await call('run_python', { code: 'import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])', timeout_s: 300 });
+            assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 500));
+            assert.equal(answer.result.figures, 1);
+            assert.equal(answer.images?.length, 1);
+            assert.equal(answer.images[0].mimeType, 'image/png');
+            assert.ok(answer.images[0].data.startsWith('iVBOR'), 'a PNG, in base64');
+            const shown = await page.evaluate(() => document.getElementById('python-dock')?.textContent || '');
+            assert.match(shown, new RegExp(CLIENT), 'the panel says who ran it');
+        } else {
+            console.log('e2e ai-commands: public/pyodide/ is not there (npm run fetch:pyodide), so run_python was checked up to the question only');
+        }
+    }
+
+    // ─── close_file ───────────────────────────────────────────────────
+    let pending = call('close_file', { file: fileId });
+    await answerConfirm(page, { yes: false, expect: new RegExp(file.name.replace('.', '\\.')) });
+    assert.equal((await pending).error?.code, 'denied_by_user');
+    assert.equal((await call('get_state', {})).result.files.length, 1, 'No keeps the file');
+    pending = call('close_file', { file: fileId });
+    await answerConfirm(page, { yes: true });
+    answer = await pending;
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.equal(answer.result.closed, fileId);
+    assert.equal((await call('get_state', {})).result.files.length, 0);
+
+    assert.deepEqual(errors, [], `${mode}: no page errors`);
+    await page.context().close();
+    return out;
+}
+
+try {
+    results.memory = await scenario('memory');
+    console.log('e2e ai-commands: memory ok');
+    results.lazy = await scenario('lazy');
+    console.log('e2e ai-commands: lazy ok');
+
+    // The same answers in both modes: every row is read on the lazy file.
+    const peaks = r => r.fft.peaks.map(p => [p.frequency, p.amplitude]);
+    assert.equal(results.lazy.fft.bins, results.memory.fft.bins);
+    assert.equal(results.lazy.fft.resolution_hz, results.memory.fft.resolution_hz);
+    peaks(results.lazy).forEach(([fr, amp], i) => {
+        const [fm, am] = peaks(results.memory)[i];
+        assert.equal(fr, fm, `peak ${i}: frequency`);
+        assert.ok(Math.abs(amp - am) <= 1e-6 * Math.max(1, Math.abs(am)), `peak ${i}: amplitude ${amp} vs ${am}`);
+    });
+    assert.deepEqual(results.lazy.histogram, results.memory.histogram, 'the same bins and counts');
+    assert.deepEqual(results.lazy.histogramRange, results.memory.histogramRange, 'the same bins and counts over the range');
+    console.log('e2e ai-commands: memory and lazy answer the same');
+} finally {
+    await browser.close();
+    await server.close();
+}

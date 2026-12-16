@@ -1,0 +1,148 @@
+/* AI assistants (src/app/methods/ai-methods.js): the top bar's button, the
+   settings dialog, and the app's question when an assistant asks for
+   something that needs the user's yes. */
+
+.ai-topbar-btn[hidden] {
+    display: none;
+}
+
+.ai-topbar-btn .ai-topbar-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.35rem;
+    border: 1.5px solid currentColor;
+}
+
+.ai-topbar-btn.active .ai-topbar-label {
+    color: var(--primary-color);
+}
+
+.ai-topbar-btn.paused .ai-topbar-label {
+    color: var(--warning-color);
+    border-style: dashed;
+}
+
+/* The question: who asks stands above it, and its lines are kept. */
+.modal-dialog-ai .modal-message {
+    white-space: pre-line;
+    text-align: left;
+}
+
+.ai-settings-dialog {
+    max-width: min(44rem, 94vw);
+    width: 44rem;
+}
+
+.ai-settings-content {
+    text-align: left;
+    max-height: 86vh;
+    overflow-y: auto;
+}
+
+.ai-settings-intro,
+.ai-settings-note {
+    margin: 0 0 0.7rem;
+    line-height: 1.45;
+}
+
+.ai-settings-note {
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+}
+
+.ai-settings-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.55rem 0;
+    flex-wrap: wrap;
+}
+
+.ai-settings-enable {
+    font-weight: 600;
+}
+
+.ai-settings-label {
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.ai-settings-privacy select {
+    flex: 1 1 18rem;
+    min-width: 0;
+}
+
+.ai-settings-status {
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    margin: 0 0 0.6rem 1.6rem;
+}
+
+.ai-settings-status.on {
+    color: var(--success-color);
+}
+
+.ai-settings-setup {
+    border-top: 1px solid var(--border-color);
+    margin-top: 0.8rem;
+    padding-top: 0.4rem;
+}
+
+.ai-settings-setup[hidden] {
+    display: none;
+}
+
+.ai-settings-token-value {
+    font-family: ui-monospace, monospace;
+    padding: 0.1rem 0.4rem;
+    background: var(--bg-secondary);
+    border-radius: 0.3rem;
+}
+
+.ai-settings-dialog .modal-btn {
+    padding: 0.3rem 0.8rem;
+    font-size: 0.85rem;
+}
+
+.ai-settings-snippet {
+    margin: 0.7rem 0;
+}
+
+.ai-settings-snippet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+}
+
+.ai-settings-snippet-text {
+    margin: 0.35rem 0 0;
+    padding: 0.5rem 0.6rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.35rem;
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 12rem;
+    overflow: auto;
+}
+
+.ai-settings-log {
+    margin: 0.3rem 0 0.8rem;
+    padding-left: 1.2rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+.ai-settings-log li.failed {
+    color: var(--danger-color);
+}
+
+.ai-settings-log li.none {
+    list-style: none;
+    margin-left: -1.2rem;
+}

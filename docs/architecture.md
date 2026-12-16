@@ -298,6 +298,38 @@ panel does and what is next.
   dataset's Reload — marked out of date when the file the signals came from, or
   the file whose time is their axis, changes, and never saved: a view holds the script
 
+### `src/ai`
+
+The commands an AI assistant can call, and the app's side of the MCP server
+of the desktop edition (design and plan: `ai-control-design.md`).
+
+- `command-catalog.js` — the commands: names, descriptions for the model,
+  JSON Schemas of their arguments, MCP annotations, whether they ask the user
+  first, and the privacy level their answer needs. Pure, no DOM: the Electron
+  main process reads it to answer `tools/list`, the page to run a call.
+- `validate.js` — the subset of JSON Schema the catalog uses, without
+  dependencies.
+- `state-summary.js` — `get_state`: files, plots, analyses and Python as
+  names, counts, ranges and settings, never values (a lazy file's ends are
+  `_lazyTimeExtent`'s).
+- `result-summary.js` — bounded summaries of results the app has computed
+  (spectral peaks, histogram bins), and axis values in and out (ISO dates on a
+  calendar axis).
+- `commands.js` — `createCommandRunner(app, hooks)`: validates, checks the
+  privacy level and Pause, asks the user where the catalog says, and calls the
+  code the GUI calls (`_handleVariableDrop`, `_requestModeChange`, the options
+  setters `_setFftOptions` / `_setHistogramOptions` and the range setters, then
+  `whenAnalysisSettled`; `_pythonRunCode`; `removeFile`). So a command on a lazy
+  file reads every row, shows the computing pill, and the user's Cancel works.
+  One command that changes the app at a time.
+- `../app/methods/ai-methods.js` — the glue: the calls the main process hands
+  over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
+  `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants) and
+  the top bar's "AI" button.
+- `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
+  the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
+  token) and the stdio bridge; see `desktop-security.md`.
+
 ### `src/i18n`
 
 - `index.js`

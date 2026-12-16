@@ -852,6 +852,79 @@ proto._setFftXAxisMode = function(panelId, mode) {
     this._renderFftOptionsPanel(panelId, plot);
 };
 
+/**
+ * Changes Fourier settings as the options panel does: the panel's selects and
+ * toggles call this, and so does a command (src/ai/commands.js), so both take
+ * the same path. `patch` holds any of windowType, zeroPaddingFactor,
+ * amplitudeScale, removeMean, showWindowed and xAxisMode; one recompute
+ * follows, however many keys changed.
+ */
+proto._setFftOptions = function(panelId, patch = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    const state = this._ensureFftState(plot);
+    let scaleChanged = false;
+    let timePlot = null;
+    let changed = false;
+    for (const [key, raw] of Object.entries(patch)) {
+        if (key === 'xAxisMode') {
+            this._setFftXAxisMode(panelId, raw);
+            continue;
+        }
+        const previous = state[key];
+        let value = raw;
+        if (key === 'windowType') value = normalizeFftWindow(raw);
+        else if (key === 'amplitudeScale') value = normalizeFftScale(raw);
+        else if (key === 'zeroPaddingFactor') value = normalizeZeroPaddingFactor(raw);
+        else if (key === 'removeMean' || key === 'showWindowed') value = !!raw;
+        else continue;
+        if (value === previous) continue;
+        state[key] = value;
+        changed = true;
+        if (key === 'amplitudeScale') scaleChanged = true;
+        // Only the windowed overlay lives on the time plot; every other
+        // option must leave the time traces (view + resolution) alone.
+        if (key === 'showWindowed') timePlot = { preserveView: true, preserveY: !state.showWindowed };
+        else if ((key === 'windowType' || key === 'removeMean') && state.showWindowed) {
+            timePlot = { preserveView: true, ...(key === 'windowType' ? { preserveY: false } : {}) };
+        }
+    }
+    if (!changed) return;
+    if (scaleChanged) {
+        state.yMin = null;
+        state.yMax = null;
+        this._renderFftOptionsPanel(panelId, plot);
+    }
+    if (timePlot) this._refreshFftTimePlot(panelId, plot, timePlot);
+    // A scale change swaps the Y units (linear <-> dB): a preserved
+    // Y zoom would be meaningless.
+    this._scheduleFftRecompute(panelId, scaleChanged ? { preserveSpectrumY: false } : {});
+};
+
+/**
+ * The range the transform reads, as the range section sets it: the whole
+ * signal, or [x1, x2] on the time axis (in its own units: seconds, or
+ * milliseconds since 1970 on a calendar axis). The user's from here on.
+ */
+proto._setFftRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    const st = this._ensureFftState(plot);
+    this._dismissFftAutoRangeWarning(plot);
+    st.rangeFull = !!full;
+    st.autoRangeLimited = false;
+    st.rangeByUser = true;
+    if (!full) {
+        st.x1 = Math.min(x1, x2);
+        st.x2 = Math.max(x1, x2);
+        this._ensureFftRange(plot);
+    }
+    this._updateFftSelectionShapes(panelId, plot);
+    this._refreshFftWindowedOverlayIfNeeded(panelId, plot);
+    this._scheduleFftRecompute(panelId);
+    this._syncFftOptionsPanel(plot);
+};
+
 proto._fftAxisRange = function(a, b) {
     const lo = Number(a);
     const hi = Number(b);
@@ -1195,6 +1268,8 @@ proto._scheduleFftRecompute = function(panelId, options = {}) {
         preserveY: options.preserveSpectrumY !== false && prev.preserveY !== false,
     };
     const run = async () => {
+        // Run: no longer waiting (_analysisBusy reads the timer).
+        plot._fftRecomputeTimer = null;
         if (plot.mode !== 'fft' || !plot.fftDiv) return;
         // Manual ranges are never shortened automatically: changing the green
         // selection is the user's explicit opt-in to a longer calculation.
@@ -3086,26 +3161,7 @@ proto._renderFftOptionsPanel = function(panelId, plot) {
                 this._syncFftOptionsPanel(plot);
                 return;
             }
-            const state = this._ensureFftState(plot);
-            const previous = state[key];
-            state[key] = select.value;
-            if (key === 'windowType') state[key] = normalizeFftWindow(state[key]);
-            if (key === 'amplitudeScale') state[key] = normalizeFftScale(state[key]);
-            if (key === 'zeroPaddingFactor') state[key] = normalizeZeroPaddingFactor(state[key]);
-            const scaleChanged = key === 'amplitudeScale' && state[key] !== previous;
-            if (scaleChanged) {
-                state.yMin = null;
-                state.yMax = null;
-                this._renderFftOptionsPanel(panelId, plot);
-            }
-            // Only the windowed overlay lives on the time plot; every other
-            // option must leave the time traces (view + resolution) alone.
-            if (key === 'windowType' && state.showWindowed) {
-                this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: false });
-            }
-            // A scale change swaps the Y units (linear <-> dB): a preserved
-            // Y zoom would be meaningless.
-            this._scheduleFftRecompute(panelId, scaleChanged ? { preserveSpectrumY: false } : {});
+            this._setFftOptions(panelId, { [key]: select.value });
         });
         return select;
     };
@@ -3116,14 +3172,7 @@ proto._renderFftOptionsPanel = function(panelId, plot) {
         input.checked = !!state[key];
         input.dataset.fftKey = key;
         input.addEventListener('change', () => {
-            const state = this._ensureFftState(plot);
-            state[key] = !!input.checked;
-            if (key === 'showWindowed') {
-                this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: !state.showWindowed });
-            } else if (key === 'removeMean' && state.showWindowed) {
-                this._refreshFftTimePlot(panelId, plot, { preserveView: true });
-            }
-            this._scheduleFftRecompute(panelId);
+            this._setFftOptions(panelId, { [key]: !!input.checked });
         });
         return input;
     };

@@ -31,6 +31,7 @@ const {
   spellcheckMenuItems,
   spellcheckerCodesFor,
 } = require('./spellcheck-languages.cjs');
+const { createAiMcpServer } = require('./ai-mcp-server.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const staticRoot = path.join(projectRoot, 'dist');
@@ -202,6 +203,158 @@ function installSpellcheckContextMenu(win) {
     Menu.buildFromTemplate(template).popup({ window: win });
   });
 }
+
+// ─── AI assistants (MCP) ────────────────────────────────────────────────────
+//
+// Off until the user turns it on in the app (More ▸ AI assistants); then an
+// MCP server on 127.0.0.1 (electron/ai-mcp-server.cjs) hands each tool call to
+// the page, which asks the user where it must and runs it. The token lives in
+// the user's profile, readable by the user alone; the endpoint file the stdio
+// bridge reads exists only while the server runs. docs/ai-control-design.md.
+
+const AI_PREFERRED_PORT = Number(process.env.OMV_MCP_PORT || 8977);
+let aiCallSeq = 0;
+const aiPending = new Map(); // call id -> settle(answer)
+let aiRendererReady = false;
+let aiTokenValue = '';
+
+// A file of the app as Node can import or run it: out of the asar archive
+// in a packaged app (package.json, build.asarUnpack).
+function unpackedPath(packedPath) {
+  return app.isPackaged
+    ? packedPath.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
+    : packedPath;
+}
+
+function aiTokenPath() {
+  return path.join(app.getPath('userData'), 'ai-mcp-token');
+}
+
+function aiEndpointPath() {
+  return path.join(app.getPath('userData'), 'mcp.json');
+}
+
+function writePrivateFile(file, text) {
+  fs.writeFileSync(file, text, { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(file, 0o600); } catch (_) { /* Windows: the profile is the user's */ }
+}
+
+function aiToken() {
+  if (aiTokenValue) return aiTokenValue;
+  try { aiTokenValue = fs.readFileSync(aiTokenPath(), 'utf8').trim(); } catch (_) { aiTokenValue = ''; }
+  if (!/^[A-Za-z0-9_-]{32,}$/.test(aiTokenValue)) {
+    aiTokenValue = crypto.randomBytes(32).toString('base64url');
+    writePrivateFile(aiTokenPath(), aiTokenValue);
+  }
+  return aiTokenValue;
+}
+
+function aiDispatch({ name, args, client, connection, signal }) {
+  const win = mainWindow;
+  if (!win || win.isDestroyed() || !aiRendererReady) {
+    return Promise.resolve({ ok: false, error: { code: 'app_not_ready', message: 'The app window is not ready: try again in a moment.' } });
+  }
+  const id = ++aiCallSeq;
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      if (!win.isDestroyed()) win.webContents.send('omv:ai-cancel', { id });
+      settle({ ok: false, error: { code: 'cancelled_by_client', message: 'The call was cancelled.' } });
+    };
+    const settle = (answer) => {
+      if (!aiPending.has(id)) return;
+      aiPending.delete(id);
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve(answer);
+    };
+    aiPending.set(id, settle);
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    win.webContents.send('omv:ai-call', { id, name, args, client, connection });
+  });
+}
+
+// The page went away (closed, reloaded, crashed): what it was running ends.
+function aiPageGone() {
+  aiRendererReady = false;
+  for (const settle of [...aiPending.values()]) {
+    settle({ ok: false, error: { code: 'app_closed', message: 'The app window closed or reloaded during the call.' } });
+  }
+}
+
+const aiServer = createAiMcpServer({
+  preferredPort: AI_PREFERRED_PORT,
+  getToken: aiToken,
+  endpointFile: null, // set on start: app.getPath needs the app ready
+  version: app.getVersion(),
+  loadCatalog: () => import(pathToFileURL(unpackedPath(path.join(projectRoot, 'src', 'ai', 'command-catalog.js'))).href),
+  dispatch: aiDispatch,
+  onStatus: () => sendAiStatus(),
+});
+
+function aiStatus() {
+  const bridge = unpackedPath(path.join(projectRoot, 'electron', 'mcp-stdio-bridge.cjs'));
+  return {
+    ...aiServer.status(),
+    enabled: !!readDesktopSettings().aiEnabled,
+    token: aiToken(),
+    endpointFile: aiEndpointPath(),
+    // What a stdio client starts: the app's own binary, run as Node.
+    bridge: {
+      command: process.execPath,
+      args: [bridge, '--endpoint', aiEndpointPath()],
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+    },
+  };
+}
+
+function sendAiStatus() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('omv:ai-status', aiStatus());
+}
+
+async function startAiServer() {
+  aiServer.setEndpointFile(aiEndpointPath());
+  return aiServer.start();
+}
+
+function fromMainWindow(event) {
+  return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+}
+
+ipcMain.on('omv:ai-ready', (event) => {
+  if (fromMainWindow(event)) aiRendererReady = true;
+});
+
+ipcMain.on('omv:ai-result', (event, payload = {}) => {
+  if (!fromMainWindow(event)) return;
+  aiPending.get(payload.id)?.(payload.answer);
+});
+
+ipcMain.handle('omv:ai-get-status', (event) => (fromMainWindow(event) ? aiStatus() : null));
+
+ipcMain.handle('omv:ai-set-enabled', async (event, enabled) => {
+  if (!fromMainWindow(event)) return null;
+  const settings = readDesktopSettings();
+  settings.aiEnabled = !!enabled;
+  fs.writeFileSync(desktopSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+  try {
+    if (enabled) await startAiServer();
+    else await aiServer.stop();
+  } catch (error) {
+    console.error('[ai-mcp] could not start:', error);
+    return { ...aiStatus(), error: error?.message || String(error) };
+  }
+  return aiStatus();
+});
+
+ipcMain.handle('omv:ai-new-token', (event) => {
+  if (!fromMainWindow(event)) return null;
+  aiTokenValue = crypto.randomBytes(32).toString('base64url');
+  writePrivateFile(aiTokenPath(), aiTokenValue);
+  aiServer.tokenChanged();
+  return aiStatus();
+});
+
+app.on('before-quit', () => { aiServer.stop().catch(() => {}); });
 
 // ─── Window zoom ────────────────────────────────────────────────────────────
 //
@@ -628,7 +781,9 @@ async function createWindow(url) {
   // and the window simply goes blank. Only the main process is still alive to
   // say what happened. The browser build has no equivalent: this is one of the
   // few things that is genuinely desktop-only.
+  win.webContents.on('did-start-loading', aiPageGone);
   win.webContents.on('render-process-gone', (_event, details) => {
+    aiPageGone();
     console.error('[desktop] renderer gone', details);
     // 'clean-exit' is a normal shutdown and 'killed' is usually the user or the
     // OS doing it deliberately. Neither deserves an alarming popup.
@@ -691,6 +846,7 @@ async function createWindow(url) {
   });
 
   win.on('closed', () => {
+    if (mainWindow === win) aiPageGone();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -955,6 +1111,9 @@ app.whenReady().then(async () => {
   await fsp.access(path.join(staticRoot, 'index.html'));
   const { port } = await listenOnAvailablePort(preferredPort);
   await createWindow(`http://${host}:${port}/index.html`);
+  if (readDesktopSettings().aiEnabled) {
+    startAiServer().catch(error => console.error('[ai-mcp] could not start:', error));
+  }
 }).catch(err => {
   console.error('[desktop] startup failed', {
     projectRoot,

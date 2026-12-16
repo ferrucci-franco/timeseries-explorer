@@ -58,6 +58,18 @@ const cloneSettings = (value) => {
 const settingsText = (value) => JSON.stringify(value, (key, v) => (typeof v === 'number' && !Number.isFinite(v) ? `#${v}` : v));
 const HOST_CLASS = 'analysis-computing-host';
 
+// What holds a recompute that has been asked for and has not yet run: its
+// slot waiting for a paint frame (_dropAnalysisRuns clears the same ones), or
+// its debounce timer — only where the run clears the timer when it fires
+// (the FFT's and the histogram's); another analysis' timer keeps its id after
+// it has fired, and the status written by its run is what is waited for.
+const BUSY_SLOTS = [
+    '_fftRecomputeTimer', '_histRecomputeTimer',
+    '_histRecomputeRun', '_calendarHeatmapRecomputeRun', '_temporalProfileRecomputeRun',
+    '_integralRecomputeRun', '_correlationRecomputeRun', '_phase2dFitRecomputeRun',
+    '_curveFitRecomputeRun', '_trendRecomputeRun',
+];
+
 // What each analysis draws its result into, for "is there a previous result
 // still on screen".
 const RESULT_DIV = {
@@ -428,6 +440,79 @@ export function installPlotAnalysisBusyMethods(TargetClass) {
         if (!plot) return;
         if (pill) this._setAnalysisComputing(plot, kind === 'loading', { label });
         if (kind !== 'loading') this._rememberAnalysisSettings(plot);
+        // For whenAnalysisSettled: a status was written, and which.
+        if (kind !== 'loading') {
+            plot._analysisStatusSeq = (plot._analysisStatusSeq || 0) + 1;
+            plot._analysisLastStatus = kind;
+        }
+    };
+
+    // Whether the panel's analysis is still working: the pill, a recompute
+    // waiting for its debounce or its paint frame, a lazy result still coming,
+    // or the detail of a lazy file still being read. The same test the
+    // responsiveness check makes (scripts/bench-analysis-responsiveness.mjs).
+    proto._analysisBusy = function(plot) {
+        if (!plot) return false;
+        if (plot._analysisPill) return true;
+        if (BUSY_SLOTS.some(key => plot[key])) return true;
+        if (!this._analysisSettled(plot)) return true;
+        const panelId = this._panelIdForPlot?.(plot);
+        const panel = panelId !== undefined && panelId !== null && typeof document !== 'undefined'
+            ? document.querySelector(`.layout-panel[data-id="${panelId}"]`)
+            : null;
+        return !!panel?.querySelector('.lazy-detail-indicator.active:not(.analysis-computing-indicator)');
+    };
+
+    /**
+     * Resolves when the panel's analysis has finished what it was asked:
+     * nothing is busy (_analysisBusy) for `quietMs`, and a status was written
+     * since the call — or nothing ever became busy within `appearMs` (the
+     * settings asked for were the ones on screen). For whoever drives the app
+     * without a person watching the pill: a command (src/ai/commands.js).
+     *
+     * @returns {Promise<{ outcome: 'done'|'error'|'cancelled'|'timeout'|'aborted'|'gone', status: string }>}
+     *   `cancelled` when Cancel was pressed meanwhile; `gone` when the panel or
+     *   its analysis went away; `status` the kind of the last status written.
+     */
+    proto.whenAnalysisSettled = function(panelId, { signal = null, timeoutMs = 60000, quietMs = 400, appearMs = 1500, pollMs = 50 } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return Promise.resolve({ outcome: 'gone', status: '' });
+        const mode = plot.mode;
+        const statusAt = plot._analysisStatusSeq || 0;
+        const cancelAt = plot._analysisCancelSeq || 0;
+        const started = Date.now();
+        return new Promise((resolve) => {
+            let idleSince = null;
+            let sawBusy = false;
+            let timer = null;
+            const finish = (outcome) => {
+                clearTimeout(timer);
+                signal?.removeEventListener?.('abort', onAbort);
+                resolve({ outcome, status: plot._analysisLastStatus || '' });
+            };
+            const onAbort = () => finish('aborted');
+            if (signal?.aborted) return finish('aborted');
+            signal?.addEventListener?.('abort', onAbort, { once: true });
+            const check = () => {
+                if (this.plots.get(panelId) !== plot || plot.mode !== mode) return finish('gone');
+                if ((plot._analysisCancelSeq || 0) !== cancelAt) return finish('cancelled');
+                const now = Date.now();
+                if (this._analysisBusy(plot)) {
+                    sawBusy = true;
+                    idleSince = null;
+                } else {
+                    if (idleSince === null) idleSince = now;
+                    const wrote = (plot._analysisStatusSeq || 0) !== statusAt;
+                    if ((wrote || sawBusy) && now - idleSince >= quietMs) {
+                        return finish(plot._analysisLastStatus === 'error' ? 'error' : 'done');
+                    }
+                    if (!sawBusy && !wrote && now - started >= appearMs) return finish('done');
+                }
+                if (now - started >= timeoutMs) return finish('timeout');
+                timer = setTimeout(check, pollMs);
+            };
+            check();
+        });
     };
 
     // Cancel: the settings of the result on screen back in the analysis' state,
@@ -509,6 +594,7 @@ export function installPlotAnalysisBusyMethods(TargetClass) {
         if (!plot) return;
         const mode = plot.mode;
         plot._analysisCancelling = true;
+        plot._analysisCancelSeq = (plot._analysisCancelSeq || 0) + 1;
         try {
             // What a cancelled lazy fit must not start again on the next refresh
             // (the panel refreshes for many reasons): its key, as cancelled.

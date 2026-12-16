@@ -264,7 +264,8 @@ for (const range of [[0, 1], [11.5, 11.75], [23, 24], [6, 5]]) {
 // ─── Every rebuild path goes through the one function ──────────────────────
 //
 // The fix lives in _refreshFftTimePlot because all nine rebuilds funnel through
-// it. If a future change rebuilds the pane by calling Plotly.react directly, it
+// it (the three option toggles — window, remove mean, windowed overlay — now
+// through the one call in _setFftOptions, which a command also uses). If a future change rebuilds the pane by calling Plotly.react directly, it
 // would reintroduce the bug for that path alone — which is exactly how this one
 // survived: the range parameter existed and no caller ever passed it.
 {
@@ -272,7 +273,7 @@ for (const range of [[0, 1], [11.5, 11.75], [23, 24], [6, 5]]) {
     assert.equal(reactCalls.length, 1, 'the time pane is rebuilt in exactly one place');
 
     const refreshCalls = [...source.matchAll(/this\._refreshFftTimePlot\(/g)];
-    assert.ok(refreshCalls.length >= 8, `every rebuild path uses it (found ${refreshCalls.length})`);
+    assert.ok(refreshCalls.length >= 7, `every rebuild path uses it (found ${refreshCalls.length})`);
     checks++;
 }
 

@@ -37,6 +37,7 @@ import { installPythonPanelMethods } from './methods/python-panel-methods.js';
 import { installPythonLoadMethods } from './methods/python-load-methods.js';
 import { installPythonPlotMethods } from './methods/python-plot-methods.js';
 import { installPythonHelpMethods } from './methods/python-help-methods.js';
+import { installAiMethods } from './methods/ai-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -149,6 +150,8 @@ class OpenModelicaViewer {
         // A newer build deployed since this page was cached: switch to it, or
         // offer to when files are open (methods/version-check-methods.js).
         this.initVersionCheck();
+        // AI assistants over MCP, on the desktop only (methods/ai-methods.js).
+        if (!DEMO_MODE) this._aiInit?.();
     }
 
     // ─── File management ───────────────────────────────────────────
@@ -528,5 +531,6 @@ installPythonPanelMethods(OpenModelicaViewer);
 installPythonLoadMethods(OpenModelicaViewer);
 installPythonPlotMethods(OpenModelicaViewer);
 installPythonHelpMethods(OpenModelicaViewer);
+installAiMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;

@@ -1,0 +1,260 @@
+// What get_state answers: what is open in the app, as names, units, counts,
+// ranges and settings — never the values of a signal (docs/ai-control-design.md,
+// section 5). Read from what the app already holds, so it costs no pass over
+// the data: on a lazy file the row count and the ends of the time axis are the
+// file's (_lazyTimeExtent), not those of the overview in memory.
+
+import { SCHEMA_DEFS } from './command-catalog.js';
+import { axisValueOut, fingerprint } from './result-summary.js';
+import { plotTypeOf } from '../plots/plot-type-gallery.js';
+import i18n from '../i18n/index.js';
+
+const TEXT_LIMIT = 200;
+const clip = (text, limit = TEXT_LIMIT) => {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+};
+
+// The settings of an analysis the model can set, as the catalog names them.
+const ANALYSIS_SETTINGS = {
+    fft: Object.keys(SCHEMA_DEFS.FftParams.properties),
+    histogram: Object.keys(SCHEMA_DEFS.HistogramParams.properties),
+};
+const STATE_KEY = { fft: 'fft', histogram: 'histogram' };
+
+/** The panels in reading order (the layout's own order). */
+export function panelIds(app) {
+    const layout = app.layoutManager;
+    if (!layout?.root) return [];
+    return layout._collectPanelIds(layout.root).map(String);
+}
+
+export function panelElement(panelId) {
+    if (typeof document === 'undefined') return null;
+    return document.querySelector(`#plots-area .layout-panel[data-id="${panelId}"]`)
+        || document.querySelector(`.layout-panel[data-id="${panelId}"]`);
+}
+
+/** The plot "active" names: the one a command last touched, the phone layout's, or the first. */
+export function activePanelId(app) {
+    const ids = panelIds(app);
+    const last = app._aiState?.lastPanelId;
+    if (last && ids.includes(String(last))) return String(last);
+    if (app._compactIsActive?.()) {
+        const id = app._compactActivePanelId?.();
+        if (id !== null && id !== undefined && ids.includes(String(id))) return String(id);
+    }
+    return ids[0] || null;
+}
+
+// The id the plot manager keys the panel by (the layout's ids are strings).
+export function plotKey(app, panelId) {
+    const pm = app.plotManager;
+    for (const key of pm.plots.keys()) if (String(key) === String(panelId)) return key;
+    return panelId;
+}
+
+/** The kind of a file's x axis as a command reads and writes it. */
+export function timeKindOf(app, fileId) {
+    try {
+        return app.plotManager._seenTimeKind?.(fileId) || 'seconds';
+    } catch (_) {
+        return 'seconds';
+    }
+}
+
+function fileFormat(entry, pmEntry) {
+    if (entry?.python) return 'python';
+    const metadata = pmEntry?.data?.metadata || {};
+    const ext = String(entry?.extension || '').replace(/^\./, '').toLowerCase();
+    return ext || metadata.format || 'dataset';
+}
+
+function timeSummary(app, fileId, info) {
+    const pm = app.plotManager;
+    const kind = info?.timeKind || timeKindOf(app, fileId);
+    let start = null;
+    let end = null;
+    try {
+        const lazyExtent = info?.lazy ? pm._lazyTimeExtent?.(fileId) : null;
+        const time = lazyExtent ? null : pm._getTransformedTimeData(fileId);
+        if (lazyExtent) {
+            // The file's own ends: the overview is a sample of its rows.
+            start = Math.min(Number(lazyExtent[0]), Number(lazyExtent[1]));
+            end = Math.max(Number(lazyExtent[0]), Number(lazyExtent[1]));
+        } else if (time?.length) {
+            const extent = pm._finiteExtent([time], { cache: true });
+            start = extent?.min;
+            end = extent?.max;
+        }
+    } catch (_) { /* a file without a time axis */ }
+    let unit = '';
+    try { unit = pm._timeAxisModel(fileId).unit || ''; } catch (_) { unit = ''; }
+    return {
+        name: info?.timeName || 'time',
+        kind,
+        unit: kind === 'calendar' ? 'datetime' : unit,
+        start: axisValueOut(start, kind),
+        end: axisValueOut(end, kind),
+    };
+}
+
+function fileSummary(app, fileId, { detail }) {
+    const pm = app.plotManager;
+    const pmEntry = pm.files.get(fileId);
+    const entry = app.files?.get(fileId);
+    const data = pmEntry?.data;
+    if (!data) return null;
+    const info = pm._seenColumnsInfo?.(fileId) || null;
+    const lazy = !!data._duckdb;
+    const limit = detail === 'full' ? 200 : 20;
+    const variables = (info?.variables || []).map(({ name, unit, reason }) => {
+        const variable = data.variables?.[name] || {};
+        const row = { name: clip(name), unit: clip(unit, 40) };
+        if (variable.kind === 'parameter') row.kind = 'parameter';
+        if (reason) row.not_plottable = reason; // text, own-index, no-source
+        if (variable.formula || variable.derived || variable.dataTool) row.made_in_app = true;
+        return row;
+    });
+    const summary = {
+        id: fileId,
+        name: clip(app._fileDisplayName?.(entry) || pmEntry.name || fileId, 120),
+        format: fileFormat(entry, pmEntry),
+        mode: lazy ? 'lazy' : 'memory',
+    };
+    if (lazy && data.metadata?.lazyReason) summary.lazy_reason = data.metadata.lazyReason;
+    summary.rows = info?.rows ?? null;
+    summary.rows_exact = info?.rowsExact ?? null;
+    summary.time = timeSummary(app, fileId, info);
+    summary.variables = {
+        count: variables.length,
+        first: variables.slice(0, limit),
+    };
+    if (variables.length > limit) {
+        summary.variables.more = `${variables.length - limit} more not listed`;
+    }
+    if (pm.activeFileId === fileId) summary.active = true;
+    return summary;
+}
+
+/** The plot type (a key of the gallery) and the analysis that is on. */
+export function plotType(app, plot) {
+    const mode = plot?.mode || 'timeseries';
+    const type = plotTypeOf(mode, plot?.stateAnimDim)?.key || mode;
+    const analysis = app.plotManager._activeAnalysisId?.(plot) || 'none';
+    return { type, analysis };
+}
+
+/** The file whose time axis a plot's x axis is. */
+export function plotTimeFile(app, plot) {
+    const pm = app.plotManager;
+    return pm._primaryTimeFileId?.(plot) || plot?.traces?.[0]?.fileId || null;
+}
+
+function xRange(app, plot) {
+    const axis = plot?.div?._fullLayout?.xaxis;
+    if (!axis || !Array.isArray(axis.range)) return null;
+    const fileId = plotTimeFile(app, plot);
+    const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
+    const [a, b] = axis.range.map(v => app.plotManager._coerceAxisValue?.(v) ?? Number(v));
+    return { start: axisValueOut(a, kind), end: axisValueOut(b, kind), zoomed: axis.autorange === false };
+}
+
+/** The settings, range and status of a plot's analysis. */
+export function analysisSummary(app, panelId, plot) {
+    const mode = plot?.mode;
+    const pm = app.plotManager;
+    const out = {};
+    const stateKey = STATE_KEY[mode];
+    if (stateKey && plot[stateKey]) {
+        const state = plot[stateKey];
+        out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode].map(key => [key, state[key] ?? null]));
+        const fileId = plotTimeFile(app, plot);
+        const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
+        out.range = state.rangeFull !== false
+            ? { full: true }
+            : { start: axisValueOut(Number(state.x1), kind), end: axisValueOut(Number(state.x2), kind) };
+        if (state.autoRangeLimited) out.range.limited_automatically = true;
+        const warnings = Array.isArray(state.warnings) ? state.warnings : [];
+        if (warnings.length) out.warnings = warnings.slice(0, 5).map(text => clip(text));
+    }
+    const busy = !!pm._analysisBusy?.(plot);
+    out.status = busy ? 'computing' : (plot._analysisLastStatus === 'error' ? 'error' : 'done');
+    const panel = panelElement(panelId);
+    const statusText = panel?.querySelector('.fft-status, .hist-status, .heatmap-status')?.textContent;
+    if (statusText && statusText.trim()) out.status_text = clip(statusText);
+    return out;
+}
+
+function plotSummary(app, panelId, index, activeId, { detail }) {
+    const pm = app.plotManager;
+    const plot = pm.plots.get(plotKey(app, panelId));
+    const { type, analysis } = plotType(app, plot);
+    const summary = { id: String(panelId), index };
+    if (String(panelId) === String(activeId)) summary.active = true;
+    summary.type = type;
+    summary.analysis = analysis;
+    const signals = [];
+    for (const trace of plot?.traces || []) {
+        const signal = { file: trace.fileId, name: clip(trace.varName) };
+        if (trace.axis === 'y2') signal.axis = 'y2';
+        if (trace.visible === false) signal.hidden = true;
+        signals.push(signal);
+    }
+    for (const pair of plot?.phaseTraces || []) {
+        const signal = { file: pair.fileId, x: clip(pair.x), y: clip(pair.y) };
+        if (pair.z) signal.z = clip(pair.z);
+        signals.push(signal);
+    }
+    summary.signals = signals;
+    if (!signals.length) summary.empty = true;
+    const range = xRange(app, plot);
+    if (range) summary.x_range = range;
+    if (analysis !== 'none') summary.analysis_state = analysisSummary(app, panelId, plot);
+    if (detail === 'full' && plot) {
+        summary.options = {
+            stacked: !!plot.timeseriesStacked,
+            y2: !!plot.timeseriesY2Enabled,
+            log_y: !!plot.timeseriesYLog,
+            show_nan: !!plot.showNaN,
+            show_gaps: !!plot.showGaps,
+            show_samples: !!plot.showSamples,
+            show_repeated: !!plot.showRepeated,
+        };
+    }
+    return summary;
+}
+
+/**
+ * @param {object} app the OpenModelicaViewer
+ * @param {{ detail?: 'brief'|'full' }} [options]
+ */
+export function buildStateSummary(app, { detail = 'brief' } = {}) {
+    const pm = app.plotManager;
+    const files = [];
+    for (const fileId of pm.files.keys()) {
+        const summary = fileSummary(app, fileId, { detail });
+        if (summary) files.push(summary);
+    }
+    const ids = panelIds(app);
+    const activeId = activePanelId(app);
+    const plots = ids.map((id, i) => plotSummary(app, id, i + 1, activeId, { detail }));
+    const engine = app._python || null; // created on the first use only
+    const python = {
+        offered: !!app._pythonIsOffered?.(),
+        state: engine?.state || 'off',
+        panel_open: !!app._pythonPanel?.open,
+        variables: engine?.variables?.length || 0,
+    };
+    const body = {
+        app: {
+            edition: app.capabilities?.isDesktop ? 'desktop' : 'web',
+            language: i18n.currentLang,
+        },
+        files,
+        plots,
+        python,
+    };
+    if (!files.length) body.hint = 'No file is open: the user opens one in the app.';
+    return { revision: fingerprint(body), ...body };
+}
