@@ -62,6 +62,12 @@ En las dos, los resultados tienen que poder verse **en la app** como series
 
 - **[acordado]** Entran: archivos `.py` (abrir y guardar), pestañas, ejecutar
   todo, ejecutar una línea, ejecutar hasta la línea, y autocompletado.
+- **[hecho]** Pestañas (16 de diciembre de 2026): varios guiones abiertos, uno
+  nuevo con **+**, Abrir en una pestaña nueva (o en la del archivo de ese
+  nombre), cerrar con aviso si hay cambios sin guardar, un punto que lo dice,
+  texto, cursor y deshacer propios de cada pestaña, y se recuerdan en el
+  navegador. Una pestaña todavía no importa a otra (H21 sigue abierto). Ver
+  [python-scripting-engine.md](python-scripting-engine.md), sección 6.
 - **[propuesto]** Autocompletado: empezar por el que le pregunta al Python en
   marcha qué tiene un objeto (`df.` → métodos, `sig["` → columnas), que es
   liviano. jedi se decide con la medición.
