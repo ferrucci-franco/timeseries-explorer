@@ -72,6 +72,10 @@ código, convertir figuras de matplotlib o plotly en paneles de la app.
 - **[1] Pestañas de archivos** del editor; el "+ ▾" ofrece Nuevo, Abrir .py y
   Reabrir cerrados (los últimos cerrados en la sesión). Los scripts viven **solo**
   en las pestañas: la barra lateral es para los datos.
+  *Hecho el 16 de diciembre de 2026 en una forma más simple:* **+** abre un
+  guion nuevo y Abrir .py sigue en la barra; no hay "Reabrir cerrados". Ver
+  [python-scripting-engine.md](python-scripting-engine.md), sección 6,
+  **Pestañas**.
 - **[1] Editor** CodeMirror 6: resaltado, números de línea, secciones `# %%`
   (línea divisoria, título, la actual resaltada).
 - **[1] Consola**: salida de `print`, errores con su línea, tiempo de cada

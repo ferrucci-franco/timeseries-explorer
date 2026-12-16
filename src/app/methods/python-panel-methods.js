@@ -12,9 +12,12 @@
 // the name under the caret start, which lines does "run the line" mean — is in
 // src/python/console-helpers.js, checked without a page. This file is the DOM.
 //
-// The editor is a plain <textarea> with a gutter of line numbers. Every edit
-// the panel makes (Tab, the indentation of a new line, a completion) goes
-// through the browser's own "insert text", so Ctrl+Z undoes it like typing.
+// The editor is a row of tabs, one per script open, over a gutter of line
+// numbers and the script of the tab shown: a plain <textarea> per tab, so each
+// keeps its text, its caret and its undo ("The editor's tabs", below). Every
+// edit the panel makes (Tab, the indentation of a new line, a completion)
+// goes through the browser's own "insert text", so Ctrl+Z undoes it like
+// typing.
 //
 // The colours of the code are a layer of <span>s drawn over each textarea
 // (src/python/python-highlight.js says what to colour), with the textarea's
@@ -51,7 +54,7 @@ import { PYODIDE_PACKAGES, PYODIDE_TOOLS, PYODIDE_REMOTE_HOST, PYPI_FILES_HOST, 
 import Modal from '../../ui/modal.js';
 import { pythonLogo } from '../../ui/python-logo.js';
 import { bindToolbarScroll } from '../../ui/toolbar-scroll.js';
-import { readLocal, writeLocal } from '../demo-mode.js';
+import { readLocal, removeLocal, writeLocal } from '../demo-mode.js';
 import { pythonDraggable, pythonPlottable } from './python-plot-methods.js';
 
 /** What a drag from the list of variables carries (src/app/methods/tree-methods.js). */
@@ -59,6 +62,10 @@ const SIGNALS_DRAG_TYPE = 'application/x-openmodelica-variables';
 
 const HEIGHT_KEY = 'omv.python.height';
 const COLUMNS_KEY = 'omv.python.columns';
+// The scripts open in the editor's tabs (_pythonKeepTabs). The one script
+// of the editor before it had tabs was kept under DRAFT_KEY: read once, as
+// the first tab, and then dropped.
+const TABS_KEY = 'omv.python.tabs';
 const DRAFT_KEY = 'omv.python.draft';
 const HISTORY_KEY = 'omv.python.history';
 const EDITOR_KEY = 'omv.python.editor';
@@ -82,7 +89,7 @@ const DEFAULT_COLUMNS = [0.42, 0.36, 0.22];
 const OUTPUT_LIMIT = 300_000;
 /** Entries the console keeps; the oldest go first. */
 const MAX_ENTRIES = 600;
-/** A draft longer than this is not kept between visits. */
+/** A script longer than this is not kept between visits (its tab is, empty). */
 const MAX_DRAFT = 400_000;
 const DEFAULT_SCRIPT_NAME = 'script.py';
 /** How a figure is saved: the image the console shows, or drawn again by Python. */
@@ -309,21 +316,23 @@ export function installPythonPanelMethods(ViewerApp) {
                 button('close', '✕', 'pythonCloseTooltip'),
             );
 
-            // Editor.
+            // Editor: a row of tabs, one per script open, over the gutter
+            // and the script of the tab chosen. Each script is a textarea of
+            // its own (_pythonCreateTab): its text, its caret and its undo
+            // stay its own while another is shown.
             const editorPane = element('div', 'python-pane python-editor-pane');
+            const tabBar = element('div', 'python-tabs');
+            const tabList = element('div', 'python-tabs-scroll');
+            tabList.setAttribute('role', 'tablist');
+            const tabAdd = element('button', 'python-tab-add', '+');
+            tabAdd.type = 'button';
+            tabAdd.dataset.tip = 'pythonTabNewTooltip';
+            tabBar.append(tabList, tabAdd);
             const editor = element('div', 'python-editor');
             const gutter = element('div', 'python-gutter');
             gutter.setAttribute('aria-hidden', 'true');
-            const code = element('textarea', 'python-code');
-            code.spellcheck = false;
-            code.wrap = 'off';
-            code.autocapitalize = 'off';
-            code.autocomplete = 'off';
-            code.setAttribute('autocorrect', 'off');
-            const codeWrap = element('div', 'python-code-wrap');
-            codeWrap.append(code);
-            editor.append(gutter, codeWrap);
-            editorPane.append(editor);
+            editor.append(gutter);
+            editorPane.append(tabBar, editor);
 
             // Console.
             const consolePane = element('div', 'python-pane python-console-pane');
@@ -463,7 +472,7 @@ export function installPythonPanelMethods(ViewerApp) {
 
             const panel = {
                 root, host, resizer, toolbar, buttons, status, statusText, info, body, panes: [editorPane, consolePane, varsPane], splitters,
-                gutter, code, output, input, prompt, varsHead, varsEmpty, tbody, completion, floats, fileInput, figureMenu,
+                gutter, code: null, output, input, prompt, varsHead, varsEmpty, tbody, completion, floats, fileInput, figureMenu,
                 figureMenuFor: null,    // { number, url, key, image }
                 refreshButton, clearVarsButton, staleNotice, staleButton, dragHint,
                 editorHidden: readLocal(EDITOR_KEY) === 'hidden',
@@ -478,7 +487,13 @@ export function installPythonPanelMethods(ViewerApp) {
                 height: Number(readLocal(HEIGHT_KEY)) || 0,
                 columns,
                 history: new InputHistory(history),
-                scriptName: DEFAULT_SCRIPT_NAME,
+                // The scripts open, in the order of their tabs:
+                // { id, name, code, wrap, saved, scroll } (_pythonCreateTab).
+                // `code` above is the textarea of the one shown.
+                editor, tabBar, tabList, tabAdd,
+                tabs: [],
+                activeTab: null,
+                tabSeq: 0,
                 pending: [],       // output not yet on the page: [kind, text]
                 flushFrame: 0,
                 figureUrls: [],
@@ -492,14 +507,15 @@ export function installPythonPanelMethods(ViewerApp) {
                 gutterLines: 0,
                 colours: new Map(), // textarea → its layer of colours
             };
+            // The name of the script shown: what Run, Save and a traceback say.
+            Object.defineProperty(panel, 'scriptName', {
+                get: () => this._pythonActiveTab()?.name || DEFAULT_SCRIPT_NAME,
+            });
             this._pythonPanel = panel;
 
-            const draft = readLocal(DRAFT_KEY);
-            if (draft) code.value = draft;
-
-            this._pythonAddColours(code, codeWrap);
             this._pythonAddColours(input, inputWrap);
             this._pythonWirePanel(panel);
+            this._pythonRestoreTabs();
             this._pythonApplyColumns();
             this._pythonApplyEditor();
             this._pythonRefreshTexts();
@@ -544,61 +560,57 @@ export function installPythonPanelMethods(ViewerApp) {
                 panel.fileInput.value = '';
                 if (!file) return;
                 try {
-                    const text = (await file.text()).replace(/\r\n?/g, '\n');
-                    replaceAll(panel.code, text);
-                    panel.scriptName = file.name || DEFAULT_SCRIPT_NAME;
-                    panel.code.setSelectionRange(0, 0);
-                    panel.code.scrollTop = 0;
-                    panel.code.focus();
+                    await this._pythonOpenFile(file.name || DEFAULT_SCRIPT_NAME, await file.text());
                 } catch (err) {
                     this._pythonAppend('error', `${err?.message || err}\n`);
                 }
             });
 
-            // ── Editor ──
-            panel.code.addEventListener('input', event => {
-                this._pythonKeepLeft(panel.code);
-                this._pythonUpdateGutter();
-                this._pythonColour(panel.code);
-                this._pythonKeepDraft();
-                this._pythonCompleteAsTyped(panel.code, event);
-                this._pythonHelpAfterInput(panel.code, event);
+            // ── The tabs ──
+            panel.tabAdd.addEventListener('click', () => this._pythonNewTab());
+            panel.tabList.addEventListener('click', event => {
+                const node = event.target.closest?.('.python-tab');
+                if (!node) return;
+                if (event.target.closest('.python-tab-close')) this._pythonCloseTab(node.dataset.id);
+                else this._pythonActivateTab(node.dataset.id);
             });
-            panel.code.addEventListener('scroll', () => {
-                panel.gutter.scrollTop = panel.code.scrollTop;
-                this._pythonColour(panel.code);
-                this._pythonHideCompletion();
-                this._pythonHideHelp();
-                this._pythonHideMenu();
-                this._pythonSignatureFollowCaret(panel.code);
+            // The middle button closes a tab, as in a browser.
+            panel.tabList.addEventListener('mousedown', event => {
+                if (event.button === 1 && event.target.closest?.('.python-tab')) event.preventDefault();
             });
-            panel.code.addEventListener('keydown', event => this._pythonEditorKey(event));
-            panel.code.addEventListener('keyup', () => {
-                this._pythonKeepLeft(panel.code);
-                this._pythonSignatureFollowCaret(panel.code);
+            panel.tabList.addEventListener('auxclick', event => {
+                const node = event.target.closest?.('.python-tab');
+                if (!node || event.button !== 1) return;
+                event.preventDefault();
+                this._pythonCloseTab(node.dataset.id);
             });
-            panel.code.addEventListener('blur', () => setTimeout(() => {
-                if (panel.complete?.textarea === panel.code && document.activeElement !== panel.code) this._pythonHideCompletion();
-                if (panel.help?.state?.area === panel.code && document.activeElement !== panel.code) this._pythonHideSignature();
-            }, 150));
+            // The tabs are one stop of the Tab key; the arrows go from one to
+            // the next, Enter or Space shows it, Delete closes it.
+            panel.tabList.addEventListener('keydown', event => {
+                const node = event.target.closest?.('.python-tab');
+                if (!node || event.target.closest('.python-tab-close')) return;
+                const nodes = [...panel.tabList.querySelectorAll('.python-tab')];
+                const at = nodes.indexOf(node);
+                let next = null;
+                if (event.key === 'ArrowRight') next = nodes[(at + 1) % nodes.length];
+                else if (event.key === 'ArrowLeft') next = nodes[(at + nodes.length - 1) % nodes.length];
+                else if (event.key === 'Home') next = nodes[0];
+                else if (event.key === 'End') next = nodes[nodes.length - 1];
+                if (next) {
+                    event.preventDefault();
+                    next.focus();
+                } else if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    this._pythonActivateTab(node.dataset.id);
+                } else if (event.key === 'Delete') {
+                    event.preventDefault();
+                    this._pythonCloseTab(node.dataset.id);
+                }
+            });
+            bindToolbarScroll(panel.tabList);
 
             // ── Console ──
-            // A signal dragged from the list of variables is written as Python
-            // reads it: sig["name"], or df["name"] after a pandas load.
-            for (const textarea of [panel.code, panel.input]) {
-                textarea.addEventListener('dragover', event => {
-                    if (![...(event.dataTransfer?.types || [])].includes(SIGNALS_DRAG_TYPE)) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'copy';
-                });
-                textarea.addEventListener('drop', event => {
-                    const text = this._pythonDroppedSignalsText?.(event.dataTransfer);
-                    if (!text) return;
-                    event.preventDefault();
-                    const at = textarea.selectionStart;
-                    applyEdit(textarea, { from: at, to: textarea.selectionEnd, insert: text, start: at + text.length, end: at + text.length });
-                });
-            }
+            this._pythonWireArea(panel.input);
 
             panel.input.addEventListener('input', event => {
                 this._pythonSizeInput();
@@ -613,14 +625,6 @@ export function installPythonPanelMethods(ViewerApp) {
                 if (panel.help?.state?.area === panel.input && document.activeElement !== panel.input) this._pythonHideSignature();
             }, 150));
             panel.input.addEventListener('keyup', () => this._pythonSignatureFollowCaret(panel.input));
-            // The help: the last of the two that was used is the one the
-            // Help button asks about; a right-click on a name offers it;
-            // a click moves the caret, and a signature shown follows it.
-            for (const area of [panel.code, panel.input]) {
-                area.addEventListener('focus', () => { panel.lastArea = area; });
-                area.addEventListener('contextmenu', event => this._pythonContextMenu(area, event));
-                area.addEventListener('mouseup', () => this._pythonSignatureFollowCaret(area));
-            }
             // A click on the console's empty space is a click on its input,
             // unless it selected text to copy.
             panel.output.addEventListener('click', event => {
@@ -740,6 +744,66 @@ export function installPythonPanelMethods(ViewerApp) {
         },
 
         // ─── Layout ───────────────────────────────────────────────────────
+
+        /**
+         * What the editor's scripts and the console's input share: a signal
+         * dragged from the list of variables is written as Python reads it
+         * (sig["name"], or df["name"] after a pandas load); the last of them
+         * that was used is the one the Help button asks about; a right-click
+         * on a name offers its help; a click moves the caret, and a signature
+         * shown follows it.
+         */
+        _pythonWireArea(area) {
+            const panel = this._pythonPanel;
+            area.addEventListener('dragover', event => {
+                if (![...(event.dataTransfer?.types || [])].includes(SIGNALS_DRAG_TYPE)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+            });
+            area.addEventListener('drop', event => {
+                const text = this._pythonDroppedSignalsText?.(event.dataTransfer);
+                if (!text) return;
+                event.preventDefault();
+                const at = area.selectionStart;
+                applyEdit(area, { from: at, to: area.selectionEnd, insert: text, start: at + text.length, end: at + text.length });
+            });
+            area.addEventListener('focus', () => { panel.lastArea = area; });
+            area.addEventListener('contextmenu', event => this._pythonContextMenu(area, event));
+            area.addEventListener('mouseup', () => this._pythonSignatureFollowCaret(area));
+        },
+
+        /** The keys and the edits of one script's textarea. Only the one shown gets any. */
+        _pythonWireCode(code) {
+            const panel = this._pythonPanel;
+            code.addEventListener('input', event => {
+                this._pythonKeepLeft(code);
+                this._pythonUpdateGutter();
+                this._pythonColour(code);
+                this._pythonSyncTabMark(this._pythonTabOfArea(code));
+                this._pythonKeepTabs();
+                this._pythonCompleteAsTyped(code, event);
+                this._pythonHelpAfterInput(code, event);
+            });
+            code.addEventListener('scroll', () => {
+                if (code !== panel.code) return;
+                panel.gutter.scrollTop = code.scrollTop;
+                this._pythonColour(code);
+                this._pythonHideCompletion();
+                this._pythonHideHelp();
+                this._pythonHideMenu();
+                this._pythonSignatureFollowCaret(code);
+            });
+            code.addEventListener('keydown', event => this._pythonEditorKey(event));
+            code.addEventListener('keyup', () => {
+                this._pythonKeepLeft(code);
+                this._pythonSignatureFollowCaret(code);
+            });
+            code.addEventListener('blur', () => setTimeout(() => {
+                if (panel.complete?.textarea === code && document.activeElement !== code) this._pythonHideCompletion();
+                if (panel.help?.state?.area === code && document.activeElement !== code) this._pythonHideSignature();
+            }, 150));
+            this._pythonWireArea(code);
+        },
 
         _pythonMaxHeight() {
             const host = this._pythonPanel.host;
@@ -1026,8 +1090,9 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.root.querySelectorAll('[data-text]').forEach(node => { node.textContent = i18n.t(node.dataset.text); });
             panel.resizer.title = i18n.t('pythonResizeTooltip');
             panel.resizer.setAttribute('aria-label', i18n.t('pythonResizeTooltip'));
-            panel.code.placeholder = i18n.t('pythonEditorPlaceholder');
-            panel.code.setAttribute('aria-label', i18n.t('pythonEditorLabel'));
+            for (const tab of panel.tabs) this._pythonTabTexts(tab);
+            panel.tabList.setAttribute('aria-label', i18n.t('pythonTabsLabel'));
+            this._pythonRenderTabs();
             panel.input.placeholder = i18n.t('pythonInputPlaceholder');
             panel.input.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
             panel.output.setAttribute('aria-label', i18n.t('pythonConsoleLabel'));
@@ -1411,12 +1476,14 @@ export function installPythonPanelMethods(ViewerApp) {
          * Python's variables take their new values (python-plot-methods.js):
          * a script run again is a result asked again.
          */
-        async _pythonRunScript() {
-            const panel = this._pythonPanel;
-            const code = panel.code.value;
+        async _pythonRunScript(tabId) {
+            const tab = tabId === undefined ? this._pythonActiveTab() : this._pythonTab(tabId);
+            if (!tab) return false;
+            const code = tab.code.value;
+            const name = tab.name;
             if (!code.trim()) return false;
-            this._pythonAppend('ran', `${panel.scriptName}\n`);
-            const ok = await this._pythonRunCode(code, { filename: panel.scriptName, showValue: false });
+            this._pythonAppend('ran', `${name}\n`);
+            const ok = await this._pythonRunCode(code, { filename: name, showValue: false });
             if (ok) await this._pythonRefreshPlots?.({ quiet: true });
             return ok;
         },
@@ -1460,19 +1527,15 @@ export function installPythonPanelMethods(ViewerApp) {
             else this._pythonRunCode(code);
         },
 
+        /** Saves the script shown as a .py file: from then on its tab has no unsaved changes. */
         _pythonSaveScript() {
-            const panel = this._pythonPanel;
-            const text = panel.code.value;
-            this._downloadBlob(new Blob([text.endsWith('\n') || !text ? text : `${text}\n`], { type: 'text/x-python' }), panel.scriptName || DEFAULT_SCRIPT_NAME);
-        },
-
-        _pythonKeepDraft() {
-            const panel = this._pythonPanel;
-            clearTimeout(panel.draftTimer);
-            panel.draftTimer = setTimeout(() => {
-                const text = panel.code.value;
-                writeLocal(DRAFT_KEY, text.length <= MAX_DRAFT ? text : '');
-            }, 400);
+            const tab = this._pythonActiveTab();
+            if (!tab) return;
+            const text = tab.code.value;
+            this._downloadBlob(new Blob([text.endsWith('\n') || !text ? text : `${text}\n`], { type: 'text/x-python' }), tab.name || DEFAULT_SCRIPT_NAME);
+            tab.saved = text;
+            this._pythonSyncTabMark(tab);
+            this._pythonKeepTabs({ now: true });
         },
 
         // ─── The console's output ─────────────────────────────────────────
@@ -1750,16 +1813,22 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.dragHint.hidden = !anyPlottable;
         },
 
-        /** A script put in the editor from outside (a view, a project). It is not run. */
+        /**
+         * A script put in the editor from outside (a view, a project), in a
+         * tab of its own: the scripts already open stay as they are. It is
+         * not run. The view or the project holds it, so its tab has no
+         * unsaved changes.
+         */
         _pythonSetScript(text, name = '') {
             if (!this._pythonIsOffered()) return;
-            const panel = this._pythonEnsurePanel();
-            replaceAll(panel.code, String(text).replace(/\r\n?/g, '\n'));
-            if (name) panel.scriptName = name;
-            panel.code.setSelectionRange(0, 0);
-            panel.code.scrollTop = 0;
-            this._pythonUpdateGutter();
-            this._pythonKeepDraft();
+            this._pythonEnsurePanel();
+            const value = String(text).replace(/\r\n?/g, '\n');
+            const same = this._pythonTabNamed(name || DEFAULT_SCRIPT_NAME);
+            if (same && same.code.value === value) {
+                this._pythonActivateTab(same.id, { focus: false });
+                return;
+            }
+            this._pythonOpenTab({ name: name || DEFAULT_SCRIPT_NAME, text: value, saved: true, focus: false });
         },
 
         // ─── The colours of the code ──────────────────────────────────────
@@ -1777,9 +1846,13 @@ export function installPythonPanelMethods(ViewerApp) {
             const text = element('div', 'python-colours-text');
             layer.append(text);
             wrap.append(layer);
-            panel.colours.set(textarea, { wrap, layer, text, value: null, tokens: [], first: 0, last: -1, lineHeight: 0, padding: null });
+            const state = { wrap, layer, text, value: null, tokens: [], first: 0, last: -1, lineHeight: 0, padding: null, observer: null };
+            panel.colours.set(textarea, state);
             // More of it in view when the panel grows; the scrollbars come and go.
-            if (typeof ResizeObserver === 'function') new ResizeObserver(() => this._pythonColour(textarea)).observe(textarea);
+            if (typeof ResizeObserver === 'function') {
+                state.observer = new ResizeObserver(() => this._pythonColour(textarea));
+                state.observer.observe(textarea);
+            }
             this._pythonColour(textarea);
         },
 
@@ -1834,6 +1907,383 @@ export function installPythonPanelMethods(ViewerApp) {
                 state.wrap.classList.remove('python-coloured');
                 console.warn('[python] colours:', err);
             }
+        },
+
+        // ─── The editor's tabs ────────────────────────────────────────────
+        //
+        // Several scripts are open at once, one per tab; one of them is shown,
+        // and it is the one Run, Run selection, Save and the keys of the editor
+        // act on. Each has a textarea of its own, so its text, its caret and
+        // its undo stay as they were while another is shown. A tab has unsaved
+        // changes while its text is not the text it was opened with or last
+        // saved as (`saved`; null when that is not known). The tabs and their
+        // text are kept in the browser (TABS_KEY) and open again with the page.
+        //
+        // The AI layer (src/ai/commands.js) is meant to use _pythonOpenTab,
+        // _pythonRunTab, _pythonTabs and _pythonTabIsDirty: an assistant
+        // leaves its script in a tab of its own, never in the user's.
+
+        /** The tab shown, or null before the panel is built. */
+        _pythonActiveTab() {
+            const panel = this._pythonPanel;
+            return panel?.tabs.find(tab => tab.id === panel.activeTab) || null;
+        },
+
+        _pythonTab(id) {
+            return this._pythonPanel?.tabs.find(tab => tab.id === id) || null;
+        },
+
+        _pythonTabNamed(name) {
+            return this._pythonPanel?.tabs.find(tab => tab.name === name) || null;
+        },
+
+        _pythonTabOfArea(area) {
+            return this._pythonPanel?.tabs.find(tab => tab.code === area) || null;
+        },
+
+        /** Whether a tab (its id, or the tab) has changes not saved to a file. */
+        _pythonTabIsDirty(idOrTab) {
+            const tab = typeof idOrTab === 'string' ? this._pythonTab(idOrTab) : idOrTab;
+            if (!tab) return false;
+            return tab.saved === null || tab.code.value !== tab.saved;
+        },
+
+        /** The tabs open, in their order: { id, name, active, dirty, length }. */
+        _pythonTabs() {
+            const panel = this._pythonPanel;
+            if (!panel) return [];
+            return panel.tabs.map(tab => ({
+                id: tab.id,
+                name: tab.name,
+                active: tab.id === panel.activeTab,
+                dirty: this._pythonTabIsDirty(tab),
+                length: tab.code.value.length,
+            }));
+        },
+
+        /**
+         * `name`, or, when another tab has it, the first of "name 2.py",
+         * "name 3.py"… that none has.
+         */
+        _pythonFreeName(name, except = null) {
+            const taken = new Set((this._pythonPanel?.tabs || []).filter(tab => tab !== except).map(tab => tab.name));
+            if (!taken.has(name)) return name;
+            const [, stem, ext = ''] = name.match(/^(.*?)(\.[^.]*)?$/);
+            const base = stem.replace(/ \d+$/, '') || stem;
+            for (let n = 2; ; n++) {
+                const candidate = `${base} ${n}${ext}`;
+                if (!taken.has(candidate)) return candidate;
+            }
+        },
+
+        /** A name a tab can have: a file's name without its folders, never empty. */
+        _pythonTabName(name) {
+            const last = String(name ?? '').split(/[\\/]/).pop().trim();
+            return last || DEFAULT_SCRIPT_NAME;
+        },
+
+        /** Builds a tab, at the end of the row, not shown. */
+        _pythonCreateTab({ name, text = '', saved = '' }) {
+            const panel = this._pythonPanel;
+            const code = element('textarea', 'python-code');
+            code.spellcheck = false;
+            code.wrap = 'off';
+            code.autocapitalize = 'off';
+            code.autocomplete = 'off';
+            code.setAttribute('autocorrect', 'off');
+            code.value = text;
+            const wrap = element('div', 'python-code-wrap');
+            wrap.hidden = true;
+            wrap.append(code);
+            panel.editor.append(wrap);
+            const tab = { id: `python-tab-${++panel.tabSeq}`, name, code, wrap, saved, scroll: { top: 0, left: 0 } };
+            code.id = `${tab.id}-code`;
+            wrap.setAttribute('role', 'tabpanel');
+            panel.tabs.push(tab);
+            this._pythonAddColours(code, wrap);
+            this._pythonWireCode(code);
+            this._pythonTabTexts(tab);
+            return tab;
+        },
+
+        _pythonTabTexts(tab) {
+            tab.code.placeholder = i18n.t('pythonEditorPlaceholder');
+            tab.code.setAttribute('aria-label', `${i18n.t('pythonEditorLabel')} — ${tab.name}`);
+        },
+
+        /** The row of tabs, drawn again: a tab per script, then +. */
+        _pythonRenderTabs() {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            const focused = panel.tabList.contains(document.activeElement)
+                ? document.activeElement.closest('.python-tab')?.dataset.id : null;
+            const nodes = panel.tabs.map(tab => {
+                const active = tab.id === panel.activeTab;
+                const node = element('div', `python-tab${active ? ' is-active' : ''}`);
+                node.dataset.id = tab.id;
+                node.setAttribute('role', 'tab');
+                node.setAttribute('aria-selected', String(active));
+                node.setAttribute('aria-controls', tab.code.id);
+                node.tabIndex = active ? 0 : -1;
+                const label = element('span', 'python-tab-label', tab.name);
+                const mark = element('span', 'python-tab-dirty', '●');
+                mark.setAttribute('aria-hidden', 'true');
+                const close = element('button', 'python-tab-close', '×');
+                close.type = 'button';
+                close.tabIndex = -1;
+                const closeText = fill('pythonTabCloseTooltip', { name: tab.name });
+                close.title = closeText;
+                close.setAttribute('aria-label', closeText);
+                node.append(label, mark, close);
+                tab.node = node;
+                tab.markShown = null;
+                this._pythonSyncTabMark(tab);
+                return node;
+            });
+            panel.tabList.replaceChildren(...nodes);
+            panel.tabAdd.setAttribute('aria-label', i18n.t('pythonTabNewTooltip'));
+            if (focused) panel.tabs.find(tab => tab.id === focused)?.node.focus();
+            panel.tabs.find(tab => tab.id === panel.activeTab)?.node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        },
+
+        /** The mark of unsaved changes on a tab, after its text changed or it was saved. */
+        _pythonSyncTabMark(tab) {
+            if (!tab?.node) return;
+            const dirty = this._pythonTabIsDirty(tab);
+            if (tab.markShown === dirty) return;
+            tab.markShown = dirty;
+            tab.node.classList.toggle('is-dirty', dirty);
+            tab.node.title = dirty ? `${tab.name} — ${i18n.t('pythonTabUnsaved')}` : tab.name;
+            // The mark makes the tab wider: the tab shown stays whole in view.
+            if (tab.id === this._pythonPanel.activeTab) tab.node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        },
+
+        /** Shows a tab's script. `focus` puts the caret in it, when it can be seen. */
+        _pythonActivateTab(id, { focus = true } = {}) {
+            const panel = this._pythonPanel;
+            const tab = this._pythonTab(id);
+            if (!tab) return false;
+            const before = this._pythonActiveTab();
+            if (before !== tab) {
+                // What floats over the script shown belongs to it.
+                this._pythonHideCompletion();
+                this._pythonHideHelpFloats?.();
+                if (before) {
+                    before.scroll = { top: before.code.scrollTop, left: before.code.scrollLeft };
+                    before.wrap.hidden = true;
+                }
+                panel.activeTab = tab.id;
+                panel.code = tab.code;
+                tab.wrap.hidden = false;
+                // A textarea that was not displayed lost where it was scrolled to.
+                tab.code.scrollTop = tab.scroll.top;
+                tab.code.scrollLeft = tab.scroll.left;
+                panel.gutterLines = -1;
+                this._pythonUpdateGutter();
+                this._pythonColour(tab.code);
+                this._pythonRenderTabs();
+                this._pythonKeepTabs({ now: true });
+            }
+            if (focus && panel.open && !panel.minimised && !panel.editorHidden) tab.code.focus();
+            return true;
+        },
+
+        /** The + of the row of tabs: an empty script, with a name no other tab has. */
+        _pythonNewTab() {
+            return this._pythonOpenTab({ focus: true });
+        },
+
+        /**
+         * Opens a script in a tab of its own, and returns the tab's id. Its
+         * name is `name`, or "name 2.py"… when another tab has it. `saved`:
+         * true when the text is also somewhere else (a file, a view), so the
+         * tab has no unsaved changes; otherwise a text that is not empty is
+         * unsaved. `activate: false` leaves the tab shown as it is.
+         *
+         * The one tab of an editor nobody wrote in yet (empty, nothing to
+         * save) takes the script itself: no empty tab is left beside it.
+         */
+        _pythonOpenTab({ name = DEFAULT_SCRIPT_NAME, text = '', saved = false, activate = true, focus = false } = {}) {
+            const panel = this._pythonEnsurePanel();
+            const value = String(text ?? '').replace(/\r\n?/g, '\n');
+            const savedText = saved === true ? value : (typeof saved === 'string' ? saved : '');
+            const wanted = this._pythonTabName(name);
+            const lone = panel.tabs.length === 1 ? panel.tabs[0] : null;
+            let tab;
+            if (lone && value && !lone.code.value && lone.saved === '') {
+                tab = lone;
+                tab.name = this._pythonFreeName(wanted, tab);
+                tab.saved = savedText;
+                this._pythonTabTexts(tab);
+                this._pythonPutTabText(tab, value);
+                this._pythonRenderTabs();
+            } else {
+                tab = this._pythonCreateTab({ name: this._pythonFreeName(wanted), text: value, saved: savedText });
+                if (!activate) this._pythonRenderTabs();
+            }
+            if (activate) this._pythonActivateTab(tab.id, { focus });
+            this._pythonKeepTabs({ now: true });
+            return tab.id;
+        },
+
+        /**
+         * A .py file opened by the user: in a new tab, or in the tab that
+         * already has a file of that name (a browser does not say which
+         * folder a file came from: the same name is the same file). That tab
+         * takes the file's text, as an edit Ctrl+Z undoes — after asking,
+         * when it has unsaved changes.
+         */
+        async _pythonOpenFile(name, text) {
+            const value = String(text ?? '').replace(/\r\n?/g, '\n');
+            const fileName = this._pythonTabName(name);
+            const same = this._pythonTabNamed(fileName);
+            if (!same) return this._pythonOpenTab({ name: fileName, text: value, saved: true, focus: true });
+            this._pythonActivateTab(same.id);
+            if (same.code.value !== value) {
+                if (this._pythonTabIsDirty(same)) {
+                    const ok = await Modal.confirm(fill('pythonTabReplaceConfirm', { name: fileName }), {
+                        icon: '📂',
+                        confirmText: i18n.t('pythonTabReplace'),
+                    });
+                    if (!ok || !this._pythonTab(same.id)) return same.id;
+                    this._pythonActivateTab(same.id);
+                }
+                same.saved = value;
+                this._pythonPutTabText(same, value);
+            } else {
+                same.saved = value;
+                this._pythonSyncTabMark(same);
+            }
+            this._pythonKeepTabs({ now: true });
+            return same.id;
+        },
+
+        /**
+         * Puts a text in a tab. In the tab shown, as an edit (Ctrl+Z brings
+         * the text before back); in one that is not seen, the text is set: an
+         * edit there would type into whatever has the focus.
+         */
+        _pythonPutTabText(tab, text) {
+            const panel = this._pythonPanel;
+            const shown = tab.id === panel.activeTab && panel.open && !panel.minimised && !panel.editorHidden;
+            if (shown) {
+                replaceAll(tab.code, text);
+            } else {
+                tab.code.value = text;
+            }
+            tab.code.setSelectionRange(0, 0);
+            tab.code.scrollTop = 0;
+            tab.code.scrollLeft = 0;
+            tab.scroll = { top: 0, left: 0 };
+            if (tab.id === panel.activeTab) {
+                this._pythonUpdateGutter();
+                this._pythonColour(tab.code);
+            }
+            this._pythonSyncTabMark(tab);
+        },
+
+        /**
+         * Closes a tab — after asking, when it has unsaved changes, unless
+         * `force`. The last one closed leaves an empty script.py: the editor
+         * always has a tab. Resolves to whether the tab was closed.
+         */
+        async _pythonCloseTab(id, { force = false } = {}) {
+            const panel = this._pythonPanel;
+            let tab = this._pythonTab(id);
+            if (!tab) return false;
+            if (!force && this._pythonTabIsDirty(tab)) {
+                const ok = await Modal.confirm(fill('pythonTabCloseConfirm', { name: tab.name }), {
+                    icon: '📝',
+                    confirmText: i18n.t('pythonTabCloseDiscard'),
+                });
+                tab = this._pythonTab(id);
+                if (!ok || !tab) return false;
+            }
+            const index = panel.tabs.indexOf(tab);
+            const wasActive = tab.id === panel.activeTab;
+            if (panel.complete?.textarea === tab.code) this._pythonHideCompletion();
+            if (panel.help?.state?.area === tab.code) this._pythonHideHelpFloats?.();
+            if (panel.lastArea === tab.code) panel.lastArea = null;
+            const colours = panel.colours.get(tab.code);
+            colours?.observer?.disconnect();
+            panel.colours.delete(tab.code);
+            tab.wrap.remove();
+            panel.tabs.splice(index, 1);
+            if (wasActive) {
+                panel.activeTab = null;
+                panel.code = null;
+                if (!panel.tabs.length) this._pythonCreateTab({ name: DEFAULT_SCRIPT_NAME });
+                this._pythonActivateTab(panel.tabs[Math.min(index, panel.tabs.length - 1)].id);
+            } else {
+                this._pythonRenderTabs();
+            }
+            this._pythonKeepTabs({ now: true });
+            return true;
+        },
+
+        /** Runs a tab's script the way Run does, whether it is shown or not. */
+        _pythonRunTab(id) {
+            if (!this._pythonTab(id)) return Promise.resolve(false);
+            return this._pythonRunScript(id);
+        },
+
+        /**
+         * Keeps the tabs in the browser: at once, or (`now` false) once the
+         * typing pauses. A script longer than MAX_DRAFT is not kept; its tab
+         * is, empty.
+         */
+        _pythonKeepTabs({ now = false } = {}) {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            clearTimeout(panel.tabsTimer);
+            panel.tabsTimer = 0;
+            const write = () => {
+                panel.tabsTimer = 0;
+                const tabs = panel.tabs.map(tab => {
+                    const text = tab.code.value;
+                    if (text.length > MAX_DRAFT) return { name: tab.name, text: '' };
+                    const entry = { name: tab.name, text };
+                    if (tab.saved === text) entry.saved = true;
+                    else if (tab.saved !== null && tab.saved.length <= MAX_DRAFT) entry.saved = tab.saved;
+                    return entry;
+                });
+                const active = Math.max(0, panel.tabs.findIndex(tab => tab.id === panel.activeTab));
+                writeLocal(TABS_KEY, JSON.stringify({ active, tabs }));
+            };
+            if (now) write();
+            else panel.tabsTimer = setTimeout(write, 400);
+        },
+
+        /** The tabs kept in the browser, open again; or the editor's one script of before tabs. */
+        _pythonRestoreTabs() {
+            const panel = this._pythonPanel;
+            let kept = null;
+            try {
+                kept = JSON.parse(readLocal(TABS_KEY) || 'null');
+            } catch { /* none */ }
+            const entries = [];
+            if (Array.isArray(kept?.tabs)) {
+                for (const item of kept.tabs) {
+                    if (!item || typeof item.text !== 'string') continue;
+                    const saved = item.saved === true ? item.text : (typeof item.saved === 'string' ? item.saved : null);
+                    entries.push({ name: this._pythonTabName(item.name), text: item.text, saved });
+                }
+            } else {
+                const draft = readLocal(DRAFT_KEY);
+                if (draft) entries.push({ name: DEFAULT_SCRIPT_NAME, text: draft, saved: '' });
+            }
+            if (!entries.length) entries.push({ name: DEFAULT_SCRIPT_NAME, text: '', saved: '' });
+            for (const entry of entries) {
+                this._pythonCreateTab({ ...entry, name: this._pythonFreeName(entry.name) });
+            }
+            const active = Number.isInteger(kept?.active) ? Math.max(0, Math.min(kept.active, panel.tabs.length - 1)) : 0;
+            this._pythonActivateTab(panel.tabs[active].id, { focus: false });
+            // Kept under its new key now (_pythonActivateTab wrote it).
+            removeLocal(DRAFT_KEY);
+            // What was typed just before the page goes is kept too.
+            globalThis.addEventListener?.('pagehide', () => {
+                if (panel.tabsTimer) this._pythonKeepTabs({ now: true });
+            });
         },
 
         // ─── The editor ───────────────────────────────────────────────────

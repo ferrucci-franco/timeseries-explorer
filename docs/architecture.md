@@ -271,8 +271,15 @@ panel does and what is next.
   `<textarea>`, which stays the browser's own
 - `../app/methods/python-panel-methods.js` — the panel: a dock under the plots
   (a sibling of `#plots-area` in `.content-area`, so the plots shrink and stay
-  visible) with a `<textarea>` editor, a console and the variables; it can be
-  put away to its toolbar alone, one line under the plots. Output
+  visible) with an editor, a console and the variables; it can be
+  put away to its toolbar alone, one line under the plots. The editor holds
+  several scripts, one tab each, a `<textarea>` per tab (its text, caret and
+  undo stay its own); the tab shown is what Run, Run selection, Save and the
+  keys act on, and the tabs are kept in the browser (`omv.python.tabs`). A
+  small internal API is there for the AI layer: `_pythonOpenTab({ name, text,
+  saved, activate })` → id, `_pythonRunTab(id)` (the path of Run),
+  `_pythonTabs()`, `_pythonTabIsDirty(id)`, `_pythonCloseTab(id, { force })`
+  — so an assistant can leave its script in a tab of its own. Output
   reaches the page once per frame and is capped per run, so a loop that prints
   for ever leaves Stop within reach. Keys typed in it do not propagate to the
   app's shortcuts, and `_versionCheckBusy` counts a running Python

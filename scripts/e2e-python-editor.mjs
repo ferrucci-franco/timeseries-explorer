@@ -21,6 +21,17 @@
 //     shows, or the figure drawn again by Python as SVG or PDF. Python keeps
 //     the last figures only, and none of a Python that was stopped: then the console says
 //     that only the PNG is left.
+//  4. Tabs. + opens an empty script with a free name; each tab runs with Run,
+//     Ctrl+Enter and Shift+Enter, and keeps its text, its caret and its undo;
+//     Ctrl+S saves the tab shown and clears its unsaved mark (so does undoing
+//     back to the saved text); a tab not shown runs through _pythonRunTab and
+//     an assistant's script opens beside the user's (_pythonOpenTab); closing
+//     asks only when there are unsaved changes, and the last tab closed
+//     leaves an empty script.py; Open takes the empty tab, opens a new one,
+//     or shows the tab of a file of that name — which takes the file's text,
+//     asking first when it has unsaved changes, and Ctrl+Z brings the text
+//     back; the tabs come back after a reload, and the one script of the
+//     editor before tabs (omv.python.draft) becomes the first.
 //
 // Needs public/pyodide/ (`npm run fetch:pyodide`): without it nothing here can
 // run, which OMV_REQUIRE_PYODIDE=1 (CI) makes a failure.
@@ -65,8 +76,8 @@ const idle = (page, timeout = 180000) => page.waitForFunction(() => {
 const consoleText = page => page.locator('.python-console-out').innerText();
 const consoleHas = (page, text, timeout = 120000) => page.waitForFunction(
     wanted => document.querySelector('.python-console-out')?.innerText.includes(wanted), text, { timeout });
-/** Puts a script in the editor the way typing would leave it: one input event. */
-const setScript = (page, text) => page.locator('.python-code').evaluate((area, value) => {
+/** Puts a script in the editor — the tab shown — the way typing would leave it: one input event. */
+const setScript = (page, text) => page.locator('.python-code-wrap:not([hidden]) > .python-code').evaluate((area, value) => {
     area.value = value;
     area.dispatchEvent(new Event('input', { bubbles: true }));
     area.setSelectionRange(value.length, value.length);
@@ -697,7 +708,209 @@ try {
     assert.equal(await page.locator('.python-figure-menu').isHidden(), true);
     console.log('figures: PNG, SVG and PDF from a click; the last twelve; none after a stop; Restart clears them');
 
-    assert.deepEqual(requests.slice(opened).filter(url => /^https?:/.test(url) && !url.startsWith(baseUrl)), [], 'no other host was asked for anything');
+    // ── 4. Tabs ─────────────────────────────────────────────────────────
+    // Several scripts open at once, one tab each; the one shown is the one
+    // Run, Run selection, Save and the keys act on.
+    const shown = '.python-code-wrap:not([hidden]) > .python-code';
+    const tabs = () => page.evaluate(() => window.app._pythonTabs().map(tab => `${tab.name}${tab.active ? '*' : ''}${tab.dirty ? ' ●' : ''}`));
+    const tabNode = name => page.locator('.python-tab', { has: page.locator('.python-tab-label', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+    const shownText = () => page.locator(shown).inputValue();
+    const marks = () => page.evaluate(() => [...document.querySelectorAll('.python-tab')].map(node => {
+        const mark = node.querySelector('.python-tab-dirty');
+        return `${node.querySelector('.python-tab-label').textContent}:${getComputedStyle(mark).display !== 'none'}`;
+    }));
+    const firstScript = await shownText();
+    assert.deepEqual(await tabs(), ['script.py* ●'], 'one tab, its script never saved');
+    assert.deepEqual(await marks(), ['script.py:true'], 'and its tab says so');
+
+    // + opens an empty script, with a name no other tab has, and the caret in it.
+    await page.click('.python-tab-add');
+    assert.deepEqual(await tabs(), ['script.py ●', 'script 2.py*']);
+    assert.equal(await shownText(), '');
+    assert.equal(await page.evaluate(sel => document.activeElement === document.querySelector(sel), shown), true, 'the caret is in the new script');
+    await page.keyboard.type('a = 1\nprint("first tab", a)');
+    assert.deepEqual(await tabs(), ['script.py ●', 'script 2.py* ●'], 'typed in: unsaved');
+    assert.equal(await page.locator('.python-gutter').evaluate(node => node.textContent.trim().split('\n').length), 2, 'the gutter counts the lines of the script shown');
+    await page.keyboard.press('Control+Enter');
+    await consoleHas(page, 'first tab 1');
+    await idle(page);
+    assert.ok((await consoleText(page)).includes('script 2.py'), 'the run says which script ran');
+
+    // Each tab keeps its text, its caret and its undo.
+    await page.locator(shown).evaluate(area => area.setSelectionRange(3, 3));
+    await tabNode('script.py').click();
+    assert.equal(await shownText(), firstScript, 'the first script is back');
+    assert.equal(await page.locator('.python-gutter').evaluate(node => node.textContent.trim().split('\n').length), firstScript.split('\n').length);
+    await setScript(page, 'b = 2\nprint("second tab", b)');
+    await page.click('.python-btn-run');
+    await consoleHas(page, 'second tab 2');
+    await idle(page);
+    await tabNode('script 2.py').click();
+    assert.equal(await shownText(), 'a = 1\nprint("first tab", a)');
+    assert.equal(await page.locator(shown).evaluate(area => area.selectionStart), 3, 'where the caret was');
+    await page.keyboard.type('X');
+    assert.equal(await shownText(), 'a =X 1\nprint("first tab", a)');
+    await tabNode('script.py').click();
+    await tabNode('script 2.py').click();
+    await page.keyboard.press('Control+z');
+    assert.equal(await shownText(), 'a = 1\nprint("first tab", a)', 'Ctrl+Z undoes what was typed in this tab');
+    // Shift+Enter runs the line under the caret of the script shown.
+    await page.locator(shown).evaluate(area => {
+        area.value = 'a = 1\nprint("first tab", a)';
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+        area.setSelectionRange(area.value.length, area.value.length);
+    });
+    await page.locator(shown).focus();
+    await page.keyboard.press('Shift+Enter');
+    await consoleHas(page, 'script 2.py, line 2');
+    await idle(page);
+    // Undo stayed in its tab: the first script is as it was set.
+    await tabNode('script.py').click();
+    assert.equal(await shownText(), 'b = 2\nprint("second tab", b)');
+
+    // Ctrl+S saves the script shown, under its tab's name: no unsaved mark
+    // until it changes again — and none once the change is undone.
+    let download = page.waitForEvent('download', { timeout: 60000 });
+    await page.locator(shown).focus();
+    await page.keyboard.press('Control+s');
+    let saved = await download;
+    assert.equal(saved.suggestedFilename(), 'script.py');
+    assert.equal(await fs.readFile(await saved.path(), 'utf8'), 'b = 2\nprint("second tab", b)\n');
+    assert.deepEqual(await tabs(), ['script.py*', 'script 2.py ●']);
+    assert.deepEqual(await marks(), ['script.py:false', 'script 2.py:true']);
+    await page.keyboard.press('End');
+    await page.keyboard.type('  # more');
+    assert.deepEqual(await tabs(), ['script.py* ●', 'script 2.py ●']);
+    // Ctrl+Z, as often as the browser needs for what was typed.
+    for (let n = 0; n < 10 && await shownText() !== 'b = 2\nprint("second tab", b)'; n++) await page.keyboard.press('Control+z');
+    assert.deepEqual(await tabs(), ['script.py*', 'script 2.py ●'], 'back to the saved text: nothing unsaved');
+
+    // A tab not shown runs as Run would run it (the API the AI layer uses),
+    // and stays not shown.
+    const second = await page.evaluate(() => window.app._pythonTabs().find(tab => tab.name === 'script 2.py').id);
+    assert.equal(await page.evaluate(id => window.app._pythonRunTab(id), second), true);
+    await consoleHas(page, 'first tab 1');
+    assert.deepEqual(await tabs(), ['script.py*', 'script 2.py ●']);
+    // An assistant's script goes in a tab of its own, never in the user's.
+    const assistant = await page.evaluate(() => window.app._pythonOpenTab({ name: 'assistant.py', text: 'c = 3\nprint("assistant", c)\n', activate: false }));
+    assert.deepEqual(await tabs(), ['script.py*', 'script 2.py ●', 'assistant.py ●'], 'opened beside, not shown, unsaved');
+    assert.equal(await page.evaluate(id => window.app._pythonTabIsDirty(id), assistant), true);
+    assert.equal(await page.evaluate(id => window.app._pythonRunTab(id), assistant), true);
+    await consoleHas(page, 'assistant 3');
+    assert.equal(await page.evaluate(() => window.app._pythonRunTab('no-such-tab')), false);
+    assert.equal(await shownText(), 'b = 2\nprint("second tab", b)', 'the user\'s script is untouched');
+    const again = await page.evaluate(() => window.app._pythonOpenTab({ name: 'assistant.py', text: 'd = 4\n', activate: false }));
+    assert.notEqual(again, assistant);
+    assert.deepEqual((await tabs()).slice(2), ['assistant.py ●', 'assistant 2.py ●'], 'a name taken gets a number');
+    assert.equal(await page.evaluate(id => window.app._pythonCloseTab(id, { force: true }), again), true);
+
+    // Closing: a tab with nothing unsaved goes at once; one with unsaved
+    // changes asks first.
+    await tabNode('script.py').locator('.python-tab-close').click();
+    assert.equal(await page.locator('.modal-dialog').count(), 0, 'nothing to ask: it was saved');
+    assert.deepEqual(await tabs(), ['script 2.py* ●', 'assistant.py ●'], 'the next tab is shown');
+    await tabNode('script 2.py').locator('.python-tab-close').click();
+    await page.waitForSelector('.modal-dialog');
+    assert.ok((await page.locator('.modal-message').innerText()).includes('“script 2.py” has unsaved changes'));
+    await page.click('.modal-btn-cancel');
+    await page.waitForSelector('.modal-dialog', { state: 'detached' });
+    assert.deepEqual(await tabs(), ['script 2.py* ●', 'assistant.py ●'], 'Cancel keeps it');
+    await tabNode('script 2.py').click({ button: 'middle' });
+    await page.waitForSelector('.modal-dialog');
+    assert.equal(await page.locator('.modal-btn-confirm').innerText(), 'Close without saving');
+    await page.click('.modal-btn-confirm');
+    await page.waitForSelector('.modal-dialog', { state: 'detached' });
+    assert.deepEqual(await tabs(), ['assistant.py* ●']);
+    // The last tab closed leaves an empty script.py: never an editor without one.
+    await tabNode('assistant.py').locator('.python-tab-close').click();
+    await page.click('.modal-btn-confirm');
+    await page.waitForSelector('.modal-dialog', { state: 'detached' });
+    assert.deepEqual(await tabs(), ['script.py*']);
+    assert.equal(await shownText(), '');
+    assert.equal(await page.locator('.python-code').count(), 1, 'the textareas of the tabs closed are gone');
+
+    // Open: in a new tab — the empty script.py nobody wrote in takes it —, or
+    // the tab of a file of that name, which takes the file's text.
+    const openPy = async (name, text) => {
+        await page.setInputFiles('#python-dock > input[type="file"]', { name, mimeType: 'text/x-python', buffer: Buffer.from(text) });
+    };
+    await openPy('filter.py', 'f = 5\r\nprint("filter", f)\r\n');
+    await page.waitForFunction(() => window.app._pythonTabs()[0]?.name === 'filter.py');
+    assert.deepEqual(await tabs(), ['filter.py*'], 'the empty tab took the file');
+    assert.equal(await shownText(), 'f = 5\nprint("filter", f)\n');
+    await openPy('other.py', 'o = 6\n');
+    await page.waitForFunction(() => window.app._pythonTabs().length === 2);
+    assert.deepEqual(await tabs(), ['filter.py', 'other.py*']);
+    await openPy('filter.py', 'f = 5\nprint("filter", f)\n');
+    await page.waitForFunction(() => window.app._pythonTabs()[0].active);
+    assert.deepEqual(await tabs(), ['filter.py*', 'other.py'], 'already open: its tab is shown');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('# mine\n');
+    await openPy('filter.py', 'f = 50\n');
+    await page.waitForSelector('.modal-dialog');
+    assert.ok((await page.locator('.modal-message').innerText()).includes('“filter.py” is already open, with unsaved changes'));
+    await page.click('.modal-btn-cancel');
+    await page.waitForSelector('.modal-dialog', { state: 'detached' });
+    assert.equal(await shownText(), 'f = 5\nprint("filter", f)\n# mine\n', 'Cancel keeps the changes');
+    await openPy('filter.py', 'f = 50\n');
+    await page.waitForSelector('.modal-dialog');
+    await page.click('.modal-btn-confirm');
+    await page.waitForSelector('.modal-dialog', { state: 'detached' });
+    assert.equal(await shownText(), 'f = 50\n');
+    assert.deepEqual(await tabs(), ['filter.py*', 'other.py']);
+    await page.locator(shown).focus();
+    await page.keyboard.press('Control+z');
+    assert.equal(await shownText(), 'f = 5\nprint("filter", f)\n# mine\n', 'Ctrl+Z brings the replaced text back');
+    assert.deepEqual(await tabs(), ['filter.py* ●', 'other.py'], 'and that text is not the file');
+    await setScript(page, 'f = 50\n');
+    assert.deepEqual(await tabs(), ['filter.py*', 'other.py'], 'the file\'s text again: nothing unsaved');
+    // Without unsaved changes it is the file again, without asking.
+    await tabNode('other.py').click();
+    await openPy('other.py', 'o = 60\n');
+    await page.waitForFunction(sel => document.querySelector(sel)?.value === 'o = 60\n', shown);
+    assert.equal(await page.locator('.modal-dialog').count(), 0);
+    assert.deepEqual(await tabs(), ['filter.py', 'other.py*']);
+
+    // In another language.
+    await page.evaluate(() => window.app.setLanguage('es'));
+    assert.equal(await tabNode('other.py').locator('.python-tab-close').getAttribute('aria-label'), 'Cerrar other.py');
+    assert.equal(await page.locator('.python-tab-add').getAttribute('title'), 'Script nuevo');
+    await page.evaluate(() => window.app.setLanguage('en'));
+    console.log('tabs: new, run each, run one not shown, caret and undo per tab, save, close with and without unsaved changes, open (new, already open, replace)');
+
+    // What the page asks for when it is opened again is asked by then: the
+    // check of other hosts is for everything up to here.
+    const beforeReload = requests.length;
+
+    // Reload: the tabs, their text, the one shown and what is unsaved come back.
+    await tabNode('filter.py').click();
+    await page.keyboard.type('g = 7\n');
+    assert.deepEqual(await tabs(), ['filter.py* ●', 'other.py']);
+    await page.reload();
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    await page.click('#python-btn');
+    await page.waitForSelector('#python-dock:not([hidden])');
+    assert.deepEqual(await tabs(), ['filter.py* ●', 'other.py']);
+    assert.equal(await shownText(), 'f = 50\ng = 7\n');
+    assert.equal(await page.evaluate(sel => document.activeElement === document.querySelector(sel), shown), true);
+    await tabNode('other.py').click();
+    assert.equal(await shownText(), 'o = 60\n');
+    // The one script of an editor without tabs (omv.python.draft) becomes the first tab.
+    await page.evaluate(() => {
+        localStorage.removeItem('omv.python.tabs');
+        localStorage.setItem('omv.python.draft', 'old = 1\n');
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    await page.click('#python-btn');
+    await page.waitForSelector('#python-dock:not([hidden])');
+    assert.deepEqual(await tabs(), ['script.py* ●']);
+    assert.equal(await shownText(), 'old = 1\n');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.draft')), null, 'kept under the new key from now on');
+    await idle(page);
+    console.log('tabs: kept across a reload; the editor\'s script of before tabs becomes a tab');
+
+    assert.deepEqual(requests.slice(opened, beforeReload).filter(url => /^https?:/.test(url) && !url.startsWith(baseUrl)), [], 'no other host was asked for anything');
     assert.deepEqual(errors, []);
     await context.close();
     console.log('e2e python-editor: ok');
