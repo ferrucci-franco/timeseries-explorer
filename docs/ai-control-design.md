@@ -1,0 +1,1036 @@
+# Una IA que maneja Time Series Explorer: diseño
+
+**Estado: propuesta para revisar, 16 de diciembre de 2026.** No hay nada
+construido todavía. Este documento dice qué se construiría, sobre qué código
+de la app se apoya (verificado en la fuente a esta fecha) y en qué orden.
+Después de la revisión viene un prototipo mínimo (sección 13, etapa 1).
+
+Marcas, como en las notas de Python: **[decidido]** lo fijó el dueño antes de
+este documento; **[propuesto]** es la propuesta de este documento;
+**[abierto]** hay que decidirlo en la revisión (sección 14 los junta).
+
+---
+
+## 1. Qué se quiere, en una página
+
+Que un modelo de lenguaje (Claude, ChatGPT, Gemini, un modelo local) pueda
+manejar la app como la maneja una persona: abrir un archivo, poner señales en
+un plot, elegir el tipo de plot y el análisis con sus parámetros, aplicar
+herramientas de datos, mover cursores, exportar y ejecutar Python, y leer lo
+que resulta para decidir el paso siguiente.
+
+Lo ya decidido **[decidido]**:
+
+1. **Una capa de comandos con esquema JSON**, no los métodos internos. Los
+   métodos que usa la guía animada (`plotManager.addTrace`,
+   `_compactSetPlotMode`, …) no son una superficie estable para un modelo.
+   Cada comando valida sus argumentos y llama **al mismo código que la GUI**,
+   de modo que el modo lazy y la píldora de cálculo con Cancelar sigan valiendo
+   (CLAUDE.md).
+2. **El modelo recibe un resumen del estado**, nunca los datos crudos.
+3. **`run_python(code)`** ejecuta en el Pyodide del panel y devuelve salida,
+   error o figura, para que el modelo corrija en bucle.
+4. **Primero un servidor MCP en la versión desktop** (Electron), para que el
+   usuario use su propia suscripción desde su propio cliente. **Después** una
+   clave de API propia con un panel de chat en la app (sirve también en la web).
+   **Más adelante**, opcional, un modelo local (Ollama, llama.cpp).
+5. **Privacidad**: la app promete "tus datos no se envían por la web". Todo lo
+   que mande datos a un proveedor es opt-in y se dice claramente; los comandos
+   devuelven resúmenes, no archivos.
+6. **Las acciones destructivas piden confirmación** (borrar plots, cerrar
+   archivos).
+
+La forma que propone este documento **[propuesto]**:
+
+```
+ Cliente del usuario                      Time Series Explorer (desktop)
+ ┌──────────────────────┐                ┌─────────────────────────────────────────────┐
+ │ Claude Desktop ──────┼─ stdio ─┐      │ proceso principal (Electron, Node)          │
+ │ Claude Code, Codex,  │         │      │  ┌─────────────────────────┐                │
+ │ Gemini CLI, Cursor,  ├─ HTTP ──┼──────┼─▶│ servidor MCP            │                │
+ │ VS Code, LM Studio   │  local  │      │  │ 127.0.0.1, token, Origin│                │
+ └──────────────────────┘         │      │  └──────────┬──────────────┘                │
+        puente stdio ◀────────────┘      │             │ IPC (llamada, resultado,      │
+        (el ejecutable de la app         │             │      cancelación)             │
+         con ELECTRON_RUN_AS_NODE)       ├─────────────┼───────────────────────────────┤
+                                         │ renderer    ▼                               │
+ Panel de chat (etapa 3) ───────────────▶│  capa de comandos  src/ai/                  │
+ Modelo local  (etapa 4) ───────────────▶│   catálogo + validación + privacidad +      │
+                                         │   confirmación + registro de actividad      │
+                                         │             │                               │
+                                         │             ▼  las mismas funciones que la  │
+                                         │   app.*, plotManager.*  GUI (lazy, píldora,│
+                                         │   Python (Pyodide)       Cancelar)          │
+                                         └─────────────────────────────────────────────┘
+```
+
+Una sola capa de comandos, tres maneras de llegar a ella. El catálogo (nombres,
+esquemas, anotaciones) es un módulo puro que leen el proceso principal (para
+`tools/list`), el renderer (para ejecutar) y los tests.
+
+---
+
+## 2. Lo que hay hoy en el código
+
+Relevado el 16 de diciembre de 2026. Lo que condiciona el diseño:
+
+| Hecho | Dónde | Consecuencia |
+|---|---|---|
+| No hay una API de acciones. `window.app` es la instancia de `OpenModelicaViewer` y sus métodos se instalan por mixins. | `app.js`, `src/app/viewer-app.js` | La capa de comandos es nueva; no envuelve una API existente. |
+| Las herramientas de datos y las exportaciones **leen sus parámetros del formulario** (`document.getElementById`). | `_commitDataToolNow` (`src/app/methods/data-tools-methods.js:1130`), `commitResampleTool`, `commitXcorrTool`, `commitCollapseTool` | Hay que separar "leer el formulario" de "ejecutar con estos parámetros", y que la GUI y el comando llamen al segundo. El núcleo ya existe: `_createDataToolVariable(context, config)` (:1171) y `_normalizeDataToolParams` (:3508). |
+| Las confirmaciones destructivas son `Modal.confirm`, una promesa que espera a la persona. | `src/ui/modal.js:24`; `removeFile` (`file-methods.js:4409`) pregunta `closeFileWarning` y, con datasets derivados, `_confirmClosingDerivedDatasets` | Sirve tal cual como compuerta: un comando que la atraviesa espera a que el usuario conteste en la app. Falta que diga **quién** pide. |
+| Algunas acciones no confirman nada: cerrar un panel (`layout-manager.js:117`), vaciarlo (`_clearPanel`), quitar una traza. | | El comando pide confirmación aunque la GUI no lo haga (sección 7). |
+| `_toggleTimeseriesAnalysisMode` apaga el análisis si ya está puesto; el menú lo evita ("elegir el análisis que ya está no cambia nada"). | `interaction-methods.js:5057`, `marks-methods.js:1325` | El comando llama `_requestModeChange` (:5065), no el toggle, y es idempotente. |
+| Un cambio de modo entre familias con trazas muestra un aviso en el panel que no se puede esperar. | `_showModeChangeWarning` (:5092) | Hay que darle una forma esperable (una promesa) a ese aviso. |
+| `removeTrace` sólo sirve para una serie temporal; cada análisis tiene su `_remove…FromLegend`. | `plot-manager.js:1701`, tabla `COMPACT_ANALYSES` (`compact-analyses.js:62`) | Un `remove_signal` despacha por modo con esa tabla. |
+| **No hay promesa ni evento de "el análisis terminó"**. El banco de respuesta lo deduce mirando la píldora, las ranuras de ejecución y `_analysisSettled`. | `analysis-busy-methods.js:394`, `scripts/bench-analysis-responsiveness.mjs:441-505` | Hace falta `whenAnalysisSettled(panelId, {signal})`, alimentada por `_noteAnalysisStatus` (:427). Le sirve también a los e2e. |
+| La lectura de los cursores sólo existe como HTML. | `_updateCursorBox` (`interaction-methods.js:4125`) | Separar un objeto de lectura (valores, Δx, Δy) del dibujo. |
+| Un resumen casi listo: `_seenColumnsInfo(fileId)` da tiempo, tipo de eje, lazy, filas y variables con unidad; `_createSessionSnapshot({includeData:false})` da plots, modos y estados de análisis. | `seen-columns-methods.js:76`, `session-methods.js:245` | El resumen de estado se arma con eso, sin recorrer arreglos. |
+| El renderer de Electron sólo puede pedir a su propio origen; todo lo demás se cancela. | `onBeforeRequest` en `electron/main.cjs:663`, `navigation-policy.cjs` | El MCP vive en el proceso principal; el panel de chat en desktop también llama al proveedor desde ahí. |
+| El servidor local del desktop (`/__omv_local__/file`) sólo comprueba el `Host`; no tiene token. | `electron/local-file-http.cjs:77` | El MCP **no** se monta ahí: escucha aparte, con token (sección 9.1). |
+| No hay bloqueo de instancia única ni canal principal → renderer para órdenes. | `electron/main.cjs`, `preload.cjs` | Se agregan (sección 9.1). |
+| Python: `app._pythonEngine().run(code, {onOutput})` devuelve `{ok, value}` o `{ok:false, error:{type, message}}`; las figuras llegan como PNG por `onOutput`. Cargar señales: `_pythonLoadFile(fileId, names, form)`. | `src/python/python-engine.js:276`, `python-load-methods.js:124` | `run_python` es una envoltura fina, y corre **en la consola del panel**, a la vista. |
+
+---
+
+## 3. Principios de la capa de comandos
+
+1. **El mismo camino que la GUI.** Un comando nunca reimplementa un cálculo.
+   Si la GUI hace "leer formulario → normalizar → ejecutar", el comando hace
+   "leer argumentos → la misma normalización → la misma ejecución". Donde hoy
+   las dos cosas están pegadas, se separan (sección 8) y la GUI pasa a usar la
+   pieza separada. Así un archivo lazy se lee entero por SQL o por stream, la
+   píldora aparece, Cancelar funciona y los números son los mismos bits.
+2. **Idempotente donde se pueda.** `set_analysis` con el análisis que ya está
+   cambia sólo los parámetros; `add_signal` de una señal que ya está no la
+   duplica (la app ya lo ignora).
+3. **Errores que el modelo pueda corregir.** Un argumento inválido devuelve un
+   error con código, mensaje y una pista (`hint`): los valores permitidos, la
+   señal más parecida, el id correcto. El modelo reintenta.
+4. **Resúmenes, no datos.** Ningún comando devuelve arreglos de valores de una
+   señal. Devuelve nombres, unidades, cantidades, rangos y resultados de
+   análisis resumidos (sección 5 y 10).
+5. **Un comando a la vez** por ventana, en cola. El usuario puede seguir usando
+   la app mientras tanto; el resumen de estado lleva un número de revisión para
+   que el modelo note que algo cambió por debajo.
+6. **Nada de más de 250 ms en el hilo principal** (CLAUDE.md, "Does not hold
+   the page"): la capa de comandos no calcula; arma resúmenes con lo que la app
+   ya tiene en caché y espera lo que corre en workers o en DuckDB.
+7. **Las descripciones para el modelo, en inglés.** Los nombres y descripciones
+   de herramientas son texto para el modelo, no interfaz: un solo idioma, el
+   que mejor siguen los modelos. Todo lo que ve el usuario (diálogos, ajustes,
+   registro de actividad, errores mostrados) va en `translations.js` en los
+   cinco idiomas **[propuesto]**.
+
+---
+
+## 4. Identificadores
+
+- **Archivo**: el `fileId` de la app (`f1`, `f2`, …; `file-methods.js:335`).
+- **Plot (panel)**: el `panelId` del layout (`p_` + 7 caracteres). Además se
+  acepta `"active"` (el panel activo) y un índice 1-based en orden de lectura
+  (`{"index": 2}`) porque el modelo suele hablar de "el segundo plot".
+- **Señal**: `{ "file": "f1", "name": "pendulum.phi" }`, donde `name` es la
+  clave en `data.variables` (la ruta completa en un `.mat`, el nombre de
+  columna en un CSV). Si hay un solo archivo abierto, `file` puede faltar.
+- **Valores del eje x**: un número en las unidades del eje (segundos, o índice
+  de fila) o, en un eje de calendario, una fecha ISO 8601 (`"2024-03-01T00:00:00Z"`;
+  la app guarda milisegundos UTC).
+
+Los ids valen mientras dure la sesión de la app. El resumen de estado los da
+todos; el modelo no los inventa.
+
+---
+
+## 5. El resumen de estado
+
+`get_state` devuelve esto (ejemplo, nivel `brief`):
+
+```json
+{
+  "revision": 41,
+  "app": { "edition": "desktop", "language": "es", "python": "ready" },
+  "files": [
+    {
+      "id": "f1", "name": "pendulum.mat", "format": "mat",
+      "mode": "memory",
+      "rows": 5001, "rows_exact": true,
+      "time": { "name": "time", "kind": "seconds", "unit": "s",
+                "start": 0, "end": 10, "step": "uniform 0.002" },
+      "variables": { "count": 37, "first": [
+        { "name": "pendulum.phi", "unit": "rad", "kind": "variable" },
+        { "name": "pendulum.w",   "unit": "rad/s", "kind": "variable" }
+      ], "more": "list_variables(file='f1', offset=20)" },
+      "derived": [ { "name": "phi_smooth", "made_by": "movingAverage" } ]
+    },
+    {
+      "id": "f2", "name": "meter_2023.csv", "format": "csv",
+      "mode": "lazy", "lazy_reason": "size",
+      "rows": 52560000, "rows_exact": true,
+      "time": { "name": "timestamp", "kind": "calendar",
+                "start": "2023-01-01T00:00:00Z", "end": "2023-12-31T23:59:59Z" },
+      "variables": { "count": 4, "first": [ "…" ] }
+    }
+  ],
+  "tabs": { "count": 1, "active": 0 },
+  "plots": [
+    {
+      "id": "p_k3x9a1b", "index": 1, "active": true,
+      "type": "timeseries", "analysis": "fft",
+      "signals": [ { "file": "f1", "name": "pendulum.phi", "axis": "y" } ],
+      "x_range": { "start": 0, "end": 10, "zoomed": false },
+      "analysis_state": { "status": "done",
+        "settings": { "windowType": "hann", "zeroPaddingFactor": 2 },
+        "range": { "full": true } },
+      "cursors": null
+    }
+  ],
+  "python": { "panel_open": true, "variables": 3 }
+}
+```
+
+Reglas:
+
+- **Sólo metadatos y configuración.** Nombres, unidades (`_extractUnit` de la
+  descripción y los reemplazos de unidad), tipos, cantidades de filas, el
+  rango del eje de tiempo, qué muestra cada plot, el análisis activo con sus
+  ajustes y su estado (`loading`, `done`, `error`, `cancelled`). Ningún valor
+  de una señal.
+- **En lazy, del archivo, nunca del resumen en memoria** (CLAUDE.md, regla 1):
+  filas de `data._duckdb.totalRows`, extremos del tiempo de un `min/max` en
+  DuckDB con la señal de la ejecución. En memoria, de las extensiones en caché
+  (`_finiteExtent(..., {cache:true})`).
+- **Acotado.** Las variables se listan hasta 20 por archivo; el resto con
+  `list_variables` (paginado, con filtro). `detail: "full"` agrega las opciones
+  de cada plot (apilado, eje y2, escalas log, marcas NaN/huecos/muestras),
+  transformaciones de archivo y el árbol de grupos de un `.mat`. Objetivo: un
+  `brief` típico por debajo de 2 000 tokens.
+- **Se arma con lo que la app ya tiene**: `_seenColumnsInfo`, `_timeAxisModel`,
+  `_createSessionSnapshot({includeData:false})` y `_activeAnalysisId`. Una
+  prueba fija que el resumen no recorra arreglos (sección 12).
+- Los textos que vienen del archivo (nombres de columna, descripciones,
+  atributos de un netCDF) van como **datos**, entre comillas JSON; nunca se
+  concatenan a instrucciones (sección 11, inyección).
+
+---
+
+## 6. El catálogo de comandos
+
+### 6.1 Convenciones
+
+- Esquemas en JSON Schema 2020-12, con `additionalProperties: false` en todo
+  objeto: un argumento desconocido es un error con pista, no algo que se
+  ignora.
+- Cada comando lleva anotaciones MCP (`readOnlyHint`, `destructiveHint`,
+  `idempotentHint`, `openWorldHint: false`) y dos propias:
+  - `confirm`: `never` | `always` | `if-needed` (sección 7);
+  - `privacy`: el nivel mínimo que necesita (`structure`, `results`, `python`;
+    sección 10).
+- **Respuesta**: `structuredContent` con el resultado, y el mismo JSON como
+  texto para los clientes que no leen `structuredContent` (lo pide la
+  especificación). Las imágenes (figuras de Python, captura de un plot) van
+  como contenido `image` aparte.
+- **Error**: `isError: true` y
+  `{ "error": { "code": "...", "message": "...", "hint": { ... } } }`.
+  Códigos: `invalid_arguments`, `unknown_file`, `unknown_plot`,
+  `unknown_signal`, `not_available_in_mode`, `incompatible_time_axis`,
+  `denied_by_user`, `confirmation_timeout`, `cancelled_by_user`, `superseded`,
+  `timeout`, `privacy_level`, `python_unavailable`, `busy`, `paused`,
+  `internal`.
+- **Trabajo largo**: los comandos que calculan esperan hasta `wait_s`
+  (por defecto 60, máximo 300). Si no terminó, devuelven
+  `status: "computing"` y el trabajo sigue con la píldora a la vista; el
+  modelo lo consulta con `get_analysis_result`. Si el usuario aprieta
+  Cancelar, el comando devuelve `cancelled_by_user` y el resumen de los
+  ajustes que volvieron (sección 8.3).
+
+Definiciones comunes:
+
+```json
+{
+  "$defs": {
+    "FileRef":   { "type": "string", "pattern": "^f[0-9]+$" },
+    "PlotRef":   { "oneOf": [
+                    { "type": "string", "pattern": "^p_[a-z0-9]+$" },
+                    { "const": "active" },
+                    { "type": "object", "properties": { "index": { "type": "integer", "minimum": 1 } },
+                      "required": ["index"], "additionalProperties": false } ] },
+    "SignalRef": { "type": "object",
+                   "properties": { "file": { "$ref": "#/$defs/FileRef" },
+                                   "name": { "type": "string", "minLength": 1 } },
+                   "required": ["name"], "additionalProperties": false },
+    "AxisValue": { "oneOf": [ { "type": "number" }, { "type": "string", "format": "date-time" } ] },
+    "Range":     { "oneOf": [
+                    { "type": "object", "properties": { "full": { "const": true } },
+                      "required": ["full"], "additionalProperties": false },
+                    { "type": "object", "properties": { "start": { "$ref": "#/$defs/AxisValue" },
+                                                        "end":   { "$ref": "#/$defs/AxisValue" } },
+                      "required": ["start", "end"], "additionalProperties": false } ] },
+    "Wait":      { "type": "number", "minimum": 0, "maximum": 300, "default": 60 }
+  }
+}
+```
+
+### 6.2 La lista
+
+| Comando | Qué hace | Anot. | Confirma | Privacidad | Llama a |
+|---|---|---|---|---|---|
+| **Estado** |||||
+| `get_state` | El resumen de la sección 5 | RO | no | structure | `_seenColumnsInfo`, `_createSessionSnapshot` |
+| `list_variables` | Variables de un archivo, paginadas y filtradas | RO | no | structure | `data.variables`, `_seenColumnsInfo` |
+| `describe_signal` | Unidad, tipo, filas, rango; con `stats`, mín/máx/media/desvío/NaN sobre **todas** las filas | RO | no | structure; `stats` → results | `_showPanelStats` y su versión lazy (`stats-lazy-methods.js`) |
+| `get_analysis_result` | Resultado resumido del análisis de un plot (6.3) | RO | no | results | `plot._fftSpectra`, `_curveFitResults`, … |
+| `get_cursors` | Lectura de los cursores A/B (valores, Δx, Δy) | RO | no | results | lectura separada de `_updateCursorBox` |
+| `capture_plot` | PNG de un plot o de una de sus vistas | RO | no | python* | `_exportPlotImage` a memoria |
+| **Archivos** |||||
+| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo | — | si la ruta no se abrió antes | structure | `_readLocalResultPath` → `loadFiles`; `loadExample` |
+| `close_file` | Cierra un archivo (y lo que depende de él) | D | **siempre** | structure | `removeFile` |
+| `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo | idem | no | structure | `_updateFileTransform` |
+| **Plots** |||||
+| `create_plot` | Divide un panel (h/v) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
+| `remove_plot` | Cierra un panel | D | **siempre** | structure | `closePanel` |
+| `clear_plot` | Vacía un panel | D | **siempre** | structure | `_clearPanel` |
+| `set_plot_type` | `timeseries`, `dashboard`, `phase2d`, `phase2dt`, `phase3d`, `state-anim-2`, `state-anim-3` | idem | si cambia de familia con trazas (las borra) | structure | `_requestModeChange` |
+| `add_signal` | Pone una o más señales en un plot (en fase, en orden x, y, z) | idem | no | structure | `_handleVariableDrop` / `_addDroppedVariables` con `withActiveFile` |
+| `remove_signal` | Quita una señal de un plot, en cualquier modo | — | no | structure | `removeTrace` o el `_remove…FromLegend` del modo |
+| `set_x_range` | Zoom en x (o `full`) | idem | no | structure | `Plotly.relayout` → `_onRelayout`, `_autoScalePlot` |
+| `set_plot_options` | Apilado, eje y2, log, marcas NaN/huecos/muestras/repetidos | idem | no | structure | los toggles de la barra del panel |
+| `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
+| **Análisis** |||||
+| `set_analysis` | Pone (o cambia) un análisis con parámetros y rango; `none` lo apaga | idem | no | results | `_requestModeChange`, `_ensure…State`, `_schedule…Recompute` |
+| `cancel_analysis` | Lo mismo que el botón Cancelar de la píldora | idem | no | structure | `_cancelAnalysisComputation` |
+| **Herramientas de datos** |||||
+| `run_data_tool` | Aplica una herramienta; crea una variable o un dataset | — | no | structure | `_normalizeDataToolParams` → `_createDataToolVariable` / `_compute…Dataset` |
+| `create_formula` | Crea una variable con una fórmula | — | no | structure | `_createFormulaVariableFor` |
+| `delete_variable` | Borra una variable derivada o de herramienta | D | **siempre** | structure | `_deleteDataToolVariable`, `_removeDerivedVariable` |
+| **Cursores** |||||
+| `set_cursors` | Prende/apaga cursores, los ubica, elige trazas; devuelve la lectura | idem | no | results | `_toggleCursors`, `_jumpCursorTo`, `_setCursorTrace` |
+| **Exportar** |||||
+| `export` | PNG/SVG/CSV/WAV de un plot a un archivo en disco | — | **siempre** (escribe en disco) | structure | `_runExport` con `delivery` a archivo |
+| `save_view` | Guarda la vista (JSON) o el proyecto (ZIP) | — | **siempre** | structure | `saveViewSession`, `saveProjectSession` |
+| **Python** |||||
+| `run_python` | Ejecuta código en el Pyodide del panel | — | no (1.ª vez en la sesión, sí) | python | `_pythonEngine().run` por la consola del panel |
+| `load_into_python` | Carga señales como `sig`/`t`/`fs` (numpy) o `df` (pandas) | — | no | structure | `_pythonLoadFile` |
+| `plot_python_variable` | Dibuja una variable de Python en un plot | — | no | structure | `_pythonPlotVariable` |
+
+RO = `readOnlyHint`; D = `destructiveHint`; idem = `idempotentHint`.
+\* `capture_plot` es una imagen de los datos: pide el nivel más alto.
+
+Son 29 herramientas. Es un número que los clientes manejan bien; si un modelo
+local se confunde con tantas (sección 9.3), se le ofrece un subconjunto.
+
+### 6.3 Esquemas
+
+Sólo `inputSchema`; el `$defs` es el de 6.1.
+
+**Estado**
+
+```json
+"get_state":       { "type": "object", "additionalProperties": false,
+                     "properties": { "detail": { "enum": ["brief", "full"], "default": "brief" } } }
+
+"list_variables":  { "type": "object", "additionalProperties": false, "required": ["file"],
+                     "properties": { "file": { "$ref": "#/$defs/FileRef" },
+                                     "filter": { "type": "string", "description": "substring or glob, case-insensitive" },
+                                     "offset": { "type": "integer", "minimum": 0, "default": 0 },
+                                     "limit":  { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } } }
+
+"describe_signal": { "type": "object", "additionalProperties": false, "required": ["signal"],
+                     "properties": { "signal": { "$ref": "#/$defs/SignalRef" },
+                                     "stats":  { "type": "boolean", "default": false },
+                                     "range":  { "$ref": "#/$defs/Range" },
+                                     "wait_s": { "$ref": "#/$defs/Wait" } } }
+
+"get_analysis_result": { "type": "object", "additionalProperties": false, "required": ["plot"],
+                         "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                         "wait_s": { "$ref": "#/$defs/Wait" } } }
+
+"get_cursors":     { "type": "object", "additionalProperties": false, "required": ["plot"],
+                     "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                     "view": { "enum": ["time", "spectrum"], "default": "time" } } }
+
+"capture_plot":    { "type": "object", "additionalProperties": false, "required": ["plot"],
+                     "properties": { "plot":  { "$ref": "#/$defs/PlotRef" },
+                                     "chart": { "enum": ["plot", "time", "scatter", "spectrum", "histogram",
+                                                         "heatmap", "profile", "bars", "pie", "correlation", "residuals"] },
+                                     "width": { "type": "integer", "minimum": 200, "maximum": 1600, "default": 900 } } }
+```
+
+`get_analysis_result` devuelve, por análisis, un resumen acotado, no la curva:
+
+| Análisis | Resultado |
+|---|---|
+| `fft` | por señal: los 10 picos (frecuencia o período, amplitud), resolución en frecuencia, ventana, N |
+| `histogram` | por señal: bins (cantidad, ancho, límites), los 5 bins más altos, media, mediana, moda del bin |
+| `heatmap` | modo, agregación, filas×columnas, mín/máx del color, la celda máxima y la mínima |
+| `temporal-profile` | período, resolución, el perfil como a lo sumo 24/31/12 valores (ya es un resumen por construcción) |
+| `integral` | por señal y grupo: el valor de la integral con su unidad, a lo sumo 60 grupos |
+| `curve-fit` | por ajuste: modelo, parámetros con su error, R², RMSE, rango |
+| `trend` | por segmento: media, pendientes, banda, curva exponencial si la hay |
+| `correlation` | por par: r de Pearson, N, recta de regresión |
+| `phase2d-fit` | por par: modelo, parámetros, R² |
+
+**Archivos**
+
+```json
+"open_file":   { "type": "object", "additionalProperties": false,
+                 "oneOf": [ { "required": ["path"] }, { "required": ["example"] } ],
+                 "properties": {
+                   "path":    { "type": "string", "description": "absolute path on this computer (desktop only)" },
+                   "example": { "enum": ["pendulum", "lorenz", "powergrid-timeseries",
+                                         "noisy-chirp-fourier-transform", "correlation-curve-fitting", "era5-argentina"] },
+                   "excel_sheet": { "type": "string" },
+                   "mat_variables": { "type": "array", "items": { "type": "string" } } } }
+
+"close_file":  { "type": "object", "additionalProperties": false, "required": ["file"],
+                 "properties": { "file": { "$ref": "#/$defs/FileRef" } } }
+
+"set_file_transform": { "type": "object", "additionalProperties": false, "required": ["file"],
+                 "properties": {
+                   "file": { "$ref": "#/$defs/FileRef" },
+                   "time_display": { "enum": ["calendar", "elapsedDateTime", "elapsedSeconds", "index"] },
+                   "time_shift": { "type": "number" },
+                   "gain": { "type": "number" }, "y_offset": { "type": "number" },
+                   "crop_start": { "$ref": "#/$defs/AxisValue" }, "crop_end": { "$ref": "#/$defs/AxisValue" } } }
+```
+
+`open_file` no elige memoria o lazy: lo decide la app, como hoy, por tamaño y
+por los límites de los ajustes avanzados (`_loadWholeOrLazy`). El resultado
+dice cuál fue (`mode`, `lazy_reason`). Los diálogos que hoy pueden aparecer al
+abrir (elegir hoja de Excel, variables de un `.mat`, archivo demasiado grande,
+convertir un CSV grande a Parquet) se resuelven con los argumentos
+(`excel_sheet`, `mat_variables`) o, si faltan, se muestran al usuario como
+siempre: el comando espera.
+
+**Plots**
+
+```json
+"create_plot":   { "type": "object", "additionalProperties": false,
+                   "properties": {
+                     "split": { "type": "object", "additionalProperties": false, "required": ["plot", "direction"],
+                                "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                                "direction": { "enum": ["right", "below"] } } },
+                     "grid":  { "type": "object", "additionalProperties": false, "required": ["rows", "cols"],
+                                "properties": { "rows": { "type": "integer", "minimum": 1, "maximum": 4 },
+                                                "cols": { "type": "integer", "minimum": 1, "maximum": 4 } } } },
+                   "oneOf": [ { "required": ["split"] }, { "required": ["grid"] } ] }
+
+"remove_plot":   { "type": "object", "additionalProperties": false, "required": ["plot"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" } } }
+"clear_plot":    "idem remove_plot"
+
+"set_plot_type": { "type": "object", "additionalProperties": false, "required": ["plot", "type"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                   "type": { "enum": ["timeseries", "dashboard", "phase2d", "phase2dt",
+                                                      "phase3d", "state-anim-2", "state-anim-3"] } } }
+
+"add_signal":    { "type": "object", "additionalProperties": false, "required": ["plot", "signals"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                   "signals": { "type": "array", "minItems": 1, "maxItems": 24,
+                                                "items": { "$ref": "#/$defs/SignalRef" } },
+                                   "axis": { "enum": ["y", "y2"], "default": "y" } } }
+
+"remove_signal": { "type": "object", "additionalProperties": false, "required": ["plot", "signal"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                   "signal": { "$ref": "#/$defs/SignalRef" } } }
+
+"set_x_range":   { "type": "object", "additionalProperties": false, "required": ["plot", "range"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" }, "range": { "$ref": "#/$defs/Range" } } }
+
+"set_plot_options": { "type": "object", "additionalProperties": false, "required": ["plot"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                   "stacked": { "type": "boolean" }, "y2": { "type": "boolean" },
+                                   "log_x": { "type": "boolean" }, "log_y": { "type": "boolean" },
+                                   "show_nan": { "type": "boolean" }, "show_gaps": { "type": "boolean" },
+                                   "show_samples": { "type": "boolean" }, "show_repeated": { "type": "boolean" } } }
+
+"undo_view":     { "type": "object", "additionalProperties": false, "required": ["plot"],
+                   "properties": { "plot": { "$ref": "#/$defs/PlotRef" } } }
+```
+
+Los análisis no son tipos de plot (en la app tampoco: van por el menú
+Análisis), así que no están en `set_plot_type`. En un plot de fase, `add_signal`
+toma las señales de a pares (x, y) o tríos (x, y, z), como el arrastre
+(`_addDroppedVariables`); un par incompleto es un error con pista, no un
+`phasePending` colgado. Una señal con un eje de tiempo incompatible devuelve
+`incompatible_time_axis` en lugar de la alerta (`_canAddTraceWithFileTime`).
+
+**Análisis**
+
+```json
+"set_analysis": {
+  "type": "object", "additionalProperties": false, "required": ["plot", "analysis"],
+  "properties": {
+    "plot": { "$ref": "#/$defs/PlotRef" },
+    "analysis": { "enum": ["none", "fft", "histogram", "heatmap", "temporal-profile", "integral",
+                           "curve-fit", "trend", "correlation", "phase2d-fit"] },
+    "params": { "type": "object", "description": "per analysis, see $defs below; omitted keys keep their value" },
+    "range":  { "$ref": "#/$defs/Range" },
+    "wait_s": { "$ref": "#/$defs/Wait" }
+  },
+  "allOf": [
+    { "if": { "properties": { "analysis": { "const": "fft" } } },
+      "then": { "properties": { "params": { "$ref": "#/$defs/FftParams" } } } },
+    { "if": { "properties": { "analysis": { "const": "histogram" } } },
+      "then": { "properties": { "params": { "$ref": "#/$defs/HistogramParams" } } } }
+    // … uno por análisis
+  ]
+}
+
+"cancel_analysis": { "type": "object", "additionalProperties": false, "required": ["plot"],
+                     "properties": { "plot": { "$ref": "#/$defs/PlotRef" } } }
+```
+
+Los parámetros de cada análisis son las claves de su estado (lo que guarda una
+vista y lo que Cancelar restaura), con los valores que aceptan sus
+normalizadores:
+
+| `$defs` | Claves (valores; por defecto) |
+|---|---|
+| `FftParams` | `windowType` (`none`, `hann`, `hamming`, `blackman`, `flattop`); `removeMean` (bool; true); `zeroPaddingFactor` (1, 2, 4, 8, 16); `amplitudeScale` (`normal`, `db`, `dbRelative`); `xAxisMode` (`frequency`, `period`); `freqLog` (bool); `periodUnit` (`seconds`, `calendar`); `fMin`, `fMax` (número) |
+| `HistogramParams` | `binMode` (`auto`, `count`, `width`); `binCount` (entero ≥ 1; 30); `binWidth` (> 0); `valueRangeMode` (`auto`, `manual`); `valueMin`, `valueMax`; `normalization` (`count`, `percent`, `density`); `barMode` (`overlay`, `stacked`); `yScale` (`linear`, `log`); `cumulative` (bool) |
+| `HeatmapParams` | `calendarMode` (`week-day`, `day-hour`); `rowStepMode` (`auto`, `fixed`); `rowStepMinutes` (60); `aggregation` (`mean`, `min`, `max`, `sum`, `count`, `integral`); `colorScale` (`Viridis`, `Cividis`, `RdBu`); `reverseColorScale`; `colorRangeMode` (`auto`, `manual`); `colorMin`, `colorMax` |
+| `TemporalProfileParams` | `period` (`day`, `week`, `month`, `year`, `multi-year`); `resolutionMinutes`; `renderMode` (`columns`, `line`, `line-band`); `dayGrouping` (`all`, `day-type`); `yearResolution` (`day`, `month`); `workdays`, `weekends`, `combineWeekends`, `saturdays`, `sundays`, `discardIncomplete` (bool) |
+| `IntegralParams` | `method` (`trapezoidal`, `rectangular`); `missingPolicy` (`zero`, `interpolate`, `discard-day-own`, `discard-day-all`); `discardIncompleteEnds`, `extendLastSample` (bool); `integralUnit` (`hour`, `second`); `unitOverride` (≤ 24 caracteres); `groupBy` (`none`, `day`, `week`, `month`, `year`) |
+| `CurveFitParams` | `fits`: lista (≤ 12) de `{ signal, model, range }`, `model` ∈ `linear`, `quadratic`, `power`, `exponential`, `exponential-offset`, `first-order`, `first-order-offset`, `damped-sine`; `extrapolate` (bool); `timeUnit` (`s`, `min`, `h`, `d`) |
+| `TrendParams` | `segments`: lista (≤ 12) de `{ signal, range, band, lower, upper, expModel }`; `bandSigma` (0.1–10; 3); `curves` (`{mean, linear, quadratic}` bool); `timeUnit` |
+| `CorrelationParams` | (sólo el rango: el método es Pearson) |
+| `Phase2dFitParams` | `models`: un modelo por par, en el orden de los pares; `displayMode` (`lines`, `markers`, `lines+markers`); `markerSize` (1–20); `markerOpacity` (0.05–1) |
+
+El esquema se genera de las mismas tablas que usan los normalizadores de cada
+análisis, no se escribe a mano dos veces **[propuesto]**: si un análisis gana
+una opción, el esquema la gana sola, y una prueba falla si una clave de
+`STATE_KEY` no tiene esquema.
+
+Reglas de `set_analysis`:
+
+- En un plot de serie temporal, `fft`…`trend` son análisis de tiempo; en un
+  `phase2d`, `correlation` y `phase2d-fit`. Pedir uno que no corresponde
+  devuelve `not_available_in_mode` con la lista de los que sí (la misma de
+  `_analysisMenuModel`).
+- Pedir el que ya está cambia sólo `params` y `range` (como el menú).
+  `none` vuelve al modo base (`timeseries` o `phase2d`).
+- `range` es el bloque Full / Selection del análisis: se escriben
+  `rangeFull`, `x1`, `x2`, se marca `rangeByUser` (para que la vista previa
+  automática no lo pise) y se llama `_syncAnalysisRangeControls`, de modo que
+  el panel muestra lo mismo que se pidió.
+- Después de escribir el estado, se llama al `_schedule…Recompute` del
+  análisis, como hacen sus controles; los controles del panel de opciones se
+  refrescan con el mismo `_restoreAnalysisSettings` que usa Cancelar.
+
+**Herramientas de datos**
+
+```json
+"run_data_tool": {
+  "type": "object", "additionalProperties": false, "required": ["tool", "signal"],
+  "properties": {
+    "tool": { "enum": ["removeOutliers", "interpolate", "collapse", "derivative", "integrate",
+                       "movingAverage", "detrend", "filter", "resample", "xcorr", "interarrival"] },
+    "signal": { "$ref": "#/$defs/SignalRef" },
+    "second": { "$ref": "#/$defs/SignalRef", "description": "xcorr only" },
+    "output_name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$" },
+    "params": { "type": "object" },
+    "plot_result_in": { "$ref": "#/$defs/PlotRef" },
+    "wait_s": { "$ref": "#/$defs/Wait" }
+  },
+  "allOf": [ { "if": { "properties": { "tool": { "const": "movingAverage" } } },
+               "then": { "properties": { "params": { "$ref": "#/$defs/MovingAverageParams" } } } }
+             /* … uno por herramienta */ ]
+}
+
+"create_formula":  { "type": "object", "additionalProperties": false, "required": ["file", "name", "formula"],
+                     "properties": { "file": { "$ref": "#/$defs/FileRef" },
+                                     "name": { "type": "string" }, "formula": { "type": "string" },
+                                     "seed": { "type": "integer" } } }
+
+"delete_variable": { "type": "object", "additionalProperties": false, "required": ["signal"],
+                     "properties": { "signal": { "$ref": "#/$defs/SignalRef" } } }
+```
+
+| `$defs` | Parámetros (de `_normalizeDataToolParams` y los `_get…Config`) |
+|---|---|
+| `RemoveOutliersParams` | `method` (`spike`, `bounds`, `iqr`); `sensitivity` (1–20; 6); `lower`, `upper`; `factor` (1.5); `replacement` (`nan`, `interpolate`). El modo `manual` (marcar a mano) no se ofrece al modelo |
+| `DerivativeParams` | `method` (`centered`, `forward`, `backward`, `difference`) |
+| `IntegrateParams` | `method` (`trapezoidal`, `rectangular`, `sum`); `gapPolicy` (`zero`, `interpolate`, `propagate`); `initial` (0) |
+| `MovingAverageParams` | `window` (entero ≥ 2; 21) |
+| `InterpolateParams` | `method` (`linear`, `nearest`, `previous`, `next`, `pchip`, `akima`, `smooth`); `maxGap` (≤ 0: sin límite); `edges` (`leave`, `hold`); `window` (3–1001; 21) |
+| `DetrendParams` | `method` (`mean`, `linear`, `polynomial`, `movingAverage`, `firstSample`); `order` (2–8); `window` (≥ 3; 101) |
+| `FilterParams` | `design`: `{ family: butterworth|chebyshev1|chebyshev2|bessel, response: lowpass|highpass|bandpass|bandstop, order: 1–12, cutoff, cutoff2?, ripple? }` o `manual`: `{ b: [..], a: [..] }`; `mode` (`forward`, `zeroPhase`); `init` (`steady`, `zero`, `level`, `past`). Un filtro inestable es `invalid_arguments` con el motivo |
+| `InterarrivalParams` | `edge` (`rising`, `falling`, `both`); `deadband` (≥ 0); `output` (`interval`, `rate`); `placement` (`edge`, `hold`); `rateUnit` (`s`, `min`, `h`) |
+| `ResampleParams` | `gridMode` (`step`, `factor`, `count`, `complete`); `method` (`linear`, `pchip`, `akima`, `nearest`, `previous`, `mean`, `median`, `min`, `max`); `step` (s), `factor`, `count`; `gapPolicy` (`leave`, `bridge`) |
+| `XcorrParams` | `maxLag` (unidades del eje); `normalization` (`none`, `biased`, `unbiased`, `coeff`); `removeMean` |
+| `CollapseParams` | `aggregate` (`mean`, `max`, `min`, `first`, `last`) |
+
+El resultado nombra lo creado: una señal (`{file, name}`) para las ocho
+herramientas que crean una variable, un archivo (`{file}`) para `resample`,
+`xcorr` y `collapse`, más las advertencias que la herramienta da hoy (la
+misma `warning` que muestra el panel).
+
+**Cursores, exportar, Python**
+
+```json
+"set_cursors":  { "type": "object", "additionalProperties": false, "required": ["plot"],
+                  "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                  "enabled": { "type": "boolean", "default": true },
+                                  "view": { "enum": ["time", "spectrum"], "default": "time" },
+                                  "a": { "$ref": "#/$defs/AxisValue" }, "b": { "$ref": "#/$defs/AxisValue" },
+                                  "trace_a": { "$ref": "#/$defs/SignalRef" }, "trace_b": { "$ref": "#/$defs/SignalRef" } } }
+
+"export":       { "type": "object", "additionalProperties": false, "required": ["plot", "format"],
+                  "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
+                                  "format": { "enum": ["png", "svg", "csv", "wav"] },
+                                  "chart": { "type": "string" },
+                                  "file_name": { "type": "string", "pattern": "^[^/\\\\:*?\"<>|]+$" },
+                                  "scale": { "enum": [1, 2, 3, 4], "default": 2 },
+                                  "theme": { "enum": ["light", "dark", "current"], "default": "current" },
+                                  "csv_time_layout": { "enum": ["shared", "per-signal"] } } }
+
+"save_view":    { "type": "object", "additionalProperties": false, "required": ["kind"],
+                  "properties": { "kind": { "enum": ["view", "project"] },
+                                  "file_name": { "type": "string" } } }
+
+"run_python":   { "type": "object", "additionalProperties": false, "required": ["code"],
+                  "properties": { "code": { "type": "string", "maxLength": 100000 },
+                                  "timeout_s": { "type": "number", "minimum": 1, "maximum": 600, "default": 120 },
+                                  "figures": { "enum": ["none", "png"], "default": "png" } } }
+
+"load_into_python": { "type": "object", "additionalProperties": false, "required": ["file", "signals"],
+                  "properties": { "file": { "$ref": "#/$defs/FileRef" },
+                                  "signals": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                                  "form": { "enum": ["numpy", "pandas"], "default": "pandas" } } }
+
+"plot_python_variable": { "type": "object", "additionalProperties": false, "required": ["plot", "name"],
+                  "properties": { "plot": { "$ref": "#/$defs/PlotRef" }, "name": { "type": "string" },
+                                  "column": { "type": "string" },
+                                  "x": { "oneOf": [ { "const": "loaded-time" }, { "type": "string" },
+                                                    { "$ref": "#/$defs/FileRef" } ] },
+                                  "axis": { "enum": ["y", "y2"], "default": "y" } } }
+```
+
+`export` escribe en la carpeta de descargas del sistema, con el nombre pedido
+(sin rutas: el patrón no acepta separadores), y devuelve la ruta escrita, no el
+contenido. En la web descarga como hoy.
+
+`run_python` devuelve:
+
+```json
+{
+  "ok": false,
+  "stdout": "fitting...\n",
+  "stderr": "",
+  "value": null,
+  "error": { "type": "NameError", "traceback": "Traceback (most recent call last):\n  ...\nNameError: name 'dff' is not defined" },
+  "figures": 1,
+  "variables": [ { "name": "df", "type": "DataFrame", "shape": [5001, 3] } ],
+  "truncated": false,
+  "duration_s": 0.84
+}
+```
+
+más una imagen PNG por figura. Lo que vuelve al modelo se corta a 20 000
+caracteres por corrida (`truncated: true`); la consola sigue mostrando hasta su
+propio tope (`OUTPUT_LIMIT`, 300 000 caracteres, en `_pythonOutputSink`). El código corre **en la consola del panel**, que se abre
+si estaba cerrada, con una marca "ejecutado por <cliente>": el usuario ve qué
+se ejecutó y qué salió. Un error de Python no es un error del comando (es
+`ok: false` dentro de un resultado normal) para que el modelo lo lea y
+corrija; un `timeout_s` vencido detiene el intérprete como el botón Stop (las
+variables se pierden, y el resultado lo dice).
+
+---
+
+## 7. Confirmación
+
+### 7.1 Tres clases de comando
+
+| Clase | Ejemplos | Qué pasa |
+|---|---|---|
+| Lectura | `get_state`, `get_analysis_result`, `get_cursors` | Corre sin preguntar. |
+| Acción reversible | `add_signal`, `set_analysis`, `set_x_range`, `run_data_tool` | Corre sin preguntar; queda en el registro de actividad (7.4). |
+| Destructiva o sensible | `close_file`, `remove_plot`, `clear_plot`, `delete_variable`, `export`, `save_view`, `create_plot` con una grilla sobre plots con trazas, `set_plot_type` que cambia de familia con trazas, `open_file` de una ruta nueva, el primer `run_python` de la sesión | **Pregunta en la app** antes de hacer nada. |
+
+### 7.2 Quién pregunta: la app, siempre
+
+La confirmación que vale es **un diálogo de la propia app**, no la del cliente:
+
+- los clientes muestran su propia aprobación de herramientas, pero el usuario
+  puede haberla puesto en "permitir siempre", y cada cliente la hace a su
+  modo;
+- la elicitación de MCP (que el servidor le pida algo al usuario por el
+  cliente) no la soportan todos los clientes, y en la revisión 2026-07-28 de la
+  especificación cambió de forma;
+- la app ya tiene la compuerta: `Modal.confirm`. `removeFile` sin
+  `{confirmed:true}` ya pregunta.
+
+Por eso **[propuesto]**: el comando llama a la misma función que la GUI **sin**
+los atajos `confirmed`/`cascade`/`force`, y la pregunta que esa función ya hace
+se muestra con un encabezado de quién la pide. Donde la GUI no pregunta
+(`closePanel`, `_clearPanel`, `_deleteDataToolVariable` con su confirmación en
+línea), la capa de comandos pregunta antes, con el mismo diálogo.
+
+Además se declaran las anotaciones MCP (`destructiveHint: true`), para que los
+clientes que lo usan pidan también su aprobación. Son dos capas: la del
+cliente es una cortesía, la de la app es la compuerta.
+
+### 7.3 El flujo
+
+```
+modelo ──tools/call close_file {file:"f2"}──▶ servidor MCP ──IPC──▶ capa de comandos
+                                                                     │ valida argumentos
+                                                                     │ comprueba nivel de privacidad
+                                                                     ▼
+                                                   ┌──────────────────────────────────────┐
+                                                   │ Claude Desktop pide:                 │
+                                                   │ Cerrar el archivo «meter_2023.csv».  │
+                                                   │ Se quitan sus 3 señales de 2 plots.  │
+                                                   │        [ No ]   [ Cerrar archivo ]   │
+                                                   └──────────────────────────────────────┘
+                                                                     │
+               ◀── {ok:true, closed:"f2"} ─────────────── Sí ────────┤
+               ◀── isError {code:"denied_by_user"} ────── No ────────┤
+               ◀── isError {code:"confirmation_timeout"} ─ 120 s ────┘
+```
+
+- El diálogo nombra al cliente (`clientInfo.name` del MCP, o "Asistente IA" en
+  el panel de chat), la acción y el objetivo en palabras: el nombre del archivo
+  o del plot, no el id, y qué más se pierde (las trazas, los datasets
+  derivados).
+- El botón que hace la acción dice la acción ("Cerrar archivo"), no "Aceptar".
+  El foco inicial está en "No".
+- Si la ventana no está al frente, la app la trae y, en desktop, hace parpadear
+  el ícono de la barra de tareas.
+- Sin respuesta en 120 s, es no. El modelo recibe `confirmation_timeout` y
+  puede decirle al usuario que mire la app.
+- Para lo destructivo no hay "permitir siempre". Para lo sensible no
+  destructivo (`open_file` de una ruta, el primer `run_python`, `export`) hay
+  "permitir durante esta conexión" **[abierto]**.
+
+### 7.4 Registro de actividad y freno
+
+Mientras haya un asistente conectado:
+
+- una píldora en la barra superior ("IA: Claude Desktop") que abre el
+  **registro de actividad**: cada comando, sus argumentos, si preguntó y qué
+  se contestó, y **lo que se devolvió al modelo** (sección 10: el usuario ve
+  exactamente qué salió);
+- un botón **Pausar** que hace que todo comando devuelva `paused` hasta que se
+  reanude, y **Desconectar**, que cierra el servidor;
+- los comandos que dibujan resaltan un momento el panel que tocaron.
+
+---
+
+## 8. Ejecutar por el mismo código: lo que hay que separar
+
+### 8.1 Refactorizaciones previas
+
+Cada una deja la GUI llamando a la pieza nueva, con sus pruebas actuales en
+verde, antes de que un comando la use **[propuesto]**:
+
+| Pieza | Hoy | Después |
+|---|---|---|
+| Herramientas de datos | `_commitDataToolNow` lee `#data-tool-select`, `#outlier-variable`, `#outlier-output-name` y el formulario | `_readDataToolForm()` → `{context, config}` y `_runDataTool(context, config)`; la GUI llama a las dos, el comando sólo a la segunda tras `_normalizeDataToolParams`. Igual para `commitResampleTool`/`commitXcorrTool`/`commitCollapseTool` → `_compute…Dataset` |
+| Cambio de modo | `_requestModeChange` muestra un aviso en el panel que no devuelve nada | devuelve una promesa (`true` si se cambió) y acepta `{ confirm }`; el aviso del panel es la confirmación por defecto |
+| Fin de un análisis | no existe | `whenAnalysisSettled(panelId, { signal })`: resuelve con `done`, `error` o `cancelled` cuando `_noteAnalysisStatus` anota un estado que no es `loading` y no quedan ranuras ni temporizadores (la misma condición del banco) |
+| Quitar una señal | `removeTrace` sólo en serie temporal | `removeSignal(panelId, ref)` que despacha por modo con la tabla de `COMPACT_ANALYSES` y `_removePhaseTraceFromLegend` |
+| Lectura de cursores | HTML en `_updateCursorBox` | `_cursorReadout(view)` → objeto; `_updateCursorBox` lo dibuja |
+| Exportar | `_runExport` termina en `downloadFile` | `delivery: 'path'` en desktop: un IPC `omv:save-export` que escribe en Descargas |
+| Confirmaciones | `Modal.confirm(texto)` | `Modal.confirm(texto, { requester })`: el encabezado de quién pide |
+
+### 8.2 Modo lazy
+
+Todo comando que lee valores cumple las reglas de CLAUDE.md, porque llama a
+las funciones que ya las cumplen:
+
+- `describe_signal` con `stats` usa las estadísticas del panel Σ, que en un
+  archivo lazy son SQL sobre todas las filas (`stats-lazy-methods.js`).
+- `set_analysis` y `run_data_tool` no tienen camino propio: los análisis leen
+  por SQL o por stream, las herramientas van por el ejecutor por trozos.
+- `get_state` toma filas y extremos de DuckDB, no del resumen en memoria.
+- `load_into_python` usa `_seenColumns`, que en lazy lee el archivo por trozos
+  (con su tope de 50 millones de valores, dicho en el resultado).
+
+La prueba de paridad (sección 12) abre el mismo CSV en memoria y en lazy, corre
+la misma secuencia de comandos y compara los resultados JSON.
+
+### 8.3 Píldora, Cancelar, comandos que se pisan
+
+- Un comando que calcula deja la píldora a la vista como cualquier cambio de
+  parámetro: el resultado anterior sigue dibujado hasta que llega el nuevo.
+- Las consultas llevan `_analysisSignal(plot)`. Si el cliente cancela la
+  llamada (`notifications/cancelled` en MCP, o el usuario corta en el chat), la
+  capa de comandos llama a `_cancelAnalysisComputation`: lo mismo que el
+  botón, con los ajustes anteriores restaurados. El resultado es
+  `cancelled_by_user` (si fue el botón) o nada (si canceló el cliente).
+- Un comando nuevo sobre el mismo plot reemplaza al que estaba calculando,
+  como un cambio de parámetro en la GUI; el anterior devuelve `superseded`.
+- Si el usuario cambia algo en el plot mientras el comando espera, el comando
+  devuelve lo que haya cuando se asiente, con la revisión nueva: el modelo ve
+  que el estado no es el que pidió.
+
+---
+
+## 9. Backends
+
+### 9.1 MCP en la versión desktop (etapas 1 y 2)
+
+**Qué clientes aceptan un servidor MCP local hoy** (verificado el 16 de
+diciembre de 2026; donde sólo hubo un extracto de la página oficial se marca
+"(extracto)"):
+
+| Cliente | stdio | HTTP local | Notas |
+|---|---|---|---|
+| Claude Desktop (macOS, Windows; Linux en beta desde junio 2026) | sí | no | Config en `claude_desktop_config.json` o un paquete `.mcpb` que se instala con doble clic (Node viene con Claude Desktop). Un conector "remoto" pasa por la infraestructura de Anthropic y no llega a `localhost`. Un administrador de organización puede desactivar los servidores locales. |
+| Claude Code | sí | sí (Streamable HTTP) | `claude mcp add --transport http …`; muestra imágenes de los resultados; soporta elicitación y `readOnlyHint`. |
+| Codex CLI y la app de escritorio de ChatGPT | sí | sí | Config compartida en `~/.codex/config.toml` (extracto). En el chat común de la app de escritorio, las herramientas stdio locales no se exponen de forma confiable (issue `openai/codex#38162`, abierta); en modo Codex sí. |
+| ChatGPT web (modo desarrollador) | no | no | Sólo servidores remotos por URL pública; `localhost` se rechaza. Haría falta un túnel: **no se propone**. |
+| Gemini CLI | sí | sí (`httpUrl`) | `~/.gemini/settings.json`; soporta imágenes en resultados. |
+| GitHub Copilot en VS Code | sí | sí | Modo agente; en empresas, una política que viene apagada (extracto). |
+| Cursor, Windsurf | sí | sí | `~/.cursor/mcp.json`, `mcp_config.json` (extracto). |
+| LM Studio (≥ 0.3.17) | sí | sí | Modelos locales con MCP; formato `mcpServers` (extracto). |
+
+Conclusión: **stdio llega a todos los clientes de escritorio; HTTP local, a la
+mayoría salvo Claude Desktop.** Se ofrecen las dos, con un único servidor.
+
+**El servidor** **[propuesto]**:
+
+- Vive en el **proceso principal**, con el SDK oficial v2
+  (`@modelcontextprotocol/server` 2.5.0, que depende sólo de `zod`, más
+  `@modelcontextprotocol/node` para el adaptador HTTP de Node). El SDK 1.x
+  (`@modelcontextprotocol/sdk`) arrastra express, hono, jose y otros: no.
+  El v2 implementa la revisión 2026-07-28 y sigue atendiendo a los clientes
+  que hablan 2025-11-25, que son la mayoría hoy.
+- Transporte **Streamable HTTP** en `127.0.0.1`, en un puerto propio (8977 por
+  defecto, el siguiente libre si está ocupado), ruta `/mcp`. **No** en el
+  servidor que sirve la página (8876).
+- **Validación** antes del SDK: `Host` y `Origin` de loopback (la
+  especificación lo exige contra el DNS rebinding; el adaptador de Node trae
+  `localhostHostValidation`), y un **token portador** aleatorio de 32 bytes,
+  generado al activar la función, guardado en `userData/mcp.json` con permisos
+  sólo del usuario y regenerable desde Ajustes.
+- **Apagado por defecto.** Se activa en Ajustes → "Asistentes de IA"; la
+  activación muestra el aviso de privacidad (sección 10) y el nivel. Desactivar
+  cierra el puerto.
+- **Puente stdio**: `electron/mcp-stdio-bridge.cjs`, que el cliente lanza con
+  el **propio ejecutable de la app** y `ELECTRON_RUN_AS_NODE=1`, así el usuario
+  no necesita Node. Lee el puerto y el token de `userData/mcp.json`, reenvía
+  cada mensaje JSON-RPC por HTTP y devuelve las respuestas por stdout. Si la
+  app no está abierta, responde a toda herramienta con un error claro ("abra
+  Time Series Explorer y active los asistentes de IA") **[abierto: o la lanza]**.
+- **Instancia única** (`requestSingleInstanceLock`): dos ventanas con dos
+  servidores serían ambiguas.
+- **Principal ↔ renderer**: tres canales IPC nuevos.
+  `omv:ai-call` (principal → renderer: `{callId, name, args, client}`),
+  `omv:ai-result` (renderer → principal) y `omv:ai-cancel`. El preload expone
+  sólo `omvDesktop.ai.onCall(handler)` y `omvDesktop.ai.reply(...)`.
+- **El catálogo** es un módulo puro (`src/ai/command-catalog.js`, sin DOM) que
+  el principal importa para responder `tools/list` sin depender de la ventana,
+  y el renderer para validar y ejecutar. Se agrega a la lista `build.files` del
+  empaquetado, como ya está `src/data/csv-to-parquet-core.js`.
+
+**Cómo se conecta el usuario.** Ajustes → "Asistentes de IA" muestra, con
+botón de copiar, el fragmento de configuración de cada cliente, con la ruta
+real del ejecutable:
+
+```json
+// Claude Desktop — claude_desktop_config.json
+{ "mcpServers": { "timeseries-explorer": {
+    "command": "C:\\Program Files\\Time Series Explorer\\Time Series Explorer.exe",
+    "args": ["C:\\Program Files\\Time Series Explorer\\resources\\app.asar\\electron\\mcp-stdio-bridge.cjs"],
+    "env": { "ELECTRON_RUN_AS_NODE": "1" } } } }
+```
+
+```bash
+claude mcp add --transport http timeseries-explorer http://127.0.0.1:8977/mcp --header "Authorization: Bearer <token>"
+```
+
+y lo mismo para Codex (`config.toml`), Gemini CLI, Cursor y VS Code. En la
+etapa 2, un `.mcpb` para Claude Desktop, que se instala con doble clic.
+
+### 9.2 Clave de API propia con panel de chat (etapa 3)
+
+Un panel "Asistente" en la app (web y desktop), con el usuario poniendo su
+clave de Anthropic, OpenAI o Google:
+
+- **Bucle**: el panel manda la conversación y las herramientas del catálogo
+  traducidas al formato de cada proveedor; ejecuta las llamadas a herramientas
+  por la misma capa de comandos; devuelve los resultados; repite hasta que el
+  modelo contesta en texto. Un adaptador por proveedor: Anthropic Messages
+  (`tools` con `input_schema`, bloques `tool_use`/`tool_result`), OpenAI
+  Responses (`function_call`/`function_call_output`) y Gemini
+  (`functionDeclarations`, `functionCall`/`functionResponse`).
+- **Web**: llamadas directas desde el navegador. Anthropic lo permite con la
+  cabecera `anthropic-dangerous-direct-browser-access` (verificado: CORS
+  abierto). Gemini funciona, con el aviso de Google de que es para prototipos.
+  OpenAI: incierto (informes contradictorios sobre CORS); se prueba en la
+  etapa 3 y, si no anda, OpenAI se ofrece sólo en desktop. **No se pone un
+  servidor proxy propio**: la app no tiene servidor y no tendría por dónde
+  pasar la clave.
+- **Desktop**: la llamada la hace el proceso principal, no el renderer (cuyo
+  filtro de red sigue cerrado), y sólo al host del proveedor elegido, sólo con
+  la función activada. Es un cambio deliberado de la frontera de
+  `docs/desktop-security.md`, que se documenta allí.
+- **La clave**: en la web, en memoria por defecto; "recordar en este
+  navegador" la guarda en `localStorage` con un aviso. En desktop, cifrada con
+  `safeStorage` de Electron en el proceso principal, que nunca la devuelve al
+  renderer.
+- El panel muestra tokens y costo estimado por mensaje, y el mismo registro
+  de actividad que el MCP.
+
+### 9.3 Modelo local (etapa 4, opcional)
+
+- Ollama y `llama-server` (llama.cpp) exponen `/v1/chat/completions` con
+  herramientas al estilo OpenAI: se reusa el adaptador de OpenAI con otra URL.
+- **Nada sale de la computadora**: es el único backend que mantiene la promesa
+  sin matices. El aviso de privacidad lo dice.
+- Desktop: el principal llama a `127.0.0.1:<puerto>` (Ollama 11434;
+  llama-server tiene el 9931 por defecto en su README actual, antes 8080: no se
+  fija, se pregunta). Web: Ollama acepta orígenes `localhost` por defecto; la
+  web publicada necesita `OLLAMA_ORIGINS` con su dominio, y el panel lo explica.
+- Los modelos chicos eligen mal entre 29 herramientas: se les ofrece un
+  subconjunto (estado, `add_signal`, `set_analysis`, `get_analysis_result`,
+  `run_python`) y esquemas más estrictos **[propuesto]**.
+
+---
+
+## 10. Privacidad
+
+### 10.1 Qué sale y a dónde
+
+Con un asistente de IA conectado, **todo lo que devuelve un comando llega al
+proveedor del modelo** (Anthropic, OpenAI, Google…), sea por el cliente del
+usuario (MCP) o por el panel de chat. Con un modelo local, no sale de la
+computadora. Eso es lo que hay que decir, en esas palabras, al activar la
+función.
+
+### 10.2 Niveles **[propuesto]**
+
+| Nivel | Qué puede devolver un comando |
+|---|---|
+| **Estructura** | Nombres de archivos (sin la carpeta), variables y unidades; cantidad de filas; rango del eje de tiempo; qué muestra cada plot; ajustes de los análisis. Ningún valor de una señal ni nada calculado de ellos. |
+| **Resultados** (por defecto) | Lo anterior y números **derivados**: resultados de análisis resumidos, estadísticas de una señal, lecturas de cursores, las advertencias de una herramienta. |
+| **Python e imágenes** | Lo anterior y la salida de `run_python` (que puede imprimir cualquier valor: lo que el código imprime, sale) y las imágenes (figuras de Python, `capture_plot`). |
+
+- El nivel se elige al activar y se cambia en Ajustes. Un comando que necesita
+  más devuelve `privacy_level` con un mensaje para que el modelo se lo explique
+  al usuario; nunca degrada en silencio.
+- Las rutas completas no salen nunca: el resumen usa el nombre del archivo.
+  `open_file` recibe una ruta del modelo, pero no la devuelve.
+- Los tamaños de salida están acotados (resumen, listas paginadas, 20 000
+  caracteres de Python): no hay forma de pedir "todos los datos" salvo
+  imprimirlos desde Python, en el nivel que lo permite y con el aviso.
+
+### 10.3 Lo que no cambia
+
+- Sin activar la función, nada de esto existe: ni puerto, ni panel, ni red.
+- La web no tiene MCP. El panel de chat es opt-in, con la clave del usuario.
+- Los textos que hoy prometen que los datos no salen se mantienen; donde la
+  función está activa, la app lo dice junto a esa promesa ("con un asistente de
+  IA conectado, lo que devuelven sus comandos llega a su proveedor").
+- El registro de actividad muestra **lo que se devolvió**, para que el usuario
+  vea exactamente qué salió.
+
+---
+
+## 11. Seguridad
+
+- **Red**: el servidor escucha sólo en `127.0.0.1`; valida `Host` y `Origin`;
+  exige el token. Una página web abierta en el navegador del usuario no puede
+  llamarlo (no tiene el token, y el `Origin` la delata).
+- **Otros procesos locales**: con el token en un archivo de permisos del
+  usuario, sólo procesos de ese usuario lo leen; un proceso así ya puede leer
+  los archivos del usuario directamente, así que el servidor no abre nada
+  nuevo. (El `/__omv_local__/file` actual, que no tiene token, es otro asunto;
+  no se toca acá.)
+- **Inyección por los datos**: un nombre de columna, la descripción de una
+  variable de un `.mat` o un atributo de un netCDF pueden contener texto que
+  parezca una instrucción. Mitigaciones: van siempre como valores JSON, nunca
+  como texto libre del servidor; las descripciones de las herramientas lo
+  advierten al modelo; y lo que importa no depende del modelo: lo destructivo y
+  lo que escribe en disco pasa por el diálogo de la app.
+- **Python** corre en el Pyodide del renderer: sin acceso al disco más allá de
+  lo que la página le pasa y, en desktop, sin red. Un `run_python` no puede más
+  de lo que puede el usuario tecleando en la consola.
+- **Escritura en disco**: sólo `export` y `save_view`, sólo en Descargas, sólo
+  con nombre sin ruta, y con confirmación.
+
+---
+
+## 12. Pruebas
+
+| Prueba | Qué fija |
+|---|---|
+| `test:ai-catalog` | Cada comando tiene esquema válido 2020-12, anotaciones y nivel de privacidad; los enums de los esquemas son los mismos que aceptan los normalizadores de la app (análisis, herramientas, tipos de plot); toda clave de `STATE_KEY` tiene su `$defs`. |
+| `test:ai-validate` | La validación: argumentos buenos pasan, los malos dan `invalid_arguments` con la pista correcta. |
+| `test:ai-mcp-server` | El servidor en Node, sin Electron: un cliente del SDK lista herramientas y llama una contra un despachador falso; sin token o con `Origin` ajeno, 401/403; el puente stdio reenvía y traduce la ausencia de la app en un error. |
+| `e2e:ai-commands` | En el navegador, la capa de comandos sobre la app real: cada comando del prototipo; el diálogo de confirmación (No → `denied_by_user`, Sí → hecho); `set_analysis` con las consultas colgadas y Cancelar → `cancelled_by_user`, resultado y ajustes de vuelta (como `e2e-analysis-cancel`). |
+| `e2e:ai-commands-lazy` | El mismo CSV en memoria y en lazy, la misma secuencia de comandos, los mismos resultados (CLAUDE.md, regla 5). |
+| `e2e:ai-python` | `run_python` con un error y su corrección; figuras; tope de salida. Sin Pyodide en la build, `python_unavailable` (como `e2e:python-engine`). |
+
+Los `e2e:*` nuevos van a un grupo de `scripts/e2e-groups.mjs`; los `test:*`,
+a `package.json` (el release los corre todos).
+
+---
+
+## 13. Plan por etapas
+
+**Etapa 0 — este documento.** Revisión del dueño; las decisiones abiertas de
+la sección 14.
+
+**Etapa 1 — prototipo** (después de la revisión):
+
+- `src/ai/command-catalog.js` (esquemas, anotaciones), `src/ai/validate.js`
+  (validador del subconjunto de JSON Schema que usa el catálogo, sin
+  dependencias), `src/ai/commands.js` (ejecución contra `window.app`),
+  `src/ai/state-summary.js`.
+- **Cinco comandos**: `get_state`, `add_signal`, `set_analysis` (con `fft` e
+  `histogram` y sus parámetros completos; los demás análisis en la etapa 2),
+  `run_python` y `close_file` (para estrenar la confirmación).
+- `whenAnalysisSettled` en `analysis-busy-methods.js` y el `requester` de
+  `Modal.confirm`.
+- El servidor MCP en el proceso principal (HTTP local con token y validación
+  de `Host`/`Origin`), el puente stdio, los canales IPC, la instancia única.
+- Ajustes → "Asistentes de IA": activar, nivel de privacidad, token, los
+  fragmentos para Claude Desktop y Claude Code. La píldora "IA conectada" con
+  Pausar y Desconectar. Textos en los cinco idiomas.
+- Pruebas: `test:ai-catalog`, `test:ai-validate`, `test:ai-mcp-server`,
+  `e2e:ai-commands` (con memoria y lazy). Docs: este documento al día,
+  `docs/desktop-security.md`, `docs/architecture.md`.
+
+**Etapa 2 — el catálogo completo en MCP**: las refactorizaciones de 8.1, el
+resto de los comandos, el registro de actividad completo, `.mcpb` para Claude
+Desktop, fragmentos para todos los clientes, el tema de Ayuda.
+
+**Etapa 3 — clave de API y panel de chat** (web y desktop): adaptadores
+Anthropic, OpenAI, Gemini; la clave en `safeStorage`; el cambio de frontera de
+red del desktop, documentado.
+
+**Etapa 4 — modelo local**: Ollama y llama.cpp por el adaptador
+OpenAI-compatible; subconjunto de herramientas.
+
+Cada etapa termina como todo en este repositorio: traducciones, docs, pruebas,
+PR mergeado a `main` con CI verde.
+
+---
+
+## 14. Decisiones abiertas
+
+1. **Niveles de privacidad**: ¿tres niveles como en 10.2, con "Resultados" por
+   defecto, o elegir sin opción marcada al activar?
+2. **`open_file` por ruta**: ¿confirmar siempre la primera vez por ruta, o
+   permitir sin preguntar los archivos de una carpeta que el usuario elija?
+3. **"Permitir durante esta conexión"** para lo sensible no destructivo
+   (`open_file`, `export`, primer `run_python`): ¿sí o no?
+4. **El puente sin la app abierta**: ¿error claro, o lanzar la app?
+5. **Puerto fijo 8977** (configuración estable para los clientes HTTP) **o
+   aleatorio** (que obliga a releer `mcp.json`, cosa que sólo hace el puente).
+6. **Dependencia nueva**: el SDK v2 (`@modelcontextprotocol/server` +
+   `@modelcontextprotocol/node`, con `zod`) frente a escribir a mano el
+   JSON-RPC mínimo (`initialize`, `tools/list`, `tools/call`, cancelación). El
+   SDK sigue la especificación cuando cambia, que en 2026 cambió de forma
+   (2026-07-28 sin sesión ni `initialize`); escribirlo a mano evita la
+   dependencia y su auditoría. Este documento recomienda el SDK.
+7. **Descripciones de herramientas en inglés** (principio 7): ¿de acuerdo?
+8. **Python sin la consola**: ¿`run_python` siempre a la vista en la consola
+   del panel (propuesto), o en un espacio de nombres aparte para no mezclar con
+   lo del usuario?
+9. **Los cinco comandos del prototipo**: ¿estos (estado, señal, análisis,
+   Python, cerrar archivo), o cambiar alguno por `set_plot_type` u `open_file`?

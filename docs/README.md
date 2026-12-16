@@ -109,3 +109,11 @@ Phone layout:
 - [phone-web-specification.md](phone-web-specification.md)
 - [mobile-mini-viewer-design.md](mobile-mini-viewer-design.md) (superseded by
   the specification above)
+
+AI control:
+
+- [ai-control-design.md](ai-control-design.md) (es): a command layer with JSON
+  schemas so a language model can drive the app through the same code as the
+  GUI — the commands, the state summary, confirmation, the backends (a local
+  MCP server in Full Desktop first, then the user's own API key, then a local
+  model), privacy and the staged plan. A proposal; nothing is built yet.
