@@ -4415,8 +4415,10 @@ proto.removeFile = async function(fileId, options = {}) {
     // a cascade closes without asking again.
     let confirmed = !!options.cascade || !!options.confirmed;
     let cascaded = false;
+    // `derivedConfirmed`: the caller has already asked about the datasets too
+    // (a command of an AI assistant names them in its own question).
     if (!options.cascade && this._derivedDatasetsUnder?.(fileId).length) {
-        if (!(await this._confirmClosingDerivedDatasets(fileId))) return;
+        if (!options.derivedConfirmed && !(await this._confirmClosingDerivedDatasets(fileId))) return;
         await this._closeDerivedDatasetsUnder(fileId);
         confirmed = true;
         cascaded = true;

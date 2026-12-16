@@ -1988,6 +1988,11 @@ proto._renderExtraMenu = function() {
         ? makeAction(pythonLogo(), 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
         : null;
 
+    // AI assistants (ai-methods.js): the MCP server of the desktop app.
+    const aiItem = this.capabilities?.isDesktop && globalThis.omvDesktop?.ai
+        ? makeAction('🤖', 'extraAiAssistants', () => this.openAiSettings(), { titleKey: 'extraAiAssistantsTooltip' })
+        : null;
+
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
     });
@@ -2073,6 +2078,7 @@ proto._renderExtraMenu = function() {
 
     const items = [createDataItem];
     if (pythonItem) items.push(pythonItem);
+    if (aiItem) items.push(aiItem);
     items.push(saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem);
     if (phoneLayoutItem) items.push(phoneLayoutItem);
     const zoomRow = this._createZoomRow();

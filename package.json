@@ -257,6 +257,8 @@
     "test:lazy-superseded-query": "node scripts/test-lazy-superseded-query.mjs",
     "test:lazy-integral": "node scripts/test-lazy-integral.mjs",
     "test:analysis-jobs": "node scripts/test-analysis-jobs.mjs",
+    "test:ai-catalog": "node scripts/test-ai-catalog.mjs",
+    "test:ai-mcp-server": "node scripts/test-ai-mcp-server.mjs",
     "test:analysis-range": "node scripts/test-analysis-range.mjs",
     "test:analysis-side": "node scripts/test-analysis-side.mjs",
     "test:scrollbars": "node scripts/test-scrollbars.mjs",
@@ -315,6 +317,7 @@
     "e2e:language-preference": "node scripts/e2e-language-preference.mjs",
     "e2e:trend": "node scripts/e2e-trend.mjs",
     "e2e:analysis-cancel": "node scripts/e2e-analysis-cancel.mjs",
+    "e2e:ai-commands": "node scripts/e2e-ai-commands.mjs",
     "e2e:range-cursor": "node scripts/e2e-range-cursor.mjs",
     "e2e:feedback-send": "node scripts/e2e-feedback-send.mjs",
     "e2e:version-check": "node scripts/e2e-version-check.mjs",
@@ -409,6 +412,7 @@
     "test:release-runner": "node scripts/test-release-runner.mjs"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
     "adm-zip": "^0.5.16",
     "electron": "^42.4.1",
     "electron-builder": "^26.15.3",
@@ -420,6 +424,7 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.32.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "duckdb": "1.4.4",
     "fflate": "^0.8.3",
     "h5wasm": "^0.10.3",
@@ -446,6 +451,7 @@
       "electron/**/*",
       "src/data/csv-to-parquet-core.js",
       "src/parsers/**/*",
+      "src/ai/**/*",
       "build/icons/**/*",
       "package.json",
       "!node_modules/node-gyp{,/**/*}",
@@ -461,6 +467,8 @@
     "asarUnpack": [
       "src/data/csv-to-parquet-core.js",
       "src/parsers/**/*",
+      "src/ai/**/*",
+      "electron/mcp-stdio-bridge.cjs",
       "**/*.node"
     ],
     "win": {

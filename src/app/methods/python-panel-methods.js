@@ -1277,9 +1277,15 @@ export function installPythonPanelMethods(ViewerApp) {
          * value (`showValue: false`): a script is not a console, and its last
          * line is as often `plt.plot(...)` as something worth reading.
          */
-        async _pythonRunCode(code, { filename = '', shown = '', showValue = true } = {}) {
-            if (!String(code).trim()) return false;
-            const onOutput = this._pythonOutputSink();
+        //
+        // `tap` sees every chunk of output as well as the console does, and
+        // `answer: true` returns the engine's answer (or `{ engineError }`)
+        // instead of a bool: what a command needs to tell its caller what the
+        // run printed and how it ended (src/ai/commands.js).
+        async _pythonRunCode(code, { filename = '', shown = '', showValue = true, tap = null, answer: wantAnswer = false } = {}) {
+            if (!String(code).trim()) return wantAnswer ? { ok: false, error: { type: '', message: '' } } : false;
+            const sink = this._pythonOutputSink();
+            const onOutput = tap ? (chunk) => { tap(chunk); sink(chunk); } : sink;
             try {
                 const answer = await this._pythonEngine().run(code, { onOutput, filename, shown });
                 if (!answer.ok) {
@@ -1289,10 +1295,10 @@ export function installPythonPanelMethods(ViewerApp) {
                     const missing = this._pythonMissingModule(answer.error);
                     if (missing) this._pythonSayMissingModule(missing);
                 } else if (showValue && answer.value !== null) this._pythonAppend('value', `${answer.value}\n`);
-                return !!answer.ok;
+                return wantAnswer ? answer : !!answer.ok;
             } catch (err) {
                 this._pythonSayEngineError(err);
-                return false;
+                return wantAnswer ? { ok: false, engineError: err } : false;
             }
         },
 

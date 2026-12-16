@@ -12,6 +12,14 @@ try { username = os.userInfo().username || ''; } catch (_) { username = ''; }
 const uiLanguageArg = process.argv.find(arg => arg.startsWith('--omv-ui-language='));
 const uiLanguage = uiLanguageArg ? uiLanguageArg.slice('--omv-ui-language='.length) : '';
 
+// A listener of the main process' messages; returns its undo.
+function subscribe(channel, callback) {
+  if (typeof callback !== 'function') return () => {};
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('omvDesktop', {
   platform: process.platform,
   uiLanguage,
@@ -43,4 +51,16 @@ contextBridge.exposeInMainWorld('omvDesktop', {
   statFile: options => ipcRenderer.invoke('omv:stat-file', options || {}),
   readFileSlice: options => ipcRenderer.invoke('omv:read-file-slice', options || {}),
   convertToParquet: options => ipcRenderer.invoke('omv:convert-to-parquet', options || {}),
+  // AI assistants over MCP (electron/ai-mcp-server.cjs): the main process
+  // hands each tool call over, the page runs it (src/ai/commands.js).
+  ai: {
+    getStatus: () => ipcRenderer.invoke('omv:ai-get-status'),
+    setEnabled: enabled => ipcRenderer.invoke('omv:ai-set-enabled', !!enabled),
+    newToken: () => ipcRenderer.invoke('omv:ai-new-token'),
+    ready: () => ipcRenderer.send('omv:ai-ready'),
+    reply: (id, answer) => ipcRenderer.send('omv:ai-result', { id, answer }),
+    onCall: callback => subscribe('omv:ai-call', callback),
+    onCancel: callback => subscribe('omv:ai-cancel', callback),
+    onStatus: callback => subscribe('omv:ai-status', callback),
+  },
 });

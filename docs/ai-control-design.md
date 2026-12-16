@@ -1,9 +1,10 @@
 # Una IA que maneja Time Series Explorer: diseño
 
-**Estado: propuesta para revisar, 16 de diciembre de 2026.** No hay nada
-construido todavía. Este documento dice qué se construiría, sobre qué código
-de la app se apoya (verificado en la fuente a esta fecha) y en qué orden.
-Después de la revisión viene un prototipo mínimo (sección 13, etapa 1).
+**Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026.** El
+dueño revisó la propuesta y pidió seguir al prototipo con las recomendaciones
+de la sección 14. Lo construido, y dónde se aparta de lo propuesto, está en la
+sección 15; el resto del documento sigue siendo el plan de las etapas
+siguientes.
 
 Marcas, como en las notas de Python: **[decidido]** lo fijó el dueño antes de
 este documento; **[propuesto]** es la propuesta de este documento;
@@ -1034,3 +1035,82 @@ PR mergeado a `main` con CI verde.
    lo del usuario?
 9. **Los cinco comandos del prototipo**: ¿estos (estado, señal, análisis,
    Python, cerrar archivo), o cambiar alguno por `set_plot_type` u `open_file`?
+
+---
+
+## 15. Lo que construyó la etapa 1
+
+**Decisiones de la sección 14, como se aplicaron:** tres niveles con
+"Resultados" por defecto (1); "permitir durante esta conexión" para
+`run_python` (3); el puente sin la app abierta da un error claro y no la lanza
+(4); puerto 8977 o el siguiente libre (5); el SDK v2 (6); descripciones en
+inglés (7); `run_python` a la vista en la consola del panel (8); los cinco
+comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
+
+**Dónde está:**
+
+| Pieza | Archivo |
+|---|---|
+| Catálogo (5 comandos, esquemas, anotaciones, confirmación, privacidad) | `src/ai/command-catalog.js` |
+| Validador | `src/ai/validate.js` |
+| Resumen de estado (`get_state`) | `src/ai/state-summary.js` |
+| Resúmenes de resultados, valores del eje | `src/ai/result-summary.js` |
+| Ejecución de los comandos | `src/ai/commands.js` |
+| Pegamento en la app: IPC, confirmación, diálogo, botón "AI" | `src/app/methods/ai-methods.js`, `src/styles/ai.css` |
+| Servidor MCP (proceso principal) | `electron/ai-mcp-server.cjs`, `electron/main.cjs` |
+| Puente stdio | `electron/mcp-stdio-bridge.cjs` |
+| Setters compartidos GUI/comandos | `_setFftOptions`, `_setFftRange` (`fft-methods.js`); `_setHistogramOptions`, `_setHistogramRange` (`histogram-methods.js`) |
+| "Terminó" de un análisis | `whenAnalysisSettled`, `_analysisBusy` (`analysis-busy-methods.js`) |
+| Pruebas | `test:ai-catalog`, `test:ai-mcp-server`, `e2e:ai-commands` |
+
+**Diferencias con lo propuesto:**
+
+- **Sin instancia única.** `requestSingleInstanceLock` cambiaría lo que pasa
+  al abrir la app dos veces (hoy, dos ventanas con dos servidores de página en
+  8876 y 8877). En su lugar, el servidor MCP toma 8977 o el siguiente libre, y
+  `mcp.json` lleva el `pid` de quien lo escribió: el puente habla con la
+  instancia que activó los asistentes la última vez, y una instancia que se
+  apaga borra `mcp.json` sólo si es suyo.
+- **El token** vive en `userData/ai-mcp-token` (sólo el usuario lo lee) y se
+  copia a `userData/mcp.json` mientras el servidor corre; `mcp.json` se borra
+  al apagarlo.
+- **Sin `@modelcontextprotocol/node`.** `createMcpHandler(...).fetch(Request)`
+  del SDK es web estándar; un servidor `http` de Node le pasa la petición. La
+  validación de `Host`/`Origin` y del token es propia, antes del SDK.
+- **El puente responde `initialize`, `ping` y `tools/list` él mismo**, con el
+  mismo catálogo, y reenvía sólo `tools/call`: el cliente ve las herramientas
+  aunque la app esté cerrada (Claude Desktop arranca sus servidores al
+  iniciar), y cada llamada dice entonces "abra la app y active los
+  asistentes". Nombra al cliente (`x-omv-client`) y a su conexión
+  (`x-omv-connection`) ante el servidor.
+- **Cancelar desde el cliente.** En modo sin estado el SDK no propaga el corte
+  de la petición HTTP ni un `notifications/cancelled` que llega en otra
+  petición; el servidor los junta él a la señal que recibe el comando.
+- **La píldora "IA conectada"** es un botón "AI" en la barra superior, visible
+  mientras el servidor corre (resaltado si un cliente llamó en los últimos diez
+  minutos, punteado en pausa), que abre el diálogo de More ▸ AI assistants:
+  activar (desconectar = desactivar), nivel de privacidad, Pausa, token (copiar,
+  nuevo), los fragmentos para Claude Desktop, Claude Code y clientes HTTP, y
+  los últimos comandos.
+- **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
+  el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
+  `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene
+  encendido; si no, lo dice en `note`.
+- **`set_analysis`** espera con `whenAnalysisSettled`: nada ocupado (la
+  píldora, el debounce de FFT e histograma, las corridas en espera de pintura,
+  el detalle lazy) durante 400 ms y un estado escrito desde la llamada. Sólo
+  los temporizadores de FFT e histograma se ponen a `null` al dispararse; los
+  de los otros análisis guardan su id y por eso no cuentan como ocupados hasta
+  que la etapa 2 los trate igual.
+- **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
+  `binCount` hasta 500, el tope del campo de la app.
+- **Las pruebas** son tres y no seis: el validador se prueba en
+  `test:ai-catalog`; memoria y lazy, Cancelar, la confirmación y Python, en un
+  solo `e2e:ai-commands` (grupo 2 de `scripts/e2e-groups.mjs`).
+
+**Lo que falta para la etapa 2**, además de lo de la sección 13: el resto del
+catálogo; `.mcpb` para Claude Desktop y fragmentos para Codex, Gemini CLI,
+Cursor y VS Code; un tema de Ayuda; el registro de actividad más allá de los
+últimos diez comandos del diálogo; los temporizadores de los demás análisis
+puestos a `null` al dispararse, para `whenAnalysisSettled`.
+
