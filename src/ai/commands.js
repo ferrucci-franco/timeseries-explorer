@@ -430,7 +430,9 @@ export function createCommandRunner(app, hooks) {
         const figures = [];
         let figuresLeft = 0;
         const tap = (chunk) => {
-            if (chunk.stream === 'stdout') out += chunk.text;
+            // A value shown on the way (an expression alone on its line) is
+            // part of what the run wrote, as the console shows it.
+            if (chunk.stream === 'stdout' || chunk.stream === 'value') out += chunk.text;
             else if (chunk.stream === 'stderr') err += chunk.text;
             else if (chunk.stream === 'figure') {
                 if (args.figures === 'none') return;

@@ -3,7 +3,7 @@
 //
 //   const engine = createPythonEngine();
 //   const out = await engine.run('import numpy as np\nnp.arange(5).sum()', {
-//       onOutput: ({ stream, text }) => ...   // 'stdout' | 'stderr' | 'package'
+//       onOutput: ({ stream, text }) => ...   // 'stdout' | 'stderr' | 'package' | 'value'
 //   });                                       // or { stream: 'figure', png, key }
 //   out  ->  { ok: true, value: '10' }
 //        ->  { ok: false, error: { type: 'ZeroDivisionError', message: <traceback> } }
@@ -259,7 +259,7 @@ export class PythonEngine {
             run.resolve(message.ok ? { ok: true, value: message.value ?? null } : { ok: false, error: message.error });
             return;
         }
-        if (message.type === 'stdout' || message.type === 'stderr' || message.type === 'package') {
+        if (message.type === 'stdout' || message.type === 'stderr' || message.type === 'package' || message.type === 'value') {
             try { run.onOutput?.({ stream: message.type, text: String(message.text ?? '') }); } catch { /* the caller's own problem */ }
         }
     }
@@ -268,7 +268,7 @@ export class PythonEngine {
      * Runs `code` in the console's namespace, after the runs already asked for.
      * @param {string} code
      * @param {object} [options]
-     * @param {(chunk: { stream: 'stdout'|'stderr'|'package', text: string } | { stream: 'figure', png: Uint8Array, key: string }) => void} [options.onOutput]
+     * @param {(chunk: { stream: 'stdout'|'stderr'|'package'|'value', text: string } | { stream: 'figure', png: Uint8Array, key: string }) => void} [options.onOutput]
      * @param {string} [options.filename] the name a traceback gives this code; `<console N>` without one
      * @param {string} [options.shown] the text a traceback reads that file's lines from, when `code` is a piece of it
      * @returns {Promise<{ ok: true, value: string|null } | { ok: false, error: { type: string, message: string } }>}

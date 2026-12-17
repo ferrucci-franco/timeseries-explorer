@@ -499,6 +499,45 @@ export function commentEdit(value, start, end) {
     return { from, to, insert, start: from, end: from + insert.length };
 }
 
+/**
+ * Alt+↑ / Alt+↓, as in VS Code: the lines the selection touches change place
+ * with the line above or below, and the selection goes with them. Null at the
+ * top or the bottom of the text: there is nowhere to go.
+ */
+export function moveLinesEdit(value, start, end, { up = false } = {}) {
+    const text = String(value ?? '');
+    const { from, to } = lineBounds(text, start, end);
+    const block = text.slice(from, to);
+    if (up) {
+        if (from === 0) return null;
+        const above = text.lastIndexOf('\n', from - 2) + 1;
+        const line = text.slice(above, from - 1);
+        const shift = line.length + 1;
+        return { from: above, to, insert: `${block}\n${line}`, start: start - shift, end: end - shift };
+    }
+    if (to >= text.length) return null;
+    const next = text.indexOf('\n', to + 1);
+    const below = next < 0 ? text.length : next;
+    const line = text.slice(to + 1, below);
+    const shift = line.length + 1;
+    // A selection that ended at the start of the next line ends with the block.
+    const last = from + shift + block.length;
+    return { from, to: below, insert: `${line}\n${block}`, start: start + shift, end: Math.min(end + shift, last) };
+}
+
+/**
+ * Shift+Alt+↓ / Shift+Alt+↑, as in VS Code: a copy of the lines the selection
+ * touches, under them or over them; the selection is on the copy.
+ */
+export function copyLinesEdit(value, start, end, { up = false } = {}) {
+    const text = String(value ?? '');
+    const { from, to } = lineBounds(text, start, end);
+    const block = text.slice(from, to);
+    if (up) return { from, to: from, insert: `${block}\n`, start, end };
+    const shift = block.length + 1;
+    return { from: to, to, insert: `\n${block}`, start: start + shift, end: end + shift };
+}
+
 // ─── What "run this" means ────────────────────────────────────────────────
 
 /** `code` without the indentation all its lines share. */

@@ -386,10 +386,23 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   sin selección, la línea del cursor — y si abre un bloque o deja un paréntesis
   abierto, las líneas que le pertenecen — y el cursor pasa a la siguiente.
 - **El valor de lo ejecutado:** Ejecutar, Ejecutar sección y Ejecutar
-  selección muestran en la consola el valor de la última línea cuando es una
-  expresión, como la consola: `25+25+25.25*9` al final de un guion muestra
-  `277.25` sin `print`. Un `;` al final de esa línea lo oculta, como en
-  Jupyter (`plt.plot(x);`): lo hace `eval_code_async` de Pyodide.
+  selección (y la consola) muestran el valor de **cada expresión sola en su
+  línea**, en el momento en que se ejecuta, entre lo que se imprime:
+  `25+25+25.25*9` en la línea 1 de un guion muestra `277.25` sin `print`,
+  como MATLAB. La última sentencia es la respuesta de la ejecución (Pyodide la
+  devuelve, `CodeRunner`); las anteriores pasan por una transformación del
+  árbol (`_show_values`, en `python-helpers.js`) que las envuelve en una
+  llamada a un builtin que escribe su `repr()` (un mensaje `value` del
+  worker), con la misma línea, así que una traza no cambia. No se muestran:
+  una línea que termina en `;` (como en Jupyter), una cadena suelta (un
+  docstring), `...`, `None`, lo que está dentro de un bloque y lo que
+  matplotlib devuelve al dibujar (`plt.plot`, `plt.xlabel`, `df.plot`: la
+  figura lo dice mejor; la última línea sí lo muestra, como la consola de
+  Python).
+- **Líneas, como en VS Code:** Alt+↑/↓ mueve la línea del cursor (o las que
+  toca la selección) y Mayús+Alt+↑/↓ la copia abajo o arriba
+  (`moveLinesEdit`, `copyLinesEdit`, en `console-helpers.js`); un Ctrl+Z lo
+  deshace.
 - **Secciones `# %%`:** una línea `# %%` (con o sin espacios, `# %% Título`
   le da un nombre) empieza una sección; lo que está arriba de la primera
   marca es otra. El editor dibuja una raya sobre cada marca y una banda detrás
@@ -797,7 +810,9 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   sin y con cambios sin guardar, Cancelar y confirmar; la última deja un
   `script.py` vacío; abrir un archivo en la pestaña vacía, en una nueva, uno
   ya abierto, reemplazarlo con y sin cambios sin guardar; recargar la página;
-  el borrador del editor anterior), el valor de la última línea al ejecutar y
+  el borrador del editor anterior), el valor de cada expresión sola en su
+  línea al ejecutar (también la línea 1, no lo de matplotlib ni lo que cierra
+  un `;`), mover y copiar líneas con Alt+↑/↓ y Mayús+Alt+↑/↓ y
   las secciones `# %%` (las rayas y la banda en su lugar, la banda que sigue
   al cursor, Ejecutar sección por botón y por teclado, la sección sin marca de
   arriba, la línea de una traza, un guion sin marcas).
