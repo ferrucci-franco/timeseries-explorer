@@ -4972,6 +4972,41 @@ class PlotManager {
         return Promise.resolve();
     }
 
+    /**
+     * Zooms a time-series panel's x axis as a drag-zoom does: `range` is
+     * [x1, x2] on the axis (seconds, rows, or ms on a calendar axis), or null
+     * for the whole extent, as the autoscale button does. The relayout reaches
+     * _onRelayout as the user's does (the Y re-fit, the axis sync, a lazy
+     * file's detail) and makes a step Ctrl+Z goes back from. The AI layer
+     * calls it (src/ai/commands.js, set_x_range). Resolves to whether it
+     * applied.
+     */
+    async _setTimeseriesXRange(panelId, range) {
+        const plot = this.plots.get(panelId);
+        if (!plot?.div || plot.mode !== 'timeseries') return false;
+        if (!range) {
+            await this._autoScalePlot(panelId, plot);
+            // A lazy file's overview is a sample of its rows and may stop
+            // short of its ends, so the autoscale does too: the whole signal
+            // reaches the file's own first and last rows (_lazyTimeExtent).
+            const lazy = [...new Set((plot.traces || []).map(t => t.fileId))]
+                .map(fileId => this.files.get(fileId)?.data?._duckdb ? this._lazyTimeExtent(fileId) : null)
+                .filter(Boolean);
+            if (!lazy.length || !plot.div) return true;
+            const shown = (plot.div._fullLayout?.xaxis?.range || []).map(v => this._coerceAxisValue(v));
+            const ends = [...lazy.flatMap(extent => [Number(extent[0]), Number(extent[1])]), ...shown].filter(Number.isFinite);
+            if (!ends.length) return true;
+            range = [Math.min(...ends), Math.max(...ends)];
+        }
+        const [a, b] = range[0] <= range[1] ? range : [range[1], range[0]];
+        const fileId = this._primaryTimeFileId?.(plot) || plot.traces?.[0]?.fileId || null;
+        const values = fileId
+            ? [this._plotlyTimeValue(fileId, a, this._getTimeVar(fileId)), this._plotlyTimeValue(fileId, b, this._getTimeVar(fileId))]
+            : [a, b];
+        await Plotly.relayout(plot.div, { 'xaxis.range': values, 'xaxis.autorange': false });
+        return true;
+    }
+
     _autoScalePlot(panelId, plot = this.plots.get(panelId)) {
         if (!plot?.div) return Promise.resolve();
 

@@ -47,13 +47,16 @@ const bad = (name, args, pattern) => {
 // ─── The catalog ────────────────────────────────────────────────────────────
 
 test('the commands, each named, described and with an object schema', () => {
-    assert.deepEqual(COMMAND_NAMES, ['get_state', 'add_signal', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file']);
+    assert.deepEqual(COMMAND_NAMES, [
+        'get_state', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'create_plot', 'clear_plot',
+        'remove_plot', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file',
+    ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
         assert.ok(command.description.length > 40, command.name);
         assert.equal(command.inputSchema.type, 'object');
         assert.equal(command.inputSchema.additionalProperties, false);
-        assert.ok(['never', 'once', 'always'].includes(command.confirm));
+        assert.ok(['never', 'once', 'if-needed', 'always'].includes(command.confirm));
         assert.ok(PRIVACY_LEVELS.includes(command.privacy));
         for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) {
             assert.equal(typeof command.annotations[hint], 'boolean', `${command.name}.${hint}`);
@@ -155,6 +158,29 @@ test('set_analysis: the params of the analysis asked, and no other', () => {
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { start: 0 } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { start: 'yesterday', end: 'today' } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', wait_s: 1000 });
+});
+
+test('the plot commands', () => {
+    ok('create_plot', {});
+    ok('create_plot', { plot: 'active', direction: 'right' });
+    ok('create_plot', { grid: { rows: 2, cols: 3 } });
+    bad('create_plot', { direction: 'left' });
+    bad('create_plot', { grid: { rows: 5, cols: 1 } });
+    bad('create_plot', { grid: { rows: 2 } });
+    ok('remove_plot', { plot: { index: 2 } });
+    bad('remove_plot', {});
+    ok('clear_plot', { plot: 'p_ab1' });
+    ok('remove_signal', { plot: 'active', signal: { name: 'a' } });
+    bad('remove_signal', { plot: 'active', signal: 'a' });
+    ok('set_x_range', { plot: 'active', range: { full: true } });
+    ok('set_x_range', { plot: 'active', range: { start: 0, end: 2.5 } });
+    ok('set_x_range', { plot: 'active', range: { start: '2024-01-01T00:00:00Z', end: '2024-01-02T00:00:00Z' } });
+    bad('set_x_range', { plot: 'active' });
+    bad('set_x_range', { plot: 'active', range: { start: 0 } });
+    ok('undo_view', { plot: 'active' });
+    assert.equal(commandByName('remove_plot').confirm, 'always');
+    assert.equal(commandByName('clear_plot').confirm, 'always');
+    assert.equal(commandByName('create_plot').confirm, 'if-needed');
 });
 
 test('run_python and close_file', () => {

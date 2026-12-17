@@ -14,6 +14,10 @@
 //   - on the lazy file, Cancel pressed in the app while set_analysis waits:
 //     the answer is cancelled_by_user and the previous settings are back;
 //   - the privacy level and Pause refuse what they must;
+//   - set_x_range zooms (either order, or the whole signal) and undo_view
+//     goes back; remove_signal takes one off; create_plot opens a plot to
+//     the right, or a grid (asked when a plot shows signals); clear_plot and
+//     remove_plot ask (No keeps it), and the only plot cannot be closed;
 //   - run_python asks once (No, then Yes), runs in the panel and answers the
 //     output and the error; its "load" hands the file's signals to Python as
 //     the Signals… button does, every row in both modes, the same numbers;
@@ -239,6 +243,71 @@ async function scenario(mode) {
     assert.equal(state.result.plots[0].analysis, 'none');
     assert.deepEqual(state.result.plots[0].signals, [{ file: fileId, name: 'a' }]);
 
+    // ─── The view: set_x_range, undo_view ─────────────────────────────
+    const near = (range, start, end) => Math.abs(range.start - start) < 1e-6 && Math.abs(range.end - end) < 1e-6;
+    answer = await call('set_x_range', { plot: 'active', range: { start: 50, end: 60 } });
+    assert.ok(answer.ok && near(answer.result.x_range, 50, 60), JSON.stringify(answer));
+    out.xRange = answer.result.x_range;
+    answer = await call('set_x_range', { plot: 'active', range: { start: 20, end: 10 } });
+    assert.ok(answer.ok && near(answer.result.x_range, 10, 20), `start and end in either order: ${JSON.stringify(answer)}`);
+    answer = await call('undo_view', { plot: 'active' });
+    assert.ok(answer.ok && answer.result.undone, JSON.stringify(answer));
+    assert.ok(near(answer.result.x_range, 50, 60), `back to the zoom before: ${JSON.stringify(answer.result)}`);
+    answer = await call('set_x_range', { plot: 'active', range: { full: true } });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.ok(answer.result.x_range.start <= 0 && answer.result.x_range.end >= (ROWS - 1) * DT, `the whole signal: ${JSON.stringify(answer.result)}`);
+    answer = await call('set_x_range', { plot: 'active', range: { start: 'yesterday', end: 3 } });
+    assert.equal(answer.error?.code, 'invalid_arguments');
+
+    // ─── Signals and plots: remove_signal, create_plot, clear_plot, remove_plot ─
+    answer = await call('add_signal', { plot: 'active', signals: [{ name: 'b' }] });
+    assert.deepEqual(answer.result.added, [{ file: fileId, name: 'b' }]);
+    answer = await call('remove_signal', { plot: 'active', signal: { name: 'b' } });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual(answer.result.signals, [{ file: fileId, name: 'a' }]);
+    answer = await call('remove_signal', { plot: 'active', signal: { name: 'b' } });
+    assert.equal(answer.error?.code, 'signal_not_in_plot');
+    answer = await call('create_plot', { direction: 'right' });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    const side = answer.result.created[0];
+    assert.equal(answer.result.plots.length, 2);
+    assert.equal(answer.result.next_to, plotId);
+    answer = await call('add_signal', { plot: 'active', signals: [{ name: 'b' }] });
+    assert.equal(answer.result.plot, side, 'the new plot is the active one');
+    if (mode === 'memory') {
+        const pending = call('clear_plot', { plot: side });
+        await answerConfirm(page, { yes: false, expect: /\bb\b/ });
+        assert.equal((await pending).error?.code, 'denied_by_user');
+    }
+    let pendingPlot = call('clear_plot', { plot: side });
+    await answerConfirm(page, { yes: true, expect: /\bb\b/ });
+    answer = await pendingPlot;
+    assert.ok(answer.ok && answer.result.cleared, JSON.stringify(answer));
+    assert.deepEqual(answer.result.removed, [{ file: fileId, name: 'b' }]);
+    answer = await call('clear_plot', { plot: side });
+    assert.equal(answer.result.cleared, false, 'an empty plot: nothing asked, nothing done');
+    pendingPlot = call('remove_plot', { plot: side });
+    await answerConfirm(page, { yes: true });
+    answer = await pendingPlot;
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual(answer.result.plots, [plotId]);
+    answer = await call('remove_plot', { plot: plotId });
+    assert.equal(answer.error?.code, 'last_plot');
+    // A grid replaces every plot: asked, since one shows a signal.
+    if (mode === 'memory') {
+        const pending = call('create_plot', { grid: { rows: 2, cols: 2 } });
+        await answerConfirm(page, { yes: false, expect: /2 × 2/ });
+        assert.equal((await pending).error?.code, 'denied_by_user');
+    }
+    pendingPlot = call('create_plot', { grid: { rows: 1, cols: 2 } });
+    await answerConfirm(page, { yes: true, expect: /1 × 2/ });
+    answer = await pendingPlot;
+    assert.equal(answer.result?.plots.length, 2, JSON.stringify(answer));
+    answer = await call('create_plot', { grid: { rows: 1, cols: 1 } });
+    assert.equal(answer.result?.plots.length, 1, `no signal shown: not asked ${JSON.stringify(answer)}`);
+    answer = await call('add_signal', { plot: { index: 1 }, signals: [{ name: 'a' }] });
+    assert.ok(answer.ok, JSON.stringify(answer));
+
     // ─── run_python ───────────────────────────────────────────────────
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
     // Before Python runs there is nothing to draw.
@@ -452,6 +521,7 @@ try {
     assert.deepEqual(results.lazy.histogramRange, results.memory.histogramRange, 'the same bins and counts over the range');
     assert.equal(results.lazy.python, results.memory.python, 'Python is given the same numbers');
     assert.deepEqual(results.lazy.pyPlotY, results.memory.pyPlotY, 'the same values drawn from Python');
+    assert.deepEqual(results.lazy.xRange, results.memory.xRange, 'the same zoom');
     assert.deepEqual(results.lazy.pyScript, results.memory.pyScript, 'the same script output');
     console.log('e2e ai-commands: memory and lazy answer the same');
 } finally {

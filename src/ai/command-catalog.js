@@ -180,6 +180,100 @@ export const COMMANDS = [
         privacy: 'structure',
     },
     {
+        name: 'remove_signal',
+        title: 'Take a signal off a plot',
+        description: [
+            'Takes one signal off a plot, as shift-clicking its legend entry does, on a time series and on',
+            'the analyses that list signals (Fourier, histogram, …). The answer lists what the plot shows',
+            'after. A plot left with no signal is empty.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            signal: { $ref: '#/$defs/SignalRef' },
+        }, ['plot', 'signal']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'set_x_range',
+        title: 'Zoom a plot\'s x axis',
+        description: [
+            'Zooms the x axis of a time-series plot to a range, as a drag-zoom does, or back to the whole',
+            'signal with {"full": true}, as the autoscale button does. The y axis follows as it does for the',
+            'user, and a lazy file loads the detail of the range. Values are in the axis units: seconds, row',
+            'numbers, or ISO 8601 date-times on a calendar axis. undo_view goes back. The answer gives the',
+            'range shown after.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            range: { $ref: '#/$defs/Range' },
+        }, ['plot', 'range']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'undo_view',
+        title: 'Undo a plot\'s last view change',
+        description: [
+            'Goes back to the previous zoom or pan of a plot, as Ctrl+Z does: only the view (axis ranges),',
+            'never the signals or the analysis. Says when there is nothing to go back to.',
+        ].join(' '),
+        inputSchema: objectSchema({ plot: { $ref: '#/$defs/PlotRef' } }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'create_plot',
+        title: 'Open a plot',
+        description: [
+            'Opens an empty plot next to one, as the ▶ and ▼ buttons of a plot do: "direction" "below"',
+            '(default) or "right" of "plot" (default "active"). Or, with "grid", replaces the whole layout',
+            'with rows × cols empty plots: every plot is cleared, so the user is asked first when one shows',
+            'signals. The answer gives the new plots\' ids; the new one is "active" from then on.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            direction: { enum: ['below', 'right'], default: 'below' },
+            grid: {
+                type: 'object', additionalProperties: false, required: ['rows', 'cols'],
+                properties: {
+                    rows: { type: 'integer', minimum: 1, maximum: 4 },
+                    cols: { type: 'integer', minimum: 1, maximum: 4 },
+                },
+            },
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'if-needed',
+        privacy: 'structure',
+    },
+    {
+        name: 'clear_plot',
+        title: 'Clear a plot',
+        description: [
+            'Empties a plot: its signals and its analysis go, the plot stays. The user is asked in the app',
+            'first when it shows signals; the answer says if they said no.',
+        ].join(' '),
+        inputSchema: objectSchema({ plot: { $ref: '#/$defs/PlotRef' } }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        confirm: 'always',
+        privacy: 'structure',
+    },
+    {
+        name: 'remove_plot',
+        title: 'Close a plot',
+        description: [
+            'Closes a plot, as its ✕ button does: the plot beside it takes its room. The only plot cannot be',
+            'closed (clear it instead). The user is asked in the app first; the answer says if they said no.',
+        ].join(' '),
+        inputSchema: objectSchema({ plot: { $ref: '#/$defs/PlotRef' } }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+        confirm: 'always',
+        privacy: 'structure',
+    },
+    {
         name: 'set_analysis',
         title: 'Set a plot\'s analysis',
         description: [

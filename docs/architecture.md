@@ -334,7 +334,9 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `whenAnalysisSettled`; `_pythonLoadFile`, the Signals… button's load, for
   `run_python`'s `load`, then `_pythonRunCode` (or, with `script`, the
   assistant's own tab and `_pythonRunTab`); `_pythonPlotVariable` with the
-  X axis `_pythonAxisOptions` picks, for `plot_python_variable`; `removeFile`). So a command on a lazy
+  X axis `_pythonAxisOptions` picks, for `plot_python_variable`; `splitPanel`, `resetToGrid`, `closePanel`,
+  `_clearPanel`, the analyses' `removeTrace`, `_setTimeseriesXRange` and
+  `undoView` for the plot commands; `removeFile`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands

@@ -151,7 +151,8 @@ export function plotTimeFile(app, plot) {
     return pm._primaryTimeFileId?.(plot) || plot?.traces?.[0]?.fileId || null;
 }
 
-function xRange(app, plot) {
+/** The x range a plot shows, in the axis units, or null. */
+export function plotXRange(app, plot) {
     const axis = plot?.div?._fullLayout?.xaxis;
     if (!axis || !Array.isArray(axis.range)) return null;
     const fileId = plotTimeFile(app, plot);
@@ -208,7 +209,7 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
     }
     summary.signals = signals;
     if (!signals.length) summary.empty = true;
-    const range = xRange(app, plot);
+    const range = plotXRange(app, plot);
     if (range) summary.x_range = range;
     if (analysis !== 'none') summary.analysis_state = analysisSummary(app, panelId, plot);
     if (detail === 'full' && plot) {
