@@ -280,7 +280,21 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   Python: la versión, los cuatro paquetes con que se empaqueta la app
   (`PYODIDE_PACKAGES`) y sus versiones, los que vienen con ellos, la biblioteca
   estándar. Sale del manifiesto del build (`engine.manifest()`), así que no
-  hace falta que Python esté encendido. Escape o un clic afuera la cierran.
+  hace falta que Python esté encendido. Si Python está encendido, suma los
+  paquetes que pip agregó en la sesión («Agregados en esta sesión con pip»),
+  los mismos que `pip list` (`_pythonInfoAddedByPip`): se los pregunta a
+  micropip solo si algo lo importó — si no, nada se instaló y no se carga
+  para preguntar (`pip({ action: 'list', loaded: true })`). Escape o un clic
+  afuera la cierran.
+- **El tamaño del texto:** A−, el tamaño (100 %) y A+, a la derecha de las
+  pestañas, y Ctrl+− / Ctrl++ / Ctrl+0 con el foco en el panel, cambian solo
+  el texto de código del panel — editor, números de línea, consola, lista de
+  variables, completado, ayuda y firma — de 10 a 24 px (13 px es 100 %); la
+  barra y el resto de la app quedan igual, cosa que el zoom del navegador no
+  permite. Son dos variables CSS (`--python-font-size`, `--python-line`) en el
+  panel y en lo que flota de él; la capa de colores, las secciones y el ancho
+  de un carácter se miden de nuevo (`_pythonSetTextSize`). Se recuerda en el
+  navegador (`omv.python.textSize`); el 100 % no se guarda.
   Un `import` de un paquete que este Python no trae lo dice después de la
   traza, y señala la nota.
 - **Ocultar el editor** (◧): la consola toma su lugar; el guion sigue ahí y
@@ -721,7 +735,8 @@ Límites, dichos:
   `pip install`.
 - `pip list` separa lo que trae la app de lo que trajo pip; lo que la app
   trae nunca figura como «instalado con pip», aunque lo haya cargado pip (un
-  paquete que necesita matplotlib).
+  paquete que necesita matplotlib). La nota del estado (lo que incluye este
+  Python) muestra también lo que trajo pip, hasta que Python se reinicia.
 
 **Limitaciones conocidas**
 
@@ -790,7 +805,8 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   ningún servidor, con los tres sustituidos: nada se pide antes del sí
   (Cancelar, Escape), el aviso nombra los tres servidores y el sí se recuerda;
   un paquete del índice y uno «compilado por Pyodide» (con su hash, y numpy
-  tomado de la app) se instalan y se importan; `pip list`; partes compiladas,
+  tomado de la app) se instalan y se importan; `pip list` y la nota del
+  estado (lo agregado, y nada después de reiniciar); partes compiladas,
   nombre que no existe y servidor que no contesta dicen cada uno lo suyo;
   Detener corta una descarga; tras reiniciar no queda nada instalado; la app
   de escritorio dice que ahí no se puede y no pide nada; el aviso en español;
@@ -815,7 +831,9 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   un `;`), mover y copiar líneas con Alt+↑/↓ y Mayús+Alt+↑/↓ y
   las secciones `# %%` (las rayas y la banda en su lugar, la banda que sigue
   al cursor, Ejecutar sección por botón y por teclado, la sección sin marca de
-  arriba, la línea de una traza, un guion sin marcas).
+  arriba, la línea de una traza, un guion sin marcas) y el tamaño del texto
+  (A− y A+, Ctrl+− / Ctrl++ / Ctrl+0 en el panel, los límites, la barra que
+  no cambia, los colores sobre sus letras, lo que se recuerda).
 
 - `npm run e2e:python-plot` — de Python a los gráficos, en un navegador: qué
   se arrastra y qué se despliega; el cuadro del eje y lo que trae elegido; un

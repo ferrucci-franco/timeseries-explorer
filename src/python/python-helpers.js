@@ -516,7 +516,7 @@ def _normalised(name):
 
 async def pip(request):
     # "pip install ..." and "pip list" of the console, done by micropip.
-    #   request  {"action": "install", "requirements": [...]} | {"action": "list"}
+    #   request  {"action": "install", "requirements": [...]} | {"action": "list", "loaded"?: true}
     #   answer   {"ok": true, "installed": [[name, version], ...]}
     #            {"ok": true, "packages": [[name, version, source], ...]}
     #            {"ok": false, "code": "no-wheel" | "not-found" | "network" | "failed",
@@ -525,8 +525,13 @@ async def pip(request):
     # python-runtime.js has added Pyodide's own builds to the lock before
     # micropip is first imported; if the user imported it earlier, it is told
     # of them here.
-    import importlib, micropip
     request = json.loads(request)
+    # The note on this Python asks only when pip may have added something:
+    # without micropip imported nothing was installed, and it is not loaded
+    # for the asking.
+    if request.get("action") == "list" and request.get("loaded") and "micropip" not in sys.modules:
+        return json.dumps({"ok": True, "packages": []})
+    import importlib, micropip
 
     def listed():
         return {_normalised(name): [str(package.name), str(package.version), str(getattr(package, "source", ""))]

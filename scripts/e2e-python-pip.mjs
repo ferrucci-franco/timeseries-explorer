@@ -9,7 +9,8 @@
 //     package Pyodide builds comes from the folder Pyodide publishes, by the
 //     list the app ships (catalogue.json), checked against its hash, with
 //     what it needs still taken from the app (numpy).
-//  3. `pip list` tells what the app has from what pip brought.
+//  3. `pip list` tells what the app has from what pip brought; so does the
+//     note on this Python (a click on its state), until Python restarts.
 //  4. What cannot be done says why: a package with compiled parts and no
 //     build for the browser, a name that does not exist, a server that does
 //     not answer, an option or a command this pip does not have.
@@ -277,7 +278,16 @@ try {
     assert.match(added, /omvdemo\s+1\.2\.3\n/);
     assert.doesNotMatch(said, /micropip/);
     assert.doesNotMatch(added, /numpy/);
-    console.log('a package Pyodide builds comes from its folder, numpy from the app; pip list');
+    // The note on this Python lists them too, under what the app ships.
+    await page.click('.python-status');
+    await page.waitForSelector('.python-info-added:not([hidden])');
+    const addedNote = await page.locator('.python-info-added').innerText();
+    assert.match(addedNote, /Added in this session with pip/i);
+    assert.match(addedNote, /omv-built 2\.0\.0/);
+    assert.match(addedNote, /omvdemo 1\.2\.3/);
+    assert.doesNotMatch(addedNote, /numpy|micropip/);
+    await page.keyboard.press('Escape');
+    console.log('a package Pyodide builds comes from its folder, numpy from the app; pip list, and the note on this Python');
 
     // ── What cannot be installed says why ──
     said = await say('pip install omvcompiled', 'cannot be installed here');
@@ -323,6 +333,14 @@ try {
     await page.waitForFunction(() => /^Starting Python…[^\n]*\nPython [\d.]+ ready/.test(document.querySelector('.python-console-out').innerText), null, { timeout: 180000 });
     await idle(page);
     assert.match(await say('import omvdemo', 'ModuleNotFoundError'), /No module named 'omvdemo'/, 'and gone after Restart');
+    // And from the note: this Python has nothing pip added (the note's own
+    // question is answered before this one, asked after it).
+    await page.click('.python-status');
+    await page.waitForSelector('.python-info:not([hidden])');
+    await page.evaluate(() => window.app._pythonEngine().pip({ action: 'list', loaded: true }));
+    assert.equal(await page.locator('.python-info-added').isHidden(), true, 'nothing added after a restart');
+    assert.equal(await page.evaluate(() => window.app._pythonEngine().state), 'ready');
+    await page.keyboard.press('Escape');
     console.log('Stop stops a download; a restart leaves what the app ships');
 
     // ── The desktop app works without the internet ──

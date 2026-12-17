@@ -82,6 +82,12 @@ const DEFAULT_STACK = [0.55, 0.4];
 const MIN_ROW = 70;
 // Set once the user has read what `pip install` downloads, and from where.
 const PIP_OK_KEY = 'omv.python.pip.ok';
+// The size of the panel's code text (editor, console, variables, completion,
+// help): the steps A− and A+ go through, in px, 13 being 100%. Only these
+// texts change size: the toolbar and the rest of the app stay as they are.
+const TEXT_SIZE_KEY = 'omv.python.textSize';
+const TEXT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
+const TEXT_SIZE_DEFAULT = 13;
 const PIP_LOADER_NOISE = /^(?:Loaded [^\n]*|[^\n]* already loaded from [^\n]*|No new packages to load)\n?$/;
 
 const MIN_HEIGHT = 150;
@@ -334,7 +340,23 @@ export function installPythonPanelMethods(ViewerApp) {
             const tabAdd = element('button', 'python-tab-add', '+');
             tabAdd.type = 'button';
             tabAdd.dataset.tip = 'pythonTabNewTooltip';
-            tabBar.append(tabList, tabAdd);
+            // The size of the text: A−, the size now (a click is 100%), A+.
+            const textSize = element('div', 'python-text-size');
+            textSize.setAttribute('role', 'group');
+            textSize.dataset.tip = 'pythonTextSizeLabel';
+            const sizeButton = (act, label, tip) => {
+                const node = element('button', `python-text-size-btn python-text-${act}`);
+                node.type = 'button';
+                node.dataset.textSize = act;
+                node.dataset.tip = tip;
+                node.append(label);
+                return node;
+            };
+            const textSmaller = sizeButton('smaller', 'A−', 'pythonTextSmallerTooltip');
+            const textReset = sizeButton('reset', '100%', 'pythonTextResetTooltip');
+            const textLarger = sizeButton('larger', 'A+', 'pythonTextLargerTooltip');
+            textSize.append(textSmaller, textReset, textLarger);
+            tabBar.append(tabList, tabAdd, textSize);
             const editor = element('div', 'python-editor');
             const gutter = element('div', 'python-gutter');
             gutter.setAttribute('aria-hidden', 'true');
@@ -498,6 +520,8 @@ export function installPythonPanelMethods(ViewerApp) {
                 // { id, name, code, wrap, saved, scroll } (_pythonCreateTab).
                 // `code` above is the textarea of the one shown.
                 editor, tabBar, tabList, tabAdd,
+                textSizeButtons: { smaller: textSmaller, reset: textReset, larger: textLarger },
+                textSize: TEXT_SIZE_DEFAULT,
                 tabs: [],
                 activeTab: null,
                 tabSeq: 0,
@@ -522,6 +546,7 @@ export function installPythonPanelMethods(ViewerApp) {
 
             this._pythonAddColours(input, inputWrap);
             this._pythonWirePanel(panel);
+            this._pythonSetTextSize(Number(readLocal(TEXT_SIZE_KEY)) || TEXT_SIZE_DEFAULT, { keep: false });
             this._pythonRestoreTabs();
             this._pythonApplyColumns();
             this._pythonApplyEditor();
@@ -542,6 +567,13 @@ export function installPythonPanelMethods(ViewerApp) {
                 panel.root.addEventListener(type, event => event.stopPropagation());
                 panel.floats.addEventListener(type, event => event.stopPropagation());
             }
+            // Ctrl and + / − / 0: the size of the panel's text.
+            panel.root.addEventListener('keydown', event => this._pythonTextSizeKey(event));
+            panel.floats.addEventListener('keydown', event => this._pythonTextSizeKey(event));
+            panel.tabBar.addEventListener('click', event => {
+                const act = event.target.closest?.('button[data-text-size]')?.dataset.textSize;
+                if (act) this._pythonStepTextSize(act === 'larger' ? 1 : act === 'smaller' ? -1 : 0);
+            });
 
             panel.toolbar.addEventListener('click', event => {
                 const act = event.target.closest?.('button[data-act]')?.dataset.act;
@@ -1227,6 +1259,70 @@ export function installPythonPanelMethods(ViewerApp) {
             this._pythonAppend('info', `${said.join(' ')}\n`, { force: true });
         },
 
+        // ─── The size of the text ─────────────────────────────────────────
+
+        /**
+         * Sets the size of the panel's code text — the editor, the console,
+         * the variables, the completion, the help and the signature — and
+         * nothing else: the browser's zoom would change the whole app. What
+         * was measured at the old size (the line of the layers of colours, the
+         * width of a character) is measured again.
+         */
+        _pythonSetTextSize(size, { keep = true } = {}) {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            const wanted = TEXT_SIZES.includes(size) ? size : TEXT_SIZE_DEFAULT;
+            panel.textSize = wanted;
+            const line = Math.round(wanted * 19 / 13);
+            for (const node of [panel.root, panel.floats]) {
+                node.style.setProperty('--python-font-size', `${wanted}px`);
+                node.style.setProperty('--python-line', `${line}px`);
+            }
+            const { smaller, reset, larger } = panel.textSizeButtons;
+            smaller.disabled = wanted === TEXT_SIZES[0];
+            larger.disabled = wanted === TEXT_SIZES[TEXT_SIZES.length - 1];
+            reset.textContent = `${Math.round(wanted / TEXT_SIZE_DEFAULT * 100)}%`;
+            reset.classList.toggle('is-changed', wanted !== TEXT_SIZE_DEFAULT);
+            if (keep) {
+                if (wanted === TEXT_SIZE_DEFAULT) removeLocal(TEXT_SIZE_KEY);
+                else writeLocal(TEXT_SIZE_KEY, String(wanted));
+            }
+            panel.charWidth = 0;
+            this._pythonHideCompletion?.();
+            this._pythonHideSignature?.();
+            for (const [textarea, state] of panel.colours) {
+                state.lineHeight = 0;
+                state.value = null;
+                this._pythonColour(textarea);
+            }
+            if (panel.code) this._pythonUpdateGutter();
+        },
+
+        /** A− (-1), A+ (+1) or 100% (0): the next step of TEXT_SIZES. */
+        _pythonStepTextSize(step) {
+            const panel = this._pythonPanel;
+            if (!panel) return;
+            if (step === 0) return this._pythonSetTextSize(TEXT_SIZE_DEFAULT);
+            const at = TEXT_SIZES.indexOf(panel.textSize);
+            const next = TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, at + step))];
+            if (next !== panel.textSize) this._pythonSetTextSize(next);
+        },
+
+        /**
+         * Ctrl and + / − / 0 inside the panel change its text, not the
+         * page's zoom, as in a code editor. Outside it they are the browser's.
+         */
+        _pythonTextSizeKey(event) {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+            const step = (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd') ? 1
+                : (event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract') ? -1
+                    : (event.key === '0' || event.code === 'Numpad0') ? 0 : null;
+            if (step === null) return false;
+            event.preventDefault();
+            this._pythonStepTextSize(step);
+            return true;
+        },
+
         // ─── What this Python includes ────────────────────────────────────
 
         _pythonToggleInfo() {
@@ -1278,7 +1374,11 @@ export function installPythonPanelMethods(ViewerApp) {
                     nodes.push(element('div', 'python-info-label', i18n.t('pythonInfoAlso')));
                     nodes.push(element('p', 'python-info-also', others.map(entry => `${entry.name} ${entry.version}`).join(', ')));
                 }
-                nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoStdlib')));
+                // What pip added in this session goes over this note, when
+                // Python has any (_pythonInfoAddedByPip).
+                panel.infoAdded = element('div', 'python-info-added');
+                panel.infoStdlib = element('p', 'python-info-note', i18n.t('pythonInfoStdlib'));
+                nodes.push(panel.infoStdlib);
                 nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoLazy')));
                 nodes.push(element('p', 'python-info-note', i18n.t(this.capabilities?.isDesktop ? 'pythonInfoPipDesktop' : 'pythonInfoPip')));
             }
@@ -1286,8 +1386,42 @@ export function installPythonPanelMethods(ViewerApp) {
             nodes.push(element('p', 'python-info-note python-info-trademark', i18n.t('pythonTrademarkNotice')));
             panel.info.setAttribute('aria-label', i18n.t('pythonInfoTooltip'));
             panel.info.replaceChildren(...nodes);
-            // Under the state, its right edge on the state's; over it when
-            // there is no room below.
+            this._pythonPlaceInfo();
+            if (manifest) this._pythonInfoAddedByPip(manifest);
+        },
+
+        /**
+         * The packages pip added in this session (the console's `pip install`,
+         * or micropip in a script), as `pip list` gives them, under those the
+         * app ships. Only a Python that runs can have any; it is not started
+         * for this, and micropip is not loaded when nothing imported it.
+         */
+        async _pythonInfoAddedByPip(manifest) {
+            const panel = this._pythonPanel;
+            const engine = this._pythonEngine();
+            if (engine.state !== 'ready' && engine.state !== 'running') return;
+            const box = panel.infoAdded;
+            let answer;
+            try {
+                answer = await engine.pip({ action: 'list', loaded: true });
+            } catch {
+                return;
+            }
+            if (panel.info.hidden || panel.infoAdded !== box || !answer?.ok) return;
+            const own = new Set([...(manifest.packages || []).map(entry => entry.name), ...PYODIDE_TOOLS].map(normalisedPackage));
+            const added = (answer.packages || []).filter(row => !own.has(normalisedPackage(row[0])));
+            if (!added.length) return;
+            box.replaceChildren(
+                element('div', 'python-info-label', i18n.t('pythonInfoAdded')),
+                element('p', 'python-info-also', added.map(row => `${row[0]} ${row[1]}`).join(', ')),
+            );
+            panel.info.insertBefore(box, panel.infoStdlib);
+            this._pythonPlaceInfo();
+        },
+
+        /** The note on this Python under the state, its right edge on the state's; over it when there is no room below. */
+        _pythonPlaceInfo() {
+            const panel = this._pythonPanel;
             const anchor = panel.status.getBoundingClientRect();
             const box = panel.info.getBoundingClientRect();
             const left = Math.max(4, Math.min(anchor.right - box.width, globalThis.innerWidth - box.width - 4));
