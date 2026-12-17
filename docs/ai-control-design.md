@@ -1,10 +1,12 @@
 # Una IA que maneja Time Series Explorer: diseño
 
-**Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026.** El
-dueño revisó la propuesta y pidió seguir al prototipo con las recomendaciones
-de la sección 14. Lo construido, y dónde se aparta de lo propuesto, está en la
-sección 15; el resto del documento sigue siendo el plan de las etapas
-siguientes.
+**Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
+replanteada tras la primera prueba real.** El dueño revisó la propuesta y
+pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
+construido, y dónde se aparta de lo propuesto, está en la sección 15. La
+sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
+Python (6.2, 6.3, 7.1, 8.1), el plan de la etapa 2 (13) y sus decisiones
+(14, aceptadas por el dueño).
 
 Marcas, como en las notas de Python: **[decidido]** lo fijó el dueño antes de
 este documento; **[propuesto]** es la propuesta de este documento;
@@ -310,14 +312,14 @@ Definiciones comunes:
 | `export` | PNG/SVG/CSV/WAV de un plot a un archivo en disco | — | **siempre** (escribe en disco) | structure | `_runExport` con `delivery` a archivo |
 | `save_view` | Guarda la vista (JSON) o el proyecto (ZIP) | — | **siempre** | structure | `saveViewSession`, `saveProjectSession` |
 | **Python** |||||
-| `run_python` | Ejecuta código en el Pyodide del panel | — | no (1.ª vez en la sesión, sí) | python | `_pythonEngine().run` por la consola del panel |
-| `load_into_python` | Carga señales como `sig`/`t`/`fs` (numpy) o `df` (pandas) | — | no | structure | `_pythonLoadFile` (en la etapa 1, el argumento `load` de `run_python`: sección 15) |
-| `plot_python_variable` | Dibuja una variable de Python en un plot | — | no | structure | `_pythonPlotVariable` |
+| `run_python` | Carga señales (`load`, como el botón Signals…) y ejecuta código: en la consola para explorar, o como script en una pestaña propia del asistente (`script`) | — | 1.ª vez en la conexión; reemplazar una pestaña del asistente que el usuario editó | python | `_pythonLoadFile`; `_pythonRunCode` en la consola; `_pythonOpenTab` + `_pythonRunTab` para el script |
+| `plot_python_variable` | Dibuja una variable de Python en un plot de la app, como arrastrarla del panel; `plot: "new"` abre un panel al lado del activo | — | no | structure | `_pythonPlotVariable` con el eje dado (8.1) |
 
 RO = `readOnlyHint`; D = `destructiveHint`; idem = `idempotentHint`.
 \* `capture_plot` es una imagen de los datos: pide el nivel más alto.
 
-Son 29 herramientas. Es un número que los clientes manejan bien; si un modelo
+Son 28 herramientas (`load_into_python` pasó a ser el argumento `load` de
+`run_python`: sección 16). Es un número que los clientes manejan bien; si un modelo
 local se confunde con tantas (sección 9.3), se le ofrece un subconjunto.
 
 ### 6.3 Esquemas
@@ -590,20 +592,25 @@ misma `warning` que muestra el panel).
                   "properties": { "kind": { "enum": ["view", "project"] },
                                   "file_name": { "type": "string" } } }
 
-"run_python":   { "type": "object", "additionalProperties": false, "required": ["code"],
+"run_python":   { "type": "object", "additionalProperties": false,
+                  "description": "code, load or both",
                   "properties": { "code": { "type": "string", "maxLength": 100000 },
+                                  "load": { "type": "object", "additionalProperties": false, "required": ["signals"],
+                                            "properties": { "file": { "$ref": "#/$defs/FileRef" },
+                                                            "signals": { "oneOf": [ { "const": "all" },
+                                                                                    { "type": "array", "items": { "type": "string" }, "minItems": 1 } ] },
+                                                            "form": { "enum": ["numpy", "pandas"], "default": "numpy" } } },
+                                  "script": { "type": "string", "pattern": "^[^/\\\\:]+\\.py$",
+                                              "description": "run the code as this script, in a tab of the assistant's own" },
                                   "timeout_s": { "type": "number", "minimum": 1, "maximum": 600, "default": 120 },
                                   "figures": { "enum": ["none", "png"], "default": "png" } } }
 
-"load_into_python": { "type": "object", "additionalProperties": false, "required": ["file", "signals"],
-                  "properties": { "file": { "$ref": "#/$defs/FileRef" },
-                                  "signals": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
-                                  "form": { "enum": ["numpy", "pandas"], "default": "pandas" } } }
-
 "plot_python_variable": { "type": "object", "additionalProperties": false, "required": ["plot", "name"],
-                  "properties": { "plot": { "$ref": "#/$defs/PlotRef" }, "name": { "type": "string" },
+                  "properties": { "plot": { "oneOf": [ { "$ref": "#/$defs/PlotRef" }, { "const": "new" } ] },
+                                  "name": { "type": "string" },
                                   "column": { "type": "string" },
-                                  "x": { "oneOf": [ { "const": "loaded-time" }, { "type": "string" },
+                                  "x": { "oneOf": [ { "const": "loaded-time" }, { "const": "rows" },
+                                                    { "type": "string", "description": "a Python variable" },
                                                     { "$ref": "#/$defs/FileRef" } ] },
                                   "axis": { "enum": ["y", "y2"], "default": "y" } } }
 ```
@@ -628,7 +635,39 @@ contenido. En la web descarga como hoy.
 }
 ```
 
-más una imagen PNG por figura. Lo que vuelve al modelo se corta a 20 000
+más una imagen PNG por figura, y `loaded` cuando hubo `load` (señales,
+filas, `fs`, qué variables quedaron, las que no se cargaron y por qué; ya en
+la etapa 1). Con `script`, además `script: { "name", "tab", "replaced" }`.
+
+**Consola o script (etapa 2) [decidido].** Sin `script`, el código corre en
+la consola, como en la etapa 1: es para explorar (qué hay en `sig`, la forma
+de un arreglo, una prueba). Con `script: "energia_pendulo.py"` la app pone el
+código en una pestaña **del asistente** con ese nombre y la corre por el
+camino del botón Run (`_pythonRunTab`): la consola dice "ran
+energia_pendulo.py" como cuando la corre el usuario, y al usuario le queda un
+script que puede leer, cambiar, volver a correr y guardar. Las reglas:
+
+- el asistente escribe sólo en pestañas que abrió él en esta sesión de la app;
+  si el nombre lo tiene una pestaña del usuario, la suya toma el siguiente
+  libre ("energia_pendulo 2.py", `_pythonFreeName`);
+- volver a escribir su propia pestaña la reemplaza sin preguntar, salvo que el
+  usuario la haya editado desde la última vez: entonces pregunta (7.1);
+- la descripción le pide al modelo explorar en la consola y dejar el análisis
+  que el usuario pidió como script, con un comentario arriba que diga de
+  dónde vienen los datos (`# sig, t, fs: Ekin, Epot, Etot de
+  ExampleSimplePendulum.mat, cargados con Signals…`), porque el script no
+  puede cargarlos solo y otra sesión que lo corra sin cargar daría
+  `NameError`.
+
+**Gráficos de la app antes que matplotlib [decidido].** La descripción de
+`run_python` le dice al modelo que, para mostrarle un resultado al usuario,
+lo dibuje en la app con `plot_python_variable` (un trazo de verdad: zoom,
+cursores, análisis, exportar, marcado como viejo si el archivo cambia), y que
+use matplotlib sólo cuando el usuario lo pide o para una figura que la app no
+tiene (contornos, subplots armados en Python). Las figuras de matplotlib
+siguen volviendo como PNG: es la forma de que el modelo *vea* algo hasta que
+exista `capture_plot`. `plot_python_variable` responde un resumen del trazo
+(puntos, rango de x y de y, eje), no una imagen. Lo que vuelve al modelo se corta a 20 000
 caracteres por corrida (`truncated: true`); la consola sigue mostrando hasta su
 propio tope (`OUTPUT_LIMIT`, 300 000 caracteres, en `_pythonOutputSink`). El código corre **en la consola del panel**, que se abre
 si estaba cerrada, con una marca "ejecutado por <cliente>": el usuario ve qué
@@ -647,7 +686,7 @@ variables se pierden, y el resultado lo dice).
 |---|---|---|
 | Lectura | `get_state`, `get_analysis_result`, `get_cursors` | Corre sin preguntar. |
 | Acción reversible | `add_signal`, `set_analysis`, `set_x_range`, `run_data_tool` | Corre sin preguntar; queda en el registro de actividad (7.4). |
-| Destructiva o sensible | `close_file`, `remove_plot`, `clear_plot`, `delete_variable`, `export`, `save_view`, `create_plot` con una grilla sobre plots con trazas, `set_plot_type` que cambia de familia con trazas, `open_file` de una ruta nueva, el primer `run_python` de la sesión | **Pregunta en la app** antes de hacer nada. |
+| Destructiva o sensible | `close_file`, `remove_plot`, `clear_plot`, `delete_variable`, `export`, `save_view`, `create_plot` con una grilla sobre plots con trazas, `set_plot_type` que cambia de familia con trazas, `open_file` de una ruta nueva, el primer `run_python` de la sesión, `run_python` con `script` sobre una pestaña del asistente que el usuario editó | **Pregunta en la app** antes de hacer nada. |
 
 ### 7.2 Quién pregunta: la app, siempre
 
@@ -735,6 +774,8 @@ verde, antes de que un comando la use **[propuesto]**:
 | Lectura de cursores | HTML en `_updateCursorBox` | `_cursorReadout(view)` → objeto; `_updateCursorBox` lo dibuja |
 | Exportar | `_runExport` termina en `downloadFile` | `delivery: 'path'` en desktop: un IPC `omv:save-export` que escribe en Descargas |
 | Confirmaciones | `Modal.confirm(texto)` | `Modal.confirm(texto, { requester })`: el encabezado de quién pide |
+| Dibujar una variable de Python | `_pythonPlotVariable` pregunta el eje x con un diálogo (`_pythonChooseAxis`) cuando hay más de uno posible | `_pythonPlotVariable(…, { axisSpec })`: con el eje dado no pregunta; la GUI sigue preguntando. Devuelve el trazo creado |
+| Correr una pestaña | `_pythonRunScript(tabId)` devuelve `ok` y escribe en la consola | acepta `{ tap, answer }` como `_pythonRunCode`, para que el comando reciba la salida, el error y las figuras |
 
 ### 8.2 Modo lazy
 
@@ -844,7 +885,9 @@ claude mcp add --transport http timeseries-explorer http://127.0.0.1:8977/mcp --
 ```
 
 y lo mismo para Codex (`config.toml`), Gemini CLI, Cursor y VS Code. En la
-etapa 2, un `.mcpb` para Claude Desktop, que se instala con doble clic.
+etapa 2, un plugin para Claude Code y Cowork y el botón "Agregar a Claude
+Code"; el `.mcpb` para el chat de Claude Desktop depende de una prueba (final
+de la sección 16: el directorio ya no lo acepta).
 
 ### 9.2 Clave de API propia con panel de chat (etapa 3)
 
@@ -997,8 +1040,20 @@ la sección 14.
   `docs/desktop-security.md`, `docs/architecture.md`.
 
 **Etapa 2 — el catálogo completo en MCP**: las refactorizaciones de 8.1, el
-resto de los comandos, el registro de actividad completo, `.mcpb` para Claude
-Desktop, fragmentos para todos los clientes, el tema de Ayuda.
+resto de los comandos, el registro de actividad completo, instalar en un clic
+(plugin y botón; el `.mcpb`, según la sección 16), fragmentos para todos los clientes, el tema de Ayuda. Después de la
+primera prueba real (sección 16), en seis PR, cada uno con sus comandos, sus
+refactorizaciones, sus pruebas (memoria y lazy donde se leen valores), textos
+en los cinco idiomas y docs **[decidido]**:
+
+| PR | Qué trae | Por qué en este orden |
+|---|---|---|
+| 2a Python | `run_python` con `script` (pestaña del asistente); `plot_python_variable` con `plot: "new"`; las descripciones que dicen consola para explorar, script para lo que queda, gráficos de la app antes que matplotlib; las dos refactorizaciones de Python de 8.1 | Es lo que la prueba mostró que falta, y las pestañas del editor ya están (#515) |
+| 2b Instalar en un clic | "Agregar a Claude Code" en More ▸ AI assistants (corre `claude mcp add -s user …` si `claude` está en el PATH; si no, muestra el comando); un **plugin** de Time Series Explorer (el servidor y una skill que enseña a usar la app) para Claude Code y Cowork, con el puente publicado como paquete npm de versión fija; para el chat de Claude Desktop, lo que resulte de la prueba de la sección 16; fragmentos para Codex, Gemini CLI, Cursor y VS Code | La prueba se trabó más en instalar que en usar; cada PR siguiente se prueba más fácil |
+| 2c Plots y vista | `create_plot`, `remove_plot`, `clear_plot`, `set_plot_type`, `remove_signal`, `set_x_range`, `set_plot_options`, `undo_view`, `capture_plot` | Lo que una persona hace primero; `capture_plot` le da ojos al modelo |
+| 2d Análisis | El resto de los análisis en `set_analysis`, `cancel_analysis`, `get_analysis_result`; los temporizadores de los demás análisis a `null` al dispararse (sección 15) | Cada análisis con su resumen, su lazy y su Cancelar |
+| 2e Datos | `list_variables`, `describe_signal`, `set_file_transform`, `run_data_tool`, `create_formula`, `delete_variable` | Necesita la refactorización de las herramientas de datos (8.1) |
+| 2f Cursores, exportar, archivos | `set_cursors`, `get_cursors`, `export`, `save_view`, `open_file`; el registro de actividad completo; el tema de Ayuda | Lo que escribe en disco o abre rutas, al final, con sus confirmaciones |
 
 **Etapa 3 — clave de API y panel de chat** (web y desktop): adaptadores
 Anthropic, OpenAI, Gemini; la clave en `safeStorage`; el cambio de frontera de
@@ -1013,6 +1068,23 @@ PR mergeado a `main` con CI verde.
 ---
 
 ## 14. Decisiones abiertas
+
+Las nueve de la etapa 1 se cerraron como dice la sección 15. Las de la etapa
+2 el dueño las aceptó como se proponen, el 16 de diciembre de 2026
+**[decidido]**:
+
+10. **Dónde corre el código del asistente**: consola para explorar y una
+    pestaña propia para el script que queda (6.3). Reemplaza la decisión 8.
+11. **Una pestaña del asistente editada por el usuario**: preguntar antes de
+    reemplazarla.
+12. **En qué gráfico va `plot_python_variable`**: el que nombre el modelo,
+    con `plot: "new"` para abrir uno al lado del activo.
+13. **Matplotlib**: las figuras siguen volviendo al modelo como imagen y la
+    descripción prefiere los gráficos de la app para mostrar resultados.
+14. **El orden de los PR** de la etapa 2 (sección 13): Python, instalar en un
+    clic, plots, análisis, datos, y cursores/exportar/archivos.
+
+Las de la etapa 1, para el registro:
 
 1. **Niveles de privacidad**: ¿tres niveles como en 10.2, con "Resultados" por
    defecto, o elegir sin opción marcada al activar?
@@ -1123,9 +1195,86 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   `test:ai-catalog`; memoria y lazy, Cancelar, la confirmación y Python, en un
   solo `e2e:ai-commands` (grupo 2 de `scripts/e2e-groups.mjs`).
 
-**Lo que falta para la etapa 2**, además de lo de la sección 13: el resto del
-catálogo; `.mcpb` para Claude Desktop y fragmentos para Codex, Gemini CLI,
+**Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
+la prueba de la sección 16): el resto del
+catálogo; instalar en un clic (sección 13, PR 2b) y fragmentos para Codex, Gemini CLI,
 Cursor y VS Code; un tema de Ayuda; el registro de actividad más allá de los
 últimos diez comandos del diálogo; los temporizadores de los demás análisis
 puestos a `null` al dispararse, para `whenAnalysisSettled`.
 
+---
+
+## 16. La primera prueba real (16 de diciembre de 2026)
+
+El dueño probó la etapa 1 en Windows, con la app de escritorio corriendo desde
+el repositorio (`npm run desktop`) y Claude Code en una terminal.
+
+**Instalar costó más que usar.**
+
+- `npm install` en PowerShell falla por la política de ejecución de scripts
+  (`npm.ps1`); `npm.cmd install` anda. Es de Windows, no de la app, pero es lo
+  primero que se encuentra quien prueba.
+- El fragmento de Claude Desktop hay que mezclarlo a mano en un
+  `claude_desktop_config.json` que ya tiene sus preferencias, con Claude
+  cerrado para que no pise el cambio. Es el paso más frágil.
+- `claude mcp add` sin `-s user` registra el servidor sólo para la carpeta
+  donde se corrió (alcance `local`).
+- Un Claude Code en la nube no ve el servidor: escucha en `127.0.0.1` de la
+  computadora del usuario, a propósito. Hay que usar Claude Code o Claude
+  Desktop en esa computadora.
+- Lo que sí anduvo: el puente con el binario de Electron
+  (`ELECTRON_RUN_AS_NODE`), `/mcp` con las cinco herramientas, el token y el
+  servidor que se enciende solo al abrir la app.
+
+**Usar.** `get_state` describió bien un `.mat` del péndulo (20 002 filas, 11
+señales, 6 parámetros, un gráfico vacío, Python apagado) sin mandar datos;
+`add_signal` y `set_analysis` con FFT anduvieron, y el modelo razonó bien
+sobre la resolución en frecuencia del tramo que eligió.
+
+**Python mostró tres huecos.**
+
+1. **Las señales no estaban en Python** y `run_python` no podía cargarlas.
+   El modelo buscó el `.mat` en el disco del usuario y lo leyó con otro
+   Python instalado: lo contrario de lo que promete la app. Arreglado en el
+   PR #514: `run_python` acepta `load` y carga con el código del botón
+   Signals…; la descripción dice que las señales no están hasta cargarlas y
+   que ese Python no lee el disco; `get_state` dice qué hay cargado.
+2. **Graficó con matplotlib**, no en la app, porque no tenía cómo:
+   `plot_python_variable` (PR 2a).
+3. **Todo quedó en la consola**: al usuario no le queda un script. De ahí la
+   pestaña del asistente (6.3, PR 2a), que necesitó pestañas en el editor
+   (#515, ya hechas: `_pythonOpenTab`, `_pythonRunTab`, `_pythonTabs`,
+   `_pythonTabIsDirty`).
+
+**Lo que se aprende para lo que sigue.** El modelo usa lo que la descripción
+le ofrece y, si falta algo, lo resuelve por fuera de la app: cada comando
+tiene que decir qué *no* hay (los datos no están en Python, ese Python no ve
+el disco) y por dónde se hace bien. Y cada PR de la etapa 2 se prueba con un
+cliente real antes de darlo por cerrado, no sólo con los e2e.
+
+**Instalar: lo que cambió en el directorio de Anthropic** (consultado el 16
+de diciembre de 2026). El directorio de Claude ya no acepta servidores locales
+empaquetados como extensión de escritorio (`.mcpb`): un servidor local se
+publica dentro de un **plugin**. Enviar es gratis para cualquier cuenta con
+plan pago, persona o empresa, con revisión automática y a veces humana; pide
+un repo público con README y licencia, y anotaciones `readOnlyHint` o
+`destructiveHint` en cada herramienta (el catálogo ya las tiene). Pero un
+plugin con un servidor local **no carga en el chat** (tampoco en el de la app
+de escritorio): sí en Claude Code y en Cowork en la computadora del usuario.
+Un conector remoto sí llega al chat, pero sacaría los datos de la
+computadora, y eso no se hace. Para 2b, entonces:
+
+- el plugin (servidor y skill) es la vía publicable, para Claude Code y
+  Cowork; necesita un comando fijo, así que el puente stdio se publica como
+  paquete npm con versión fija (hoy vive dentro de la app, en una ruta que
+  cambia en cada computadora) y encuentra `mcp.json` en la carpeta de datos
+  de la app;
+- el botón "Agregar a Claude Code" sigue tal cual;
+- el chat de Claude Desktop: antes de un botón, probar en la computadora del
+  dueño si el chat todavía carga un servidor local de
+  `claude_desktop_config.json` o de un `.mcpb` instalado a mano. Si no, el
+  chat queda para la etapa 3 (el panel de chat dentro de la app).
+
+Fuentes: [Publish to the directory](https://claude.com/docs/directory/publish),
+[Plugins: platform support](https://claude.com/docs/plugins/platform-support.md),
+[Plugin pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist.md).
