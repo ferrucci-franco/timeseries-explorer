@@ -268,9 +268,114 @@ export function createCommandRunner(app, hooks) {
         return { result };
     }
 
+    // Why a signal of a file cannot be loaded (_seenColumnsInfo's `reason`).
+    const NOT_LOADABLE = {
+        text: 'a text signal',
+        'own-index': 'it has its own index, not the file\'s time',
+        'no-source': 'it cannot be read from the file in memory-saving mode',
+    };
+
+    // The "load" of run_python: the signals into Python by the code of the
+    // panel's Signals… button (python-load-methods.js), so what Python is
+    // given is what the user would load: every row, as the file is shown.
+    async function loadIntoPython(load, { signal }) {
+        const fileId = resolveFile(load.file);
+        const seen = pm()._seenColumnsInfo(fileId);
+        if (!seen) fail('file_not_found', `File ${fileId} has no data to load.`);
+        const byName = new Map(seen.variables.map(variable => [variable.name, variable]));
+        const asked = load.signals === 'all' ? seen.variables.map(variable => variable.name) : [...new Set(load.signals)];
+        const notLoaded = [];
+        const names = [];
+        for (const name of asked) {
+            const variable = byName.get(name);
+            if (!variable) {
+                if (name === seen.timeName) {
+                    notLoaded.push({ name, reason: 'it is the time axis: it comes as t (numpy) or the index of df (pandas)' });
+                    continue;
+                }
+                fail('signal_not_found', `File ${fileId} has no signal "${name}".`, {
+                    file: fileId, did_you_mean: closeNames(name, [...byName.keys()]),
+                });
+            }
+            if (variable.reason) notLoaded.push({ name, reason: NOT_LOADABLE[variable.reason] || variable.reason });
+            else names.push(name);
+        }
+        if (!names.length) {
+            fail('nothing_to_load', `None of the signals asked for can be loaded into Python.`, { not_loaded: notLoaded });
+        }
+        if (app._pythonPanel?.load) {
+            fail('python_busy', 'The app is loading signals into Python already; try again when it is done.');
+        }
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        const form = load.form === 'pandas' ? 'pandas' : 'numpy';
+        // The load sets the panel's `load` before its first await, so a
+        // cancel of the call can stop it as the panel's Stop button does.
+        const onAbort = () => app._pythonPanel?.load?.controller?.abort();
+        signal?.addEventListener?.('abort', onAbort, { once: true });
+        let answer;
+        try {
+            answer = await app._pythonLoadFile(fileId, names, form);
+        } finally {
+            signal?.removeEventListener?.('abort', onAbort);
+        }
+        if (!answer?.ok) {
+            const reason = answer?.reason;
+            if (reason === 'cancelled') {
+                if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled; the load was stopped. Python and its variables stay.');
+                fail('cancelled_by_user', 'The user stopped the load in the app. Python and its variables stay; the code was not run.');
+            }
+            if (reason === 'too-large') {
+                fail('too_large', `The signals are over what Python can be handed: ${app._pythonLoadLimit?.()} numbers (rows × (signals + the time)). Load fewer signals.`);
+            }
+            if (reason === 'busy') fail('python_busy', 'The app is loading signals into Python already; try again when it is done.');
+            if (reason === 'no-file') fail('file_not_found', `File ${fileId} is no longer open.`);
+            fail('python_failed', 'The signals could not be loaded into Python; the Python panel says why.');
+        }
+        const info = answer.info || {};
+        const loaded = { file: fileId, form, signals: names, rows: info.rows ?? null };
+        if (form === 'numpy') {
+            loaded.variables = { sig: 'dict: signal name → read-only numpy array', t: 'numpy array of the time in seconds', fs: 'sample rate in Hz, or None' };
+            if (seen.timeKind === 'calendar') loaded.variables.t = 'numpy array: seconds from the first row (the axis is a calendar)';
+            if (seen.timeKind === 'index') loaded.variables.t = 'numpy array: row numbers (the file has no time)';
+            loaded.fs = Number.isFinite(info.fs) ? info.fs : null;
+            if (loaded.fs === null && Number.isFinite(info.stepMin) && Number.isFinite(info.stepMax)) {
+                loaded.time_step = { min: info.stepMin, max: info.stepMax };
+            }
+        } else {
+            loaded.variables = { df: `pandas DataFrame: one column per signal, the time ("${seen.timeName}") as index` };
+        }
+        if (notLoaded.length) loaded.not_loaded = notLoaded;
+        return loaded;
+    }
+
+    function pythonVariables(engine) {
+        const all = engine.variables || [];
+        const out = {
+            variables: all.slice(0, MAX_PYTHON_VARIABLES)
+                .map(({ name, type, size }) => ({ name, type, ...(size ? { size } : {}) })),
+        };
+        if (all.length > MAX_PYTHON_VARIABLES) out.variables_more = all.length - MAX_PYTHON_VARIABLES;
+        return out;
+    }
+
     async function runPython(args, { signal, client, connection }) {
         if (!app._pythonIsOffered?.()) {
             fail('python_unavailable', 'Python is not offered in this window of the app.');
+        }
+        if (args.code === undefined && args.load === undefined) {
+            fail('invalid_arguments', 'Give "code", "load" or both.');
+        }
+        // Wrong names are said before the user is asked anything.
+        if (args.load) {
+            const fileId = resolveFile(args.load.file);
+            const seen = pm()._seenColumnsInfo(fileId);
+            const known = new Set([...(seen?.variables || []).map(v => v.name), seen?.timeName]);
+            const unknown = args.load.signals === 'all' ? [] : args.load.signals.filter(name => !known.has(name));
+            if (unknown.length) {
+                fail('signal_not_found', `File ${fileId} has no signal "${unknown[0]}".`, {
+                    file: fileId, did_you_mean: closeNames(unknown[0], [...known].filter(Boolean)),
+                });
+            }
         }
         if (!pythonAllowed.has(connection)) {
             const yes = await hooks.confirm({
@@ -286,6 +391,10 @@ export function createCommandRunner(app, hooks) {
         app.openPythonPanel?.();
         const engine = app._pythonEngine();
         app._pythonAppend?.('ran', `${text('aiPythonRanBy', { client })}\n`, { force: true });
+        const loaded = args.load ? await loadIntoPython(args.load, { signal }) : null;
+        if (args.code === undefined) {
+            return { result: { loaded, ...pythonVariables(engine) } };
+        }
         app._pythonAppend?.('echo', args.code, { force: true });
         let out = '';
         let err = '';
@@ -332,6 +441,7 @@ export function createCommandRunner(app, hooks) {
         const stdout = capText(out, PYTHON_OUTPUT_CHARS);
         const stderr = capText(err, Math.max(2000, PYTHON_OUTPUT_CHARS - stdout.text.length));
         const result = {
+            ...(loaded ? { loaded } : {}),
             ok: !!answer?.ok,
             stdout: stdout.text,
             stderr: stderr.text,
@@ -339,9 +449,7 @@ export function createCommandRunner(app, hooks) {
         if (stdout.cut || stderr.cut) result.output_cut = true;
         if (answer?.ok) result.value = answer.value === null || answer.value === undefined ? null : capText(answer.value, 4000).text;
         else result.error = { type: answer?.error?.type || '', message: capText(answer?.error?.message || '', 8000).text };
-        result.variables = (engine.variables || []).slice(0, MAX_PYTHON_VARIABLES)
-            .map(({ name, type, size }) => ({ name, type, ...(size ? { size } : {}) }));
-        if ((engine.variables || []).length > MAX_PYTHON_VARIABLES) result.variables_more = engine.variables.length - MAX_PYTHON_VARIABLES;
+        Object.assign(result, pythonVariables(engine));
         result.figures = figures.length;
         if (figuresLeft) result.figures_not_sent = figuresLeft;
         return { result, images: figures.map(png => ({ mimeType: 'image/png', data: base64(png) })) };

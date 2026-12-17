@@ -311,7 +311,7 @@ Definiciones comunes:
 | `save_view` | Guarda la vista (JSON) o el proyecto (ZIP) | — | **siempre** | structure | `saveViewSession`, `saveProjectSession` |
 | **Python** |||||
 | `run_python` | Ejecuta código en el Pyodide del panel | — | no (1.ª vez en la sesión, sí) | python | `_pythonEngine().run` por la consola del panel |
-| `load_into_python` | Carga señales como `sig`/`t`/`fs` (numpy) o `df` (pandas) | — | no | structure | `_pythonLoadFile` |
+| `load_into_python` | Carga señales como `sig`/`t`/`fs` (numpy) o `df` (pandas) | — | no | structure | `_pythonLoadFile` (en la etapa 1, el argumento `load` de `run_python`: sección 15) |
 | `plot_python_variable` | Dibuja una variable de Python en un plot | — | no | structure | `_pythonPlotVariable` |
 
 RO = `readOnlyHint`; D = `destructiveHint`; idem = `idempotentHint`.
@@ -1102,6 +1102,21 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   los temporizadores de FFT e histograma se ponen a `null` al dispararse; los
   de los otros análisis guardan su id y por eso no cuentan como ocupados hasta
   que la etapa 2 los trate igual.
+- **`load_into_python` es el argumento `load` de `run_python`**, no un
+  comando aparte. En la primera prueba con Claude Code el modelo no tenía
+  cómo pasar las señales a Python, buscó el `.mat` en el disco y lo leyó con
+  otro Python: justo lo que la app evita. Ahora `run_python` carga primero
+  (`{"load": {"file", "signals": [...] | "all", "form": "numpy" | "pandas"},
+  "code": ...}`, cualquiera de los dos o ambos) con `_pythonLoadFile`, el
+  código del botón Signals…: cada fila, como se ve el archivo, también en
+  lazy, y la consola dice lo cargado como con el botón. La respuesta trae
+  `loaded` (señales, filas, `fs`, qué variables quedaron, las que no se
+  pudieron cargar y por qué); `get_state` dice en `python.loaded` lo que ya
+  está. La descripción le dice al modelo que las señales no están en Python
+  hasta cargarlas y que ese Python no lee el disco. Errores nuevos:
+  `nothing_to_load`, `too_large`, `python_busy`, `cancelled_by_user` (el
+  usuario detuvo la carga). Cancelar desde el cliente detiene la carga como el
+  botón Stop; Python y sus variables quedan.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en
