@@ -277,26 +277,62 @@ export function createCommandRunner(app, hooks) {
         }
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         const settled = await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 });
+        return { result: settledAnswer(id, key, args.analysis, settled, waitS) };
+    }
+
+    // An analysis as the model reads it once it settled (or did not in time):
+    // its settings, range and status, and, when done, a bounded summary of its
+    // result.
+    function settledAnswer(id, key, analysis, settled, waitS) {
         if (settled.outcome === 'aborted') fail('cancelled_by_client', 'The call was cancelled.');
-        const after = pm().plots.get(key);
-        const result = { plot: id, analysis: args.analysis };
         if (settled.outcome === 'gone') {
             fail('analysis_gone', `The analysis of plot ${id} was changed or closed in the app meanwhile.`);
         }
+        const after = pm().plots.get(key);
+        const result = { plot: id, analysis };
         Object.assign(result, analysisSummary(app, id, after));
         if (settled.outcome === 'cancelled') {
             result.status = 'cancelled_by_user';
-            result.note = 'The user pressed Cancel: the previous result and its settings are back (shown above).';
+            result.note = 'Cancel was pressed (in the app, or by cancel_analysis): the previous result and its settings are back (shown above).';
         } else if (settled.outcome === 'timeout') {
             result.status = 'computing';
-            result.note = `Not done after ${waitS} s; it goes on in the app. Call get_state later.`;
+            result.note = `Not done after ${waitS} s; it goes on in the app. Call get_analysis_result later.`;
         } else if (settled.outcome === 'error') {
             result.status = 'error';
         } else {
             result.status = 'done';
-            result.result = analysisResult(after);
+            const summary = analysisResult(after);
+            if (summary) result.result = summary;
+            else result.note = 'No summary of this analysis\' result yet: capture_plot shows it.';
         }
-        return { result };
+        return result;
+    }
+
+    async function getAnalysisResult(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { analysis } = plotType(app, plot);
+        if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
+        const waitS = args.wait_s ?? DEFAULT_WAIT_S;
+        // Nothing computing: the result on screen, at once.
+        const settled = pm()._analysisBusy(plot)
+            ? await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 })
+            : { outcome: plot._analysisLastStatus === 'error' ? 'error' : 'done' };
+        return { result: settledAnswer(id, key, analysis, settled, waitS) };
+    }
+
+    async function cancelAnalysis(args) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { analysis } = plotType(app, plot);
+        if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis.`);
+        if (!pm()._analysisBusy(plot)) {
+            return { result: { plot: id, analysis, cancelled: false, note: 'Nothing was being computed.', ...analysisSummary(app, id, plot) } };
+        }
+        // The pill's Cancel button: the work stops, the result on screen and
+        // its settings stay.
+        pm()._cancelAnalysisComputation(key, plot);
+        await nextFrame();
+        const after = pm().plots.get(key);
+        return { result: { plot: id, analysis, cancelled: true, ...analysisSummary(app, id, after) } };
     }
 
     // Why a signal of a file cannot be loaded (_seenColumnsInfo's `reason`).
@@ -989,7 +1025,13 @@ export function createCommandRunner(app, hooks) {
         set_plot_options: setPlotOptions,
         capture_plot: capturePlot,
         set_plot_type: setPlotType,
+        get_analysis_result: getAnalysisResult,
+        cancel_analysis: cancelAnalysis,
     };
+
+    // Read-only, or there to stop what another call waits on: these run at
+    // once, not behind the call that changes the app.
+    const UNQUEUED = new Set(['get_state', 'get_analysis_result', 'cancel_analysis']);
 
     // ─── One call ──────────────────────────────────────────────────────
 
@@ -1029,7 +1071,7 @@ export function createCommandRunner(app, hooks) {
                 return { ok: false, error: { code: 'internal_error', message: String(error?.message || error) } };
             }
         };
-        const run = name === 'get_state' ? work() : (queue = queue.then(work, work));
+        const run = UNQUEUED.has(name) ? work() : (queue = queue.then(work, work));
         return run.then((answer) => {
             try {
                 hooks.onActivity?.({

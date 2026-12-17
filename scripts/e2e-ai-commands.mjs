@@ -11,8 +11,13 @@
 //     range, waits for the result and answers its summary: the same peaks and
 //     the same bins in both modes (every row is read on the lazy file);
 //     "none" goes back to the time series;
+//   - get_analysis_result answers the result on screen, cancel_analysis
+//     with nothing computing changes nothing;
 //   - on the lazy file, Cancel pressed in the app while set_analysis waits:
 //     the answer is cancelled_by_user and the previous settings are back;
+//     cancel_analysis does the same without waiting behind set_analysis; a
+//     result not done in wait_s is "computing", and get_analysis_result
+//     waits for it later;
 //   - the privacy level and Pause refuse what they must;
 //   - set_x_range zooms (either order, or the whole signal) and undo_view
 //     goes back; remove_signal takes one off; create_plot opens a plot to
@@ -272,6 +277,14 @@ async function scenario(mode) {
     assert.equal(answer.result.result.signals[0].finite, 10001, 'every row of [100 s, 200 s]');
     out.histogramRange = answer.result.result;
 
+    // ─── get_analysis_result, cancel_analysis with nothing computing ──
+    answer = await call('get_analysis_result', { plot: 'active' });
+    assert.equal(answer.result?.status, 'done', JSON.stringify(answer));
+    assert.equal(answer.result.analysis, 'histogram');
+    assert.deepEqual(answer.result.result, out.histogramRange, 'the result on screen, as set_analysis answered it');
+    answer = await call('cancel_analysis', { plot: 'active' });
+    assert.equal(answer.result?.cancelled, false, JSON.stringify(answer));
+
     // ─── Cancel pressed in the app while the command waits ────────────
     if (mode === 'lazy') {
         await page.evaluate(() => {
@@ -294,7 +307,32 @@ async function scenario(mode) {
         answer = await pending;
         assert.equal(answer.result?.status, 'cancelled_by_user', JSON.stringify(answer));
         assert.equal(answer.result.settings.binCount, 40, 'the previous setting is back');
+
+        // cancel_analysis runs beside the set_analysis it stops (not behind it).
+        const waiting = call('set_analysis', { plot: 'active', analysis: 'histogram', params: { binCount: 70 }, wait_s: 120 });
+        await page.waitForSelector('.analysis-computing-indicator.active .analysis-cancel-btn', { timeout: 30000 });
+        answer = await call('cancel_analysis', { plot: 'active' });
+        assert.equal(answer.result?.cancelled, true, JSON.stringify(answer));
+        assert.equal(answer.result.settings.binCount, 40, 'cancel_analysis: the previous setting is back');
+        answer = await waiting;
+        assert.equal(answer.result?.status, 'cancelled_by_user', JSON.stringify(answer));
+
+        // Not done in wait_s: "computing", and get_analysis_result reads it later.
+        answer = await call('set_analysis', { plot: 'active', analysis: 'histogram', params: { binCount: 80 }, wait_s: 1 });
+        assert.equal(answer.result?.status, 'computing', JSON.stringify(answer));
+        assert.match(answer.result.note, /get_analysis_result/);
+        answer = await call('get_analysis_result', { plot: 'active', wait_s: 0.5 });
+        assert.equal(answer.result?.status, 'computing', JSON.stringify(answer));
         await page.evaluate(() => { window.__hang = false; });
+        answer = await call('cancel_analysis', { plot: 'active' });
+        assert.equal(answer.result?.cancelled, true, JSON.stringify(answer));
+        assert.equal(answer.result.settings.binCount, 40);
+        answer = await call('set_analysis', { plot: 'active', analysis: 'histogram', params: { binCount: 80 }, wait_s: 1 });
+        answer = await call('get_analysis_result', { plot: 'active', wait_s: 120 });
+        assert.equal(answer.result?.status, 'done', JSON.stringify(answer));
+        assert.equal(answer.result.result.bins.count, 80, 'get_analysis_result waited for the result');
+        answer = await call('set_analysis', { plot: 'active', analysis: 'histogram', params: { binCount: 40 }, wait_s: 120 });
+        assert.equal(answer.result?.status, 'done', JSON.stringify(answer));
     }
 
     // ─── Privacy level and Pause ──────────────────────────────────────

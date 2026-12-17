@@ -950,12 +950,14 @@ proto._scheduleCalendarHeatmapRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.heatmapDiv || plot.mode !== 'heatmap') return;
     clearTimeout(plot._calendarHeatmapRecomputeTimer);
+    plot._calendarHeatmapRecomputeTimer = null;
     // A lazy file's query in flight answers settings that have just changed:
     // stop it now, so the new one does not queue behind it on DuckDB (#384).
     // What it drew stays on screen until the new result replaces it.
     this._abortAnalysisRun(plot, '_calendarHeatmapRunAbort');
     this._abortAnalysisRun(plot, '_calendarHeatmapEagerAbort');
     const run = () => {
+        plot._calendarHeatmapRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
         const state = this._ensureCalendarHeatmapState(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'heatmap');
         if (adjusted) this._updateCalendarHeatmapSelectionShapes(panelId, plot);

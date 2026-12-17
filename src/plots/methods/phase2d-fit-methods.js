@@ -827,6 +827,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             plot._phase2dFitSplitterDocListeners = null;
         }
         clearTimeout(plot._phase2dFitRecomputeTimer);
+        plot._phase2dFitRecomputeTimer = null;
         clearTimeout(plot._phase2dFitVisualTimer);
         clearTimeout(plot._phase2dFitOpenTimer);
     };
@@ -1253,6 +1254,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot || plot.mode !== 'phase2d') return;
         clearTimeout(plot._phase2dFitRecomputeTimer);
+        plot._phase2dFitRecomputeTimer = null;
         const state = this._ensurePhase2dState(plot);
         if (state.fitEnabled) this._abortStalePhase2dFitJob(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'phase2d');
@@ -1272,6 +1274,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         if (pending) this._setPhase2dFitStatus(plot, i18n.t('phase2dFitCalculating'), 'loading');
         this._renderPhase2dFitDrawer(panelId, plot, { pending });
         const run = async () => {
+            plot._phase2dFitRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             if (this.plots.get(panelId) !== plot || !plot.phase2dFitContainer?.isConnected) return;
             // The OLS fits are the range-dependent cost. Measuring them ahead of
             // the redraw keeps Plotly's fixed cost out of the projection.

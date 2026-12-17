@@ -337,9 +337,12 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   X axis `_pythonAxisOptions` picks, for `plot_python_variable`; `splitPanel`, `resetToGrid`, `closePanel`,
   `_clearPanel`, the analyses' `removeTrace`, `_setTimeseriesXRange`,
   `undoView`, the View toggles, `_requestModeChange` / `_setMode` and the
-  export's `_plotImageDataUrl` for the plot commands; `removeFile`). So a command on a lazy
+  export's `_plotImageDataUrl` for the plot commands; `removeFile`;
+  `whenAnalysisSettled` for `get_analysis_result` and the pill's
+  `_cancelAnalysisComputation` for `cancel_analysis`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
-  One command that changes the app at a time.
+  One command that changes the app at a time; `get_state`,
+  `get_analysis_result` and `cancel_analysis` do not wait behind it.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands
   over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
   `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants) and

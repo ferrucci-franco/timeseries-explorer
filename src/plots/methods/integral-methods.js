@@ -216,6 +216,7 @@ proto._ensureIntegralState = function(plot) {
 proto._invalidateIntegralForDataChange = function(plot) {
     if (!plot || plot.mode !== 'integral') return;
     clearTimeout(plot._integralRecomputeTimer);
+    plot._integralRecomputeTimer = null;
     plot._integralToken = (plot._integralToken || 0) + 1;
     const state = this._ensureIntegralState(plot);
     state.warnings = [];
@@ -901,12 +902,14 @@ proto._scheduleIntegralRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.integralDiv || plot.mode !== 'integral') return;
     clearTimeout(plot._integralRecomputeTimer);
+    plot._integralRecomputeTimer = null;
     // A lazy file's read in flight answers settings that have just changed:
     // stop it now, so the new one does not wait behind it (#385). What it drew
     // stays on screen until the new result replaces it.
     this._abortAnalysisRun(plot, '_integralRunAbort');
     this._abortAnalysisRun(plot, '_integralEagerAbort');
     const run = () => {
+        plot._integralRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
         const state = this._ensureIntegralState(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'integral');
         if (adjusted) this._updateIntegralSelectionShapes(panelId, plot);

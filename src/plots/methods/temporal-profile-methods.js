@@ -325,6 +325,7 @@ proto._ensureTemporalProfileState = function(plot) {
 proto._invalidateTemporalProfileForDataChange = function(plot, fileId = null) {
     if (!plot || plot.mode !== 'temporal-profile') return;
     clearTimeout(plot._temporalProfileRecomputeTimer);
+    plot._temporalProfileRecomputeTimer = null;
     plot._temporalProfileToken = (plot._temporalProfileToken || 0) + 1;
     const state = this._ensureTemporalProfileState(plot);
     state.warnings = [];
@@ -671,12 +672,14 @@ proto._scheduleTemporalProfileRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.temporalProfileDiv || plot.mode !== 'temporal-profile') return;
     clearTimeout(plot._temporalProfileRecomputeTimer);
+    plot._temporalProfileRecomputeTimer = null;
     // A lazy file's query in flight answers settings that have just changed:
     // stop it now, so the new one does not queue behind it on DuckDB (#384).
     // What it drew stays on screen until the new result replaces it.
     this._abortAnalysisRun(plot, '_temporalProfileRunAbort');
     this._abortAnalysisRun(plot, '_temporalProfileEagerAbort');
     const run = () => {
+        plot._temporalProfileRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
         const state = this._ensureTemporalProfileState(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'temporal-profile');
         if (adjusted) this._updateTemporalProfileSelectionShapes(panelId, plot);

@@ -1177,10 +1177,10 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   encendido; si no, lo dice en `note`.
 - **`set_analysis`** espera con `whenAnalysisSettled`: nada ocupado (la
   píldora, el debounce de FFT e histograma, las corridas en espera de pintura,
-  el detalle lazy) durante 400 ms y un estado escrito desde la llamada. Sólo
-  los temporizadores de FFT e histograma se ponen a `null` al dispararse; los
-  de los otros análisis guardan su id y por eso no cuentan como ocupados hasta
-  que la etapa 2 los trate igual.
+  el detalle lazy) durante 400 ms y un estado escrito desde la llamada. Los
+  temporizadores de todos los análisis se ponen a `null` al dispararse o al
+  borrarse (2d), así que uno puesto es un cálculo que espera, y todos están en
+  `BUSY_SLOTS`.
 - **`load_into_python` es el argumento `load` de `run_python`**, no un
   comando aparte. En la primera prueba con Claude Code el modelo no tenía
   cómo pasar las señales a Python, buscó el `.mat` en el disco y lo leyó con
@@ -1348,12 +1348,24 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   `test:ai-catalog`; memoria y lazy, Cancelar, la confirmación y Python, en un
   solo `e2e:ai-commands` (grupo 2 de `scripts/e2e-groups.mjs`).
 
+- **La 2d, primera parte** (`get_analysis_result`, `cancel_analysis`):
+  - `get_analysis_result {plot, wait_s}` responde lo mismo que `set_analysis`
+    (ajustes, rango, estado y el resumen): si el análisis calcula, espera hasta
+    `wait_s` con `whenAnalysisSettled`; si no, responde enseguida. Un análisis
+    que todavía no tiene resumen lo dice en `note` y remite a `capture_plot`.
+  - `cancel_analysis {plot}` es el botón Cancelar de la píldora
+    (`_cancelAnalysisComputation`): el resultado y sus ajustes quedan, y la
+    respuesta los trae. Sin nada calculando responde `cancelled: false`.
+  - Los dos (y `get_state`) no hacen cola detrás del comando que cambia la app:
+    un `cancel_analysis` que esperara al `set_analysis` que viene a cortar no
+    serviría. El `set_analysis` que esperaba responde `cancelled_by_user`.
+  - El aviso de `computing` remite a `get_analysis_result`.
+
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del
 catálogo; instalar en un clic (sección 13, PR 2b) y fragmentos para Codex, Gemini CLI,
 Cursor y VS Code; un tema de Ayuda; el registro de actividad más allá de los
-últimos diez comandos del diálogo; los temporizadores de los demás análisis
-puestos a `null` al dispararse, para `whenAnalysisSettled`.
+últimos diez comandos del diálogo.
 
 ---
 

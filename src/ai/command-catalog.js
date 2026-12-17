@@ -377,6 +377,35 @@ export const COMMANDS = [
         privacy: 'results',
     },
     {
+        name: 'get_analysis_result',
+        title: 'Read an analysis\' result',
+        description: [
+            'The analysis a plot shows, as set_analysis answers it: settings, range, status and a bounded',
+            'summary of the result. If it is still computing (set_analysis answered "computing"), waits up',
+            'to wait_s for it; otherwise answers at once. Changes nothing.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            wait_s: { $ref: '#/$defs/Wait' },
+        }, ['plot']),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'results',
+    },
+    {
+        name: 'cancel_analysis',
+        title: 'Cancel an analysis\' computation',
+        description: [
+            'Stops the computation of a plot\'s analysis, as the Cancel button of its "computing" pill does:',
+            'the result on screen stays and so do its settings (those are answered). A set_analysis still',
+            'waiting for that computation answers cancelled_by_user. Nothing computing: nothing changes.',
+        ].join(' '),
+        inputSchema: objectSchema({ plot: { $ref: '#/$defs/PlotRef' } }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
         name: 'run_python',
         title: 'Run Python',
         description: [

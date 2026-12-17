@@ -2921,6 +2921,7 @@ class PlotManager {
             plot._temporalProfileSplitterDocListeners = null;
         }
         clearTimeout(plot._temporalProfileRecomputeTimer);
+        plot._temporalProfileRecomputeTimer = null;
         plot._temporalProfileHandlerTimeDiv = null;
         plot._temporalProfileHandlerAnalysisDiv = null;
         plot._temporalProfileSelectionDiv = null;
@@ -2940,6 +2941,7 @@ class PlotManager {
             plot._integralPieSplitterDocListeners = null;
         }
         clearTimeout(plot._integralRecomputeTimer);
+        plot._integralRecomputeTimer = null;
         plot._integralSelectionDiv = null;
         plot._integralModels = [];
         if (plot._correlationSelectionDocListeners) {
@@ -2963,8 +2965,10 @@ class PlotManager {
             plot._trendSplitterDocListeners = null;
         }
         clearTimeout(plot._trendRecomputeTimer);
+        plot._trendRecomputeTimer = null;
         plot._trendSelectionDiv = null;
         clearTimeout(plot._correlationRecomputeTimer);
+        plot._correlationRecomputeTimer = null;
         clearTimeout(plot._corrVisualTimer);
         clearTimeout(plot._fftSpectrumWindowTimer);
         clearTimeout(plot._fftAxisLimitResetTimer);

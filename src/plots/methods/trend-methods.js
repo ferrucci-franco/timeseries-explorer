@@ -158,8 +158,10 @@ export function installPlotTrendMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot?.div || plot.mode !== 'trend') return;
         clearTimeout(plot._trendRecomputeTimer);
+        plot._trendRecomputeTimer = null;
         this._abortStaleTrendJobs?.(plot);
         const run = () => {
+            plot._trendRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             if (this.plots.get(panelId) !== plot || plot.mode !== 'trend' || !plot.div) return;
             this._setTrendStatus(plot, i18n.t('trendCalculating'), 'loading');
             this._runAnalysisAfterPaint(
@@ -951,6 +953,7 @@ export function installPlotTrendMethods(TargetClass) {
             plot[key] = null;
         }
         clearTimeout(plot?._trendRecomputeTimer);
+        if (plot) plot._trendRecomputeTimer = null;
         plot?._trendBandHandles?.remove();
         if (plot) plot._trendBandHandles = null;
         this._stopLazyTrends?.(plot);

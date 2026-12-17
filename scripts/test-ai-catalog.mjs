@@ -50,7 +50,7 @@ const bad = (name, args, pattern) => {
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
         'get_state', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
-        'remove_plot', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -193,6 +193,16 @@ test('the plot commands', () => {
     bad('set_plot_type', { plot: 'active' });
     assert.equal(commandByName('set_plot_type').confirm, 'if-needed');
     assert.deepEqual(PLOT_TYPE_KEYS, PLOT_TYPES.map(type => type.key), 'set_plot_type offers the gallery\'s types');
+    ok('get_analysis_result', { plot: 'active' });
+    ok('get_analysis_result', { plot: { index: 1 }, wait_s: 30 });
+    bad('get_analysis_result', { plot: 'active', wait_s: -1 });
+    bad('get_analysis_result', {});
+    assert.equal(commandByName('get_analysis_result').annotations.readOnlyHint, true);
+    assert.equal(commandByName('get_analysis_result').privacy, 'results');
+    ok('cancel_analysis', { plot: 'active' });
+    bad('cancel_analysis', { plot: 'active', wait_s: 3 });
+    assert.equal(commandByName('cancel_analysis').confirm, 'never');
+    assert.equal(commandByName('cancel_analysis').privacy, 'structure');
     assert.equal(commandByName('remove_plot').confirm, 'always');
     assert.equal(commandByName('clear_plot').confirm, 'always');
     assert.equal(commandByName('create_plot').confirm, 'if-needed');
