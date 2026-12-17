@@ -80,6 +80,7 @@ const GROUPS = [
         ['e2e:create-data-share', 75],
         ['e2e:python-plot', 50],
         ['e2e:ai-commands', 60],
+        ['e2e:ai-analyses', 40],
     ],
     [
         ['e2e:version-check', 39],

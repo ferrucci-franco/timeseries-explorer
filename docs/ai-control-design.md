@@ -1177,10 +1177,10 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   encendido; si no, lo dice en `note`.
 - **`set_analysis`** espera con `whenAnalysisSettled`: nada ocupado (la
   píldora, el debounce de FFT e histograma, las corridas en espera de pintura,
-  el detalle lazy) durante 400 ms y un estado escrito desde la llamada. Sólo
-  los temporizadores de FFT e histograma se ponen a `null` al dispararse; los
-  de los otros análisis guardan su id y por eso no cuentan como ocupados hasta
-  que la etapa 2 los trate igual.
+  el detalle lazy) durante 400 ms y un estado escrito desde la llamada. Los
+  temporizadores de todos los análisis se ponen a `null` al dispararse o al
+  borrarse (2d), así que uno puesto es un cálculo que espera, y todos están en
+  `BUSY_SLOTS`.
 - **`load_into_python` es el argumento `load` de `run_python`**, no un
   comando aparte. En la primera prueba con Claude Code el modelo no tenía
   cómo pasar las señales a Python, buscó el `.mat` en el disco y lo leyó con
@@ -1348,12 +1348,51 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   `test:ai-catalog`; memoria y lazy, Cancelar, la confirmación y Python, en un
   solo `e2e:ai-commands` (grupo 2 de `scripts/e2e-groups.mjs`).
 
+- **La 2d, primera parte** (`get_analysis_result`, `cancel_analysis`):
+  - `get_analysis_result {plot, wait_s}` responde lo mismo que `set_analysis`
+    (ajustes, rango, estado y el resumen): si el análisis calcula, espera hasta
+    `wait_s` con `whenAnalysisSettled`; si no, responde enseguida. Un análisis
+    que todavía no tiene resumen lo dice en `note` y remite a `capture_plot`.
+  - `cancel_analysis {plot}` es el botón Cancelar de la píldora
+    (`_cancelAnalysisComputation`): el resultado y sus ajustes quedan, y la
+    respuesta los trae. Sin nada calculando responde `cancelled: false`.
+  - Los dos (y `get_state`) no hacen cola detrás del comando que cambia la app:
+    un `cancel_analysis` que esperara al `set_analysis` que viene a cortar no
+    serviría. El `set_analysis` que esperaba responde `cancelled_by_user`.
+  - El aviso de `computing` remite a `get_analysis_result`.
+- **La 2d, segunda parte** (mapa de calor, perfil temporal, integral en
+  `set_analysis`):
+  - Cada análisis tiene ahora su `_set…Options(panelId, patch)` y su
+    `_set…Range(panelId, {full, x1, x2})`, como FFT e histograma: el panel de
+    opciones llama a esas funciones y el comando también
+    (`_setCalendarHeatmapOptions`, `_setTemporalProfileOptions`,
+    `_setIntegralOptions`). La integral valida cada valor con la lectura de
+    estado de la propia app (`_normalizeIntegralState`) y descarta, sin eje
+    de calendario, lo que el panel atenúa (agrupar, descartar días, por día).
+  - Después de los parámetros, el comando reconstruye el panel de opciones,
+    para que los controles muestren lo que se puso (un campo que el usuario
+    escribe no se reconstruye bajo su mano, pero un comando no escribe en
+    ningún campo).
+  - Mapa de calor y perfil temporal piden un eje de calendario: sin él,
+    `not_available_in_mode` antes de cambiar el plot.
+  - `resolutionMinutes` del perfil es el ancho de bin del período en curso
+    (o del que el mismo pedido pone); el estado lo guarda por período.
+  - Los resúmenes (`result-summary.js`): el mapa de calor da por señal filas,
+    columnas, celdas con datos y la celda máxima y la mínima con su día (el
+    lunes de la semana en `week-day`) y su fila (día de la semana o la hora);
+    el perfil da cada bin si son a lo sumo 48, y si no los cinco más altos y
+    los cinco más bajos; la integral, las filas de su exportación CSV (total,
+    por día, media, con unidades y de dónde salió la unidad), a lo sumo 60.
+  - La prueba es un e2e propio, `e2e:ai-analyses` (grupo 2), con un CSV de
+    calendario en memoria y lazy: los mismos números en los dos modos.
+  - De paso: la integral pedía a Plotly redimensionar gráficos que ya no
+    estaban en la página (al partir el panel), y Plotly rechazaba la promesa.
+
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del
 catálogo; instalar en un clic (sección 13, PR 2b) y fragmentos para Codex, Gemini CLI,
 Cursor y VS Code; un tema de Ayuda; el registro de actividad más allá de los
-últimos diez comandos del diálogo; los temporizadores de los demás análisis
-puestos a `null` al dispararse, para `whenAnalysisSettled`.
+últimos diez comandos del diálogo.
 
 ---
 

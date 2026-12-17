@@ -10,11 +10,16 @@ import {
     FFT_WINDOWS, FFT_ZERO_PADDING, FFT_AMPLITUDE_SCALES, FFT_X_AXIS,
     HISTOGRAM_BIN_MODE, HISTOGRAM_VALUE_RANGE, HISTOGRAM_NORMALIZATION, HISTOGRAM_BAR_MODE, HISTOGRAM_MAX_BINS,
     commandByName, inputSchemaOf, toolList, PLOT_TYPE_KEYS,
+    ANALYSES, ANALYSIS_PARAMS, PROFILE_PERIOD, PROFILE_RENDER_MODE, INTEGRAL_METHOD, INTEGRAL_MISSING,
+    INTEGRAL_GROUP_BY, INTEGRAL_SCALE,
 } from '../src/ai/command-catalog.js';
+import { TEMPORAL_PROFILE_PERIODS } from '../src/utils/temporal-profile.js';
+import { INTEGRAL_GROUPINGS, INTEGRAL_MISSING_POLICIES } from '../src/compute/kernels/definite-integral.js';
+import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../src/utils/integral-presentation.js';
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
 import {
-    spectrumPeaks, fftSpectrumSummary, histogramSummary, axisValueIn, axisValueOut, capText, fingerprint,
+    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, axisValueIn, axisValueOut, capText, fingerprint,
 } from '../src/ai/result-summary.js';
 import { normalizeFftWindow, normalizeFftScale, normalizeZeroPaddingFactor } from '../src/utils/fft.js';
 import { normalizeFftXAxisMode, FFT_X_AXIS_MODES } from '../src/utils/fft-period-axis.js';
@@ -50,7 +55,7 @@ const bad = (name, args, pattern) => {
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
         'get_state', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
-        'remove_plot', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -115,6 +120,26 @@ test('histogram choices are the app\'s, and so is the most bins', () => {
     assert.equal(SCHEMA_DEFS.HistogramParams.properties.binCount.maximum, HISTOGRAM_MANUAL_MAX_BINS);
 });
 
+test('temporal profile and integral choices are the app\'s', () => {
+    assert.deepEqual(new Set(PROFILE_PERIOD), TEMPORAL_PROFILE_PERIODS);
+    assert.deepEqual(PROFILE_RENDER_MODE, ['columns', 'line', 'line-band']);
+    assert.deepEqual(new Set(INTEGRAL_METHOD), INTEGRAL_METHODS);
+    assert.deepEqual(new Set(INTEGRAL_MISSING), INTEGRAL_MISSING_POLICIES);
+    assert.deepEqual(new Set(INTEGRAL_GROUP_BY), INTEGRAL_GROUPINGS);
+    assert.deepEqual(new Set(INTEGRAL_SCALE), INTEGRAL_SCALES);
+    // Every enum of IntegralParams survives the app's own reading of a state.
+    for (const [key, schema] of Object.entries(SCHEMA_DEFS.IntegralParams.properties)) {
+        for (const value of schema.enum || []) {
+            assert.equal(normalizeIntegralState({ [key]: value }, INTEGRAL_MISSING_POLICIES, INTEGRAL_GROUPINGS)[key], value, `${key}: ${value}`);
+        }
+    }
+});
+
+test('every analysis but none has its params', () => {
+    assert.deepEqual(Object.keys(ANALYSIS_PARAMS), ANALYSES.filter(a => a !== 'none'));
+    for (const def of Object.values(ANALYSIS_PARAMS)) assert.ok(SCHEMA_DEFS[def], def);
+});
+
 // ─── The validator, on the commands ─────────────────────────────────────────
 
 test('get_state', () => {
@@ -154,7 +179,16 @@ test('set_analysis: the params of the analysis asked, and no other', () => {
     bad('set_analysis', { plot: 'active', analysis: 'histogram', params: { binWidth: 0 } });
     bad('set_analysis', { plot: 'active', analysis: 'none', params: {} });
     bad('set_analysis', { plot: 'active', analysis: 'none', range: { full: true } });
-    bad('set_analysis', { plot: 'active', analysis: 'heatmap' }, /analysis/);
+    ok('set_analysis', { plot: 'active', analysis: 'heatmap', params: { calendarMode: 'day-hour', rowStepMode: 'fixed', rowStepMinutes: 30, aggregation: 'max' } });
+    ok('set_analysis', { plot: 'active', analysis: 'temporal-profile', params: { period: 'week', resolutionMinutes: 60, dayGrouping: 'day-type' } });
+    ok('set_analysis', { plot: 'active', analysis: 'integral', params: { method: 'rectangular', unitOverride: 'kW', groupBy: 'month' } });
+    bad('set_analysis', { plot: 'active', analysis: 'heatmap', params: { binCount: 10 } }, /binCount/);
+    bad('set_analysis', { plot: 'active', analysis: 'heatmap', params: { aggregation: 'median' } });
+    bad('set_analysis', { plot: 'active', analysis: 'temporal-profile', params: { period: 'hour' } });
+    bad('set_analysis', { plot: 'active', analysis: 'temporal-profile', params: { resolutionMinutes: 0 } });
+    bad('set_analysis', { plot: 'active', analysis: 'integral', params: { unitOverride: 'x'.repeat(25) } });
+    bad('set_analysis', { plot: 'active', analysis: 'integral', params: { groupBy: 'decade' } });
+    bad('set_analysis', { plot: 'active', analysis: 'spectrogram' }, /analysis/);
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { full: false } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { start: 0 } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { start: 'yesterday', end: 'today' } });
@@ -193,6 +227,16 @@ test('the plot commands', () => {
     bad('set_plot_type', { plot: 'active' });
     assert.equal(commandByName('set_plot_type').confirm, 'if-needed');
     assert.deepEqual(PLOT_TYPE_KEYS, PLOT_TYPES.map(type => type.key), 'set_plot_type offers the gallery\'s types');
+    ok('get_analysis_result', { plot: 'active' });
+    ok('get_analysis_result', { plot: { index: 1 }, wait_s: 30 });
+    bad('get_analysis_result', { plot: 'active', wait_s: -1 });
+    bad('get_analysis_result', {});
+    assert.equal(commandByName('get_analysis_result').annotations.readOnlyHint, true);
+    assert.equal(commandByName('get_analysis_result').privacy, 'results');
+    ok('cancel_analysis', { plot: 'active' });
+    bad('cancel_analysis', { plot: 'active', wait_s: 3 });
+    assert.equal(commandByName('cancel_analysis').confirm, 'never');
+    assert.equal(commandByName('cancel_analysis').privacy, 'structure');
     assert.equal(commandByName('remove_plot').confirm, 'always');
     assert.equal(commandByName('clear_plot').confirm, 'always');
     assert.equal(commandByName('create_plot').confirm, 'if-needed');
@@ -274,6 +318,56 @@ test('histogram summary: the bins and the fullest of each signal', () => {
     assert.deepEqual(summary.signals[0].fullest_bins, [{ from: 1, to: 2, count: 5 }, { from: 3, to: 4, count: 3 }]);
     assert.equal(summary.signals[0].below_range, 1);
     assert.equal(summary.signals[0].not_finite, 1);
+});
+
+test('heatmap summary: the shape and the cells at both ends, where they are', () => {
+    const day = 86400000;
+    const t0 = Date.UTC(2024, 0, 1);
+    const summary = heatmapSummary({ calendarMode: 'day-hour', aggregation: 'max', rowStepMs: 3600000 }, [{
+        fileId: 'f1', varName: 'p', x: [t0, t0 + day, t0 + 2 * day],
+        z: [[1, 2, null], [3, 9.123456789, 0.5], ...Array.from({ length: 22 }, () => [null, null, null])],
+    }]);
+    assert.equal(summary.aggregation, 'max');
+    const [signal] = summary.signals;
+    assert.deepEqual(signal.signal, { file: 'f1', name: 'p' });
+    assert.equal(signal.rows, 24);
+    assert.equal(signal.columns, 3);
+    assert.equal(signal.cells_with_data, 5);
+    assert.deepEqual(signal.max, { value: 9.12346, column: '2024-01-02', row: '01:00' });
+    assert.deepEqual(signal.min, { value: 0.5, column: '2024-01-03', row: '01:00' });
+    const week = heatmapSummary({ calendarMode: 'week-day' }, [{ name: 'q', x: [t0], z: [[4], [5], [1], [2], [3], [6], [0]] }]);
+    assert.equal(week.signals[0].max.row, 'Saturday');
+    assert.equal(week.signals[0].min.row, 'Sunday');
+});
+
+test('temporal profile summary: every bin when few, the ends when many', () => {
+    const bins = (n, hours) => Array.from({ length: n }, (_, i) => ({ startHours: i * hours, mean: i === 12 ? 200 : i, std: 1, nPeriods: 3 }));
+    const result = (n, hours, extra = {}) => ({ period: 'day', resolutionMinutes: hours * 60, timeZone: 'UTC', categories: [{ id: 'all', bins: bins(n, hours), included: 3, total: 3, discarded: 0, partial: 0 }], ...extra });
+    let summary = temporalProfileSummary([{ fileId: 'f1', varName: 'p', unit: 'kW', result: result(24, 1) }]);
+    assert.equal(summary.period, 'day');
+    assert.equal(summary.resolution_minutes, 60);
+    assert.equal(summary.signals[0].profile.length, 24);
+    assert.deepEqual(summary.signals[0].profile[12], { bin: '12:00', mean: 200, std: 1, periods: 3 });
+    summary = temporalProfileSummary([{ name: 'p', result: result(96, 0.25) }]);
+    assert.equal(summary.signals[0].profile, undefined);
+    assert.equal(summary.signals[0].highest[0].bin, '03:00');
+    assert.equal(summary.signals[0].lowest[0].mean, 0);
+    const year = temporalProfileSummary([{ name: 'p', result: { ...result(12, 730), period: 'year', resolutionUnit: 'month' } }]);
+    assert.equal(year.signals[0].profile[2].bin, 'March');
+    const split = temporalProfileSummary([{ name: 'p', result: { ...result(2, 12), categories: [
+        { id: 'workday', bins: bins(2, 12), included: 1, total: 1, discarded: 0, partial: 0 },
+        { id: 'saturday', bins: bins(2, 12), included: 1, total: 1, discarded: 0, partial: 0 },
+    ] } }], { enabled: id => id !== 'saturday' });
+    assert.deepEqual(split.signals.map(s => s.category), ['workday']);
+});
+
+test('integral summary: the export\'s rows, picked and bounded', () => {
+    const headers = ['signal', 'file', 'integral', 'integral_unit', 'per_day', 'method', 'samples'];
+    const rows = Array.from({ length: 70 }, (_, i) => [`s${i}`, 'a.csv', i / 3, 'kW·h', '', 'trapezoidal', 10]);
+    const summary = integralSummary({ headers, rows });
+    assert.equal(summary.rows.length, 60);
+    assert.equal(summary.rows_left_out, 10);
+    assert.deepEqual(summary.rows[1], { signal: 's1', integral: 0.333333, integral_unit: 'kW·h', method: 'trapezoidal', samples: 10 });
 });
 
 test('axis values: ISO dates on a calendar axis, numbers otherwise', () => {

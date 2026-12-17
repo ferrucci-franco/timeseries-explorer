@@ -14,7 +14,10 @@ import {
     PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, SCHEMA_DEFS,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
-import { axisValueIn, axisValueOut, capText, fftSpectrumSummary, histogramSummary } from './result-summary.js';
+import {
+    axisValueIn, axisValueOut, capText, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
+    temporalProfileSummary,
+} from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
     activePanelId, analysisSummary, buildStateSummary, panelElement, panelIds,
@@ -217,6 +220,20 @@ export function createCommandRunner(app, hooks) {
         return { result };
     }
 
+    // The code each analysis' options panel and range section call.
+    const ANALYSIS_SETTERS = {
+        fft: { options: '_setFftOptions', range: '_setFftRange', panel: '_renderFftOptionsPanel' },
+        histogram: { options: '_setHistogramOptions', range: '_setHistogramRange', panel: '_renderHistogramOptionsPanel' },
+        heatmap: { options: '_setCalendarHeatmapOptions', range: '_setCalendarHeatmapRange', panel: '_renderCalendarHeatmapOptionsPanel' },
+        'temporal-profile': { options: '_setTemporalProfileOptions', range: '_setTemporalProfileRange', panel: '_renderTemporalProfileOptionsPanel' },
+        integral: { options: '_setIntegralOptions', range: '_setIntegralRange', panel: '_renderIntegralOptionsPanel' },
+    };
+    const CALENDAR_ONLY = new Set(['heatmap', 'temporal-profile']);
+    function calendarReady(plot, analysis) {
+        if (analysis === 'heatmap') return (plot.traces || []).some(trace => pm()._calendarHeatmapTraceEligibility(trace)?.ok);
+        return pm()._temporalProfileHasCalendarTrace(plot);
+    }
+
     function analysisResult(plot) {
         if (plot.mode === 'fft') {
             const scale = plot.fft?.amplitudeScale || 'normal';
@@ -229,6 +246,31 @@ export function createCommandRunner(app, hooks) {
         }
         if (plot.mode === 'histogram') {
             return histogramSummary(plot._histSpec, plot._histSummary || []);
+        }
+        const visible = model => pm()._isVisible(model.trace);
+        if (plot.mode === 'heatmap') {
+            const state = plot.heatmap || {};
+            const models = (plot._calendarHeatmapModels || []).filter(visible);
+            return heatmapSummary({
+                calendarMode: state.calendarMode,
+                aggregation: state.aggregation,
+                rowStepMs: pm()._calendarHeatmapGridRowStepMs(plot, state),
+            }, models.map(model => ({
+                fileId: model.trace.fileId,
+                varName: model.trace.varName,
+                x: model.grid?.x || [],
+                z: pm()._calendarHeatmapZ(model.grid, state.aggregation),
+            })));
+        }
+        if (plot.mode === 'temporal-profile') {
+            const state = plot.temporalProfile || {};
+            const models = (plot._temporalProfileModels || []).filter(visible);
+            return temporalProfileSummary(models.map(model => ({
+                fileId: model.trace.fileId, varName: model.trace.varName, unit: model.unit, result: model.result,
+            })), { enabled: id => pm()._temporalProfileCategoryEnabled(state, id) });
+        }
+        if (plot.mode === 'integral') {
+            return integralSummary(pm()._integralExportTable(plot));
         }
         return null;
     }
@@ -254,6 +296,9 @@ export function createCommandRunner(app, hooks) {
         if (target !== 'timeseries' && !(plot.traces || []).length) {
             fail('plot_empty', `Plot ${id} shows no signal: add one with add_signal first.`);
         }
+        if (CALENDAR_ONLY.has(target) && !calendarReady(plot, target)) {
+            fail('not_available_in_mode', `${args.analysis} needs signals on a calendar time axis (dates, shown as dates); plot ${id} has none.`);
+        }
         const range = args.range ? rangeIn(plot, args.range) : null;
         app._aiState.lastPanelId = id;
         if (plot.mode !== target) {
@@ -268,35 +313,73 @@ export function createCommandRunner(app, hooks) {
             return { result: { plot: id, analysis: 'none', signals: (now.traces || []).map(t => ({ file: t.fileId, name: t.varName })) } };
         }
         const params = args.params || {};
-        if (target === 'fft') {
-            if (Object.keys(params).length) pm()._setFftOptions(key, params);
-            if (range) pm()._setFftRange(key, range);
-        } else {
-            if (Object.keys(params).length) pm()._setHistogramOptions(key, params);
-            if (range) pm()._setHistogramRange(key, range);
+        const setters = ANALYSIS_SETTERS[target];
+        if (Object.keys(params).length) {
+            pm()[setters.options](key, params);
+            // The panel as the user would have left it (a typed field is not
+            // rebuilt under the user's hand, but a command types nowhere).
+            const shown = pm().plots.get(key);
+            if (shown) pm()[setters.panel]?.(key, shown);
         }
+        if (range) pm()[setters.range](key, range);
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         const settled = await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 });
+        return { result: settledAnswer(id, key, args.analysis, settled, waitS) };
+    }
+
+    // An analysis as the model reads it once it settled (or did not in time):
+    // its settings, range and status, and, when done, a bounded summary of its
+    // result.
+    function settledAnswer(id, key, analysis, settled, waitS) {
         if (settled.outcome === 'aborted') fail('cancelled_by_client', 'The call was cancelled.');
-        const after = pm().plots.get(key);
-        const result = { plot: id, analysis: args.analysis };
         if (settled.outcome === 'gone') {
             fail('analysis_gone', `The analysis of plot ${id} was changed or closed in the app meanwhile.`);
         }
+        const after = pm().plots.get(key);
+        const result = { plot: id, analysis };
         Object.assign(result, analysisSummary(app, id, after));
         if (settled.outcome === 'cancelled') {
             result.status = 'cancelled_by_user';
-            result.note = 'The user pressed Cancel: the previous result and its settings are back (shown above).';
+            result.note = 'Cancel was pressed (in the app, or by cancel_analysis): the previous result and its settings are back (shown above).';
         } else if (settled.outcome === 'timeout') {
             result.status = 'computing';
-            result.note = `Not done after ${waitS} s; it goes on in the app. Call get_state later.`;
+            result.note = `Not done after ${waitS} s; it goes on in the app. Call get_analysis_result later.`;
         } else if (settled.outcome === 'error') {
             result.status = 'error';
         } else {
             result.status = 'done';
-            result.result = analysisResult(after);
+            const summary = analysisResult(after);
+            if (summary) result.result = summary;
+            else result.note = 'No summary of this analysis\' result yet: capture_plot shows it.';
         }
-        return { result };
+        return result;
+    }
+
+    async function getAnalysisResult(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { analysis } = plotType(app, plot);
+        if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
+        const waitS = args.wait_s ?? DEFAULT_WAIT_S;
+        // Nothing computing: the result on screen, at once.
+        const settled = pm()._analysisBusy(plot)
+            ? await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 })
+            : { outcome: plot._analysisLastStatus === 'error' ? 'error' : 'done' };
+        return { result: settledAnswer(id, key, analysis, settled, waitS) };
+    }
+
+    async function cancelAnalysis(args) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { analysis } = plotType(app, plot);
+        if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis.`);
+        if (!pm()._analysisBusy(plot)) {
+            return { result: { plot: id, analysis, cancelled: false, note: 'Nothing was being computed.', ...analysisSummary(app, id, plot) } };
+        }
+        // The pill's Cancel button: the work stops, the result on screen and
+        // its settings stay.
+        pm()._cancelAnalysisComputation(key, plot);
+        await nextFrame();
+        const after = pm().plots.get(key);
+        return { result: { plot: id, analysis, cancelled: true, ...analysisSummary(app, id, after) } };
     }
 
     // Why a signal of a file cannot be loaded (_seenColumnsInfo's `reason`).
@@ -989,7 +1072,13 @@ export function createCommandRunner(app, hooks) {
         set_plot_options: setPlotOptions,
         capture_plot: capturePlot,
         set_plot_type: setPlotType,
+        get_analysis_result: getAnalysisResult,
+        cancel_analysis: cancelAnalysis,
     };
+
+    // Read-only, or there to stop what another call waits on: these run at
+    // once, not behind the call that changes the app.
+    const UNQUEUED = new Set(['get_state', 'get_analysis_result', 'cancel_analysis']);
 
     // ─── One call ──────────────────────────────────────────────────────
 
@@ -1029,7 +1118,7 @@ export function createCommandRunner(app, hooks) {
                 return { ok: false, error: { code: 'internal_error', message: String(error?.message || error) } };
             }
         };
-        const run = name === 'get_state' ? work() : (queue = queue.then(work, work));
+        const run = UNQUEUED.has(name) ? work() : (queue = queue.then(work, work));
         return run.then((answer) => {
             try {
                 hooks.onActivity?.({

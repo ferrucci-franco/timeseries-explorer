@@ -505,8 +505,10 @@ export function installPlotCurveFitMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot?.div || plot.mode !== 'curve-fit') return;
         clearTimeout(plot._curveFitRecomputeTimer);
+        plot._curveFitRecomputeTimer = null;
         this._abortStaleCurveFitJobs(plot);
         const run = () => {
+            plot._curveFitRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             if (this.plots.get(panelId) !== plot || plot.mode !== 'curve-fit' || !plot.div) return;
             this._setCurveFitStatus(plot, i18n.t('curveFitCalculating'), 'loading');
             this._runAnalysisAfterPaint(
@@ -1147,6 +1149,7 @@ export function installPlotCurveFitMethods(TargetClass) {
             plot[key] = null;
         }
         clearTimeout(plot?._curveFitRecomputeTimer);
+        if (plot) plot._curveFitRecomputeTimer = null;
         this._stopLazyFits?.(plot);
     };
 

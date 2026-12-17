@@ -89,6 +89,135 @@ export function histogramSummary(spec, perSignal, { top = 5 } = {}) {
     };
 }
 
+const signalRef = (entry) => (entry?.fileId ? { file: entry.fileId, name: entry.varName } : { name: entry?.varName ?? entry?.name });
+const isoOf = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const clockOf = (minutes) => {
+    const m = Math.round(minutes);
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+
+/**
+ * A calendar heatmap, summarized: per signal, the grid's shape, the range of
+ * its colors and the cells at both ends — where (the column's first day, the
+ * row's weekday or clock time) and what.
+ * @param {{ calendarMode: string, aggregation: string, rowStepMs?: number }} settings
+ * @param {{ fileId?: string, varName?: string, name?: string, x: number[], z: (number|null)[][] }[]} grids
+ *   `x` the columns' start (ms since 1970, UTC), `z` the drawn values by row.
+ */
+export function heatmapSummary(settings, grids) {
+    const weekDay = settings?.calendarMode === 'week-day';
+    const rowStepMinutes = (Number(settings?.rowStepMs) || 3600000) / 60000;
+    const where = (x, row, column) => ({
+        column: isoOf(x[column])?.slice(0, 10) ?? null,
+        row: weekDay ? WEEKDAYS[row] ?? String(row + 1) : clockOf(row * rowStepMinutes),
+    });
+    return {
+        geometry: weekDay ? 'week-day (rows: ISO weekdays; columns: weeks, by their Monday)' : 'day-hour (rows: time of day, UTC; columns: days)',
+        aggregation: settings?.aggregation ?? null,
+        signals: (grids || []).map((grid) => {
+            const z = grid.z || [];
+            const x = grid.x || [];
+            let min = null;
+            let max = null;
+            let cells = 0;
+            z.forEach((row, r) => (row || []).forEach((value, c) => {
+                if (!Number.isFinite(value)) return;
+                cells++;
+                if (!min || value < min.value) min = { value, r, c };
+                if (!max || value > max.value) max = { value, r, c };
+            }));
+            return {
+                signal: signalRef(grid),
+                rows: z.length,
+                columns: x.length,
+                cells_with_data: cells,
+                first_column: isoOf(x[0])?.slice(0, 10) ?? null,
+                last_column: isoOf(x[x.length - 1])?.slice(0, 10) ?? null,
+                max: max ? { value: round(max.value), ...where(x, max.r, max.c) } : null,
+                min: min ? { value: round(min.value), ...where(x, min.r, min.c) } : null,
+            };
+        }),
+    };
+}
+
+/**
+ * A temporal profile, summarized: per signal and category (all days, or
+ * workdays and weekends), the periods it averages and the profile itself —
+ * each bin's mean and spread when there are at most `maxBins`, else the
+ * highest and lowest bins.
+ * @param {{ fileId?: string, varName?: string, name?: string, unit?: string, result: object }[]} models
+ * @param {(id: string) => boolean} [enabled] the categories the panel shows
+ */
+export function temporalProfileSummary(models, { enabled = () => true, maxBins = 48 } = {}) {
+    const first = models?.[0]?.result;
+    const binLabel = (result, bin, index) => {
+        if (result.absoluteBins) return String(result.binYears?.[index] ?? isoOf(bin.startHours * 3600000)?.slice(0, 4));
+        const hours = bin.startHours;
+        if (result.period === 'day') return clockOf(hours * 60);
+        if (result.period === 'week') return `${WEEKDAYS[Math.floor(hours / 24)] ?? ''} ${clockOf((hours % 24) * 60)}`.trim();
+        if (result.period === 'month') return `day ${Math.floor(hours / 24) + 1}${hours % 24 ? ` ${clockOf((hours % 24) * 60)}` : ''}`;
+        // A year's template is a leap year (Feb 29 kept), so 2000 names its days.
+        if (result.resolutionUnit === 'month') return MONTHS[index] ?? String(index + 1);
+        return isoOf(Date.UTC(2000, 0, 1) + hours * 3600000)?.slice(5, 10) ?? null;
+    };
+    const binOut = (result, bin, index) => ({ bin: binLabel(result, bin, index), mean: round(bin.mean), std: round(bin.std), periods: bin.nPeriods });
+    return {
+        period: first?.period ?? null,
+        resolution_minutes: first ? round(first.resolutionMinutes) : null,
+        time_zone: first?.timeZone ?? 'UTC',
+        signals: (models || []).flatMap(model => (model.result?.categories || [])
+            .filter(category => enabled(category.id))
+            .map((category) => {
+                const bins = category.bins || [];
+                const filled = bins.map((bin, index) => ({ bin, index })).filter(({ bin }) => Number.isFinite(bin.mean));
+                const out = {
+                    signal: signalRef(model),
+                    ...(category.id && category.id !== 'all' ? { category: category.id } : {}),
+                    unit: model.unit || null,
+                    periods: { included: category.included, total: category.total, discarded: category.discarded, partial: category.partial },
+                    bins: bins.length,
+                };
+                if (bins.length <= maxBins) {
+                    out.profile = bins.map((bin, index) => binOut(model.result, bin, index));
+                } else if (filled.length) {
+                    const sorted = [...filled].sort((a, b) => b.bin.mean - a.bin.mean);
+                    out.highest = sorted.slice(0, 5).map(({ bin, index }) => binOut(model.result, bin, index));
+                    out.lowest = sorted.slice(-5).reverse().map(({ bin, index }) => binOut(model.result, bin, index));
+                    out.note = `${bins.length} bins: only the highest and lowest are listed (a coarser resolution lists them all).`;
+                }
+                return out;
+            })),
+    };
+}
+
+/**
+ * An integral, summarized from the rows its CSV export writes: per signal (and
+ * calendar period, grouped), the total with its unit, per day and the mean, at
+ * most `limit` rows.
+ * @param {{ headers: string[], rows: any[][] }} table buildIntegralExportTable's
+ */
+export function integralSummary(table, { limit = 60 } = {}) {
+    const headers = table?.headers || [];
+    const rows = table?.rows || [];
+    const pick = ['signal', 'group', 'period', 'period_start', 'period_end', 'integral', 'integral_unit',
+        'per_day', 'per_day_unit', 'mean', 'mean_unit', 'value_unit_source', 'method', 'missing_policy',
+        'sample_reading', 'covered', 'uncovered', 'samples'];
+    const out = rows.slice(0, limit).map((row) => {
+        const item = {};
+        for (const key of pick) {
+            const at = headers.indexOf(key);
+            if (at < 0) continue;
+            const value = row[at];
+            if (value === '' || value === null || value === undefined) continue;
+            item[key] = typeof value === 'number' ? round(value) : String(value).slice(0, 80);
+        }
+        return item;
+    });
+    return { rows: out, ...(rows.length > limit ? { rows_left_out: rows.length - limit } : {}) };
+}
+
 /**
  * A value on a file's x axis, as the model reads it: an ISO date on a
  * calendar axis (the app keeps milliseconds since 1970, UTC), a number

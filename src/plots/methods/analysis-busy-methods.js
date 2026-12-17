@@ -63,8 +63,12 @@ const HOST_CLASS = 'analysis-computing-host';
 // its debounce timer — only where the run clears the timer when it fires
 // (the FFT's and the histogram's); another analysis' timer keeps its id after
 // it has fired, and the status written by its run is what is waited for.
+// Each analysis' debounce timer is set to null when it fires (or is
+// cleared), so a timer still set is a recompute still waiting.
 const BUSY_SLOTS = [
-    '_fftRecomputeTimer', '_histRecomputeTimer',
+    '_fftRecomputeTimer', '_histRecomputeTimer', '_calendarHeatmapRecomputeTimer',
+    '_temporalProfileRecomputeTimer', '_integralRecomputeTimer', '_correlationRecomputeTimer',
+    '_phase2dFitRecomputeTimer', '_curveFitRecomputeTimer', '_trendRecomputeTimer',
     '_histRecomputeRun', '_calendarHeatmapRecomputeRun', '_temporalProfileRecomputeRun',
     '_integralRecomputeRun', '_correlationRecomputeRun', '_phase2dFitRecomputeRun',
     '_curveFitRecomputeRun', '_trendRecomputeRun',
@@ -449,8 +453,9 @@ export function installPlotAnalysisBusyMethods(TargetClass) {
 
     // Whether the panel's analysis is still working: the pill, a recompute
     // waiting for its debounce or its paint frame, a lazy result still coming,
-    // or the detail of a lazy file still being read. The same test the
-    // responsiveness check makes (scripts/bench-analysis-responsiveness.mjs).
+    // or the detail of a lazy file still being read. The responsiveness
+    // check's test (scripts/bench-analysis-responsiveness.mjs), and the
+    // debounce timers too.
     proto._analysisBusy = function(plot) {
         if (!plot) return false;
         if (plot._analysisPill) return true;

@@ -4,7 +4,7 @@
 // the data: on a lazy file the row count and the ends of the time axis are the
 // file's (_lazyTimeExtent), not those of the overview in memory.
 
-import { SCHEMA_DEFS } from './command-catalog.js';
+import { ANALYSIS_PARAMS, SCHEMA_DEFS } from './command-catalog.js';
 import { axisValueOut, fingerprint } from './result-summary.js';
 import { plotTypeOf } from '../plots/plot-type-gallery.js';
 import i18n from '../i18n/index.js';
@@ -16,11 +16,14 @@ const clip = (text, limit = TEXT_LIMIT) => {
 };
 
 // The settings of an analysis the model can set, as the catalog names them.
-const ANALYSIS_SETTINGS = {
-    fft: Object.keys(SCHEMA_DEFS.FftParams.properties),
-    histogram: Object.keys(SCHEMA_DEFS.HistogramParams.properties),
+const ANALYSIS_SETTINGS = Object.fromEntries(Object.entries(ANALYSIS_PARAMS)
+    .map(([mode, def]) => [mode, Object.keys(SCHEMA_DEFS[def].properties)]));
+// Where each analysis keeps its state on the plot.
+const STATE_KEY = { fft: 'fft', histogram: 'histogram', heatmap: 'heatmap', 'temporal-profile': 'temporalProfile', integral: 'integral' };
+// A setting the state keeps in another shape: the profile's bin width is per period.
+const DERIVED_SETTING = {
+    'temporal-profile': { resolutionMinutes: state => state.resolutionByPeriod?.[state.period] ?? null },
 };
-const STATE_KEY = { fft: 'fft', histogram: 'histogram' };
 
 /** The panels in reading order (the layout's own order). */
 export function panelIds(app) {
@@ -169,7 +172,9 @@ export function analysisSummary(app, panelId, plot) {
     const stateKey = STATE_KEY[mode];
     if (stateKey && plot[stateKey]) {
         const state = plot[stateKey];
-        out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode].map(key => [key, state[key] ?? null]));
+        const derived = DERIVED_SETTING[mode] || {};
+        out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode]
+            .map(key => [key, derived[key] ? derived[key](state) : (state[key] ?? null)]));
         const fileId = plotTimeFile(app, plot);
         const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
         out.range = state.rangeFull !== false

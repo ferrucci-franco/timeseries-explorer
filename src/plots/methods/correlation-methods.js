@@ -665,12 +665,14 @@ export function installPlotCorrelationMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot?.correlationDiv || plot.mode !== 'correlation') return;
         clearTimeout(plot._correlationRecomputeTimer);
+        plot._correlationRecomputeTimer = null;
         // A lazy file's query in flight answers settings that have just
         // changed: stop it now, so the new one does not queue behind it on
         // DuckDB (#384). The result on screen stays until the new one is in.
         this._abortAnalysisRun(plot, '_correlationRunAbort');
         this._abortAnalysisRun(plot, '_correlationEagerAbort');
         const run = () => {
+            plot._correlationRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             const state = this._ensureCorrelationState(plot);
             const adjusted = this._autoLimitAnalysisRange(plot, state, 'correlation');
             if (adjusted) this._updateCorrelationSelectionShapes(panelId, plot);

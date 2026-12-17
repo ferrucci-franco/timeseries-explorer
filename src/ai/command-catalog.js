@@ -52,7 +52,25 @@ export const HISTOGRAM_Y_SCALE = ['linear', 'log'];
 // The most bins the histogram's Count field takes (HISTOGRAM_MANUAL_MAX_BINS).
 export const HISTOGRAM_MAX_BINS = 500;
 
-export const ANALYSES = ['none', 'fft', 'histogram'];
+export const HEATMAP_CALENDAR_MODE = ['week-day', 'day-hour'];
+export const HEATMAP_AGGREGATION = ['mean', 'min', 'max', 'sum', 'count', 'integral'];
+export const HEATMAP_COLOR_SCALE = ['Viridis', 'Cividis', 'RdBu'];
+export const PROFILE_PERIOD = ['day', 'week', 'month', 'year', 'multi-year'];
+export const PROFILE_RENDER_MODE = ['columns', 'line', 'line-band'];
+export const INTEGRAL_METHOD = ['trapezoidal', 'rectangular'];
+export const INTEGRAL_MISSING = ['zero', 'interpolate', 'discard-day-own', 'discard-day-all'];
+export const INTEGRAL_GROUP_BY = ['none', 'day', 'week', 'month', 'year'];
+export const INTEGRAL_SCALE = ['auto', '1', 'k', 'M', 'G', 'T', 'm', 'u'];
+
+export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral'];
+// Each analysis' parameters, by the name of their schema in SCHEMA_DEFS.
+export const ANALYSIS_PARAMS = {
+    fft: 'FftParams',
+    histogram: 'HistogramParams',
+    heatmap: 'HeatmapParams',
+    'temporal-profile': 'TemporalProfileParams',
+    integral: 'IntegralParams',
+};
 
 // The types of plot set_plot_type can turn a plot into (the gallery's keys).
 export const PLOT_TYPE_KEYS = ['timeseries', 'dashboard', 'phase2d', 'phase2dt', 'phase3d', 'state-anim-2', 'state-anim-3'];
@@ -143,6 +161,77 @@ const DEFS = {
             normalization: { enum: HISTOGRAM_NORMALIZATION },
             barMode: { enum: HISTOGRAM_BAR_MODE },
             yScale: { enum: HISTOGRAM_Y_SCALE },
+        },
+    },
+    HeatmapParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Calendar heatmap settings (a calendar time axis only; UTC). Keys left out keep their value.',
+            'calendarMode "week-day": a column per week, a row per weekday; "day-hour": a column per day, a row',
+            'per time of day, rowStepMinutes tall with rowStepMode "fixed" (snapped to a height that divides the',
+            'day) or following the data with "auto". colorMin/colorMax apply with colorRangeMode "manual";',
+            'sharedColorRange needs two signals or more.',
+        ].join(' '),
+        properties: {
+            calendarMode: { enum: HEATMAP_CALENDAR_MODE },
+            rowStepMode: { enum: ['auto', 'fixed'] },
+            rowStepMinutes: { type: 'number', minimum: 1, maximum: 1440 },
+            aggregation: { enum: HEATMAP_AGGREGATION },
+            colorScale: { enum: HEATMAP_COLOR_SCALE },
+            reverseColorScale: { type: 'boolean' },
+            colorRangeMode: { enum: ['auto', 'manual'] },
+            colorMin: { type: 'number' },
+            colorMax: { type: 'number' },
+            sharedColorRange: { type: 'boolean' },
+        },
+    },
+    TemporalProfileParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Temporal profile settings (a calendar time axis only; UTC): the mean over every day (week, month,',
+            'year) of each bin of that period. Keys left out keep their value. resolutionMinutes is the bin width',
+            'for day, week and month (never finer than the data\'s step); yearResolution for year; multi-year has',
+            'one bin per year. dayGrouping "day-type" splits days into workdays and weekends (or Saturdays and',
+            'Sundays), each shown or not with its flag.',
+        ].join(' '),
+        properties: {
+            period: { enum: PROFILE_PERIOD },
+            resolutionMinutes: { type: 'number', exclusiveMinimum: 0 },
+            yearResolution: { enum: ['day', 'month'] },
+            renderMode: { enum: PROFILE_RENDER_MODE },
+            groupedBars: { type: 'boolean' },
+            dayGrouping: { enum: ['all', 'day-type'] },
+            combineWeekends: { type: 'boolean' },
+            workdays: { type: 'boolean' },
+            weekends: { type: 'boolean' },
+            saturdays: { type: 'boolean' },
+            sundays: { type: 'boolean' },
+            discardIncomplete: { type: 'boolean' },
+        },
+    },
+    IntegralParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Definite integral settings. Keys left out keep their value. unitOverride names the signals\' unit',
+            '(free text, as in the panel) when the file declares none. integralUnit: the time unit of the result',
+            '(per hour: kW over hours gives kW·h). groupBy, discardIncompleteEnds, quantity "per-day" and the',
+            'discard-day missing policies need a calendar time axis. extendLastSample reads each sample as',
+            'holding until the next (periods) instead of as a point.',
+        ].join(' '),
+        properties: {
+            method: { enum: INTEGRAL_METHOD },
+            missingPolicy: { enum: INTEGRAL_MISSING },
+            extendLastSample: { type: 'boolean' },
+            discardIncompleteEnds: { type: 'boolean' },
+            integralUnit: { enum: ['hour', 'second'] },
+            unitOverride: { type: 'string', maxLength: 24 },
+            scale: { enum: INTEGRAL_SCALE },
+            groupBy: { enum: INTEGRAL_GROUP_BY },
+            quantity: { enum: ['total', 'per-day', 'mean'] },
+            orientation: { enum: ['vertical', 'horizontal'] },
+            sort: { enum: ['panel', 'desc', 'asc'] },
+            showPie: { type: 'boolean' },
+            showValues: { type: 'boolean' },
         },
     },
 };
@@ -343,29 +432,28 @@ export const COMMANDS = [
         name: 'set_analysis',
         title: 'Set a plot\'s analysis',
         description: [
-            'Turns on an analysis of a time-series plot ("fft": Fourier spectrum; "histogram"), or changes its',
-            'settings and range if it is already on; "none" goes back to the plain time series.',
+            'Turns on an analysis of a time-series plot ("fft": Fourier spectrum; "histogram"; "heatmap": a',
+            'calendar heatmap; "temporal-profile": the mean day, week, month or year; "integral": the definite',
+            'integral, totals and per period), or changes its settings and range if it is already on; "none"',
+            'goes back to the plain time series. Heatmap and temporal profile need a calendar time axis.',
             'It computes over every row of the range, also on a lazy file. Waits up to wait_s for the',
-            'result and answers a bounded summary (spectral peaks, bins); "computing" past that.',
+            'result and answers a bounded summary (spectral peaks, bins, the extreme cells, the profile, the',
+            'totals); "computing" past that.',
             'The user can press Cancel in the app: the answer is then cancelled_by_user and the previous',
             'settings are back.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
             analysis: { enum: ANALYSES },
-            params: { type: 'object', description: 'FftParams for "fft", HistogramParams for "histogram".' },
+            params: { type: 'object', description: 'The analysis\' own: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams or IntegralParams.' },
             range: { $ref: '#/$defs/Range' },
             wait_s: { $ref: '#/$defs/Wait' },
         }, ['plot', 'analysis'], {
             allOf: [
-                {
-                    if: { properties: { analysis: { const: 'fft' } }, required: ['analysis'] },
-                    then: { properties: { params: { $ref: '#/$defs/FftParams' } } },
-                },
-                {
-                    if: { properties: { analysis: { const: 'histogram' } }, required: ['analysis'] },
-                    then: { properties: { params: { $ref: '#/$defs/HistogramParams' } } },
-                },
+                ...Object.entries(ANALYSIS_PARAMS).map(([analysis, def]) => ({
+                    if: { properties: { analysis: { const: analysis } }, required: ['analysis'] },
+                    then: { properties: { params: { $ref: `#/$defs/${def}` } } },
+                })),
                 {
                     if: { properties: { analysis: { const: 'none' } }, required: ['analysis'] },
                     then: { not: { anyOf: [{ required: ['params'] }, { required: ['range'] }] } },
@@ -375,6 +463,35 @@ export const COMMANDS = [
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
         privacy: 'results',
+    },
+    {
+        name: 'get_analysis_result',
+        title: 'Read an analysis\' result',
+        description: [
+            'The analysis a plot shows, as set_analysis answers it: settings, range, status and a bounded',
+            'summary of the result. If it is still computing (set_analysis answered "computing"), waits up',
+            'to wait_s for it; otherwise answers at once. Changes nothing.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            wait_s: { $ref: '#/$defs/Wait' },
+        }, ['plot']),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'results',
+    },
+    {
+        name: 'cancel_analysis',
+        title: 'Cancel an analysis\' computation',
+        description: [
+            'Stops the computation of a plot\'s analysis, as the Cancel button of its "computing" pill does:',
+            'the result on screen stays and so do its settings (those are answered). A set_analysis still',
+            'waiting for that computation answers cancelled_by_user. Nothing computing: nothing changes.',
+        ].join(' '),
+        inputSchema: objectSchema({ plot: { $ref: '#/$defs/PlotRef' } }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
     },
     {
         name: 'run_python',

@@ -325,21 +325,27 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   names, counts, ranges and settings, never values (a lazy file's ends are
   `_lazyTimeExtent`'s).
 - `result-summary.js` — bounded summaries of results the app has computed
-  (spectral peaks, histogram bins), and axis values in and out (ISO dates on a
-  calendar axis).
+  (spectral peaks, histogram bins, a heatmap's extreme cells, a temporal
+  profile, an integral's export rows), and axis values in and out (ISO dates
+  on a calendar axis).
 - `commands.js` — `createCommandRunner(app, hooks)`: validates, checks the
   privacy level and Pause, asks the user where the catalog says, and calls the
   code the GUI calls (`_handleVariableDrop`, `_requestModeChange`, the options
-  setters `_setFftOptions` / `_setHistogramOptions` and the range setters, then
+  setters `_setFftOptions` / `_setHistogramOptions` /
+  `_setCalendarHeatmapOptions` / `_setTemporalProfileOptions` /
+  `_setIntegralOptions` and the range setters, then
   `whenAnalysisSettled`; `_pythonLoadFile`, the Signals… button's load, for
   `run_python`'s `load`, then `_pythonRunCode` (or, with `script`, the
   assistant's own tab and `_pythonRunTab`); `_pythonPlotVariable` with the
   X axis `_pythonAxisOptions` picks, for `plot_python_variable`; `splitPanel`, `resetToGrid`, `closePanel`,
   `_clearPanel`, the analyses' `removeTrace`, `_setTimeseriesXRange`,
   `undoView`, the View toggles, `_requestModeChange` / `_setMode` and the
-  export's `_plotImageDataUrl` for the plot commands; `removeFile`). So a command on a lazy
+  export's `_plotImageDataUrl` for the plot commands; `removeFile`;
+  `whenAnalysisSettled` for `get_analysis_result` and the pill's
+  `_cancelAnalysisComputation` for `cancel_analysis`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
-  One command that changes the app at a time.
+  One command that changes the app at a time; `get_state`,
+  `get_analysis_result` and `cancel_analysis` do not wait behind it.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands
   over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
   `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants) and
