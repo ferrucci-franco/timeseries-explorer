@@ -287,26 +287,39 @@ export function installPlotExportMethods(TargetClass) {
         return result.fileName;
     };
 
-    proto._exportPlotImage = async function(panelId, plot, chart, { format, scale, theme, fileName }) {
+    /**
+     * A chart of a panel as an image, drawn as the export draws it: in the
+     * theme asked for ('' for the app's), which the chart is given back after.
+     * What the export saves, and what capture_plot hands an AI assistant
+     * (src/ai/commands.js). Resolves to a data URL.
+     */
+    proto._plotImageDataUrl = async function(panelId, plot, chart, {
+        format = 'png', scale = 1, theme = '', width = chart.width, height = chart.height,
+    } = {}) {
         const restore = await this._applyExportTheme(panelId, plot, chart.div, theme);
-        let blob = null;
         try {
-            const dataUrl = await Plotly.toImage(chart.div, {
+            return await Plotly.toImage(chart.div, {
                 format,
-                width: chart.width,
-                height: chart.height,
+                width,
+                height,
                 // Plotly multiplies the requested size by the scale; SVG is
                 // resolution-independent, so only PNG uses the multiplier.
                 scale: format === 'png' ? scale : 1,
             });
-            blob = dataUrlToBlob(dataUrl);
+        } finally {
+            await restore();
+        }
+    };
+
+    proto._exportPlotImage = async function(panelId, plot, chart, { format, scale, theme, fileName }) {
+        let blob = null;
+        try {
+            blob = dataUrlToBlob(await this._plotImageDataUrl(panelId, plot, chart, { format, scale, theme }));
         } catch (error) {
             Modal.alert(i18n.t('exportFailedTitle'), i18n.t('exportFailedBody'), {
                 details: error?.message || String(error),
                 detailsLabel: i18n.t('exportFailedDetails'),
             });
-        } finally {
-            await restore();
         }
         // After the chart has its own theme back: a share sheet can stay open
         // for as long as the user likes.

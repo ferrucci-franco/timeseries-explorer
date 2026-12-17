@@ -18,8 +18,10 @@ import { axisValueIn, axisValueOut, capText, fftSpectrumSummary, histogramSummar
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
     activePanelId, analysisSummary, buildStateSummary, panelElement, panelIds,
-    plotKey, plotTimeFile, plotType, timeKindOf,
+    plotKey, plotTimeFile, plotType, plotXRange, timeKindOf,
 } from './state-summary.js';
+import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
+import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 
 const MAX_FIGURES = 4;
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
@@ -698,6 +700,248 @@ export function createCommandRunner(app, hooks) {
         return { result };
     }
 
+    // ─── Plots and their view ──────────────────────────────────────────
+
+    const signalsOf = plot => [...(plot?.traces || []), ...(plot?.phaseTraces || [])]
+        .map(t => ({ file: t.fileId, name: t.varName }));
+
+    // The signals of a plot as the user reads them in a question: names, at most six.
+    function signalNames(plot) {
+        const names = signalsOf(plot).map(s => s.name);
+        return names.length > 6 ? `${names.slice(0, 6).join(', ')}, …` : names.join(', ');
+    }
+
+    async function ask(command, { client, signal }, keys, values) {
+        const yes = await hooks.confirm({
+            command, client, signal,
+            title: text(keys.title, values),
+            message: text(keys.body, { client, ...values }),
+            confirmText: text(keys.allow, values),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        return yes;
+    }
+
+    async function createPlot(args, context) {
+        const layout = app.layoutManager;
+        if (!layout?.splitPanel) fail('not_available_in_mode', 'Plots cannot be opened in this layout.');
+        if (args.grid) {
+            if (args.plot !== undefined || args.direction !== undefined) {
+                fail('invalid_arguments', 'Give "grid", or "plot" and "direction": not both.');
+            }
+            const { rows, cols } = args.grid;
+            const withSignals = panelIds(app).filter(id => signalsOf(pm().plots.get(plotKey(app, id))).length);
+            if (withSignals.length) {
+                const yes = await ask('create_plot', context,
+                    { title: 'aiConfirmGridTitle', body: 'aiConfirmGridBody', allow: 'aiConfirmGridAllow' },
+                    { rows, cols, plots: withSignals.length });
+                if (!yes) fail('denied_by_user', 'The user kept the plots as they are.');
+            }
+            layout.resetToGrid(rows, cols);
+            await nextFrame();
+            const ids = panelIds(app);
+            app._aiState.lastPanelId = ids[0] || null;
+            return { result: { created: ids, plots: ids, cleared: withSignals } };
+        }
+        const { id } = resolvePlot(args.plot ?? 'active');
+        const direction = args.direction || 'below';
+        const before = panelIds(app);
+        layout.splitPanel(id, direction === 'right' ? 'v' : 'h');
+        await nextFrame();
+        const created = panelIds(app).find(panelId => !before.includes(panelId));
+        if (!created) fail('internal_error', 'The new plot could not be opened.');
+        app._aiState.lastPanelId = created;
+        return { result: { created: [created], next_to: id, direction, plots: panelIds(app) } };
+    }
+
+    async function clearPlot(args, context) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const shown = signalsOf(plot);
+        if (!shown.length) return { result: { plot: id, cleared: false, note: 'The plot shows no signal already.' } };
+        const yes = await ask('clear_plot', context,
+            { title: 'aiConfirmClearTitle', body: 'aiConfirmClearBody', allow: 'aiConfirmClearAllow' },
+            { index: panelIds(app).indexOf(id) + 1, signals: signalNames(plot) });
+        if (!yes) fail('denied_by_user', `The user kept plot ${id} as it is.`);
+        if (!panelIds(app).includes(id)) fail('plot_not_found', `Plot ${id} was closed meanwhile.`);
+        pm()._clearPanel(key);
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: { plot: id, cleared: true, removed: shown } };
+    }
+
+    async function removePlot(args, context) {
+        const { id, plot } = resolvePlot(args.plot);
+        const ids = panelIds(app);
+        if (ids.length < 2) fail('last_plot', `Plot ${id} is the only one and cannot be closed: clear_plot empties it.`);
+        const yes = await ask('remove_plot', context,
+            { title: 'aiConfirmRemovePlotTitle', body: signalsOf(plot).length ? 'aiConfirmRemovePlotBody' : 'aiConfirmRemovePlotEmptyBody', allow: 'aiConfirmRemovePlotAllow' },
+            { index: ids.indexOf(id) + 1, signals: signalNames(plot) });
+        if (!yes) fail('denied_by_user', `The user kept plot ${id}.`);
+        if (!panelIds(app).includes(id)) return { result: { removed: id, note: 'It was closed already.', plots: panelIds(app) } };
+        app.layoutManager.closePanel(id);
+        await nextFrame();
+        if (app._aiState.lastPanelId === id) app._aiState.lastPanelId = null;
+        return { result: { removed: id, plots: panelIds(app) } };
+    }
+
+    // The modes whose signals go with a switch between them (_requestModeChange):
+    // a time series, its analyses and the dashboard; a 2D plot and Correlation.
+    const TIME_TRACE_MODES = new Set(['timeseries', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'dashboard']);
+    const PAIR_MODES = new Set(['phase2d', 'correlation']);
+
+    async function setPlotType(args, context) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const target = PLOT_TYPES.find(type => type.key === args.type);
+        const previous = plotType(app, plot).type;
+        if (previous === target.key) return { result: { plot: id, type: target.key, changed: false } };
+        const keeps = (TIME_TRACE_MODES.has(plot.mode) && TIME_TRACE_MODES.has(target.mode))
+            || (PAIR_MODES.has(plot.mode) && PAIR_MODES.has(target.mode));
+        const shown = signalsOf(plot);
+        const clears = !keeps && pm()._hasContent(plot);
+        if (clears) {
+            const yes = await ask('set_plot_type', context,
+                { title: 'aiConfirmPlotTypeTitle', body: 'aiConfirmPlotTypeBody', allow: 'aiConfirmPlotTypeAllow' },
+                { index: panelIds(app).indexOf(id) + 1, type: text(target.labelKey), signals: signalNames(plot) });
+            if (!yes) fail('denied_by_user', `The user kept plot ${id} as "${previous}".`);
+            if (!panelIds(app).includes(id)) fail('plot_not_found', `Plot ${id} was closed meanwhile.`);
+        }
+        const dim = target.dim || null;
+        if (keeps) pm()._requestModeChange(key, target.mode, dim);
+        else pm()._setMode(key, target.mode, dim);
+        await waitFor(() => {
+            const now = pm().plots.get(key);
+            return now?.mode === target.mode && (!dim || now.stateAnimDim === dim) && !!now.div;
+        }, { signal: context.signal });
+        app._aiState.lastPanelId = id;
+        const result = { plot: id, type: target.key, previous, changed: true, signals: signalsOf(pm().plots.get(key)) };
+        if (clears) result.removed = shown;
+        if (!TIME_TRACE_MODES.has(target.mode)) {
+            result.note = 'add_signal does not fill this type of plot yet: the user drags its signals onto it.';
+        }
+        return { result };
+    }
+
+    async function removeSignal(args) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { fileId, name } = resolveSignal(args.signal);
+        const trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
+        if (!trace) {
+            fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
+        }
+        const entry = compactAnalysisFor(plot);
+        if (!entry?.removeTrace || !plot.div) {
+            fail('not_available_in_mode', `remove_signal works on a time series and the analyses that list signals; plot ${id} is "${plot.mode}".`);
+        }
+        await entry.removeTrace({ pm: pm(), panelId: key, plot }, trace);
+        await waitFor(() => !(pm().plots.get(key)?.traces || []).includes(trace));
+        app._aiState.lastPanelId = id;
+        return { result: { plot: id, removed: { file: fileId, name }, signals: signalsOf(pm().plots.get(key)) } };
+    }
+
+    // set_plot_options: each option, its flag on the plot and the toggle its
+    // View-menu entry or marks button calls. y2 before stacked: turning one on
+    // turns the other off, as in the menu.
+    const PLOT_OPTIONS = [
+        ['y2', 'timeseriesY2Enabled', (key) => pm()._toggleTimeseriesY2(key)],
+        ['stacked', 'timeseriesStacked', (key) => pm()._toggleTimeseriesStack(key)],
+        ['log_y', 'timeseriesYLog', (key) => pm()._toggleTimeseriesLogAxis(key, 'y')],
+        ['log_y2', 'timeseriesY2Log', (key) => pm()._toggleTimeseriesLogAxis(key, 'y2')],
+        ['show_nan', 'showNaN', (key) => pm()._toggleNaN(key)],
+        ['show_gaps', 'showGaps', (key) => pm()._toggleGaps(key)],
+        ['show_samples', 'showSamples', (key) => pm()._toggleSamples(key)],
+        ['show_repeated', 'showRepeated', (key) => pm()._toggleRepeated(key)],
+    ];
+
+    function plotOptions(plot) {
+        const options = {};
+        for (const [name, flag] of PLOT_OPTIONS) options[name] = !!plot?.[flag];
+        if (!options.y2) options.log_y2 = false;
+        return options;
+    }
+
+    async function setPlotOptions(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'timeseries' || !plot.div) {
+            if (!(plot.traces || []).length) fail('plot_empty', `Plot ${id} shows no signal: add one first.`);
+            fail('not_available_in_mode', `set_plot_options works on a time-series plot; plot ${id} is "${plot.mode}".`);
+        }
+        if (args.stacked && args.y2) fail('invalid_arguments', '"stacked" and "y2" cannot both be on.');
+        const y2After = args.y2 ?? (args.stacked ? false : !!plot.timeseriesY2Enabled);
+        if (args.log_y2 && !y2After) fail('invalid_arguments', '"log_y2" needs the right axis: give "y2": true too.');
+        const notes = [];
+        for (const [name, flag, toggle] of PLOT_OPTIONS) {
+            if (args[name] === undefined) continue;
+            const now = pm().plots.get(key);
+            if (!!now?.[flag] === args[name]) continue;
+            toggle(key);
+            // A toggle that redraws the chart: wait for it before the next one.
+            await nextFrame();
+            await waitFor(() => !!pm().plots.get(key)?.div, { signal });
+            if (!!pm().plots.get(key)?.[flag] !== args[name]) notes.push(`${name} could not be set here.`);
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        const result = { plot: id, options: plotOptions(pm().plots.get(key)) };
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
+    async function capturePlot(args) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const charts = pm()._exportableCharts(plot);
+        if (!charts.length) fail('plot_empty', `Plot ${id} has nothing drawn yet.`);
+        const chart = args.chart
+            ? charts.find(entry => entry.id === args.chart)
+            : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
+        if (!chart) {
+            fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
+        }
+        const width = args.width ?? 900;
+        const height = Math.max(150, Math.min(1600, Math.round(chart.height * width / Math.max(1, chart.width))));
+        let dataUrl;
+        try {
+            dataUrl = await pm()._plotImageDataUrl(key, plot, chart, { format: 'png', width, height });
+        } catch (error) {
+            fail('capture_failed', `The plot could not be drawn as an image: ${error?.message || error}`);
+        }
+        const data = String(dataUrl).slice(String(dataUrl).indexOf(',') + 1);
+        if (data.length * 0.75 > MAX_FIGURE_BYTES) fail('capture_failed', 'The image is too large: ask for a smaller width.');
+        return {
+            result: { plot: id, chart: chart.id, charts: charts.map(entry => entry.id), width, height },
+            images: [{ mimeType: 'image/png', data }],
+        };
+    }
+
+    // The view steps settle a moment after the last relayout
+    // (view-history-methods.js): wait for that, so undo_view finds the step.
+    const viewSettled = (signal) => waitFor(() => !pm()._viewHistoryTimer && !pm()._viewHistoryRestoring, { timeoutMs: 3000, signal });
+
+    async function setXRange(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'timeseries' || !plot.div) {
+            if (!(plot.traces || []).length && !(plot.phaseTraces || []).length) fail('plot_empty', `Plot ${id} shows no signal.`);
+            fail('not_available_in_mode', `set_x_range works on a time-series plot; plot ${id} is "${plot.mode}".`);
+        }
+        const range = rangeIn(plot, args.range);
+        await pm()._setTimeseriesXRange(key, range.full ? null : [range.x1, range.x2]);
+        await nextFrame();
+        await viewSettled(signal);
+        app._aiState.lastPanelId = id;
+        return { result: { plot: id, x_range: plotXRange(app, pm().plots.get(key)) } };
+    }
+
+    async function undoView(args, { signal }) {
+        const { id, key } = resolvePlot(args.plot);
+        await viewSettled(signal);
+        if (!pm().undoView(key)) {
+            return { result: { plot: id, undone: false, note: 'This plot has no earlier view to go back to.' } };
+        }
+        await nextFrame();
+        await viewSettled(signal);
+        app._aiState.lastPanelId = id;
+        return { result: { plot: id, undone: true, x_range: plotXRange(app, pm().plots.get(key)) } };
+    }
+
     async function closeFile(args, { signal, client }) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
@@ -736,6 +980,15 @@ export function createCommandRunner(app, hooks) {
         run_python: runPython,
         plot_python_variable: plotPythonVariable,
         close_file: closeFile,
+        create_plot: createPlot,
+        clear_plot: clearPlot,
+        remove_plot: removePlot,
+        remove_signal: removeSignal,
+        set_x_range: setXRange,
+        undo_view: undoView,
+        set_plot_options: setPlotOptions,
+        capture_plot: capturePlot,
+        set_plot_type: setPlotType,
     };
 
     // ─── One call ──────────────────────────────────────────────────────

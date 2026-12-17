@@ -2,7 +2,8 @@
 
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
-diciembre, y el botón "Agregar a Claude Code" de la 2b.** El dueño revisó la propuesta y
+diciembre, el botón "Agregar a Claude Code" de la 2b y la primera mitad de
+la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1223,6 +1224,51 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   configuración, así que el botón vale también para ellas; queda por
   confirmarlo en la prueba (sección 16). Falta de la 2b: el plugin, los
   fragmentos de otros clientes y el chat de Claude Desktop.
+- **La etapa 2c, primera mitad: plots y vista.** Seis comandos, cada uno por
+  el código de su botón:
+  - `create_plot` parte un plot como ▶ y ▼ (`splitPanel`; `direction`
+    `below` o `right` del `plot`, por defecto el activo), o con `grid`
+    rehace todo con `resetToGrid`, preguntando si algún plot muestra señales.
+    El esquema no usa el `oneOf` de 6.3: un `oneOf` arriba de todo lo leen
+    mal algunos clientes; el comando rechaza `grid` junto con `plot` o
+    `direction`. Su confirmación es `if-needed`, un valor nuevo del catálogo.
+  - `clear_plot` (`_clearPanel`) y `remove_plot` (`closePanel`, como ✕)
+    preguntan siempre, con las señales que se van; un plot vacío se vacía sin
+    preguntar, y el único plot no se cierra (`last_plot`).
+  - `remove_signal` usa el `removeTrace` de la tabla de los análisis
+    (`compactAnalysisFor`, la de la disposición del teléfono): serie
+    temporal y los análisis que listan señales. Los plots de fase quedan para
+    `set_plot_type`.
+  - `set_x_range` y `undo_view` sobre una serie temporal:
+    `_setTimeseriesXRange` (nuevo en `plot-manager.js`) hace el
+    `Plotly.relayout` que hace un arrastre, así `_onRelayout` reajusta la Y,
+    sincroniza ejes y pide el detalle lazy, y el paso queda en la historia de
+    la vista que `undo_view` (`undoView`, el Ctrl+Z) deshace; los dos esperan
+    a que la historia se asiente. `{"full": true}` es el botón de autoescala,
+    salvo en un archivo lazy: el resumen en memoria no llega a las puntas, así
+    que el rango va hasta las del archivo (`_lazyTimeExtent`). El botón de la
+    app sigue quedándose corto por eso (unas centésimas en la prueba).
+  - `set_plot_options` prende o apaga, sobre una serie temporal, lo del menú
+    View y los botones de marcas, con sus mismos toggles: `stacked`, `y2`,
+    `log_y`, `log_y2` (nuevo frente a 6.3; `log_x` no está: una serie
+    temporal no tiene X logarítmica), `show_nan`, `show_gaps`,
+    `show_samples`, `show_repeated`. `y2` va antes que `stacked`, y los dos
+    juntos son un error, como en el menú.
+  - `capture_plot` devuelve un PNG del plot como lo dibuja su exportación
+    PNG: `_exportPlotImage` se partió en `_plotImageDataUrl` (tema, Plotly
+    `toImage`, vuelta al tema), que la exportación guarda en un archivo y el
+    comando entrega como imagen. `chart` elige el panel de un plot con
+    varios (los ids de `_exportableCharts`; sin él, el de la exportación);
+    el alto sigue la proporción del panel. Pide el nivel `python`, como las
+    figuras: una imagen muestra los datos.
+  - `set_plot_type` cambia el tipo como el botón de tipo de plot: entre serie
+    temporal (con sus análisis) y tablero las señales pasan, sin preguntar
+    (`_requestModeChange`); cualquier otro cambio vacía el plot y pregunta
+    antes, con las señales que se van, si el plot muestra algo (`_setMode`,
+    como el teléfono). Como `add_signal` todavía no llena un plot de fase ni
+    una animación, la respuesta lo dice en `note`: por ahora las señales las
+    arrastra el usuario. `add_signal` en esos tipos queda para después.
+  - Con esto la 2c está completa.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en
