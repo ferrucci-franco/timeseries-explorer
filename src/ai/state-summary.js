@@ -21,7 +21,7 @@ const ANALYSIS_SETTINGS = Object.fromEntries(Object.entries(ANALYSIS_PARAMS)
 // Where each analysis keeps its state on the plot.
 const STATE_KEY = {
     fft: 'fft', histogram: 'histogram', heatmap: 'heatmap', 'temporal-profile': 'temporalProfile', integral: 'integral',
-    'curve-fit': 'curveFit', trend: 'trend', correlation: 'correlation',
+    'curve-fit': 'curveFit', trend: 'trend', correlation: 'correlation', 'phase2d-fit': 'phase2d',
 };
 // The analyses with a range per fit (segment) rather than one range.
 const LIST_ANALYSES = new Set(['curve-fit', 'trend']);
@@ -37,6 +37,8 @@ const DERIVED_SETTING = {
     'curve-fit': {
         fits: (state, kind) => (state.fits || []).map(fit => ({ signal: itemSignal(fit), model: fit.model, range: itemRange(fit, kind) })),
     },
+    // One model per pair, in their order: each pair keeps its own.
+    'phase2d-fit': { models: (state, kind, plot) => (plot.phaseTraces || []).map(pair => pair.fitModel || 'none') },
     trend: {
         segments: (state, kind) => (state.segments || []).map(segment => ({
             signal: itemSignal(segment),
@@ -191,7 +193,8 @@ export function plotXRange(app, plot) {
 
 /** The settings, range and status of a plot's analysis. */
 export function analysisSummary(app, panelId, plot) {
-    const mode = plot?.mode;
+    // The 2D fit is not a mode: the 2D plot with its fit workspace open.
+    const mode = plot?.mode === 'phase2d' && plot.phase2d?.fitEnabled ? 'phase2d-fit' : plot?.mode;
     const pm = app.plotManager;
     const out = {};
     const stateKey = STATE_KEY[mode];
@@ -202,7 +205,7 @@ export function analysisSummary(app, panelId, plot) {
         const derived = DERIVED_SETTING[mode] || {};
         // Correlation has none of its own: only its range.
         if (ANALYSIS_SETTINGS[mode].length) out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode]
-            .map(key => [key, derived[key] ? derived[key](state, kind) : (state[key] ?? null)]));
+            .map(key => [key, derived[key] ? derived[key](state, kind, plot) : (state[key] ?? null)]));
         if (!LIST_ANALYSES.has(mode)) out.range = state.rangeFull !== false
             ? { full: true }
             : { start: axisValueOut(Number(state.x1), kind), end: axisValueOut(Number(state.x2), kind) };

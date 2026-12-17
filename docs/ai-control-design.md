@@ -508,7 +508,7 @@ normalizadores:
 | `CurveFitParams` | `fits`: lista (≤ 12) de `{ signal, model, range }`, `model` ∈ `linear`, `quadratic`, `power`, `exponential`, `exponential-offset`, `first-order`, `first-order-offset`, `damped-sine`; `extrapolate` (bool); `timeUnit` (`s`, `min`, `h`, `d`) |
 | `TrendParams` | `segments`: lista (≤ 12) de `{ signal, range, band, lower, upper, expModel }`; `bandSigma` (0.1–10; 3); `curves` (`{mean, linear, quadratic}` bool); `timeUnit` |
 | `CorrelationParams` | (sólo el rango: el método es Pearson) |
-| `Phase2dFitParams` | `models`: un modelo por par, en el orden de los pares; `displayMode` (`lines`, `markers`, `lines+markers`); `markerSize` (1–20); `markerOpacity` (0.05–1) |
+| `Phase2dFitParams` | `models`: un modelo por par (`none` o los de `CurveFitParams`), en el orden de los pares; `displayMode` (`lines`, `markers`, `lines+markers`); `markerSize` (1–20); `markerOpacity` (0.05–1) |
 
 El esquema se genera de las mismas tablas que usan los normalizadores de cada
 análisis, no se escribe a mano dos veces **[propuesto]**: si un análisis gana
@@ -1449,6 +1449,28 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     en memoria y lazy (r = −1 exacto sobre todas las filas del rango; con una
     constante, sin r), y `test:ai-catalog` que ningún esquema publicado tenga
     esas palabras en su raíz.
+- **La 2d, tercera parte, segunda mitad: el ajuste 2D** (con esto la 2d está
+  completa):
+  - `set_analysis` con `phase2d-fit` en un plot 2D abre su espacio de ajuste
+    como el menú (`_pickAnalysis`). `models` da un modelo por par, en el orden
+    en que `get_state` lista los pares (`none`: sin ajuste); un par que queda
+    fuera de la lista conserva el suyo, y más modelos que pares se rechaza.
+    `displayMode`, `markerSize` y `markerOpacity` son los del menú Vista del
+    plot 2D. Todo pasa por `_setPhase2dFitOptions`, que llama a los mismos
+    métodos que el menú y el cajón (`_setPhase2dDisplayMode`,
+    `_setPhase2dMarkerSetting`, `fitModel` del par). El rango va por
+    `_setPhase2dFitRange` / `_setPhase2dFitRangeMode`, y el interruptor
+    Completo/Selección del cajón llama a lo mismo (y muestra el panel de
+    tiempo, como antes).
+  - El resumen es la tabla del CSV de resumen del ajuste 2D
+    (`_phase2dFitSummaryCsv`): coeficientes, R², RMSE, filas por par.
+  - De paso, en ese CSV un par de un archivo lazy decía `lazy-unsupported` aun
+    con su ajuste ya calculado en DuckDB (la etiqueta era de antes de que
+    hubiera ajustes 2D en lazy). Ahora su `status` es el del ajuste, como en
+    memoria, y `pending` mientras llega.
+  - Prueba: `e2e:ai-analyses` ajusta una recta a q contra r (pendiente −2,
+    ordenada 5, R² = 1, todas las filas de diez días) en memoria y lazy, con
+    los mismos números.
 
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del

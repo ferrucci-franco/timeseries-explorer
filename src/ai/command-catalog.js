@@ -62,6 +62,7 @@ export const INTEGRAL_MISSING = ['zero', 'interpolate', 'discard-day-own', 'disc
 export const INTEGRAL_GROUP_BY = ['none', 'day', 'week', 'month', 'year'];
 export const INTEGRAL_SCALE = ['auto', '1', 'k', 'M', 'G', 'T', 'm', 'u'];
 
+export const PHASE2D_DISPLAY = ['lines', 'markers', 'lines+markers'];
 export const FIT_MODEL = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
 export const TREND_EXP_MODEL = ['none', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
 export const FIT_TIME_UNIT = ['s', 'min', 'h', 'd'];
@@ -69,7 +70,7 @@ export const FIT_TIME_UNIT = ['s', 'min', 'h', 'd'];
 export const FIT_MAX_ITEMS = 12;
 
 // The analyses of a time series, then those of a 2D plot's pairs.
-export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'correlation'];
+export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'correlation', 'phase2d-fit'];
 // Each analysis' parameters, by the name of their schema in SCHEMA_DEFS.
 export const ANALYSIS_PARAMS = {
     fft: 'FftParams',
@@ -80,6 +81,7 @@ export const ANALYSIS_PARAMS = {
     'curve-fit': 'CurveFitParams',
     trend: 'TrendParams',
     correlation: 'CorrelationParams',
+    'phase2d-fit': 'Phase2dFitParams',
 };
 
 // The types of plot set_plot_type can turn a plot into (the gallery's keys).
@@ -256,6 +258,20 @@ const DEFS = {
     CorrelationParams: {
         type: 'object', additionalProperties: false, properties: {},
         description: 'Correlation has no settings of its own: Pearson\'s r of each pair, over "range".',
+    },
+    Phase2dFitParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            '2D fit settings: y fitted against x for each pair, over "range". "models" gives one model per',
+            'pair, in the order get_state lists the pairs ("none": not fitted); a pair past the list keeps its',
+            'own. The display is the 2D plot\'s: lines, points or both, and the points\' size and opacity.',
+        ].join(' '),
+        properties: {
+            models: { type: 'array', minItems: 1, maxItems: FIT_MAX_ITEMS, items: { enum: ['none', ...FIT_MODEL] } },
+            displayMode: { enum: PHASE2D_DISPLAY },
+            markerSize: { type: 'number', minimum: 1, maximum: 20 },
+            markerOpacity: { type: 'number', minimum: 0.05, maximum: 1 },
+        },
     },
     CurveFitParams: {
         type: 'object', additionalProperties: false,
@@ -521,11 +537,13 @@ export const COMMANDS = [
             'Turns on an analysis of a time-series plot ("fft": Fourier spectrum; "histogram"; "heatmap": a',
             'calendar heatmap; "temporal-profile": the mean day, week, month or year; "integral": the definite',
             'integral, totals and per period; "curve-fit": models fitted over stretches of signals; "trend": mean,',
-            'slope and curvature of stretches), or changes its settings and range if it is already on; "none"',
-            'goes back to the plain time series. Heatmap and temporal profile need a calendar time axis.',
+            'slope and curvature of stretches), or of a 2D plot\'s pairs ("correlation": Pearson\'s r of each',
+            'pair; "phase2d-fit": y fitted against x), or changes its settings and range if it is already on;',
+            '"none" goes back to the plain time series (2D plot). Heatmap and temporal profile need a calendar',
+            'time axis.',
             'It computes over every row of the range, also on a lazy file. Waits up to wait_s for the',
             'result and answers a bounded summary (spectral peaks, bins, the extreme cells, the profile, the',
-            'totals, the fitted coefficients and R²); "computing" past that. Curve fit and trend take a range per',
+            'totals, the fitted coefficients and R², r of each pair); "computing" past that. Curve fit and trend take a range per',
             'fit or segment in their params, not "range".',
             'The user can press Cancel in the app: the answer is then cancelled_by_user and the previous',
             'settings are back.',
@@ -535,7 +553,7 @@ export const COMMANDS = [
             analysis: { enum: ANALYSES },
             params: {
                 type: 'object',
-                description: 'The analysis\' own settings: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams, IntegralParams, CurveFitParams, TrendParams or CorrelationParams.',
+                description: 'The analysis\' own settings: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams, IntegralParams, CurveFitParams, TrendParams, CorrelationParams or Phase2dFitParams.',
                 anyOf: Object.values(ANALYSIS_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
             },
             range: { $ref: '#/$defs/Range' },
