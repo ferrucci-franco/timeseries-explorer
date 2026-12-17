@@ -5,7 +5,9 @@
 //
 // Checked, on src/python/python-runtime.js (what runs inside the worker) and
 // src/python/python-engine.js (the page's side) together:
-//   · a value comes back as Python's own repr(), None as nothing;
+//   · a value comes back as Python's own repr(), None as nothing; an
+//     expression alone on its line before the last shows its value where it
+//     runs (not one a ";" ends, not a bare string, not inside a block);
 //   · one namespace across runs, with nothing of the app's in it;
 //   · print() arrives as text, in order, also when a character is split
 //     between two writes; stderr is told apart;
@@ -262,11 +264,47 @@ await check('output', async () => {
     assert.equal(printed.output.map(chunk => chunk.text).join(''), 'one\ntwo\né ∑ 𝄞\n');
     // A character written in two halves arrives whole.
     const split = await run('import sys\nb = "é".encode()\nsys.stdout.buffer.write(b[:1])\nsys.stdout.flush()\nsys.stdout.buffer.write(b[1:])\nsys.stdout.flush()\nNone');
-    assert.equal(split.output.map(chunk => chunk.text).join(''), 'é');
+    assert.equal(split.output.filter(chunk => chunk.stream === 'stdout').map(chunk => chunk.text).join(''), 'é');
     const both = await run('import sys\nprint("out")\nprint("careful", file=sys.stderr)');
     assert.deepEqual(both.output, [{ stream: 'stdout', text: 'out\n' }, { stream: 'stderr', text: 'careful\n' }]);
     // A listener that throws does not take the run with it.
     assert.deepEqual(await engine.run('print("x")\n1', { onOutput() { throw new Error('mine'); } }), { ok: true, value: '1' });
+});
+
+await check('values on the way', async () => {
+    // An expression alone on its line shows its value where it runs, between
+    // what is printed; the last one is the run's value, as before.
+    const many = await run('25+25+25.25*9\nprint("one")\n2 ** 10\nz = 3\nz * 2\nNone\nz + 100');
+    assert.deepEqual(many.output, [
+        { stream: 'value', text: '277.25\n' },
+        { stream: 'stdout', text: 'one\n' },
+        { stream: 'value', text: '1024\n' },
+        { stream: 'value', text: '6\n' },
+    ]);
+    assert.equal(many.value, '103');
+    // Not one a ";" ends, not a bare string, not what matplotlib-like code
+    // returns while drawing; print("…", end="") comes before the value.
+    const quiet = await run('"a docstring"\n1 + 1;\n3 + 3 ;  # comment\n"é" + "x"; 4 + 4\nprint("no newline", end="")\n[5, 6]\n...\n7');
+    assert.deepEqual(quiet.output.map(chunk => [chunk.stream, chunk.text]), [
+        ['value', '8\n'],
+        ['stdout', 'no newline'],
+        ['value', '[5, 6]\n'],
+    ]);
+    assert.equal(quiet.value, '7');
+    // Only the top: nothing inside a block. Indented code (a piece of a
+    // block) still runs, and the line of a traceback is the line of the code.
+    const block = await run('for i in range(2):\n    i\nif True:\n    "x"\n8');
+    assert.deepEqual(block.output, []);
+    assert.equal(block.value, '8');
+    const indented = await run('    a = 2\n    a * 21\n    a');
+    assert.deepEqual(indented.output, [{ stream: 'value', text: '42\n' }]);
+    assert.equal(indented.value, '2');
+    const failed = await run('1 + 2\nundefined_name\n3', { filename: 'script.py' });
+    assert.deepEqual(failed.output, [{ stream: 'value', text: '3\n' }]);
+    assert.match(failed.error.message, /File "script\.py", line 2, in <module>\n\s+undefined_name/);
+    // The name the call goes through is not the user's.
+    assert.equal(await value('"__app_show_value__" in globals()'), 'False');
+    await value('del a, i, z');
 });
 
 await check('exceptions', async () => {

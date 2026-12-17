@@ -21,7 +21,7 @@
 // Messages posted (see src/python/python-engine.js for the other side):
 //   { type: 'status', phase: 'starting' | 'ready' | 'failed', ... }
 //   { type: 'package', id, text }           a package being loaded for a run
-//   { type: 'stdout' | 'stderr', id, text }
+//   { type: 'stdout' | 'stderr' | 'value', id, text }
 //   { type: 'figure', id, png: Uint8Array, key } a matplotlib figure the run left open;
 //                                           `key` asks for it again (figureFile)
 //   { type: 'figure-file', id, ok, bytes }  that figure as SVG or PDF; `gone` when
@@ -169,7 +169,10 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
                 messageCallback: text => post({ type: 'package', id, text: String(text) }),
                 errorCallback: text => post({ type: 'stderr', id, text: `${text}\n` }),
             });
-            const answer = await helpers.run(code, pyodide.globals, filename || `<console ${++runCount}>`, shown);
+            // The value of an expression that stands alone before the last
+            // line is shown where it runs, between what is printed.
+            const show = text => post({ type: 'value', id, text: String(text) });
+            const answer = await helpers.run(code, pyodide.globals, filename || `<console ${++runCount}>`, shown, show);
             const [kind, first, second] = answer.toJs();
             answer.destroy();
             afterRun(id);

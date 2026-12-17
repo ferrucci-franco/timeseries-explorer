@@ -29,12 +29,14 @@ import {
     InputHistory,
     backspaceEdit,
     commentEdit,
+    copyLinesEdit,
     commonPrefix,
     completionLabel,
     completionTarget,
     dotOpensCompletion,
     enterEdit,
     inputIsComplete,
+    moveLinesEdit,
     outputBudget,
     pieceOfScript,
     pipCommand,
@@ -1347,9 +1349,11 @@ export function installPythonPanelMethods(ViewerApp) {
 
         /**
          * Runs `code` in the console's namespace and shows what it prints,
-         * its figures, and its value or its traceback. A script, a section and
-         * a selection show the value of their last line, as the console does;
-         * a `;` at its end hides it, as in Jupyter (`plt.plot(x);`).
+         * its figures, and its value or its traceback. The value of the last
+         * line comes with the answer; every expression alone on an earlier
+         * line shows its value where it runs, as a `value` chunk of the
+         * output (`_show_values` in src/python/python-helpers.js). A `;` at
+         * the end of a line hides it, as in Jupyter (`plt.plot(x);`).
          */
         //
         // `tap` sees every chunk of output as well as the console does, and
@@ -2437,6 +2441,14 @@ export function installPythonPanelMethods(ViewerApp) {
                     event.preventDefault();
                     applyEdit(area, edit);
                 }
+                return;
+            }
+            // As in VS Code: Alt+↑/↓ moves the lines, Shift+Alt+↑/↓ copies them.
+            if (event.altKey && !mod && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                event.preventDefault();
+                const up = event.key === 'ArrowUp';
+                const lines = event.shiftKey ? copyLinesEdit : moveLinesEdit;
+                applyEdit(area, lines(area.value, area.selectionStart, area.selectionEnd, { up }));
                 return;
             }
             if (mod && event.key === '/') {

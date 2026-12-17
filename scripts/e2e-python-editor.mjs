@@ -32,11 +32,14 @@
 //     asking first when it has unsaved changes, and Ctrl+Z brings the text
 //     back; the tabs come back after a reload, and the one script of the
 //     editor before tabs (omv.python.draft) becomes the first.
-//  5. Runs and sections. Run shows the value of the script's last line, as
-//     the console does; `# %%` lines cut the script in sections, drawn as a
-//     rule over each mark and a band behind the section of the caret; Run
+//  5. Runs, sections and lines. Run, Run section and Run selection show the
+//     value of every expression alone on its line (not one a ";" ends, not
+//     what matplotlib returns while drawing), as the console does; `# %%`
+//     lines cut the script in sections, drawn as a rule over each mark and a
+//     band behind the section of the caret; Run
 //     section (its button, Ctrl+Shift+Enter) runs that section alone, with
-//     the editor's line numbers in a traceback.
+//     the editor's line numbers in a traceback. Alt+↑/↓ moves lines and
+//     Shift+Alt+↑/↓ copies them, as in VS Code, and Ctrl+Z undoes it.
 //
 // Needs public/pyodide/ (`npm run fetch:pyodide`): without it nothing here can
 // run, which OMV_REQUIRE_PYODIDE=1 (CI) makes a failure.
@@ -954,9 +957,62 @@ try {
     await page.click('.python-btn-run-section');
     await consoleAdds('44');
     await idle(page);
+    // An expression alone on its line shows its value where it runs, also
+    // when it is not the last line: Run, Run section and Run selection.
+    const owner = '25+25+25.25*9\n# %%\nprint(1)\n\n# %%\nprint(2)';
+    const newText = async () => (await consoleText(page)).slice(mark);
+    await setScript(page, owner);
+    await markConsole();
+    await page.click('.python-btn-run');
+    await consoleAdds('\n2\n');
+    await idle(page);
+    assert.match(await newText(), /277\.25\n+1\n+2\n/, 'Run: the value of line 1, then what is printed');
+    // Line 1 is the section above the first mark: its value alone.
+    await area.evaluate(node => { node.focus(); node.setSelectionRange(0, 0); });
+    await markConsole();
+    await page.keyboard.press('Control+Shift+Enter');
+    await consoleAdds('277.25\n');
+    await idle(page);
+    assert.match(await newText(), /line 1\n+277\.25\n+$/, 'Run section: the section of line 1');
+    await area.evaluate(node => { node.focus(); node.setSelectionRange(0, 21); });
+    await markConsole();
+    await page.click('.python-btn-run-selection');
+    await consoleAdds('\n1\n');
+    await idle(page);
+    assert.match(await newText(), /lines 1–3\n+277\.25\n+1\n/, 'Run selection');
+    // What matplotlib returns while a figure is drawn is not shown; a ";" hides a value.
+    await setScript(page, 'import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.xlabel("t")\n6 * 7;\nplt.close("all")\n5 + 5');
+    await markConsole();
+    await page.click('.python-btn-run');
+    await consoleAdds('\n10\n');
+    await idle(page);
+    assert.doesNotMatch(await newText(), /Line2D|Text\(|42/, 'no artists, nothing a ; hides');
+
+    // Lines, as in VS Code: Alt+↓/↑ moves them, Shift+Alt+↓/↑ copies them; Ctrl+Z undoes.
+    await setScript(page, 'one\ntwo\nthree');
+    await area.evaluate(node => { node.focus(); node.setSelectionRange(1, 1); });
+    await page.keyboard.press('Alt+ArrowDown');
+    assert.equal(await area.inputValue(), 'two\none\nthree');
+    assert.equal(await area.evaluate(node => node.selectionStart), 5, 'the caret goes with its line');
+    await page.keyboard.press('Alt+ArrowDown');
+    assert.equal(await area.inputValue(), 'two\nthree\none');
+    await page.keyboard.press('Alt+ArrowUp');
+    assert.equal(await area.inputValue(), 'two\none\nthree');
+    await page.keyboard.press('Shift+Alt+ArrowDown');
+    assert.equal(await area.inputValue(), 'two\none\none\nthree');
+    assert.equal(await area.evaluate(node => node.selectionStart), 9, 'the caret on the copy');
+    await page.keyboard.press('Control+z');
+    assert.equal(await area.inputValue(), 'two\none\nthree', 'Ctrl+Z takes the copy away');
+    await area.evaluate(node => node.setSelectionRange(0, 7));
+    await page.keyboard.press('Alt+ArrowDown');
+    assert.equal(await area.inputValue(), 'three\ntwo\none', 'the lines of a selection move together');
+    assert.deepEqual(await area.evaluate(node => [node.selectionStart, node.selectionEnd]), [6, 13]);
+    await page.keyboard.press('Shift+Alt+ArrowUp');
+    assert.equal(await area.inputValue(), 'three\ntwo\none\ntwo\none');
+
     await page.evaluate(() => window.app._pythonCloseTab(window.app._pythonActiveTab().id, { force: true }));
     assert.deepEqual(await tabs(), ['filter.py', 'other.py*']);
-    console.log('run: the value of the last line; sections: rules, the band, Run section by button and keys');
+    console.log('run: the value of every expression alone on its line; sections: rules, the band, Run section by button and keys; lines moved and copied');
 
     // What the page asks for when it is opened again is asked by then: the
     // check of other hosts is for everything up to here.

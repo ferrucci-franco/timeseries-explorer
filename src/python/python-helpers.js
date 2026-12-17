@@ -11,8 +11,8 @@
 export const HELPERS_FILE = '<app-console-runner>';
 
 export const HELPERS_SOURCE = `
-import collections, collections.abc, difflib, io, itertools, json, linecache, os, platform, reprlib, sys, types, warnings
-from pyodide.code import eval_code_async
+import ast, builtins, collections, collections.abc, difflib, io, itertools, json, linecache, os, platform, reprlib, sys, textwrap, types, warnings
+from pyodide.code import CodeRunner
 
 # plt.show() has no window to open here: figures leave as images after the run
 # (see figures below). The warning matplotlib prints for it would only confuse.
@@ -23,9 +23,59 @@ _short.maxstring = _short.maxother = 60
 _short.maxlist = _short.maxtuple = _short.maxset = _short.maxdict = 4
 
 
-async def run(source, namespace, filename, shown):
+# The name the code a run is given calls to show a value: a builtin, so it is
+# never among the user's variables.
+_SHOW = "__app_show_value__"
+
+
+def _is_drawing(value):
+    # What matplotlib hands back while a figure is drawn (plt.plot's lines,
+    # plt.xlabel's text, df.plot's axes): the figure says it better.
+    items = value if isinstance(value, (list, tuple)) and value else [value]
+    return all(type(item).__module__.split(".")[0] == "matplotlib" for item in items)
+
+
+def _show_values(module, source):
+    # Every expression that stands alone at the top of the code shows its
+    # value where it runs, as each line of a console would: "25 * 4" in the
+    # middle of a script needs no print. Not the last statement — Pyodide
+    # returns its value, which is the run's answer —, not one a ";" ends, not
+    # a bare string (a docstring, a comment) and not what matplotlib returns
+    # while drawing. The call keeps the line of the expression: a traceback
+    # still points at it.
+    lines = source.splitlines()
+    for statement in module.body[:-1]:
+        if not isinstance(statement, ast.Expr):
+            continue
+        expression = statement.value
+        if isinstance(expression, ast.Constant) and (isinstance(expression.value, str) or expression.value is Ellipsis):
+            continue
+        line = lines[statement.end_lineno - 1].encode("utf-8")
+        if line[statement.end_col_offset:].decode("utf-8", "replace").lstrip().startswith(";"):
+            continue
+        call = ast.Call(func=ast.Name(id=_SHOW, ctx=ast.Load()), args=[expression], keywords=[])
+        statement.value = ast.copy_location(call, expression)
+
+
+async def run(source, namespace, filename, shown, show=None):
+    # The code as Pyodide reads it (it takes the indent common to every line
+    # away), so the columns of the tree are columns of this text.
+    code = textwrap.dedent(source)
+
+    def show_value(value):
+        if value is None or _is_drawing(value):
+            return
+        # What was printed before the value comes before it.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        show(repr(value) + "\\n")
+
     try:
-        value = await eval_code_async(source, globals=namespace, filename=filename)
+        runner = CodeRunner(code, filename=filename, flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT, dedent=False)
+        if show is not None:
+            _show_values(runner.ast, code)
+            setattr(builtins, _SHOW, show_value)
+        value = await runner.compile().run_async(namespace)
     except (SystemExit, KeyboardInterrupt) as leaving:
         # exit(), sys.exit() and a raised KeyboardInterrupt are meant to end a
         # program. Left alone, the event loop lets them through to the worker,

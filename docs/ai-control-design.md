@@ -640,6 +640,10 @@ más una imagen PNG por figura, y `loaded` cuando hubo `load` (señales,
 filas, `fs`, qué variables quedaron, las que no se cargaron y por qué; ya en
 la etapa 1). Con `script`, además `script: { "name", "tab", "replaced" }`.
 
+`value` es el `repr()` de la última línea cuando es una expresión; una
+expresión sola en una línea anterior escribe su `repr()` en `stdout`, donde
+se ejecuta, como la muestra la consola del panel (un `;` final la oculta).
+
 **Consola o script (etapa 2) [decidido].** Sin `script`, el código corre en
 la consola, como en la etapa 1: es para explorar (qué hay en `sig`, la forma
 de un arreglo, una prueba). Con `script: "energia_pendulo.py"` la app pone el

@@ -20,6 +20,7 @@ import {
     callAt,
     backspaceEdit,
     commentEdit,
+    copyLinesEdit,
     commonPrefix,
     completionLabel,
     completionTarget,
@@ -30,6 +31,7 @@ import {
     helpTarget,
     inStringOrComment,
     inputIsComplete,
+    moveLinesEdit,
     openAtEnd,
     outputBudget,
     pipCommand,
@@ -413,6 +415,30 @@ check('history, by what the line starts with', () => {
     history.reset();
     assert.equal(history.next('x = 1'), null);
     assert.equal(history.previous(''), 'z');
+});
+
+check('move and copy lines (Alt+↑/↓, Shift+Alt+↑/↓)', () => {
+    // The text after the edit, with the selection marked as at() reads it.
+    const after = (make, marked, options) => {
+        const [text, start, end] = at(marked);
+        const edit = make(text, start, end, options);
+        if (!edit) return null;
+        const result = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+        if (edit.start === edit.end) return `${result.slice(0, edit.start)}|${result.slice(edit.start)}`;
+        return `${result.slice(0, edit.start)}«${result.slice(edit.start, edit.end)}»${result.slice(edit.end)}`;
+    };
+    assert.equal(after(moveLinesEdit, 'a\nb|b\nc'), 'a\nc\nb|b');
+    assert.equal(after(moveLinesEdit, 'a\nb|b\nc', { up: true }), 'b|b\na\nc');
+    assert.equal(after(moveLinesEdit, 'a\n«bb\nc»c\nd'), 'a\nd\n«bb\nc»c', 'every line the selection touches');
+    assert.equal(after(moveLinesEdit, 'a\n«bb\nc»c\nd', { up: true }), '«bb\nc»c\na\nd');
+    assert.equal(after(moveLinesEdit, 'a\n«bb\n»c'), 'a\nc\n«bb»', 'a selection ending at the start of a line leaves that line');
+    assert.equal(after(moveLinesEdit, 'a\nb|'), null, 'nothing below the last line');
+    assert.equal(after(moveLinesEdit, '|a\nb', { up: true }), null, 'nothing above the first');
+    assert.equal(after(moveLinesEdit, 'a\n\nb|', { up: true }), 'a\nb|\n', 'past an empty line');
+    assert.equal(after(copyLinesEdit, 'a\nb|b\nc'), 'a\nbb\nb|b\nc', 'the copy below, the caret on it');
+    assert.equal(after(copyLinesEdit, 'a\nb|b\nc', { up: true }), 'a\nb|b\nbb\nc', 'the copy above, the caret on it');
+    assert.equal(after(copyLinesEdit, '«a\nb»'), 'a\nb\n«a\nb»');
+    assert.equal(after(copyLinesEdit, 'x|'), 'x\nx|', 'the last line');
 });
 
 check('the output budget', () => {
