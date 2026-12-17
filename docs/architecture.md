@@ -274,8 +274,11 @@ panel does and what is next.
   visible) with an editor, a console and the variables; it can be
   put away to its toolbar alone, one line under the plots. The editor holds
   several scripts, one tab each, a `<textarea>` per tab (its text, caret and
-  undo stay its own); the tab shown is what Run, Run selection, Save and the
-  keys act on, and the tabs are kept in the browser (`omv.python.tabs`). A
+  undo stay its own); the tab shown is what Run, Run section, Run selection, Save and the
+  keys act on, and the tabs are kept in the browser (`omv.python.tabs`).
+  `# %%` lines cut a script into sections (`scriptSections`, `sectionAt` in
+  `../python/console-helpers.js`), drawn in the layer of colours; Run section
+  runs the one the caret is in. A
   small internal API is there for the AI layer: `_pythonOpenTab({ name, text,
   saved, activate })` → id, `_pythonRunTab(id)` (the path of Run),
   `_pythonTabs()`, `_pythonTabIsDirty(id)`, `_pythonCloseTab(id, { force })`

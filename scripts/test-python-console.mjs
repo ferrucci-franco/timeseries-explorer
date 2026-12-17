@@ -7,6 +7,7 @@
 //   · Tab, Shift+Tab, Enter, Backspace and Ctrl+/ on the indentation;
 //   · which lines "run selection or line" runs, and how a piece of the editor
 //     reaches the engine so that a traceback counts the editor's lines;
+//   · the sections of a script (`# %%`) and the one the caret is in;
 //   · the console's history;
 //   · the budget of characters a run may print.
 // The panel itself is checked in a browser: scripts/e2e-python-panel.mjs.
@@ -34,6 +35,8 @@ import {
     pipCommand,
     pieceOfScript,
     runTarget,
+    scriptSections,
+    sectionAt,
     tabEdit,
 } from '../src/python/console-helpers.js';
 
@@ -329,6 +332,36 @@ check('a piece of the script', () => {
     const [text, from, to] = at('a = 1\n«b = 2\nc = 3»\nd = 4');
     const two = pieceOfScript(text, runTarget(text, from, to));
     assert.deepEqual([two.firstLine, two.lastLine, two.code], [2, 3, '\nb = 2\nc = 3']);
+});
+
+check('sections', () => {
+    assert.deepEqual(scriptSections('a = 1\nb = 2'), [], 'no mark: one piece');
+    assert.deepEqual(sectionAt('a = 1\nb = 2', 3), { from: 0, to: 11, code: 'a = 1\nb = 2', title: '', index: 0, count: 0, line: 1, lastLine: 2 });
+    const text = 'import numpy as np\n\n# %% Load\nx = 1\n#%%\ny = 2\n   # %%   Plot it  \nz = 3\n';
+    const sections = scriptSections(text);
+    assert.deepEqual(sections.map(section => [section.line, section.lastLine, section.title, section.marked]), [
+        [1, 2, '', false],
+        [3, 4, 'Load', true],
+        [5, 6, '', true],
+        [7, 9, 'Plot it', true],
+    ], 'what is above the first mark is a section too; #%% and an indented mark count');
+    assert.deepEqual(sections.map(section => text.slice(section.from, section.to)), [
+        'import numpy as np\n',
+        '# %% Load\nx = 1',
+        '#%%\ny = 2',
+        '   # %%   Plot it  \nz = 3\n',
+    ]);
+    const caret = marked => { const [value, start] = at(marked); return sectionAt(value, start); };
+    assert.equal(caret('a\n# %% one\nb|\n# %% two\nc').code, '# %% one\nb');
+    assert.equal(caret('a\n|# %% one\nb\n# %% two\nc').title, 'one', 'on the mark: its own section');
+    assert.equal(caret('a\n# %% one\nb\n# %% two\nc|').title, 'two');
+    assert.deepEqual([caret('a|\n# %% one\nb').code, caret('a|\n# %% one\nb').index, caret('a|\n# %% one\nb').count], ['a', 0, 2]);
+    assert.deepEqual(scriptSections('# %%\nx').map(section => section.line), [1], 'a mark on the first line: no section above it');
+    assert.equal(scriptSections('x = "# %%"\n# not %% a mark\n#%%%').length, 2, '#%%% is a mark; text before it, a section');
+    // A section runs as a piece of the script: its lines are the editor's.
+    const [value, start] = at('a = 1\n# %% two\nb = 2\nc = 3|\n# %% three\nd = 4');
+    const piece = pieceOfScript(value, sectionAt(value, start));
+    assert.deepEqual([piece.firstLine, piece.lastLine, piece.code], [2, 4, '\n# %% two\nb = 2\nc = 3']);
 });
 
 check('history', () => {

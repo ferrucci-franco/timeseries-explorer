@@ -252,12 +252,12 @@ try {
         assert.ok(await code.evaluate(area => area.scrollLeft) > 0);
         await page.keyboard.press('Enter');
         assert.equal(await code.evaluate(area => area.scrollLeft), 0, 'the start of the lines is not left cut off');
-        // The value of a script's last line is not echoed; a console's is.
+        // The value of a script's last line is shown, as the console shows it.
         await page.keyboard.type('rms(x)');
         await page.keyboard.press('Control+Enter');
         await page.waitForFunction(() => document.querySelectorAll('.python-figure img').length === 2);
         await idle(page);
-        assert.doesNotMatch(await consoleText(page), /0\.70675/, 'a script is not a console');
+        assert.match(await consoleText(page), /script\.py\n+rms 0\.7068\n+0\.70675/, 'the value of the last line, with no print');
         assert.doesNotMatch(await consoleText(page), /already loaded|No new packages/, 'nor is a package announced again');
         await code.evaluate((area, text) => {
             area.value = text;
