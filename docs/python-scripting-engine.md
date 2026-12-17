@@ -246,7 +246,8 @@ Python; cerrarlo no lo detiene, y las variables están cuando se vuelve a abrir.
 No se ofrece donde no hay worker en que correrlo (la página portable abierta
 desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
 
-- **Barra:** Ejecutar (Ctrl+Enter), Ejecutar selección (Mayús+Enter), Detener,
+- **Barra:** Ejecutar (Ctrl+Enter), Ejecutar sección (Ctrl+Mayús+Enter),
+  Ejecutar selección (Mayús+Enter), Detener,
   Reiniciar, abrir un `.py` (en una pestaña nueva) y guardar el de la pestaña visible, limpiar la consola, el estado de Python
   (con los segundos que lleva una ejecución), ocultar el editor, minimizar,
   usar toda la ventana, cerrar. El borde superior cambia la altura (arrastre,
@@ -384,6 +385,20 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
 - **Ejecutar selección o línea:** las líneas que toca la selección, enteras;
   sin selección, la línea del cursor — y si abre un bloque o deja un paréntesis
   abierto, las líneas que le pertenecen — y el cursor pasa a la siguiente.
+- **El valor de lo ejecutado:** Ejecutar, Ejecutar sección y Ejecutar
+  selección muestran en la consola el valor de la última línea cuando es una
+  expresión, como la consola: `25+25+25.25*9` al final de un guion muestra
+  `277.25` sin `print`. Un `;` al final de esa línea lo oculta, como en
+  Jupyter (`plt.plot(x);`): lo hace `eval_code_async` de Pyodide.
+- **Secciones `# %%`:** una línea `# %%` (con o sin espacios, `# %% Título`
+  le da un nombre) empieza una sección; lo que está arriba de la primera
+  marca es otra. El editor dibuja una raya sobre cada marca y una banda detrás
+  de la sección del cursor, en la capa de colores, bajo el texto; sin marcas no
+  dibuja nada. **Ejecutar sección** (botón y Ctrl+Mayús+Enter) ejecuta la del
+  cursor — sin marcas, el guion entero —; la consola dice cuál
+  («script.py, “Filtro” (líneas 4–9)») y una traza cuenta las líneas del
+  editor (`scriptSections` y `sectionAt`, en `console-helpers.js`, con
+  `pieceOfScript`).
 - **Consola:** lo que se imprime, el valor de la última expresión, las trazas,
   las figuras de matplotlib y los avisos de la app. En la línea de entrada, Enter ejecuta cuando lo escrito está completo
   (un bloque espera su línea vacía, como en la consola de Python), ↑ y ↓
@@ -782,7 +797,10 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   sin y con cambios sin guardar, Cancelar y confirmar; la última deja un
   `script.py` vacío; abrir un archivo en la pestaña vacía, en una nueva, uno
   ya abierto, reemplazarlo con y sin cambios sin guardar; recargar la página;
-  el borrador del editor anterior).
+  el borrador del editor anterior), el valor de la última línea al ejecutar y
+  las secciones `# %%` (las rayas y la banda en su lugar, la banda que sigue
+  al cursor, Ejecutar sección por botón y por teclado, la sección sin marca de
+  arriba, la línea de una traza, un guion sin marcas).
 
 - `npm run e2e:python-plot` — de Python a los gráficos, en un navegador: qué
   se arrastra y qué se despliega; el cuadro del eje y lo que trae elegido; un

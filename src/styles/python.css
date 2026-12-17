@@ -280,6 +280,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-btn-run .python-btn-icon,
+.python-btn-run-section .python-btn-icon,
 .python-btn-run-selection .python-btn-icon {
     color: var(--success-color);
 }
@@ -787,6 +788,31 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 
 .python-coloured > .python-colours {
     display: block;
+}
+
+/* The sections of a script (# %%): a rule over each mark, and a band behind
+   the one the caret is in. They lie under the coloured text. */
+.python-sections {
+    position: absolute;
+    inset: 0;
+}
+
+.python-section-rule {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid color-mix(in srgb, var(--primary-color) 55%, transparent);
+}
+
+.python-section-band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    background: color-mix(in srgb, var(--primary-color) 7%, transparent);
+}
+
+.python-section-band[hidden] {
+    display: none;
 }
 
 .python-colours-text {
@@ -1328,6 +1354,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 /* The state of Python is read whole: the labels give way to it, the longest
    first. An icon keeps its tooltip. */
 @container python-toolbar (max-width: 1140px) {
+    .python-btn-run-section .python-btn-label,
     .python-btn-run-selection .python-btn-label {
         display: none;
     }
@@ -1345,6 +1372,11 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
     .python-btn-label,
     .python-title > span:not(.python-title-icon) {
         display: none;
+    }
+
+    /* Icons alone: a little less room around each. */
+    .python-btn {
+        padding-inline: 0.4rem;
     }
 }
 

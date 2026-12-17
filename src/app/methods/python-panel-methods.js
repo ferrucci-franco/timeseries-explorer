@@ -39,6 +39,8 @@ import {
     pieceOfScript,
     pipCommand,
     runTarget,
+    scriptSections,
+    sectionAt,
     tabEdit,
 } from '../../python/console-helpers.js';
 import {
@@ -119,6 +121,8 @@ const ICONS = {
     expand: ['M3 12.5h10', 'M4.5 8L8 4.5 11.5 8'],
     // The editor at the left, the list over the console at the right.
     stack: ['M2 3h12v10H2z', 'M8.5 3v10', 'M8.5 7.5H14'],
+    // A run between two rules: the section the cursor is in.
+    section: ['M2 2.5h12', 'M2 13.5h12', 'M6 5.2v5.6L10.6 8z'],
     // "i" in a circle: what this Python includes.
     info: ['M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z', 'M8 7.3v3.9', 'M8 4.9v.2'],
 };
@@ -298,6 +302,7 @@ export function installPythonPanelMethods(ViewerApp) {
             toolbar.append(
                 title,
                 button('run', '▶', 'pythonRunTooltip', 'pythonRun'),
+                button('run-section', 'section', 'pythonRunSectionTooltip', 'pythonRunSection'),
                 button('run-selection', '▷', 'pythonRunSelectionTooltip', 'pythonRunSelection'),
                 button('stop', '■', 'pythonStopTooltip', 'pythonStop'),
                 button('restart', '↻', 'pythonRestartTooltip', 'pythonRestart'),
@@ -540,6 +545,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 const act = event.target.closest?.('button[data-act]')?.dataset.act;
                 if (!act) return;
                 if (act === 'run') this._pythonRunScript();
+                else if (act === 'run-section') this._pythonRunSection();
                 else if (act === 'run-selection') this._pythonRunSelection();
                 else if (act === 'stop') this._pythonStop();
                 else if (act === 'restart') this._pythonRestart();
@@ -797,7 +803,10 @@ export function installPythonPanelMethods(ViewerApp) {
             code.addEventListener('keyup', () => {
                 this._pythonKeepLeft(code);
                 this._pythonSignatureFollowCaret(code);
+                this._pythonSyncSection(code);
             });
+            code.addEventListener('mouseup', () => this._pythonSyncSection(code));
+            code.addEventListener('focus', () => this._pythonSyncSection(code));
             code.addEventListener('blur', () => setTimeout(() => {
                 if (panel.complete?.textarea === code && document.activeElement !== code) this._pythonHideCompletion();
                 if (panel.help?.state?.area === code && document.activeElement !== code) this._pythonHideSignature();
@@ -1338,9 +1347,9 @@ export function installPythonPanelMethods(ViewerApp) {
 
         /**
          * Runs `code` in the console's namespace and shows what it prints,
-         * its figures, and its value or its traceback. A whole script shows no
-         * value (`showValue: false`): a script is not a console, and its last
-         * line is as often `plt.plot(...)` as something worth reading.
+         * its figures, and its value or its traceback. A script, a section and
+         * a selection show the value of their last line, as the console does;
+         * a `;` at its end hides it, as in Jupyter (`plt.plot(x);`).
          */
         //
         // `tap` sees every chunk of output as well as the console does, and
@@ -1483,7 +1492,31 @@ export function installPythonPanelMethods(ViewerApp) {
             const name = tab.name;
             if (!code.trim()) return false;
             this._pythonAppend('ran', `${name}\n`);
-            const ok = await this._pythonRunCode(code, { filename: name, showValue: false });
+            // The value of the last line, when it is an expression, is shown
+            // as the console shows it: `df.describe()` at the end needs no print.
+            const ok = await this._pythonRunCode(code, { filename: name });
+            if (ok) await this._pythonRefreshPlots?.({ quiet: true });
+            return ok;
+        },
+
+        /**
+         * Runs the section the caret is in: from its `# %%` to the next one
+         * (src/python/console-helpers.js, sectionAt); without a mark, the
+         * whole script. Its lines are the editor's, so a traceback counts
+         * them, and the value of its last line is shown.
+         */
+        async _pythonRunSection() {
+            const tab = this._pythonActiveTab();
+            if (!tab) return false;
+            const text = tab.code.value;
+            const section = sectionAt(text, tab.code.selectionStart);
+            if (!section.code.trim()) return false;
+            const piece = pieceOfScript(text, section);
+            const label = section.title
+                ? fill('pythonRanSection', { name: tab.name, title: section.title, from: piece.firstLine, to: piece.lastLine })
+                : fill(piece.firstLine === piece.lastLine ? 'pythonRanLine' : 'pythonRanLines', { name: tab.name, from: piece.firstLine, to: piece.lastLine });
+            this._pythonAppend('ran', `${label}\n`);
+            const ok = await this._pythonRunCode(piece.code, { filename: tab.name, shown: piece.shown });
             if (ok) await this._pythonRefreshPlots?.({ quiet: true });
             return ok;
         },
@@ -1901,6 +1934,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 state.layer.style.width = `${textarea.clientWidth}px`;
                 state.layer.style.height = `${textarea.clientHeight}px`;
                 state.text.style.transform = `translate(${-textarea.scrollLeft}px, ${state.first * lineHeight - top}px)`;
+                if (state.sections) this._pythonDrawSections(textarea, state);
                 state.wrap.classList.add('python-coloured');
             } catch (err) {
                 // Text with no colours is still text.
@@ -1912,7 +1946,7 @@ export function installPythonPanelMethods(ViewerApp) {
         // ─── The editor's tabs ────────────────────────────────────────────
         //
         // Several scripts are open at once, one per tab; one of them is shown,
-        // and it is the one Run, Run selection, Save and the keys of the editor
+        // and it is the one Run, Run section, Run selection, Save and the keys of the editor
         // act on. Each has a textarea of its own, so its text, its caret and
         // its undo stay as they were while another is shown. A tab has unsaved
         // changes while its text is not the text it was opened with or last
@@ -2001,6 +2035,13 @@ export function installPythonPanelMethods(ViewerApp) {
             wrap.setAttribute('role', 'tabpanel');
             panel.tabs.push(tab);
             this._pythonAddColours(code, wrap);
+            // The rules between the sections of a script, and the band of the
+            // one the caret is in: under the text of the layer of colours.
+            const colours = panel.colours.get(code);
+            colours.sections = { marks: element('div', 'python-sections'), list: [], band: element('div', 'python-section-band'), current: -1, value: null, lineHeight: 0 };
+            colours.sections.marks.append(colours.sections.band);
+            colours.layer.insertBefore(colours.sections.marks, colours.text);
+            this._pythonColour(code);
             this._pythonWireCode(code);
             this._pythonTabTexts(tab);
             return tab;
@@ -2286,6 +2327,49 @@ export function installPythonPanelMethods(ViewerApp) {
             });
         },
 
+        /**
+         * The sections of a script (`# %%`): a rule over each mark but one on
+         * the first line, and a band behind the section the caret is in. None
+         * of it without a mark. They scroll with the text.
+         */
+        _pythonDrawSections(textarea, state) {
+            const sections = state.sections;
+            if (sections.value !== state.value || sections.lineHeight !== state.lineHeight) {
+                sections.value = state.value;
+                sections.lineHeight = state.lineHeight;
+                sections.list = scriptSections(state.value);
+                const rules = sections.list
+                    .filter(section => section.marked && section.line > 1)
+                    .map(section => {
+                        const rule = element('div', 'python-section-rule');
+                        rule.style.top = `${state.padding.top + (section.line - 1) * state.lineHeight}px`;
+                        return rule;
+                    });
+                sections.marks.replaceChildren(sections.band, ...rules);
+                sections.current = -1;
+            }
+            sections.marks.style.transform = `translateY(${-textarea.scrollTop}px)`;
+            this._pythonSyncSection(textarea);
+        },
+
+        /** The band of the section the caret is in, after the caret moved. */
+        _pythonSyncSection(textarea) {
+            const state = this._pythonPanel?.colours.get(textarea);
+            const sections = state?.sections;
+            if (!sections || !state.lineHeight) return;
+            if (!sections.list.length) {
+                sections.band.hidden = true;
+                sections.current = -1;
+                return;
+            }
+            const section = sectionAt(textarea.value, textarea.selectionStart, sections.list);
+            if (section.index === sections.current && !sections.band.hidden) return;
+            sections.current = section.index;
+            sections.band.hidden = false;
+            sections.band.style.top = `${state.padding.top + (section.line - 1) * state.lineHeight}px`;
+            sections.band.style.height = `${(section.lastLine - section.line + 1) * state.lineHeight}px`;
+        },
+
         // ─── The editor ───────────────────────────────────────────────────
 
         _pythonUpdateGutter() {
@@ -2310,7 +2394,8 @@ export function installPythonPanelMethods(ViewerApp) {
             if (this._pythonHelpKey(event, area)) return;
             if (event.key === 'Enter') {
                 event.preventDefault();
-                if (mod) this._pythonRunScript();
+                if (mod && event.shiftKey) this._pythonRunSection();
+                else if (mod) this._pythonRunScript();
                 else if (event.shiftKey) this._pythonRunSelection();
                 else applyEdit(area, enterEdit(area.value, area.selectionStart, area.selectionEnd));
                 return;

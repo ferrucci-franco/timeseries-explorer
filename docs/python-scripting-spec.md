@@ -78,6 +78,11 @@ código, convertir figuras de matplotlib o plotly en paneles de la app.
   **Pestañas**.
 - **[1] Editor** CodeMirror 6: resaltado, números de línea, secciones `# %%`
   (línea divisoria, título, la actual resaltada).
+  *Hecho el 17 de diciembre de 2026 sin CodeMirror* (el editor es un
+  `<textarea>` con una capa de colores): una raya sobre cada `# %%`, una banda
+  en la sección del cursor y el botón **Ejecutar sección** (Ctrl+Mayús+Enter);
+  el título queda en el texto de la marca. Ver
+  [python-scripting-engine.md](python-scripting-engine.md), sección 6.
 - **[1] Consola**: salida de `print`, errores con su línea, tiempo de cada
   ejecución, una línea de entrada para probar expresiones (no se guarda).
 - **[1] Variables**: nombre, tipo, tamaño, valor, checkbox "→ árbol" y destino

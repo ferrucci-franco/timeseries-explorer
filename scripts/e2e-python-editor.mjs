@@ -32,6 +32,11 @@
 //     asking first when it has unsaved changes, and Ctrl+Z brings the text
 //     back; the tabs come back after a reload, and the one script of the
 //     editor before tabs (omv.python.draft) becomes the first.
+//  5. Runs and sections. Run shows the value of the script's last line, as
+//     the console does; `# %%` lines cut the script in sections, drawn as a
+//     rule over each mark and a band behind the section of the caret; Run
+//     section (its button, Ctrl+Shift+Enter) runs that section alone, with
+//     the editor's line numbers in a traceback.
 //
 // Needs public/pyodide/ (`npm run fetch:pyodide`): without it nothing here can
 // run, which OMV_REQUIRE_PYODIDE=1 (CI) makes a failure.
@@ -877,6 +882,81 @@ try {
     assert.equal(await page.locator('.python-tab-add').getAttribute('title'), 'Script nuevo');
     await page.evaluate(() => window.app.setLanguage('en'));
     console.log('tabs: new, run each, run one not shown, caret and undo per tab, save, close with and without unsaved changes, open (new, already open, replace)');
+
+    // ── 5. The value of a run, and sections ───────────────────────────────
+    // Run shows the value of the script's last line, as the console does: no
+    // print. `# %%` cuts the script in sections; Run section (its button, and
+    // Ctrl+Shift+Enter) runs the one the caret is in, and the editor draws a
+    // rule over each mark and a band behind that section.
+    // What the console writes from now on: earlier runs may hold the same digits.
+    let mark = 0;
+    const markConsole = async () => { mark = (await consoleText(page)).length; };
+    const consoleAdds = (text, timeout = 120000) => page.waitForFunction(
+        ([wanted, from]) => document.querySelector('.python-console-out')?.innerText.slice(from).includes(wanted), [text, mark], { timeout });
+    await page.click('.python-tab-add');
+    await markConsole();
+    await page.keyboard.type('25+25+25.25*9');
+    await page.keyboard.press('Control+Enter');
+    await consoleAdds('277.25');
+    await idle(page);
+    const sectionsScript = 'x = 2\n# %% Double\ny = x * 2\ny + 1000\n# %%\nz = 3\nz * 100';
+    await setScript(page, sectionsScript);
+    const area = page.locator(shown);
+    const layerOf = () => page.locator('.python-code-wrap:not([hidden]) .python-sections');
+    const band = () => layerOf().locator('.python-section-band').evaluate(node => ({
+        hidden: node.hidden, top: parseFloat(node.style.top), height: parseFloat(node.style.height),
+    }));
+    const lineHeight = await area.evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
+    const padTop = await area.evaluate(node => parseFloat(getComputedStyle(node).paddingTop));
+    // A rule over each mark that is not on the first line: lines 2 and 5.
+    const ruleTops = await layerOf().locator('.python-section-rule').evaluateAll(nodes => nodes.map(node => parseFloat(node.style.top)));
+    assert.deepEqual(ruleTops, [padTop + lineHeight, padTop + 4 * lineHeight], 'a rule over each # %%');
+    // The text above the first mark is a section too: the caret on line 1.
+    await area.evaluate(node => { node.focus(); node.setSelectionRange(0, 0); });
+    await area.dispatchEvent('mouseup');
+    assert.deepEqual(await band(), { hidden: false, top: padTop, height: lineHeight }, 'the band covers line 1 alone');
+    await markConsole();
+    await page.keyboard.press('Control+Shift+Enter');
+    await consoleAdds('line 1');
+    await idle(page);
+    // The caret in "Double" (line 3): the band covers lines 2–4.
+    await area.evaluate(node => { node.focus(); node.setSelectionRange(14, 14); });
+    await area.dispatchEvent('mouseup');
+    assert.deepEqual(await band(), { hidden: false, top: padTop + lineHeight, height: 3 * lineHeight }, 'the band covers the section the caret is in');
+    await markConsole();
+    await page.click('.python-btn-run-section');
+    await consoleAdds('“Double” (lines 2–4)');
+    await consoleAdds('1004');
+    await idle(page);
+    assert.ok(!(await consoleText(page)).slice(mark).includes('300'), 'only that section ran');
+    // Ctrl+Shift+Enter in the last section; the band follows the caret.
+    await area.focus();
+    await page.keyboard.press('Control+End');
+    assert.deepEqual(await band(), { hidden: false, top: padTop + 4 * lineHeight, height: 3 * lineHeight });
+    await markConsole();
+    await page.keyboard.press('Control+Shift+Enter');
+    await consoleAdds('lines 5–7');
+    await consoleAdds('300');
+    await idle(page);
+    assert.equal(await area.inputValue(), sectionsScript, 'the keys left the script as it was');
+    // A traceback counts the editor's lines.
+    await setScript(page, 'a = 1\n# %%\nb = 2\nundefined_name');
+    await area.evaluate(node => { node.focus(); node.setSelectionRange(node.value.length, node.value.length); });
+    await markConsole();
+    await page.keyboard.press('Control+Shift+Enter');
+    await consoleAdds('line 4');
+    await idle(page);
+    // Without a mark: no rule, no band, and Run section runs the whole script.
+    await setScript(page, 'w = 4\nw * 11');
+    assert.equal(await layerOf().locator('.python-section-rule').count(), 0);
+    assert.equal((await band()).hidden, true, 'no band without a section');
+    await markConsole();
+    await page.click('.python-btn-run-section');
+    await consoleAdds('44');
+    await idle(page);
+    await page.evaluate(() => window.app._pythonCloseTab(window.app._pythonActiveTab().id, { force: true }));
+    assert.deepEqual(await tabs(), ['filter.py', 'other.py*']);
+    console.log('run: the value of the last line; sections: rules, the band, Run section by button and keys');
 
     // What the page asks for when it is opened again is asked by then: the
     // check of other hosts is for everything up to here.

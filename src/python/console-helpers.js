@@ -1,6 +1,7 @@
 // What the Python panel's editor and console decide from text alone: where a
 // name being typed starts, whether what was typed can run, how Tab, Enter and
-// Backspace move the indentation, which lines "run the line" means.
+// Backspace move the indentation, which lines "run the line" means, where the
+// sections of a script (`# %%`) start and end.
 //
 // Plain functions of strings and offsets, so scripts/test-python-console.mjs
 // checks them without a page. An edit is `{ from, to, insert, start, end }`:
@@ -690,5 +691,66 @@ export function pieceOfScript(value, target) {
         shown: text.slice(0, target.from) + target.code + text.slice(target.to),
         firstLine,
         lastLine: firstLine + target.code.split('\n').length - 1,
+    };
+}
+
+// ─── Sections ─────────────────────────────────────────────────────────────
+
+/** A line that starts a section: `# %%`, `#%%`, with a title or not (Spyder's and VS Code's cells). */
+const SECTION_MARK = /^[ \t]*#[ \t]*%%(.*)$/;
+
+/**
+ * The sections of a script: the lines from one `# %%` to the next. What is
+ * above the first mark, when there is anything, is a section without a mark.
+ * None at all without a mark: the script is one piece. Each is
+ * `{ from, to, line, lastLine, title, marked }` — [from, to) is its text
+ * (the mark's line included, the line break before the next one not), `line`
+ * and `lastLine` its first and last lines, counted from 1.
+ * @param {string} value
+ */
+export function scriptSections(value) {
+    const text = String(value ?? '');
+    const starts = [];
+    let offset = 0;
+    let line = 1;
+    for (const lineText of text.split('\n')) {
+        const mark = SECTION_MARK.exec(lineText);
+        if (mark) starts.push({ from: offset, line, title: mark[1].trim(), marked: true });
+        offset += lineText.length + 1;
+        line += 1;
+    }
+    if (!starts.length) return [];
+    const lines = line - 1;
+    if (starts[0].from > 0) starts.unshift({ from: 0, line: 1, title: '', marked: false });
+    return starts.map((start, index) => {
+        const next = starts[index + 1];
+        return { ...start, to: next ? next.from - 1 : text.length, lastLine: next ? next.line - 1 : lines };
+    });
+}
+
+/**
+ * The section the caret is in, as runTarget gives a piece of the script (so
+ * pieceOfScript takes it): `{ from, to, code, title, index, count, line, lastLine }`.
+ * Without a mark the whole script is the section (`count` 0).
+ * @param {string} value
+ * @param {number} caret
+ */
+export function sectionAt(value, caret, sections = scriptSections(value)) {
+    const text = String(value ?? '');
+    if (!sections.length) {
+        return { from: 0, to: text.length, code: text, title: '', index: 0, count: 0, line: 1, lastLine: text.split('\n').length };
+    }
+    let index = 0;
+    sections.forEach((section, at) => { if (section.from <= caret) index = at; });
+    const section = sections[index];
+    return {
+        from: section.from,
+        to: section.to,
+        code: text.slice(section.from, section.to),
+        title: section.title,
+        index,
+        count: sections.length,
+        line: section.line,
+        lastLine: section.lastLine,
     };
 }
