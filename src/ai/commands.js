@@ -16,7 +16,7 @@ import {
 import { validate, describeErrors } from './validate.js';
 import {
     axisValueIn, axisValueOut, capText, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
-    temporalProfileSummary,
+    tableSummary, temporalProfileSummary,
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
@@ -227,6 +227,45 @@ export function createCommandRunner(app, hooks) {
         heatmap: { options: '_setCalendarHeatmapOptions', range: '_setCalendarHeatmapRange', panel: '_renderCalendarHeatmapOptionsPanel' },
         'temporal-profile': { options: '_setTemporalProfileOptions', range: '_setTemporalProfileRange', panel: '_renderTemporalProfileOptionsPanel' },
         integral: { options: '_setIntegralOptions', range: '_setIntegralRange', panel: '_renderIntegralOptionsPanel' },
+        // A list of fits (segments), each with its own signal and range.
+        'curve-fit': { options: '_setCurveFits' },
+        trend: { options: '_setTrends' },
+    };
+
+    // A signal of a list analysis: one the plot shows.
+    function plotTrace(id, plot, ref) {
+        const { fileId, name } = resolveSignal(ref);
+        if (!(plot.traces || []).some(t => t.fileId === fileId && t.varName === name)) {
+            fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}: add it with add_signal first.`, { signals: signalsOf(plot) });
+        }
+        return { fileId, varName: name };
+    }
+    // A fit's or segment's range, in the app's terms (a selection without
+    // bounds when left out: the panel seeds it from the view, as Add does).
+    function itemRange(plot, range) {
+        if (!range) return { rangeFull: false };
+        const r = rangeIn(plot, range);
+        return r.full ? { rangeFull: true } : { rangeFull: false, x1: Math.min(r.x1, r.x2), x2: Math.max(r.x1, r.x2) };
+    }
+    // The command's params of a list analysis, in its setter's terms.
+    const LIST_PARAMS = {
+        'curve-fit': (id, plot, params) => ({
+            ...params,
+            ...(params.fits ? {
+                fits: params.fits.map(fit => ({ ...plotTrace(id, plot, fit.signal), model: fit.model, ...itemRange(plot, fit.range) })),
+            } : {}),
+        }),
+        trend: (id, plot, params) => ({
+            ...params,
+            ...(params.segments ? {
+                segments: params.segments.map(segment => ({
+                    ...plotTrace(id, plot, segment.signal),
+                    ...itemRange(plot, segment.range),
+                    band: segment.band || null,
+                    expModel: segment.expModel || 'none',
+                })),
+            } : {}),
+        }),
     };
     const CALENDAR_ONLY = new Set(['heatmap', 'temporal-profile']);
     function calendarReady(plot, analysis) {
@@ -272,6 +311,8 @@ export function createCommandRunner(app, hooks) {
         if (plot.mode === 'integral') {
             return integralSummary(pm()._integralExportTable(plot));
         }
+        if (plot.mode === 'curve-fit') return tableSummary(pm()._curveFitSummaryCsv(plot), 'fits');
+        if (plot.mode === 'trend') return tableSummary(pm()._trendSummaryCsv(plot), 'segments');
         return null;
     }
 
@@ -312,7 +353,7 @@ export function createCommandRunner(app, hooks) {
         if (target === 'timeseries') {
             return { result: { plot: id, analysis: 'none', signals: (now.traces || []).map(t => ({ file: t.fileId, name: t.varName })) } };
         }
-        const params = args.params || {};
+        const params = LIST_PARAMS[target] ? LIST_PARAMS[target](id, plot, args.params || {}) : (args.params || {});
         const setters = ANALYSIS_SETTERS[target];
         if (Object.keys(params).length) {
             pm()[setters.options](key, params);
@@ -321,7 +362,10 @@ export function createCommandRunner(app, hooks) {
             const shown = pm().plots.get(key);
             if (shown) pm()[setters.panel]?.(key, shown);
         }
-        if (range) pm()[setters.range](key, range);
+        if (range) {
+            if (!setters.range) fail('invalid_arguments', `${args.analysis} has a range per ${target === 'trend' ? 'segment' : 'fit'}: give it there, not as "range".`);
+            pm()[setters.range](key, range);
+        }
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         const settled = await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 });
         return { result: settledAnswer(id, key, args.analysis, settled, waitS) };

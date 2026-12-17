@@ -219,6 +219,36 @@ export function integralSummary(table, { limit = 60 } = {}) {
 }
 
 /**
+ * A summary CSV the app exports ({ headers, columns }, one column per field),
+ * as rows of named values: empty cells left out, numbers as numbers.
+ * @param {{ headers: string[], columns: any[][] } | null} table
+ * @param {string} key the name of the list in the answer
+ */
+export function tableSummary(table, key = 'rows', { limit = 60 } = {}) {
+    const headers = table?.headers || [];
+    const columns = table?.columns || [];
+    const count = Math.max(0, ...columns.map(column => column?.length || 0));
+    const rows = [];
+    for (let i = 0; i < Math.min(count, limit); i++) {
+        const row = {};
+        headers.forEach((header, h) => {
+            let value = columns[h]?.[i];
+            if (value === '' || value === null || value === undefined) return;
+            if (typeof value === 'string') {
+                const text = value.replace(/^"(.*)"$/s, '$1').replace(/""/g, '"');
+                const number = Number(text);
+                value = text.trim() !== '' && Number.isFinite(number) && /^[-+.\d]/.test(text) ? round(number) : text.slice(0, 120);
+            } else if (typeof value === 'number') {
+                value = round(value);
+            }
+            row[header] = value;
+        });
+        rows.push(row);
+    }
+    return { [key]: rows, ...(count > limit ? { left_out: count - limit } : {}) };
+}
+
+/**
  * A value on a file's x axis, as the model reads it: an ISO date on a
  * calendar axis (the app keeps milliseconds since 1970, UTC), a number
  * otherwise.

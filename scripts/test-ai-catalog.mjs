@@ -11,15 +11,19 @@ import {
     HISTOGRAM_BIN_MODE, HISTOGRAM_VALUE_RANGE, HISTOGRAM_NORMALIZATION, HISTOGRAM_BAR_MODE, HISTOGRAM_MAX_BINS,
     commandByName, inputSchemaOf, toolList, PLOT_TYPE_KEYS,
     ANALYSES, ANALYSIS_PARAMS, PROFILE_PERIOD, PROFILE_RENDER_MODE, INTEGRAL_METHOD, INTEGRAL_MISSING,
-    INTEGRAL_GROUP_BY, INTEGRAL_SCALE,
+    INTEGRAL_GROUP_BY, INTEGRAL_SCALE, FIT_MODEL, TREND_EXP_MODEL, FIT_TIME_UNIT, FIT_MAX_ITEMS,
 } from '../src/ai/command-catalog.js';
+import { FIT_MODELS } from '../src/utils/fit-models.js';
+import { EXP_FAMILY_MODELS } from '../src/utils/exp-fit.js';
+import { CURVE_FIT_MAX_FITS, CURVE_FIT_TIME_UNITS } from '../src/plots/curve-fit-state.js';
+import { TREND_MAX_SEGMENTS } from '../src/plots/trend-state.js';
 import { TEMPORAL_PROFILE_PERIODS } from '../src/utils/temporal-profile.js';
 import { INTEGRAL_GROUPINGS, INTEGRAL_MISSING_POLICIES } from '../src/compute/kernels/definite-integral.js';
 import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../src/utils/integral-presentation.js';
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
 import {
-    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, axisValueIn, axisValueOut, capText, fingerprint,
+    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, axisValueIn, axisValueOut, capText, fingerprint,
 } from '../src/ai/result-summary.js';
 import { normalizeFftWindow, normalizeFftScale, normalizeZeroPaddingFactor } from '../src/utils/fft.js';
 import { normalizeFftXAxisMode, FFT_X_AXIS_MODES } from '../src/utils/fft-period-axis.js';
@@ -135,6 +139,14 @@ test('temporal profile and integral choices are the app\'s', () => {
     }
 });
 
+test('curve fit and trend choices are the app\'s', () => {
+    assert.deepEqual(new Set(['none', ...FIT_MODEL]), FIT_MODELS);
+    assert.deepEqual(new Set(TREND_EXP_MODEL), new Set(['none', ...EXP_FAMILY_MODELS]));
+    assert.deepEqual(FIT_TIME_UNIT, Object.keys(CURVE_FIT_TIME_UNITS));
+    assert.equal(FIT_MAX_ITEMS, CURVE_FIT_MAX_FITS);
+    assert.equal(FIT_MAX_ITEMS, TREND_MAX_SEGMENTS);
+});
+
 test('every analysis but none has its params', () => {
     assert.deepEqual(Object.keys(ANALYSIS_PARAMS), ANALYSES.filter(a => a !== 'none'));
     for (const def of Object.values(ANALYSIS_PARAMS)) assert.ok(SCHEMA_DEFS[def], def);
@@ -189,6 +201,20 @@ test('set_analysis: the params of the analysis asked, and no other', () => {
     bad('set_analysis', { plot: 'active', analysis: 'integral', params: { unitOverride: 'x'.repeat(25) } });
     bad('set_analysis', { plot: 'active', analysis: 'integral', params: { groupBy: 'decade' } });
     bad('set_analysis', { plot: 'active', analysis: 'spectrogram' }, /analysis/);
+    ok('set_analysis', { plot: 'active', analysis: 'curve-fit', params: { timeUnit: 'h', extrapolate: true, fits: [
+        { signal: { name: 'T' }, model: 'first-order-offset', range: { start: 10, end: 20 } },
+        { signal: { file: 'f2', name: 'u' }, model: 'linear' },
+    ] } });
+    bad('set_analysis', { plot: 'active', analysis: 'curve-fit', params: { fits: [] } });
+    bad('set_analysis', { plot: 'active', analysis: 'curve-fit', params: { fits: [{ signal: { name: 'T' } }] } }, /model/);
+    bad('set_analysis', { plot: 'active', analysis: 'curve-fit', params: { fits: [{ signal: { name: 'T' }, model: 'none' }] } });
+    bad('set_analysis', { plot: 'active', analysis: 'curve-fit', params: { fits: Array.from({ length: 13 }, () => ({ signal: { name: 'T' }, model: 'linear' })) } });
+    ok('set_analysis', { plot: 'active', analysis: 'trend', params: { curves: { linear: true }, segments: [
+        { signal: { name: 'T' }, range: { full: true }, band: { lower: 0 }, expModel: 'exponential' },
+    ] } });
+    bad('set_analysis', { plot: 'active', analysis: 'trend', params: { segments: [{ signal: { name: 'T' }, band: { below: 1 } }] } });
+    bad('set_analysis', { plot: 'active', analysis: 'trend', params: { curves: { cubic: true } } });
+    bad('set_analysis', { plot: 'active', analysis: 'trend', params: { segments: [{ signal: { name: 'T' }, expModel: 'linear' }] } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { full: false } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { start: 0 } });
     bad('set_analysis', { plot: 'active', analysis: 'fft', range: { start: 'yesterday', end: 'today' } });
@@ -368,6 +394,19 @@ test('integral summary: the export\'s rows, picked and bounded', () => {
     assert.equal(summary.rows.length, 60);
     assert.equal(summary.rows_left_out, 10);
     assert.deepEqual(summary.rows[1], { signal: 's1', integral: 0.333333, integral_unit: 'kW·h', method: 'trapezoidal', samples: 10 });
+});
+
+test('table summary: an export\'s columns as rows, numbers as numbers', () => {
+    const summary = tableSummary({
+        headers: ['fit', 'signal', 'linear_slope', 'r_squared', 'warning'],
+        columns: [['F1', 'F2'], ['"T, inside"', 'u'], ['0.0120000000001', ''], [1, '0.5'], ['', 'too few rows']],
+    }, 'fits');
+    assert.deepEqual(summary, { fits: [
+        { fit: 'F1', signal: 'T, inside', linear_slope: 0.012, r_squared: 1 },
+        { fit: 'F2', signal: 'u', r_squared: 0.5, warning: 'too few rows' },
+    ] });
+    assert.equal(tableSummary({ headers: ['a'], columns: [Array.from({ length: 70 }, (_, i) => i)] }, 'rows').left_out, 10);
+    assert.deepEqual(tableSummary(null, 'fits'), { fits: [] });
 });
 
 test('axis values: ISO dates on a calendar axis, numbers otherwise', () => {

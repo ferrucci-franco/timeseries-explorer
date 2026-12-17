@@ -1387,6 +1387,26 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     calendario en memoria y lazy: los mismos números en los dos modos.
   - De paso: la integral pedía a Plotly redimensionar gráficos que ya no
     estaban en la página (al partir el panel), y Plotly rechazaba la promesa.
+- **La 2d, tercera parte, primera mitad** (ajuste de curvas y tendencia en
+  `set_analysis`):
+  - Los dos son listas: cada ajuste (segmento) tiene su señal, su rango y su
+    modelo (su banda de valores y su exponencial). `fits` (`segments`)
+    reemplaza la lista entera por la del pedido, con
+    `_setCurveFits(panelId, {fits, extrapolate, timeUnit})` y
+    `_setTrends(panelId, {segments, curves, timeUnit})`; el cajón del panel
+    llama a lo mismo para Extrapolar, las curvas dibujadas y la unidad de t′.
+    Un rango que falta se siembra de la vista, como el botón Agregar (en la
+    tendencia, sin pisar los otros segmentos).
+  - El rango va en cada ajuste o segmento: un `range` suelto se rechaza
+    (`invalid_arguments`), y una señal que el plot no muestra también
+    (`signal_not_in_plot`: primero `add_signal`).
+  - El resumen es la tabla del CSV de resumen que ya exporta cada análisis
+    (`_curveFitSummaryCsv`, `_trendSummaryCsv`), en filas con nombre:
+    coeficientes, R², RMSE, filas usadas y descartadas por la banda.
+  - En lazy, los ajustes y la tendencia son sumas de DuckDB: la prueba compara
+    memoria y lazy con una tolerancia relativa de 1e-6.
+  - **Correlación y ajuste 2D quedan para la segunda mitad**: trabajan sobre
+    pares x/y de un plot de fase, y `add_signal` todavía no arma pares.
 
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del

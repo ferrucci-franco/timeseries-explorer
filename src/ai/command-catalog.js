@@ -62,7 +62,13 @@ export const INTEGRAL_MISSING = ['zero', 'interpolate', 'discard-day-own', 'disc
 export const INTEGRAL_GROUP_BY = ['none', 'day', 'week', 'month', 'year'];
 export const INTEGRAL_SCALE = ['auto', '1', 'k', 'M', 'G', 'T', 'm', 'u'];
 
-export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral'];
+export const FIT_MODEL = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
+export const TREND_EXP_MODEL = ['none', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
+export const FIT_TIME_UNIT = ['s', 'min', 'h', 'd'];
+// The most fits (segments) one plot holds (CURVE_FIT_MAX_FITS, TREND_MAX_SEGMENTS).
+export const FIT_MAX_ITEMS = 12;
+
+export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend'];
 // Each analysis' parameters, by the name of their schema in SCHEMA_DEFS.
 export const ANALYSIS_PARAMS = {
     fft: 'FftParams',
@@ -70,6 +76,8 @@ export const ANALYSIS_PARAMS = {
     heatmap: 'HeatmapParams',
     'temporal-profile': 'TemporalProfileParams',
     integral: 'IntegralParams',
+    'curve-fit': 'CurveFitParams',
+    trend: 'TrendParams',
 };
 
 // The types of plot set_plot_type can turn a plot into (the gallery's keys).
@@ -232,6 +240,63 @@ const DEFS = {
             sort: { enum: ['panel', 'desc', 'asc'] },
             showPie: { type: 'boolean' },
             showValues: { type: 'boolean' },
+        },
+    },
+    CurveFitParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Curve fit settings. "fits" replaces the list of fits: each fits one signal the plot shows over its',
+            'own range (left out: a stretch of the view, as the panel\'s Add takes) with its own model, written',
+            'in that fit\'s shifted time t′ = t − t₀ (t₀ the start of its range). extrapolate draws each curve over',
+            'the whole signal; timeUnit is the unit of t′ on a calendar axis. Keys left out keep their value.',
+        ].join(' '),
+        properties: {
+            fits: {
+                type: 'array', minItems: 1, maxItems: FIT_MAX_ITEMS,
+                items: {
+                    type: 'object', additionalProperties: false, required: ['signal', 'model'],
+                    properties: {
+                        signal: { $ref: '#/$defs/SignalRef' },
+                        model: { enum: FIT_MODEL },
+                        range: { $ref: '#/$defs/Range' },
+                    },
+                },
+            },
+            extrapolate: { type: 'boolean' },
+            timeUnit: { enum: FIT_TIME_UNIT },
+        },
+    },
+    TrendParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Trend settings. "segments" replaces the list of segments: each over one signal the plot shows and its',
+            'own range (left out: a stretch of the view, clear of the others), always with its mean, linear and',
+            'quadratic trend in its shifted time t′; "band" keeps only the rows with lower ≤ value ≤ upper (in',
+            'the signal\'s units; a side left out is open) and counts the others; expModel adds an exponential fit',
+            '(iterative: slower on a large lazy file). "curves" says which of mean, linear and quadratic are drawn',
+            '(their numbers are answered either way). Keys left out keep their value.',
+        ].join(' '),
+        properties: {
+            segments: {
+                type: 'array', minItems: 1, maxItems: FIT_MAX_ITEMS,
+                items: {
+                    type: 'object', additionalProperties: false, required: ['signal'],
+                    properties: {
+                        signal: { $ref: '#/$defs/SignalRef' },
+                        range: { $ref: '#/$defs/Range' },
+                        band: {
+                            type: 'object', additionalProperties: false,
+                            properties: { lower: { type: 'number' }, upper: { type: 'number' } },
+                        },
+                        expModel: { enum: TREND_EXP_MODEL },
+                    },
+                },
+            },
+            curves: {
+                type: 'object', additionalProperties: false,
+                properties: { mean: { type: 'boolean' }, linear: { type: 'boolean' }, quadratic: { type: 'boolean' } },
+            },
+            timeUnit: { enum: FIT_TIME_UNIT },
         },
     },
 };
@@ -434,18 +499,20 @@ export const COMMANDS = [
         description: [
             'Turns on an analysis of a time-series plot ("fft": Fourier spectrum; "histogram"; "heatmap": a',
             'calendar heatmap; "temporal-profile": the mean day, week, month or year; "integral": the definite',
-            'integral, totals and per period), or changes its settings and range if it is already on; "none"',
+            'integral, totals and per period; "curve-fit": models fitted over stretches of signals; "trend": mean,',
+            'slope and curvature of stretches), or changes its settings and range if it is already on; "none"',
             'goes back to the plain time series. Heatmap and temporal profile need a calendar time axis.',
             'It computes over every row of the range, also on a lazy file. Waits up to wait_s for the',
             'result and answers a bounded summary (spectral peaks, bins, the extreme cells, the profile, the',
-            'totals); "computing" past that.',
+            'totals, the fitted coefficients and R²); "computing" past that. Curve fit and trend take a range per',
+            'fit or segment in their params, not "range".',
             'The user can press Cancel in the app: the answer is then cancelled_by_user and the previous',
             'settings are back.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
             analysis: { enum: ANALYSES },
-            params: { type: 'object', description: 'The analysis\' own: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams or IntegralParams.' },
+            params: { type: 'object', description: 'The analysis\' own: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams, IntegralParams, CurveFitParams or TrendParams.' },
             range: { $ref: '#/$defs/Range' },
             wait_s: { $ref: '#/$defs/Wait' },
         }, ['plot', 'analysis'], {
