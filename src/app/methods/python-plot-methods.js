@@ -110,20 +110,19 @@ export function installPythonPlotMethods(ViewerApp) {
         // ─── The axis ─────────────────────────────────────────────────────
 
         /**
-         * What a variable is drawn over: decided by what it is, or asked.
-         * @returns {Promise<{ axis: object, seconds: boolean } | null>} null: called off, or said why not
+         * The X axes a variable can be drawn over, as the dialog lists them,
+         * and the one it comes with chosen. `fixed` when what the variable is
+         * decides it (a signal of `sig`, an index of dates or of the loaded
+         * time) and nothing is asked; `error` when it cannot be drawn.
+         * @returns {{ fixed?: object, error?: 'index-text', options?: object[], preselected?: string }}
          */
-        async _pythonChooseAxis(item, source) {
-            const expression = pythonVariableExpression(source);
-            if (item.kind === 'signals') return { axis: { kind: 'loaded' }, seconds: false };
+        _pythonAxisOptions(item, source) {
+            if (item.kind === 'signals') return { fixed: { axis: { kind: 'loaded' }, seconds: false } };
             const index = item.kind === 'frame' || item.kind === 'series' ? item.index : null;
             if (index) {
-                if (index.kind === 'other') {
-                    this._pythonAppend('error', `${fill('pythonPlotIndexText', { name: expression })}\n`);
-                    return null;
-                }
+                if (index.kind === 'other') return { error: 'index-text' };
                 // Dates, or the time the app loaded: nothing to ask.
-                if (index.kind === 'datetime' || index.loaded) return { axis: { kind: 'index', of: item.name }, seconds: false };
+                if (index.kind === 'datetime' || index.loaded) return { fixed: { axis: { kind: 'index', of: item.name }, seconds: false } };
             }
             const list = this._pythonEngine().variables || [];
             const loadedFile = this._pythonLoaded?.numpy?.fileName || '';
@@ -163,6 +162,7 @@ export function installPythonPlotMethods(ViewerApp) {
                     note: fill('pythonAxisNoteFile', { file: file.name }),
                     hint: i18n.t(file.rowsExact ? 'pythonAxisHintFile' : 'pythonAxisHintFileCount'),
                     canBeSeconds: false,
+                    fileId: file.id,
                     recipe: { kind: 'file', fileId: file.id, fileName: file.name },
                 });
             }
@@ -178,12 +178,30 @@ export function installPythonPlotMethods(ViewerApp) {
             const sameLength = files.find(file => file.rowsExact);
             const preselected = index ? 'index'
                 : (options.find(option => option.loadedTime)?.id || (sameLength ? `file:${sameLength.id}` : 'rows'));
-            const picked = await PythonAxisDialog.open({ name: expression, options, preselected });
+            return { options, preselected };
+        },
+
+        /** What a picked option of the axes means: the array the app loaded as `t` is the loaded time, under any name. */
+        _pythonAxisSpecOf(option, seconds = false) {
+            if (option.loadedTime) return { axis: { kind: 'loaded' }, seconds: false };
+            return { axis: option.recipe, seconds: !!(seconds && option.canBeSeconds) };
+        },
+
+        /**
+         * What a variable is drawn over: decided by what it is, or asked.
+         * @returns {Promise<{ axis: object, seconds: boolean } | null>} null: called off, or said why not
+         */
+        async _pythonChooseAxis(item, source) {
+            const expression = pythonVariableExpression(source);
+            const choice = this._pythonAxisOptions(item, source);
+            if (choice.error === 'index-text') {
+                this._pythonAppend('error', `${fill('pythonPlotIndexText', { name: expression })}\n`);
+                return null;
+            }
+            if (choice.fixed) return choice.fixed;
+            const picked = await PythonAxisDialog.open({ name: expression, options: choice.options, preselected: choice.preselected });
             if (!picked) return null;
-            // The array the app loaded as `t` is the loaded time, under any
-            // name: one dataset with the signals of `sig`.
-            if (picked.option.loadedTime) return { axis: { kind: 'loaded' }, seconds: false };
-            return { axis: picked.option.recipe, seconds: !!picked.seconds };
+            return this._pythonAxisSpecOf(picked.option, picked.seconds);
         },
 
         /**
@@ -495,10 +513,15 @@ export function installPythonPlotMethods(ViewerApp) {
         // ─── The drop ─────────────────────────────────────────────────────
 
         /**
-         * A Python variable dropped on a panel (the plot manager's hook).
+         * A Python variable dropped on a panel (the plot manager's hook), or
+         * drawn by an assistant's plot_python_variable (src/ai/commands.js),
+         * which gives the X axis (`axisSpec`, from _pythonAxisOptions) so no
+         * dialog asks it.
          * @param {{ name: string, column: string|null }} source
+         * @param {{ axis?: 'y'|'y2', axisSpec?: { axis: object, seconds: boolean } | null }} [options]
+         * @returns {Promise<{ ok: true, fileId: string, name: string } | { ok: false, reason: string }>}
          */
-        async _pythonPlotVariable(panelId, panelEl, source, { axis: side = 'y' } = {}) {
+        async _pythonPlotVariable(panelId, panelEl, source, { axis: side = 'y', axisSpec = null } = {}) {
             const panel = this._pythonEnsurePanel();
             const engine = this._pythonEngine();
             const expression = pythonVariableExpression(source);
@@ -516,7 +539,8 @@ export function installPythonPlotMethods(ViewerApp) {
             }
             panel.plotting = true;
             try {
-                const spec = await this._pythonChooseAxis(item, source);
+                // An X axis already chosen (an assistant's command) is not asked.
+                const spec = axisSpec || await this._pythonChooseAxis(item, source);
                 if (!spec) return { ok: false, reason: 'cancelled' };
                 const key = this._pythonAxisKey(spec, item.length);
                 const existing = this._pythonDatasets().find(([, entry]) => entry.python.key === key);

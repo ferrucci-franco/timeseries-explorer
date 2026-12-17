@@ -16,7 +16,9 @@
 //   - the privacy level and Pause refuse what they must;
 //   - run_python asks once (No, then Yes), runs in the panel and answers the
 //     output and the error; its "load" hands the file's signals to Python as
-//     the Signals… button does, every row in both modes, the same numbers
+//     the Signals… button does, every row in both modes, the same numbers;
+//     plot_python_variable draws a signal of sig and a spectrum over its own
+//     axis in new plots, redraws in place, and says what cannot be drawn
 //     (where Pyodide is there: npm run fetch:pyodide);
 //   - close_file asks every time, names the assistant, has the focus on No;
 //     No keeps the file, Yes closes it.
@@ -192,6 +194,9 @@ async function scenario(mode) {
 
     // ─── run_python ───────────────────────────────────────────────────
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
+    // Before Python runs there is nothing to draw.
+    answer = await call('plot_python_variable', { plot: 'new', name: 'x' });
+    assert.equal(answer.error?.code, 'python_not_running', JSON.stringify(answer));
     // A wrong name is said before the user is asked anything.
     answer = await call('run_python', { load: { signals: ['A'] }, code: 'pass' });
     assert.equal(answer.error?.code, 'signal_not_found', JSON.stringify(answer));
@@ -242,6 +247,51 @@ async function scenario(mode) {
         state = await call('get_state', {});
         assert.deepEqual(state.result.python.loaded.map(l => [l.form, l.file, l.signals]),
             [['numpy', fileId, ['a', 'b']], ['pandas', fileId, ['a', 'b']]]);
+        // ─── plot_python_variable ─────────────────────────────────────
+        // A signal of sig, over the loaded time, in a new plot below.
+        const plotsBefore = (await call('get_state', {})).result.plots.length;
+        answer = await call('plot_python_variable', { plot: 'new', name: 'sig', column: 'a' });
+        assert.ok(answer.ok, JSON.stringify(answer));
+        assert.equal(answer.result.created_plot, true);
+        assert.equal(answer.result.in_plot, true);
+        assert.equal(answer.result.points, ROWS);
+        assert.equal(answer.result.x.kind, 'seconds');
+        assert.equal(answer.result.x.start, 0);
+        assert.equal(answer.result.x.end, (ROWS - 1) * DT);
+        out.pyPlotY = answer.result.y;
+        state = await call('get_state', {});
+        assert.equal(state.result.plots.length, plotsBefore + 1, 'a plot was opened');
+        const newPlot = state.result.plots.find(p => p.id === answer.result.plot);
+        assert.ok(newPlot.signals.some(sg => sg.file === answer.result.signal.file && sg.name === answer.result.signal.name), JSON.stringify(newPlot));
+        // A spectrum computed in Python, over its own frequency axis, in the same plot? No: its X is
+        // another kind, so in a new one; x names the Python array.
+        answer = await call('run_python', { code: 'spec = np.abs(np.fft.rfft(sig["a"])) / len(sig["a"])\nf = np.fft.rfftfreq(len(sig["a"]), 1 / fs)' });
+        assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 500));
+        answer = await call('plot_python_variable', { plot: 'new', name: 'spec', x: 'f' });
+        assert.ok(answer.ok, JSON.stringify(answer));
+        assert.equal(answer.result.x.kind, 'other');
+        assert.equal(answer.result.x.name, 'f');
+        assert.equal(answer.result.points, ROWS / 2 + 1);
+        assert.equal(answer.result.x.end, 50);
+        // Drawn again after computing it again: in place, no new trace.
+        const specPlot = answer.result.plot;
+        answer = await call('run_python', { code: 'spec = spec * 2' });
+        answer = await call('plot_python_variable', { plot: specPlot, name: 'spec', x: 'f' });
+        assert.ok(answer.ok, JSON.stringify(answer));
+        assert.equal((await call('get_state', { detail: 'full' })).result.plots.find(p => p.id === specPlot).signals.length, 1);
+        // What cannot be drawn, said before anything happens.
+        answer = await call('plot_python_variable', { plot: 'active', name: 'spek' });
+        assert.equal(answer.error?.code, 'python_variable_not_found');
+        assert.deepEqual(answer.error.did_you_mean, ['spec']);
+        answer = await call('plot_python_variable', { plot: 'active', name: 'spec', x: 'nothing' });
+        assert.equal(answer.error?.code, 'invalid_x');
+        assert.ok(answer.error.x_choices.includes('f'), JSON.stringify(answer.error));
+        answer = await call('plot_python_variable', { plot: 'active', name: 'value' });
+        assert.equal(answer.error?.code, 'not_plottable', JSON.stringify(answer));
+        answer = await call('plot_python_variable', { plot: 'active', name: 'sig', column: 'A' });
+        assert.equal(answer.error?.code, 'python_variable_not_found');
+        assert.deepEqual(answer.error.did_you_mean, ['a']);
+
         // Nothing that can be loaded, and neither code nor load.
         answer = await call('run_python', { load: { signals: ['time'] } });
         assert.equal(answer.error?.code, 'nothing_to_load', JSON.stringify(answer));
@@ -267,13 +317,15 @@ async function scenario(mode) {
     let pending = call('close_file', { file: fileId });
     await answerConfirm(page, { yes: false, expect: new RegExp(file.name.replace('.', '\\.')) });
     assert.equal((await pending).error?.code, 'denied_by_user');
-    assert.equal((await call('get_state', {})).result.files.length, 1, 'No keeps the file');
+    // The datasets drawn from Python are files too: the user's own is counted.
+    const ownFiles = async () => (await call('get_state', {})).result.files.filter(f => f.format !== 'python').length;
+    assert.equal(await ownFiles(), 1, 'No keeps the file');
     pending = call('close_file', { file: fileId });
     await answerConfirm(page, { yes: true });
     answer = await pending;
     assert.ok(answer.ok, JSON.stringify(answer));
     assert.equal(answer.result.closed, fileId);
-    assert.equal((await call('get_state', {})).result.files.length, 0);
+    assert.equal(await ownFiles(), 0);
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);
     await page.context().close();
@@ -298,6 +350,7 @@ try {
     assert.deepEqual(results.lazy.histogram, results.memory.histogram, 'the same bins and counts');
     assert.deepEqual(results.lazy.histogramRange, results.memory.histogramRange, 'the same bins and counts over the range');
     assert.equal(results.lazy.python, results.memory.python, 'Python is given the same numbers');
+    assert.deepEqual(results.lazy.pyPlotY, results.memory.pyPlotY, 'the same values drawn from Python');
     console.log('e2e ai-commands: memory and lazy answer the same');
 } finally {
     await browser.close();

@@ -10,8 +10,9 @@
 // The descriptions are for the model, not for the user, so they are in English
 // only (design, section 3); everything the user reads is in translations.js.
 //
-// Stage 1 (the prototype) has five commands. set_analysis offers the two
-// analyses it implements; the schema only ever names what the app can do.
+// Stage 1 (the prototype) had five commands; stage 2 adds them area by area
+// (docs/ai-control-design.md, section 13). set_analysis offers the analyses it
+// implements; the schema only ever names what the app can do.
 
 // What the answer of a command may carry, from least to most. The user picks
 // the level when turning the assistants on (design, section 10).
@@ -233,6 +234,8 @@ export const COMMANDS = [
             'the time as index. A new load of a form replaces what that form held. get_state lists in',
             'python.loaded what is there already. This Python runs inside the app (Pyodide) and cannot',
             'read the user\'s disk: load the signals here, do not look for the data file elsewhere.',
+            'To show a result to the user, draw it in the app with plot_python_variable rather than with',
+            'matplotlib.',
             'Give "code", "load" or both.',
         ].join(' '),
         inputSchema: objectSchema({
@@ -244,6 +247,35 @@ export const COMMANDS = [
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         confirm: 'once',
         privacy: 'python',
+    },
+    {
+        name: 'plot_python_variable',
+        title: 'Plot a Python variable',
+        description: [
+            'Draws a variable of the app\'s Python in a plot of the app, as dragging it from the Python',
+            'panel does: a real trace the user can zoom, read with cursors, analyse and export. To show a',
+            'result to the user, prefer this to matplotlib (keep matplotlib for what the app cannot draw,',
+            'or when the user asks for it). "name" is the Python variable: a 1-D numeric array, a Series,',
+            'or with "column" a column of a DataFrame or a signal of the loaded sig (name "sig", column',
+            '"Etot"). "x" is its X axis: left out, the one the app would offer first (the index, the',
+            'loaded time t, the time of an open file with as many rows, or the row numbers); or',
+            '"loaded-time", "index", "rows", the name of a Python array of the same length (with x_seconds',
+            'true if it is time in seconds), or a file id for that file\'s time. "plot": a plot of',
+            'get_state, or "new" to open one below the active plot. The variable is a snapshot: after',
+            'computing it again with run_python, call this again and it is redrawn in place. The answer',
+            'says what was drawn: points, x range, and the y range when the privacy level allows results.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { oneOf: [{ $ref: '#/$defs/PlotRef' }, { const: 'new' }] },
+            name: { type: 'string', minLength: 1, maxLength: 200 },
+            column: { type: 'string', minLength: 1 },
+            x: { type: 'string', minLength: 1, description: '"loaded-time", "index", "rows", a Python array\'s name, or a file id such as "f1".' },
+            x_seconds: { type: 'boolean', default: false },
+            axis: { enum: ['y', 'y2'], default: 'y' },
+        }, ['plot', 'name']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
     },
     {
         name: 'close_file',
