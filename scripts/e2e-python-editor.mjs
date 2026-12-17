@@ -40,6 +40,10 @@
 //     section (its button, Ctrl+Shift+Enter) runs that section alone, with
 //     the editor's line numbers in a traceback. Alt+↑/↓ moves lines and
 //     Shift+Alt+↑/↓ copies them, as in VS Code, and Ctrl+Z undoes it.
+//  6. Text size. A− and A+, and Ctrl+− / Ctrl++ / Ctrl+0 in the panel, change
+//     the size of the panel's code text (editor, console, variables,
+//     completion, help) and nothing else; the colours stay over their
+//     letters; the size is kept for the next visit, 100% is not.
 //
 // Needs public/pyodide/ (`npm run fetch:pyodide`): without it nothing here can
 // run, which OMV_REQUIRE_PYODIDE=1 (CI) makes a failure.
@@ -1013,6 +1017,57 @@ try {
     await page.evaluate(() => window.app._pythonCloseTab(window.app._pythonActiveTab().id, { force: true }));
     assert.deepEqual(await tabs(), ['filter.py', 'other.py*']);
     console.log('run: the value of every expression alone on its line; sections: rules, the band, Run section by button and keys; lines moved and copied');
+
+    // ── 6. The size of the text ────────────────────────────────────────
+    // A− and A+ (and Ctrl+− / Ctrl++ / Ctrl+0 in the panel) change the
+    // panel's code text — editor, gutter, console, variables, completion,
+    // help — and nothing else; the colours stay over their letters.
+    const fontOf = sel => page.evaluate(selector => {
+        const node = document.querySelector(selector);
+        return node ? parseFloat(getComputedStyle(node).fontSize) : null;
+    }, sel);
+    const sizes = () => Promise.all([shown, '.python-gutter', '.python-console-out', '.python-vars-table', '.python-complete', '.python-help', '.python-signature', '.python-btn-run'].map(fontOf));
+    await page.click('.python-tab-add');
+    const before = await sizes();
+    assert.deepEqual(before.slice(0, 3), [13, 13, 13], 'the code at 13 px: 100%');
+    assert.equal(await page.locator('.python-text-reset').innerText(), '100%');
+    await page.click('.python-text-larger');
+    await page.click('.python-text-larger');
+    assert.equal(await page.locator('.python-text-reset').innerText(), '115%');
+    const larger = await sizes();
+    assert.deepEqual(larger.slice(0, 3), [15, 15, 15]);
+    for (const index of [3, 4, 5, 6]) {
+        if (before[index] !== null) assert.ok(larger[index] > before[index], `the ${index}th text grows too`);
+    }
+    assert.equal(larger[7], before[7], 'the toolbar does not change');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.textSize')), '15', 'kept for the next visit');
+    await setScript(page, 'alpha = 1\n# %% two\nbeta = alpha + 42');
+    near(await offsetOf(page, shown, '42'), 'at 115%');
+    const rule = await page.locator('.python-code-wrap:not([hidden]) .python-section-rule').evaluate(node => parseFloat(node.style.top));
+    assert.equal(rule, await page.locator(shown).evaluate(node => parseFloat(getComputedStyle(node).paddingTop) + parseFloat(getComputedStyle(node).lineHeight)), 'the rule of a section on its line');
+    // The keys, inside the panel only.
+    await page.locator(shown).focus();
+    for (let step = 0; step < 3; step++) await page.keyboard.press('Control+-');
+    assert.equal(await page.locator('.python-text-reset').innerText(), '92%');
+    assert.equal(await fontOf(shown), 12);
+    near(await offsetOf(page, shown, '42'), 'at 92%');
+    await page.keyboard.press('Control+=');
+    assert.equal(await fontOf(shown), 13);
+    await page.keyboard.press('Control+-');
+    await page.keyboard.press('Control+0');
+    assert.equal(await fontOf(shown), 13, 'Ctrl+0: 100%');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.textSize')), null, '100% is not kept');
+    for (let step = 0; step < 20; step++) await page.keyboard.press('Control+-');
+    assert.equal(await fontOf(shown), 10, 'no smaller than 10 px');
+    assert.equal(await page.locator('.python-text-smaller').isDisabled(), true);
+    await page.click('.python-text-reset');
+    assert.equal(await fontOf(shown), 13, 'a click on the size: 100%');
+    await page.evaluate(() => window.app.setLanguage('es'));
+    assert.equal(await page.locator('.python-text-larger').getAttribute('title'), 'Texto más grande (Ctrl++)');
+    await page.evaluate(() => window.app.setLanguage('en'));
+    await page.evaluate(() => window.app._pythonCloseTab(window.app._pythonActiveTab().id, { force: true }));
+    assert.deepEqual(await tabs(), ['filter.py', 'other.py*']);
+    console.log('text size: A− and A+, the keys in the panel, 10 to 24 px, kept; the toolbar stays');
 
     // What the page asks for when it is opened again is asked by then: the
     // check of other hosts is for everything up to here.
