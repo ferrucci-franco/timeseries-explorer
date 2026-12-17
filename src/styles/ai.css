@@ -87,7 +87,7 @@
 .ai-settings-setup {
     border-top: 1px solid var(--border-color);
     margin-top: 0.8rem;
-    padding-top: 0.4rem;
+    padding-top: 0.2rem;
 }
 
 .ai-settings-setup[hidden] {
@@ -106,22 +106,114 @@
     font-size: 0.85rem;
 }
 
-.ai-settings-snippet {
-    margin: 0.7rem 0;
+.ai-settings-section-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    margin: 0.6rem 0 0.2rem;
 }
 
-.ai-settings-snippet-head {
+/* Connect an app: the list, then what the app picked needs. */
+.ai-connect-pick select {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
+.ai-connect-panel {
+    margin: 0.4rem 0 0.6rem;
+    padding: 0.6rem 0.8rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+}
+
+.ai-connect-panel [hidden] {
+    display: none !important;
+}
+
+.ai-connect-state {
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.ai-connect-state.connected {
+    color: var(--success-color);
+}
+
+.ai-connect-state.other-copy,
+.ai-connect-state.invalid {
+    color: var(--warning-color);
+}
+
+.ai-connect-state.checking,
+.ai-connect-state.not-connected,
+.ai-connect-state.not-installed {
+    color: var(--text-secondary);
+}
+
+.ai-connect-hint {
+    margin: 0.3rem 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.ai-connect-actions {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 0.5rem;
-    font-size: 0.88rem;
+    flex-wrap: wrap;
+}
+
+.ai-connect-result {
+    margin-top: 0.45rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.ai-connect-result.ok {
+    color: var(--success-color);
+}
+
+.ai-connect-result.failed {
+    color: var(--danger-color);
+}
+
+.ai-connect-manual {
+    margin-top: 0.55rem;
+    font-size: 0.85rem;
+}
+
+.ai-connect-manual summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+}
+
+.ai-connect-manual-label {
+    margin: 0.4rem 0 0.3rem;
+    white-space: pre-line;
+    word-break: break-word;
+}
+
+/* A command or a file's lines, with its Copy button beside it. */
+.ai-settings-code {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ai-settings-code .modal-btn {
+    flex: none;
 }
 
 .ai-settings-snippet-text {
-    margin: 0.35rem 0 0;
-    padding: 0.5rem 0.6rem;
-    background: var(--bg-secondary);
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0.45rem 0.6rem;
+    background: var(--bg-primary);
     border: 1px solid var(--border-color);
     border-radius: 0.35rem;
     font-size: 0.78rem;
@@ -131,28 +223,12 @@
     overflow: auto;
 }
 
-.ai-settings-add {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 0.35rem 0;
+.ai-connect-http .ai-settings-row {
+    flex-wrap: nowrap;
 }
 
-.ai-settings-add-result {
-    flex: 1 1 14rem;
-    font-size: 0.82rem;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-
-.ai-settings-add-result.ok {
-    color: var(--success-color);
-}
-
-.ai-settings-add-result.failed {
-    color: var(--danger-color);
+.ai-connect-http .ai-settings-label {
+    flex: 0 0 7.5rem;
 }
 
 .ai-settings-log {

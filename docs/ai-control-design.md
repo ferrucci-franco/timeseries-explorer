@@ -2,8 +2,8 @@
 
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
-diciembre, el botón "Agregar a Claude Code" de la 2b y la primera mitad de
-la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
+diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
+en un clic) y la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1222,8 +1222,45 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   (code.claude.com/docs/en/desktop, "Shared configuration"), las sesiones
   Local de la pestaña Code de la app de escritorio leen la misma
   configuración, así que el botón vale también para ellas; queda por
-  confirmarlo en la prueba (sección 16). Falta de la 2b: el plugin, los
-  fragmentos de otros clientes y el chat de Claude Desktop.
+  confirmarlo en la prueba (sección 16).
+- **El diálogo, rehecho: "Conectar una aplicación de IA".** Al verlo, al
+  dueño no le gustó que el diálogo mostrara siempre el JSON de Claude
+  Desktop, el comando de Claude Code y la dirección HTTP, uno debajo del
+  otro, y pidió botones y un lugar para muchas otras IA. Ahora:
+  - una lista desplegable (`src/ai/clients.js`) con tres grupos: las que se
+    conectan con un clic (Claude Code, Claude Desktop), las que se
+    configuran a mano (otra aplicación por HTTP) y las que vienen
+    (Codex CLI, Gemini CLI, Cursor, VS Code con Copilot, Windsurf, Zed, Cline,
+    Goose, LM Studio), en gris y sin poder elegirse;
+  - debajo, la aplicación elegida: su estado (conectada, conectada a otra
+    copia de la app, no conectada, no instalada), qué hace el botón,
+    **Conectar** o **Desconectar** y qué pasó; el modo a mano queda plegado
+    ("Hacerlo a mano"), con la ruta del archivo de Claude Desktop cuando se
+    conoce. El token y la dirección solo aparecen en "Otra aplicación, por
+    HTTP": Claude Code y Claude Desktop no los necesitan (el puente los lee
+    de `mcp.json`);
+  - mientras el usuario no elige, se muestra la primera conectada; lo que
+    elige se recuerda (`omv-ai-client`);
+  - el estado de Claude Code se lee de `~/.claude.json` sin escribirlo
+    (`claude mcp get` arrancaría el servidor para comprobarlo); el de Claude
+    Desktop, de `claude_desktop_config.json`. "Otra copia" es una entrada que
+    corre otro ejecutable o puente (una compilación de desarrollo y la
+    instalada, por ejemplo): el botón dice "Conectar esta copia";
+  - **Claude Desktop en un clic**, que la sección 14 dejaba para después de
+    probar su chat: lo pidió el dueño. La app escribe la entrada
+    `time-series-explorer` de `mcpServers` y nada más, copia antes el
+    archivo a `.bak`, escribe al lado y renombra, y no toca un archivo que
+    no sea un objeto JSON (`electron/claude-desktop-setup.cjs`; en Windows,
+    primero la carpeta del paquete de la Store, que la app lee antes que
+    `%APPDATA%`). Si el chat de Claude Desktop carga el servidor queda por
+    ver en la computadora del dueño;
+  - la Pausa dice ahora "mientras esté marcada", y el aviso de privacidad
+    va debajo de su selector.
+  Pruebas: `test:claude-code-setup` (el estado leído del archivo, quitar),
+  `test:claude-desktop-setup` (rutas, agregar sin tocar el resto, copia,
+  archivo inválido intacto, quitar, otra copia, el registro) y el e2e del
+  diálogo. Falta de la 2b: el plugin y las aplicaciones de la lista que
+  vienen.
 - **La etapa 2c, primera mitad: plots y vista.** Seis comandos, cada uno por
   el código de su botón:
   - `create_plot` parte un plot como ▶ y ▼ (`splitPanel`; `direction`
@@ -1365,11 +1402,14 @@ computadora, y eso no se hace. Para 2b, entonces:
   paquete npm con versión fija (hoy vive dentro de la app, en una ruta que
   cambia en cada computadora) y encuentra `mcp.json` en la carpeta de datos
   de la app;
-- el botón "Agregar a Claude Code" sigue tal cual;
+- el botón "Agregar a Claude Code" sigue tal cual (ahora en "Conectar una
+  aplicación de IA", sección 15);
 - el chat de Claude Desktop: antes de un botón, probar en la computadora del
   dueño si el chat todavía carga un servidor local de
   `claude_desktop_config.json` o de un `.mcpb` instalado a mano. Si no, el
-  chat queda para la etapa 3 (el panel de chat dentro de la app).
+  chat queda para la etapa 3 (el panel de chat dentro de la app). (El dueño
+  pidió después el botón de todos modos: está en "Conectar una aplicación de
+  IA", sección 15; la prueba del chat sigue pendiente.)
 
 Fuentes: [Publish to the directory](https://claude.com/docs/directory/publish),
 [Plugins: platform support](https://claude.com/docs/plugins/platform-support.md),

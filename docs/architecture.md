@@ -347,9 +347,16 @@ of the desktop edition (design and plan: `ai-control-design.md`).
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
   token) and the stdio bridge; see `desktop-security.md`.
-- `../../electron/claude-code-setup.cjs` — "Add to Claude Code": finds
-  `claude` and runs `claude mcp add -s user …` for the bridge, on the user's
-  click (IPC `omv:ai-add-to-claude-code`).
+- `clients.js` — the AI apps the dialog's "Connect an app" list offers, in
+  order: those connected in a click, the manual one (HTTP), and the ones
+  still to come (listed greyed out).
+- `../../electron/ai-clients.cjs` — the apps connected in a click, and the
+  IPC behind the dialog's buttons (`omv:ai-clients`,
+  `omv:ai-client-connect`, `omv:ai-client-disconnect`):
+  `claude-code-setup.cjs` finds `claude` and runs `claude mcp add -s user …`
+  (and `remove`), reading `~/.claude.json` for the status;
+  `claude-desktop-setup.cjs` edits the `time-series-explorer` entry of
+  `claude_desktop_config.json`, after a `.bak` copy.
 
 ### `src/i18n`
 

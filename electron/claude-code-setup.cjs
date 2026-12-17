@@ -1,6 +1,6 @@
 'use strict';
 
-// "Add to Claude Code" in More ▸ AI assistants: registers the app's stdio
+// Claude Code in More ▸ AI assistants ▸ Connect an app: registers the app's stdio
 // bridge (electron/mcp-stdio-bridge.cjs) with Claude Code, at user scope, by
 // running the `claude` command the user has installed — the documented way,
 // rather than writing Claude Code's own configuration file (~/.claude.json),
@@ -156,6 +156,49 @@ async function addToClaudeCode({ bridge, platform = process.platform, env = proc
   return { ok: true, claude, output: tail(added.stdout) };
 }
 
+/** Where Claude Code keeps its user-scope settings (read here, never written). */
+function claudeConfigFile({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const dir = envValue(env, 'CLAUDE_CONFIG_DIR');
+  return dir ? p.join(dir, '.claude.json') : p.join(home, '.claude.json');
+}
+
+/** Whether a registered server runs this copy of the app's bridge. */
+function sameBridge(entry, bridge) {
+  return !!entry && !!bridge && entry.command === bridge.command
+    && JSON.stringify(entry.args || []) === JSON.stringify(bridge.args || []);
+}
+
+/**
+ * Whether the bridge is registered with Claude Code at user scope, read from
+ * its settings file rather than with `claude mcp get`, which starts the
+ * server to check it. state: 'connected', 'other-copy' (registered, but to
+ * another copy of the app), 'not-connected' or 'not-installed' (no claude).
+ */
+function claudeCodeStatus({ bridge, platform = process.platform, env = process.env, home = os.homedir(), isFile = defaultIsFile, readFile = file => fs.readFileSync(file, 'utf8') } = {}) {
+  const claude = findClaude({ env, platform, home, isFile });
+  let entry = null;
+  try {
+    const settings = JSON.parse(String(readFile(claudeConfigFile({ env, home, platform }))).replace(/^\uFEFF/, ''));
+    entry = settings?.mcpServers?.[SERVER_NAME] || null;
+  } catch (_) { /* no settings yet, or unreadable: not registered as far as we can tell */ }
+  let state = 'not-connected';
+  if (entry) state = sameBridge(entry, bridge) ? 'connected' : 'other-copy';
+  else if (!claude) state = 'not-installed';
+  return { state, claude };
+}
+
+/** Removes the bridge's registration from Claude Code (`claude mcp remove -s user`). */
+async function removeFromClaudeCode({ platform = process.platform, env = process.env, home = os.homedir(), isFile = defaultIsFile, timeoutMs = RUN_TIMEOUT_MS } = {}) {
+  const claude = findClaude({ env, platform, home, isFile });
+  if (!claude) return { ok: false, reason: 'not-found' };
+  const removed = await run(claude, removeArgs(), { platform, env, cwd: home, timeoutMs });
+  const output = tail(removed.stderr || removed.stdout);
+  // Not registered is what was asked for.
+  if (removed.code !== 0 && !/no (mcp )?server/i.test(output)) return { ok: false, reason: 'failed', claude, output };
+  return { ok: true, claude };
+}
+
 module.exports = {
   SERVER_NAME,
   findClaude,
@@ -165,4 +208,8 @@ module.exports = {
   cmdLine,
   run,
   addToClaudeCode,
+  claudeConfigFile,
+  sameBridge,
+  claudeCodeStatus,
+  removeFromClaudeCode,
 };

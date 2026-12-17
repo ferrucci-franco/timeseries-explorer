@@ -32,8 +32,10 @@
 //     user (where Pyodide is there: npm run fetch:pyodide);
 //   - close_file asks every time, names the assistant, has the focus on No;
 //     No keeps the file, Yes closes it.
-//   - More ▸ AI assistants (the desktop's side stubbed): the Claude Code
-//     command has -s user, and "Add to Claude Code" says what came back.
+//   - More ▸ AI assistants ▸ Connect an app (the desktop's side stubbed): the
+//     list (the apps still to come greyed out), the connected app first, the
+//     manual way folded (the Claude Code command has -s user), Connect and
+//     Disconnect saying what came back, HTTP's address and token.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-commands`.
 import assert from 'node:assert/strict';
@@ -106,43 +108,80 @@ async function answerConfirm(page, { yes, expect }) {
 // More ▸ AI assistants, with the desktop's side stubbed (electron/main.cjs
 // answers these in the app): the Claude Code command has -s user, and "Add to
 // Claude Code" says what claude answered — added, not found, an error.
-async function checkAddToClaudeCode(page) {
+async function checkConnectClients(page) {
     await page.evaluate(() => {
         const status = {
             enabled: true, running: true, url: 'http://127.0.0.1:8977/mcp', token: 'x'.repeat(43),
             bridge: { command: 'C:\\App\\app.exe', args: ['C:\\App\\bridge.cjs', '--endpoint', 'C:\\Data\\mcp.json'], env: { ELECTRON_RUN_AS_NODE: '1' } },
         };
-        window.__addAnswers = [
-            { ok: true, claude: 'C:\\Users\\ana\\.local\\bin\\claude.exe' },
-            { ok: false, reason: 'not-found' },
-            { ok: false, reason: 'failed', output: 'something broke' },
+        const configPath = 'C:\\Users\\ana\\AppData\\Roaming\\Claude\\claude_desktop_config.json';
+        const statuses = (code, desktop) => ({
+            'claude-code': { state: code, claude: 'C:\\Users\\ana\\.local\\bin\\claude.exe' },
+            'claude-desktop': { state: desktop, configPath },
+        });
+        window.__connectAnswers = [
+            { ok: false, reason: 'not-found', statuses: statuses('not-connected', 'connected') },
+            { ok: false, reason: 'failed', output: 'something broke', statuses: statuses('not-connected', 'connected') },
+            { ok: true, claude: 'C:\\Users\\ana\\.local\\bin\\claude.exe', statuses: statuses('connected', 'connected') },
         ];
-        window.__addCalls = 0;
+        window.__disconnectAnswers = [{ ok: true, statuses: statuses('not-connected', 'not-connected') }];
+        window.__clientCalls = [];
         window.omvDesktop = {
             ai: {
                 getStatus: async () => status,
                 setEnabled: async () => status,
                 newToken: async () => status,
-                addToClaudeCode: async () => { window.__addCalls += 1; return window.__addAnswers.shift(); },
+                clients: async () => { window.__clientCalls.push('status'); return statuses('not-connected', 'connected'); },
+                connectClient: async (id) => { window.__clientCalls.push(`connect ${id}`); return window.__connectAnswers.shift(); },
+                disconnectClient: async (id) => { window.__clientCalls.push(`disconnect ${id}`); return window.__disconnectAnswers.shift(); },
             },
         };
+        localStorage.removeItem('omv-ai-client');
         window.app._aiStatus = status;
         window.app.openAiSettings();
     });
-    await page.waitForSelector('#ai-add-claude-code', { state: 'visible', timeout: 5000 });
-    const command = await page.textContent('#ai-setup-claude-code');
-    assert.match(command, /^claude mcp add -s user time-series-explorer --env ELECTRON_RUN_AS_NODE=1 -- "C:\\App\\app\.exe" "C:\\App\\bridge\.cjs"/);
+    const shown = sel => page.locator(sel).isVisible();
+    const text = sel => page.locator(sel).textContent();
+    // Nothing chosen yet: the app that is connected is shown first.
+    await page.waitForSelector('.ai-connect-state.connected', { timeout: 5000 });
+    assert.equal(await page.inputValue('#ai-client'), 'claude-desktop');
+    const options = await page.$$eval('#ai-client option', list => list.map(o => ({ id: o.value, text: o.textContent, disabled: o.disabled })));
+    assert.deepEqual(options.filter(o => !o.disabled).map(o => o.id), ['claude-code', 'claude-desktop', 'http']);
+    assert.ok(options.filter(o => o.disabled).length >= 5, 'the apps still to come are listed, greyed out');
+    assert.match(options.find(o => o.id === 'claude-desktop').text, /✓/);
+    assert.ok(await shown('#ai-disconnect') && !(await shown('#ai-connect')));
+    // The manual way is folded; opened, it names the file.
+    assert.equal(await page.$eval('#ai-connect-manual', d => d.open), false);
+    await page.click('#ai-connect-manual summary');
+    assert.match(await text('.ai-connect-manual-label'), /claude_desktop_config\.json/);
+    assert.match(await text('#ai-connect-manual-text'), /"mcpServers"/);
+    await page.click('#ai-disconnect');
+    await page.waitForSelector('#ai-connect-result.ok', { timeout: 5000 });
+    assert.ok(await shown('#ai-connect') && !(await shown('#ai-disconnect')), 'disconnected: Connect is offered');
+
+    await page.selectOption('#ai-client', 'claude-code');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv-ai-client')), 'claude-code');
+    assert.equal(await text('#ai-connect-result'), '', 'another app: no old result');
+    await page.click('#ai-connect-manual summary');
+    assert.match(await text('#ai-connect-manual-text'), /^claude mcp add -s user time-series-explorer --env ELECTRON_RUN_AS_NODE=1 -- "C:\\App\\app\.exe" "C:\\App\\bridge\.cjs"/);
     const said = async (kind) => {
-        await page.click('#ai-add-claude-code');
-        await page.waitForSelector(`.ai-settings-add-result.${kind}`, { timeout: 5000 });
-        return page.textContent('.ai-settings-add-result');
+        await page.click('#ai-connect');
+        await page.waitForSelector(`#ai-connect-result.${kind}`, { timeout: 5000 });
+        return text('#ai-connect-result');
     };
-    assert.match(await said('ok'), /claude\.exe/);
     assert.match(await said('failed'), /claude/i);
     assert.match(await said('failed'), /something broke/);
-    assert.equal(await page.evaluate(() => window.__addCalls), 3);
+    assert.match(await said('ok'), /claude\.exe/);
+    assert.match(await text('#ai-connect-state'), /✓/);
+
+    // Over HTTP: the address and the token, no button.
+    await page.selectOption('#ai-client', 'http');
+    assert.equal(await text('#ai-setup-http'), 'http://127.0.0.1:8977/mcp');
+    assert.ok(await shown('.ai-settings-token') && !(await shown('#ai-connect')) && !(await shown('#ai-connect-manual')));
+    assert.deepEqual(await page.evaluate(() => window.__clientCalls),
+        ['status', 'disconnect claude-desktop', 'connect claude-code', 'connect claude-code', 'connect claude-code']);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => { delete window.omvDesktop; });
+    await page.evaluate(() => { delete window.omvDesktop; localStorage.removeItem('omv-ai-client'); });
 }
 
 async function scenario(mode) {
@@ -560,7 +599,7 @@ async function scenario(mode) {
     assert.equal(answer.result.closed, fileId);
     assert.equal(await ownFiles(), 0);
 
-    if (mode === 'memory') await checkAddToClaudeCode(page);
+    if (mode === 'memory') await checkConnectClients(page);
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);
     await page.context().close();

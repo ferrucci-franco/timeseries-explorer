@@ -13,8 +13,10 @@ import Modal from '../../ui/modal.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { createCommandRunner } from '../../ai/commands.js';
 import { CONFIRM_TIMEOUT_MS, DEFAULT_PRIVACY_LEVEL, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
+import { AI_CLIENTS, DEFAULT_AI_CLIENT, aiClientById, aiClientOffered } from '../../ai/clients.js';
 
 const PRIVACY_KEY = 'omv-ai-privacy';
+const CLIENT_KEY = 'omv-ai-client';
 const LOG_SIZE = 30;
 // A client is "connected" in the top bar while it called within this time.
 const RECENT_MS = 10 * 60 * 1000;
@@ -35,6 +37,21 @@ function element(tag, className, text) {
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+}
+
+const clientName = client => (client.nameKey ? i18n.t(client.nameKey) : client.name);
+
+// The line that says where an app stands. Not installed reads differently
+// for each app.
+function clientStateKey(id, state) {
+    if (state === 'not-installed') return id === 'claude-desktop' ? 'aiConnectStateMissingDesktop' : 'aiConnectStateMissingCode';
+    return {
+        checking: 'aiConnectChecking',
+        connected: 'aiConnectStateConnected',
+        'other-copy': 'aiConnectStateOther',
+        'not-connected': 'aiConnectStateOff',
+        invalid: 'aiConnectStateInvalid',
+    }[state] || 'aiConnectStateUnknown';
 }
 
 const quote = value => `"${String(value).replace(/"/g, '\\"')}"`;
@@ -185,7 +202,6 @@ export function installAiMethods(ViewerApp) {
             title.id = 'ai-settings-title';
             modal.setAttribute('aria-labelledby', title.id);
             content.append(title, element('p', 'ai-settings-intro', i18n.t('aiSettingsIntro')));
-            content.append(element('p', 'ai-settings-note', i18n.t('aiSettingsPrivacyNote')));
 
             // On / off
             const enableRow = element('label', 'ai-settings-row ai-settings-enable');
@@ -196,7 +212,7 @@ export function installAiMethods(ViewerApp) {
             const statusLine = element('div', 'ai-settings-status');
             content.append(enableRow, statusLine);
 
-            // What the answers may carry
+            // What the answers may carry, and what that means
             const privacyRow = element('label', 'ai-settings-row ai-settings-privacy');
             privacyRow.append(element('span', 'ai-settings-label', i18n.t('aiPrivacyLabel')));
             const privacy = element('select');
@@ -210,6 +226,7 @@ export function installAiMethods(ViewerApp) {
             privacy.value = this._aiPrivacyLevel();
             privacy.addEventListener('change', () => writeLocal(PRIVACY_KEY, privacy.value));
             privacyRow.append(privacy);
+            const privacyNote = element('p', 'ai-settings-note', i18n.t('aiSettingsPrivacyNote'));
 
             const pauseRow = element('label', 'ai-settings-row');
             const pause = element('input');
@@ -222,8 +239,66 @@ export function installAiMethods(ViewerApp) {
             });
             pauseRow.append(pause, element('span', '', i18n.t('aiPause')));
 
-            // How a client connects
+            // Connect an app: one list, and below it what the app picked needs.
             const setup = element('div', 'ai-settings-setup');
+            setup.append(element('div', 'ai-settings-section-title', i18n.t('aiConnectTitle')));
+            const pickRow = element('label', 'ai-settings-row ai-connect-pick');
+            pickRow.append(element('span', 'ai-settings-label', i18n.t('aiConnectApp')));
+            const picker = element('select');
+            picker.id = 'ai-client';
+            const groupKeys = { button: 'aiConnectGroupButton', manual: 'aiConnectGroupManual', soon: 'aiConnectGroupSoon' };
+            for (const [how, key] of Object.entries(groupKeys)) {
+                const group = element('optgroup');
+                group.label = i18n.t(key);
+                for (const client of AI_CLIENTS.filter(entry => entry.how === how)) {
+                    const option = element('option', '', clientName(client));
+                    option.value = client.id;
+                    option.disabled = how === 'soon';
+                    group.append(option);
+                }
+                picker.append(group);
+            }
+            pickRow.append(picker);
+
+            const panel = element('div', 'ai-connect-panel');
+            const state = element('div', 'ai-connect-state');
+            state.id = 'ai-connect-state';
+            const hint = element('p', 'ai-connect-hint');
+            const actions = element('div', 'ai-connect-actions');
+            const connectBtn = element('button', 'modal-btn modal-btn-confirm');
+            connectBtn.type = 'button';
+            connectBtn.id = 'ai-connect';
+            const disconnectBtn = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiDisconnect'));
+            disconnectBtn.type = 'button';
+            disconnectBtn.id = 'ai-disconnect';
+            actions.append(connectBtn, disconnectBtn);
+            const result = element('div', 'ai-connect-result');
+            result.id = 'ai-connect-result';
+            result.setAttribute('role', 'status');
+
+            const codeBlock = (id) => {
+                const block = element('div', 'ai-settings-code');
+                const pre = element('pre', 'ai-settings-snippet-text');
+                pre.id = id;
+                const copy = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiCopy'));
+                copy.type = 'button';
+                copy.addEventListener('click', () => this._aiCopy(pre.textContent, copy));
+                block.append(pre, copy);
+                return { block, pre };
+            };
+            // The manual way, folded: what the button does, done by hand.
+            const manual = element('details', 'ai-connect-manual');
+            manual.id = 'ai-connect-manual';
+            manual.append(element('summary', '', i18n.t('aiConnectManual')));
+            const manualLabel = element('p', 'ai-connect-manual-label');
+            const manualCode = codeBlock('ai-connect-manual-text');
+            manual.append(manualLabel, manualCode.block);
+
+            // Over HTTP: the address and the token, nothing to fold.
+            const httpBox = element('div', 'ai-connect-http');
+            const urlRow = element('div', 'ai-settings-row');
+            const urlCode = codeBlock('ai-setup-http');
+            urlRow.append(element('span', 'ai-settings-label', i18n.t('aiHttpAddress')), urlCode.block);
             const tokenRow = element('div', 'ai-settings-row ai-settings-token');
             tokenRow.append(element('span', 'ai-settings-label', i18n.t('aiTokenLabel')));
             const tokenValue = element('code', 'ai-settings-token-value');
@@ -232,36 +307,15 @@ export function installAiMethods(ViewerApp) {
             const newToken = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiTokenNew'));
             newToken.type = 'button';
             tokenRow.append(tokenValue, copyToken, newToken);
-            const snippet = (labelKey, id) => {
-                const block = element('div', 'ai-settings-snippet');
-                const head = element('div', 'ai-settings-snippet-head');
-                const copy = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiCopy'));
-                copy.type = 'button';
-                head.append(element('span', '', i18n.t(labelKey)), copy);
-                const pre = element('pre', 'ai-settings-snippet-text');
-                pre.id = id;
-                copy.addEventListener('click', () => this._aiCopy(pre.textContent, copy));
-                block.append(head, pre);
-                return { block, pre };
-            };
-            const desktopSnippet = snippet('aiSetupClaudeDesktop', 'ai-setup-claude-desktop');
-            const codeSnippet = snippet('aiSetupClaudeCode', 'ai-setup-claude-code');
-            // Or the app runs that command itself (electron/claude-code-setup.cjs).
-            const addRow = element('div', 'ai-settings-add');
-            const addBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('aiAddToClaudeCode'));
-            addBtn.type = 'button';
-            addBtn.id = 'ai-add-claude-code';
-            const addResult = element('div', 'ai-settings-add-result');
-            addResult.setAttribute('role', 'status');
-            addRow.append(addBtn, addResult);
-            codeSnippet.block.insertBefore(addRow, codeSnippet.pre);
-            const httpSnippet = snippet('aiSetupHttp', 'ai-setup-http');
-            setup.append(tokenRow, desktopSnippet.block, codeSnippet.block, httpSnippet.block);
+            httpBox.append(urlRow, tokenRow);
+
+            panel.append(state, hint, actions, result, manual, httpBox);
+            setup.append(pickRow, panel);
 
             // What was done
-            const logTitle = element('div', 'ai-settings-label', i18n.t('aiActivityTitle'));
+            const logTitle = element('div', 'ai-settings-section-title', i18n.t('aiActivityTitle'));
             const log = element('ol', 'ai-settings-log');
-            content.append(privacyRow, pauseRow, setup, logTitle, log);
+            content.append(privacyRow, privacyNote, pauseRow, setup, logTitle, log);
 
             const buttons = element('div', 'modal-buttons');
             const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
@@ -272,6 +326,84 @@ export function installAiMethods(ViewerApp) {
             overlay.append(modal);
             document.body.append(overlay);
 
+            // Which apps run the bridge: asked of the main process once the
+            // server is on, and answered again by every change.
+            const canChange = typeof desktop.clients === 'function'
+                && typeof desktop.connectClient === 'function'
+                && typeof desktop.disconnectClient === 'function';
+            let statuses = null;
+            let loading = false;
+            let busy = false;
+            let chosen = aiClientOffered(readLocal(CLIENT_KEY)) ? readLocal(CLIENT_KEY) : null;
+            // Until the user picks one, the app shown is the first one connected,
+            // decided once the statuses are in: it does not jump when they change.
+            let settled = null;
+            const current = () => {
+                if (chosen) return chosen;
+                if (settled) return settled;
+                const connected = AI_CLIENTS.find(client => statuses?.[client.id]?.state === 'connected')?.id;
+                const id = connected || DEFAULT_AI_CLIENT;
+                if (statuses) settled = id;
+                return id;
+            };
+            const loadStatuses = () => {
+                if (!canChange || loading || statuses) return;
+                loading = true;
+                desktop.clients().then((answer) => {
+                    statuses = answer || {};
+                }).catch(() => {
+                    statuses = {};
+                }).finally(() => {
+                    loading = false;
+                    refresh();
+                });
+            };
+
+            const showClient = (status) => {
+                const id = current();
+                const client = aiClientById(id);
+                picker.value = id;
+                for (const option of picker.options) {
+                    const entry = aiClientById(option.value);
+                    const connected = statuses?.[option.value]?.state === 'connected';
+                    option.textContent = connected ? `${clientName(entry)} ✓` : clientName(entry);
+                }
+                const http = client.how === 'manual';
+                httpBox.hidden = !http;
+                manual.hidden = http;
+                state.hidden = http || !canChange;
+                actions.hidden = http || !canChange;
+                result.hidden = http || !canChange || !result.textContent;
+                if (http) {
+                    hint.textContent = i18n.t('aiHttpHint');
+                    urlCode.pre.textContent = status.url || '';
+                    tokenValue.textContent = status.token ? `${status.token.slice(0, 6)}…` : '';
+                    return;
+                }
+                const snippets = aiSetupSnippets(status);
+                const clientStatus = statuses?.[id] || null;
+                const kind = clientStatus?.state || (canChange ? 'checking' : '');
+                hint.textContent = i18n.t(`aiConnectHint_${id.replace(/-/g, '_')}`);
+                state.className = `ai-connect-state ${kind}`;
+                state.textContent = kind ? i18n.t(clientStateKey(id, kind)) : '';
+                connectBtn.textContent = i18n.t(kind === 'other-copy' ? 'aiConnectThisCopy' : 'aiConnect');
+                connectBtn.hidden = kind === 'connected';
+                connectBtn.disabled = busy || ['checking', 'not-installed', 'invalid'].includes(kind);
+                disconnectBtn.hidden = !['connected', 'other-copy'].includes(kind);
+                disconnectBtn.disabled = busy;
+                if (id === 'claude-desktop') {
+                    manualLabel.textContent = clientStatus?.configPath
+                        ? `${i18n.t('aiManualClaudeDesktop')}\n${fill('aiManualConfigPath', { path: clientStatus.configPath })}`
+                        : i18n.t('aiManualClaudeDesktop');
+                    manualCode.pre.textContent = snippets.desktop;
+                } else {
+                    manualLabel.textContent = i18n.t('aiManualClaudeCode');
+                    manualCode.pre.textContent = snippets.code;
+                }
+                // Without the buttons, or when they cannot help, the manual way is the way.
+                if (!canChange || kind === 'invalid') manual.open = true;
+            };
+
             let errorText = '';
             const refresh = () => {
                 const status = this._aiStatus || {};
@@ -281,11 +413,10 @@ export function installAiMethods(ViewerApp) {
                     : status.running ? fill('aiStatusOn', { url: status.url }) : i18n.t('aiStatusOff');
                 statusLine.classList.toggle('on', !!status.running);
                 setup.hidden = !status.running;
-                tokenValue.textContent = status.token ? `${status.token.slice(0, 6)}…` : '';
-                const snippets = aiSetupSnippets(status);
-                desktopSnippet.pre.textContent = snippets.desktop;
-                codeSnippet.pre.textContent = snippets.code;
-                httpSnippet.pre.textContent = snippets.url;
+                if (status.running) {
+                    loadStatuses();
+                    showClient(status);
+                }
                 log.replaceChildren(...(this._aiLog || []).slice(0, 10).map((entry) => {
                     const time = new Date(entry.at).toLocaleTimeString();
                     const outcome = entry.ok ? i18n.t('aiActivityOk') : fill('aiActivityFailed', { code: entry.code });
@@ -305,21 +436,33 @@ export function installAiMethods(ViewerApp) {
                     refresh();
                 }
             });
-            addBtn.hidden = typeof desktop.addToClaudeCode !== 'function';
-            addBtn.addEventListener('click', async () => {
-                addBtn.disabled = true;
-                addResult.className = 'ai-settings-add-result';
-                addResult.textContent = i18n.t('aiAddingToClaudeCode');
+            picker.addEventListener('change', () => {
+                chosen = picker.value;
+                writeLocal(CLIENT_KEY, chosen);
+                result.textContent = '';
+                manual.open = false;
+                refresh();
+            });
+            const change = async (action) => {
+                const id = current();
+                busy = true;
+                result.className = 'ai-connect-result';
+                result.textContent = i18n.t('aiConnectWorking');
+                refresh();
                 let answer = null;
                 try {
-                    answer = await desktop.addToClaudeCode();
+                    answer = await (action === 'connect' ? desktop.connectClient(id) : desktop.disconnectClient(id));
                 } catch (error) {
                     answer = { ok: false, reason: 'failed', output: error?.message || String(error) };
                 } finally {
-                    addBtn.disabled = false;
+                    busy = false;
                 }
-                this._aiShowAddResult(addResult, answer);
-            });
+                if (answer?.statuses) statuses = answer.statuses;
+                this._aiShowClientResult(result, id, action, answer);
+                refresh();
+            };
+            connectBtn.addEventListener('click', () => change('connect'));
+            disconnectBtn.addEventListener('click', () => change('disconnect'));
             copyToken.addEventListener('click', () => this._aiCopy(this._aiStatus?.token || '', copyToken));
             newToken.addEventListener('click', async () => {
                 const yes = await Modal.confirm(i18n.t('aiTokenNewConfirm'), { icon: '🔑' });
@@ -350,17 +493,28 @@ export function installAiMethods(ViewerApp) {
             setTimeout(() => enable.focus(), 100);
         },
 
-        /** What "Add to Claude Code" did, in words, under its button. */
-        _aiShowAddResult(line, answer) {
+        /** What Connect or Disconnect did, in words, under the buttons. */
+        _aiShowClientResult(line, id, action, answer) {
             const ok = !!answer?.ok;
-            line.className = `ai-settings-add-result ${ok ? 'ok' : 'failed'}`;
-            if (ok) {
-                line.textContent = fill('aiAddedToClaudeCode', { path: answer.claude || 'claude' });
+            line.className = `ai-connect-result ${ok ? 'ok' : 'failed'}`;
+            const desktopApp = id === 'claude-desktop';
+            if (ok && action === 'connect') {
+                line.textContent = desktopApp
+                    ? [i18n.t('aiAddedToClaudeDesktop'), answer.backup ? fill('aiConfigBackup', { path: answer.backup }) : '']
+                        .filter(Boolean).join('\n')
+                    : fill('aiAddedToClaudeCode', { path: answer.claude || 'claude' });
                 return;
             }
-            if (answer?.reason === 'not-found') line.textContent = i18n.t('aiClaudeCodeNotFound');
-            else if (answer?.reason === 'unsafe') line.textContent = i18n.t('aiClaudeCodeUnsafe');
-            else line.textContent = fill('aiClaudeCodeFailed', { error: answer?.output || '?' });
+            if (ok) {
+                line.textContent = i18n.t(desktopApp ? 'aiRemovedFromClaudeDesktop' : 'aiRemovedFromClaudeCode');
+                return;
+            }
+            const reason = answer?.reason;
+            if (reason === 'not-found') line.textContent = i18n.t(desktopApp ? 'aiClaudeDesktopNotFound' : 'aiClaudeCodeNotFound');
+            else if (reason === 'unsafe') line.textContent = i18n.t('aiClaudeCodeUnsafe');
+            else if (reason === 'invalid') line.textContent = fill('aiClaudeDesktopInvalid', { path: answer.configPath || '' });
+            else if (reason === 'busy') line.textContent = i18n.t('aiConnectBusy');
+            else line.textContent = fill('aiConnectFailed', { error: answer?.output || '?' });
         },
 
         async _aiCopy(text, button) {
