@@ -155,7 +155,8 @@ has(read('src/plots/methods/phase2d-fit-methods.js'), /proto\._rekeyPhase2dFitsA
 
 // ── Picking the analysis that is on, from the menu, changes nothing ──
 has(marks, /if \(id === 'timeseries'\) \{[\s\S]*?\}\n\s*\/\/[^\n]*\n\s*if \(id === mode\) return;/, 'time series: the active card is inert');
-has(marks, /if \(id === 'phase2d'\) return backTo2d\(\);\n\s*if \(id === active\) return;/, '2D: the active card is inert, None goes back');
+has(marks, /if \(id === 'phase2d'\) \{[\s\S]*?return;\n\s*\}\n\s*if \(id === active\) return;/, '2D: the active card is inert, None goes back');
+has(marks, /const pick = \(id\) => \{\n\s*this\._closeMarksMenu\(\);\n\s*this\._pickAnalysis\(panelId, id\);/, 'the menu picks through _pickAnalysis (as the AI commands do)');
 
 // ── Words and pointer ──
 const translations = read('src/i18n/translations.js');

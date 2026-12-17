@@ -1314,6 +1314,7 @@ export function installPlotMarksMethods(TargetClass) {
             if (mode !== 'timeseries') this._requestModeChange(panelId, 'timeseries');
             return;
         }
+        // The analysis that is on stays on, as it is: None turns it off.
         if (id === mode) return;
         this._toggleTimeseriesAnalysisMode(panelId, id);
     };
