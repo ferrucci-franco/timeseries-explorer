@@ -11,12 +11,12 @@
 
 import {
     commandByName, privacyAllows, DEFAULT_WAIT_S,
-    PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, SCHEMA_DEFS,
+    PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
 import {
-    axisValueIn, axisValueOut, capText, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
-    temporalProfileSummary,
+    axisValueIn, axisValueOut, capText, correlationSummary, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
+    tableSummary, temporalProfileSummary,
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
@@ -30,6 +30,8 @@ const MAX_FIGURES = 4;
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
 const MAX_PYTHON_VARIABLES = 50;
 const ADD_SIGNAL_MODES = new Set(['timeseries', 'dashboard']);
+// The plots that show x/y (x/y/z) pairs: add_signal fills them with "pairs".
+const PAIR_PLOT_MODES = new Set(['phase2d', 'phase2dt', 'phase3d', 'correlation']);
 
 export class CommandError extends Error {
     constructor(code, message, details = {}) {
@@ -179,10 +181,17 @@ export function createCommandRunner(app, hooks) {
 
     async function addSignal(args) {
         const { id, key, plot } = resolvePlot(args.plot);
-        const signals = args.signals.map(resolveSignal);
         const { type } = plotType(app, plot);
+        if (PAIR_PLOT_MODES.has(plot.mode)) {
+            if (!args.pairs) fail('invalid_arguments', `Plot ${id} is "${type}": it shows pairs. Give "pairs" ({x, y${plot.mode === 'phase3d' ? ', z' : ''}}), not "signals".`);
+            return addPairs(id, key, plot, args.pairs);
+        }
+        if (args.pairs) {
+            fail('not_available_in_mode', `Plot ${id} is "${type}": "pairs" go on a 2D, 2D+t or 3D plot (set_plot_type). Give "signals".`);
+        }
+        const signals = args.signals.map(resolveSignal);
         if (!ADD_SIGNAL_MODES.has(type)) {
-            fail('not_available_in_mode', `add_signal works on a time-series plot or a dashboard; plot ${id} is "${type}".`);
+            fail('not_available_in_mode', `add_signal works on a time-series plot, a dashboard or a plot of pairs; plot ${id} is "${type}".`);
         }
         const byFile = new Map();
         for (const signal of signals) {
@@ -220,6 +229,58 @@ export function createCommandRunner(app, hooks) {
         return { result };
     }
 
+    // Pairs on a 2D, 2D+t or 3D plot (or its Correlation), as dropping their
+    // signals one after another does: X, then Y (then Z) make a pair.
+    async function addPairs(id, key, plot, refs) {
+        const dim = plot.mode === 'phase3d' ? 3 : 2;
+        const pairs = refs.map((ref, index) => {
+            if (dim === 3 && !ref.z) fail('invalid_arguments', `Pair ${index + 1}: a 3D plot needs "z" as well.`);
+            if (dim === 2 && ref.z) fail('invalid_arguments', `Pair ${index + 1}: plot ${id} is not 3D: leave "z" out.`);
+            const axes = [ref.x, ref.y, ...(ref.z ? [ref.z] : [])].map(resolveSignal);
+            if (axes.some(axis => axis.fileId !== axes[0].fileId)) {
+                fail('invalid_arguments', `Pair ${index + 1}: its signals come from one file (the samples are matched by time).`);
+            }
+            for (const axis of axes) {
+                if (axis.variable.dataType === 'string' || axis.variable.plottable === false) {
+                    fail('not_plottable', `"${axis.name}" of ${axis.fileId} is not a number signal: it cannot be one axis of a pair.`);
+                }
+            }
+            return { fileId: axes[0].fileId, x: axes[0].name, y: axes[1].name, z: axes[2]?.name || null };
+        });
+        for (const fileId of new Set(pairs.map(pair => pair.fileId))) {
+            if (!pm()._canAddTraceWithFileTime(plot, fileId, { silent: true })) {
+                fail('incompatible_time_axis', `The x axis of ${fileId} cannot share plot ${id}: its time is of another kind. Use another plot.`);
+            }
+        }
+        const same = (a, b) => a.fileId === b.fileId && a.x === b.x && a.y === b.y && (a.z || null) === (b.z || null);
+        const already = pairs.filter(pair => (plot.phaseTraces || []).some(t => same(t, pair)));
+        const notes = [];
+        // A half-built pair the user dropped would take our X as its Y.
+        const pending = plot.phasePending;
+        if (pending?.x) {
+            notes.push(`The pair the user had started (X = "${pending.x}") was set aside.`);
+            pm().cancelPhasePending(key);
+        }
+        const panelEl = panelElement(id);
+        const todo = pairs.filter(pair => !already.includes(pair)
+            && !pairs.slice(0, pairs.indexOf(pair)).some(earlier => same(earlier, pair)));
+        for (const pair of todo) {
+            for (const name of [pair.x, pair.y, ...(pair.z ? [pair.z] : [])]) {
+                await pm()._handleVariableDrop(key, [name], panelEl, { fileId: pair.fileId });
+            }
+        }
+        await nextFrame();
+        const now = pm().plots.get(key);
+        const shown = now?.phaseTraces || [];
+        const out = pair => ({ file: pair.fileId, x: pair.x, y: pair.y, ...(pair.z ? { z: pair.z } : {}) });
+        const added = todo.filter(pair => shown.some(t => same(t, pair))).map(out);
+        const skipped = todo.filter(pair => !shown.some(t => same(t, pair))).map(pair => ({ ...out(pair), reason: 'not plottable here' }));
+        app._aiState.lastPanelId = id;
+        const result = { plot: id, added, already_there: already.map(out), skipped, pairs: shown.map(out) };
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
     // The code each analysis' options panel and range section call.
     const ANALYSIS_SETTERS = {
         fft: { options: '_setFftOptions', range: '_setFftRange', panel: '_renderFftOptionsPanel' },
@@ -227,6 +288,48 @@ export function createCommandRunner(app, hooks) {
         heatmap: { options: '_setCalendarHeatmapOptions', range: '_setCalendarHeatmapRange', panel: '_renderCalendarHeatmapOptionsPanel' },
         'temporal-profile': { options: '_setTemporalProfileOptions', range: '_setTemporalProfileRange', panel: '_renderTemporalProfileOptionsPanel' },
         integral: { options: '_setIntegralOptions', range: '_setIntegralRange', panel: '_renderIntegralOptionsPanel' },
+        // A list of fits (segments), each with its own signal and range.
+        'curve-fit': { options: '_setCurveFits' },
+        trend: { options: '_setTrends' },
+        // Of a 2D plot's pairs.
+        correlation: { range: '_setCorrelationRange' },
+    };
+    const PAIR_ANALYSES = new Set(['correlation']);
+
+    // A signal of a list analysis: one the plot shows.
+    function plotTrace(id, plot, ref) {
+        const { fileId, name } = resolveSignal(ref);
+        if (!(plot.traces || []).some(t => t.fileId === fileId && t.varName === name)) {
+            fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}: add it with add_signal first.`, { signals: signalsOf(plot) });
+        }
+        return { fileId, varName: name };
+    }
+    // A fit's or segment's range, in the app's terms (a selection without
+    // bounds when left out: the panel seeds it from the view, as Add does).
+    function itemRange(plot, range) {
+        if (!range) return { rangeFull: false };
+        const r = rangeIn(plot, range);
+        return r.full ? { rangeFull: true } : { rangeFull: false, x1: Math.min(r.x1, r.x2), x2: Math.max(r.x1, r.x2) };
+    }
+    // The command's params of a list analysis, in its setter's terms.
+    const LIST_PARAMS = {
+        'curve-fit': (id, plot, params) => ({
+            ...params,
+            ...(params.fits ? {
+                fits: params.fits.map(fit => ({ ...plotTrace(id, plot, fit.signal), model: fit.model, ...itemRange(plot, fit.range) })),
+            } : {}),
+        }),
+        trend: (id, plot, params) => ({
+            ...params,
+            ...(params.segments ? {
+                segments: params.segments.map(segment => ({
+                    ...plotTrace(id, plot, segment.signal),
+                    ...itemRange(plot, segment.range),
+                    band: segment.band || null,
+                    expModel: segment.expModel || 'none',
+                })),
+            } : {}),
+        }),
     };
     const CALENDAR_ONLY = new Set(['heatmap', 'temporal-profile']);
     function calendarReady(plot, analysis) {
@@ -272,6 +375,9 @@ export function createCommandRunner(app, hooks) {
         if (plot.mode === 'integral') {
             return integralSummary(pm()._integralExportTable(plot));
         }
+        if (plot.mode === 'curve-fit') return tableSummary(pm()._curveFitSummaryCsv(plot), 'fits');
+        if (plot.mode === 'trend') return tableSummary(pm()._trendSummaryCsv(plot), 'segments');
+        if (plot.mode === 'correlation') return correlationSummary(plot._correlationResults || []);
         return null;
     }
 
@@ -289,8 +395,12 @@ export function createCommandRunner(app, hooks) {
     async function setAnalysis(args, { signal }) {
         const { id, key, plot } = resolvePlot(args.plot);
         const { type } = plotType(app, plot);
+        if (type === 'phase2d') return setPairAnalysis(id, key, plot, args, signal);
         if (type !== 'timeseries') {
-            fail('not_available_in_mode', `set_analysis works on a time-series plot; plot ${id} is "${type}".`);
+            fail('not_available_in_mode', `set_analysis works on a time-series or a 2D plot; plot ${id} is "${type}".`);
+        }
+        if (PAIR_ANALYSES.has(args.analysis)) {
+            fail('not_available_in_mode', `${args.analysis} works on pairs: on a 2D plot (set_plot_type "phase2d", then add_signal with "pairs"); plot ${id} is a time series.`);
         }
         const target = args.analysis === 'none' ? 'timeseries' : args.analysis;
         if (target !== 'timeseries' && !(plot.traces || []).length) {
@@ -312,12 +422,49 @@ export function createCommandRunner(app, hooks) {
         if (target === 'timeseries') {
             return { result: { plot: id, analysis: 'none', signals: (now.traces || []).map(t => ({ file: t.fileId, name: t.varName })) } };
         }
-        const params = args.params || {};
+        const params = LIST_PARAMS[target] ? LIST_PARAMS[target](id, plot, args.params || {}) : (args.params || {});
         const setters = ANALYSIS_SETTERS[target];
         if (Object.keys(params).length) {
             pm()[setters.options](key, params);
             // The panel as the user would have left it (a typed field is not
             // rebuilt under the user's hand, but a command types nowhere).
+            const shown = pm().plots.get(key);
+            if (shown) pm()[setters.panel]?.(key, shown);
+        }
+        if (range) {
+            if (!setters.range) fail('invalid_arguments', `${args.analysis} has a range per ${target === 'trend' ? 'segment' : 'fit'}: give it there, not as "range".`);
+            pm()[setters.range](key, range);
+        }
+        const waitS = args.wait_s ?? DEFAULT_WAIT_S;
+        const settled = await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 });
+        return { result: settledAnswer(id, key, args.analysis, settled, waitS) };
+    }
+
+    // An analysis of a 2D plot's pairs, turned on as the Analysis menu does
+    // (_pickAnalysis): None is the plain 2D plot.
+    async function setPairAnalysis(id, key, plot, args, signal) {
+        if (args.analysis !== 'none' && !PAIR_ANALYSES.has(args.analysis)) {
+            fail('not_available_in_mode', `${args.analysis} works on a time series; plot ${id} is a 2D plot of pairs. On it: ${[...PAIR_ANALYSES].join(', ')}.`);
+        }
+        if (args.analysis !== 'none' && !(plot.phaseTraces || []).length) {
+            fail('plot_empty', `Plot ${id} shows no pair: add one with add_signal ("pairs") first.`);
+        }
+        const range = args.range ? rangeIn(plot, args.range) : null;
+        app._aiState.lastPanelId = id;
+        const target = args.analysis === 'none' ? 'phase2d' : args.analysis;
+        pm()._pickAnalysis(key, target);
+        const mode = target === 'correlation' ? 'correlation' : 'phase2d';
+        await waitFor(() => {
+            const now = pm().plots.get(key);
+            if (now?.mode !== mode || !now.div) return false;
+            return mode !== 'correlation' || !!now.correlationDiv;
+        }, { signal });
+        const now = pm().plots.get(key);
+        if (target === 'phase2d') return { result: { plot: id, analysis: 'none', signals: signalsOf(now) } };
+        const setters = ANALYSIS_SETTERS[target];
+        const params = args.params || {};
+        if (Object.keys(params).length) {
+            pm()[setters.options](key, params);
             const shown = pm().plots.get(key);
             if (shown) pm()[setters.panel]?.(key, shown);
         }
@@ -785,12 +932,14 @@ export function createCommandRunner(app, hooks) {
 
     // ─── Plots and their view ──────────────────────────────────────────
 
-    const signalsOf = plot => [...(plot?.traces || []), ...(plot?.phaseTraces || [])]
-        .map(t => ({ file: t.fileId, name: t.varName }));
+    const signalsOf = plot => [
+        ...(plot?.traces || []).map(t => ({ file: t.fileId, name: t.varName })),
+        ...(plot?.phaseTraces || []).map(t => ({ file: t.fileId, x: t.x, y: t.y, ...(t.z ? { z: t.z } : {}) })),
+    ];
 
     // The signals of a plot as the user reads them in a question: names, at most six.
     function signalNames(plot) {
-        const names = signalsOf(plot).map(s => s.name);
+        const names = signalsOf(plot).map(s => s.name ?? [s.x, s.y, s.z].filter(Boolean).join(' ↔ '));
         return names.length > 6 ? `${names.slice(0, 6).join(', ')}, …` : names.join(', ');
     }
 
@@ -898,8 +1047,10 @@ export function createCommandRunner(app, hooks) {
         app._aiState.lastPanelId = id;
         const result = { plot: id, type: target.key, previous, changed: true, signals: signalsOf(pm().plots.get(key)) };
         if (clears) result.removed = shown;
-        if (!TIME_TRACE_MODES.has(target.mode)) {
+        if (target.mode === 'state-anim') {
             result.note = 'add_signal does not fill this type of plot yet: the user drags its signals onto it.';
+        } else if (!TIME_TRACE_MODES.has(target.mode)) {
+            result.note = `add_signal fills it with "pairs" ({x, y${target.mode === 'phase3d' ? ', z' : ''}}).`;
         }
         return { result };
     }
@@ -1085,7 +1236,7 @@ export function createCommandRunner(app, hooks) {
     async function execute(name, args, context) {
         const command = commandByName(name);
         if (!command || !RUN[name]) fail('unknown_command', `No command "${name}".`);
-        const checked = validate({ ...command.inputSchema, $defs: SCHEMA_DEFS }, args ?? {});
+        const checked = validate(validationSchemaOf(command), args ?? {});
         if (!checked.ok) {
             fail('invalid_arguments', describeErrors(checked.errors), { errors: checked.errors.slice(0, 10) });
         }

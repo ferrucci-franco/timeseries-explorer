@@ -1274,6 +1274,61 @@ export function installPlotCurveFitMethods(TargetClass) {
         this._scheduleCurveFitRecompute(panelId, { immediate: true });
     };
 
+    /**
+     * The whole list of fits, and the options under it, at once — what a
+     * command sets (src/ai/commands.js); the drawer's Extrapolate and unit of
+     * t′ call it too. `fits` replaces the list: each `{ fileId, varName,
+     * model, rangeFull, x1, x2 }`, a selection without bounds seeded as Add
+     * seeds it. Returns whether anything changed.
+     */
+    proto._setCurveFits = function(panelId, { fits, extrapolate, timeUnit } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return false;
+        const state = this._ensureCurveFitState(plot);
+        let recompute = false;
+        let redraw = false;
+        if (Array.isArray(fits)) {
+            const next = fits.slice(0, CURVE_FIT_MAX_FITS).map((spec) => {
+                const entry = defaultCurveFitEntry({
+                    fileId: spec.fileId ?? null,
+                    varName: spec.varName ?? null,
+                    model: FIT_MODEL_OPTIONS.some(option => option.id === spec.model) ? spec.model : 'none',
+                    rangeFull: spec.rangeFull === true,
+                    x1: Number.isFinite(spec.x1) ? spec.x1 : null,
+                    x2: Number.isFinite(spec.x2) ? spec.x2 : null,
+                });
+                this._curveFitTraceFor(plot, entry);
+                if (!entry.rangeFull && (entry.x1 === null || entry.x2 === null)) this._seedCurveFitSelection(plot, entry);
+                return entry;
+            });
+            if (!next.length) {
+                const entry = defaultCurveFitEntry();
+                this._curveFitTraceFor(plot, entry);
+                this._seedCurveFitSelection(plot, entry);
+                next.push(entry);
+            }
+            for (const old of state.fits) plot._curveFitCache?.delete(old.id);
+            state.fits.splice(0, state.fits.length, ...next);
+            state.activeFit = 0;
+            recompute = true;
+        }
+        if (typeof extrapolate === 'boolean' && state.extrapolate !== extrapolate) {
+            state.extrapolate = extrapolate;
+            redraw = true;
+        }
+        if (Object.hasOwn(CURVE_FIT_TIME_UNITS, timeUnit ?? '') && state.timeUnit !== timeUnit) {
+            state.timeUnit = timeUnit;
+            recompute = true;
+        }
+        if (recompute) {
+            this._updateCurveFitSelectionShapes(plot);
+            this._scheduleCurveFitRecompute(panelId, { immediate: true });
+        } else if (redraw) {
+            this._replaceCurveFitTraces(plot, plot._curveFitResults || []);
+        }
+        return recompute || redraw;
+    };
+
     proto._updateCurveFitEntry = function(panelId, patch) {
         const plot = this.plots.get(panelId);
         const entry = plot ? this._curveFitActiveEntry(plot) : null;
@@ -1488,8 +1543,7 @@ export function installPlotCurveFitMethods(TargetClass) {
         extrapolateBox.className = 'curve-fit-extrapolate-box';
         extrapolateBox.checked = !!state.extrapolate;
         extrapolateBox.addEventListener('change', () => {
-            state.extrapolate = extrapolateBox.checked;
-            this._replaceCurveFitTraces(plot, plot._curveFitResults || []);
+            this._setCurveFits(panelId, { extrapolate: extrapolateBox.checked });
         });
         const extrapolateText = document.createElement('span');
         extrapolateText.textContent = i18n.t('curveFitExtrapolate');
@@ -1509,10 +1563,7 @@ export function installPlotCurveFitMethods(TargetClass) {
                 option.selected = unit === state.timeUnit;
                 unitSelect.appendChild(option);
             }
-            unitSelect.addEventListener('change', () => {
-                state.timeUnit = unitSelect.value;
-                this._scheduleCurveFitRecompute(panelId, { immediate: true });
-            });
+            unitSelect.addEventListener('change', () => this._setCurveFits(panelId, { timeUnit: unitSelect.value }));
             drawer.appendChild(field('curveFitTimeUnit', unitSelect));
         }
 

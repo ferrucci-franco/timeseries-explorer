@@ -318,7 +318,11 @@ of the desktop edition (design and plan: `ai-control-design.md`).
 - `command-catalog.js` — the commands: names, descriptions for the model,
   JSON Schemas of their arguments, MCP annotations, whether they ask the user
   first, and the privacy level their answer needs. Pure, no DOM: the Electron
-  main process reads it to answer `tools/list`, the page to run a call.
+  main process reads it to answer `tools/list`, the page to run a call. A
+  schema's top-level `allOf`/`oneOf` (which params go with which analysis;
+  `signals` or `pairs`) is checked by the runner (`validationSchemaOf`) and
+  left out of what `tools/list` publishes (`inputSchemaOf`): the Claude API
+  refuses a tool whose schema has one at its root.
 - `validate.js` — the subset of JSON Schema the catalog uses, without
   dependencies.
 - `state-summary.js` — `get_state`: files, plots, analyses and Python as
@@ -326,14 +330,15 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `_lazyTimeExtent`'s).
 - `result-summary.js` — bounded summaries of results the app has computed
   (spectral peaks, histogram bins, a heatmap's extreme cells, a temporal
-  profile, an integral's export rows), and axis values in and out (ISO dates
-  on a calendar axis).
+  profile, an integral's export rows, the rows of a fit's or trend's summary
+  CSV, correlation's pairs), and axis values in and out (ISO dates on a calendar axis).
 - `commands.js` — `createCommandRunner(app, hooks)`: validates, checks the
   privacy level and Pause, asks the user where the catalog says, and calls the
   code the GUI calls (`_handleVariableDrop`, `_requestModeChange`, the options
   setters `_setFftOptions` / `_setHistogramOptions` /
   `_setCalendarHeatmapOptions` / `_setTemporalProfileOptions` /
-  `_setIntegralOptions` and the range setters, then
+  `_setIntegralOptions`, the list setters `_setCurveFits` / `_setTrends`,
+  and the range setters, then
   `whenAnalysisSettled`; `_pythonLoadFile`, the Signals… button's load, for
   `run_python`'s `load`, then `_pythonRunCode` (or, with `script`, the
   assistant's own tab and `_pythonRunTab`); `_pythonPlotVariable` with the

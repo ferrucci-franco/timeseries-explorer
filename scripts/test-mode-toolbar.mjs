@@ -282,6 +282,7 @@ vm.runInNewContext([
     marksMethodAssignment('_renderViewMenu'),
     marksMethodAssignment('_analysisModes'),
     marksMethodAssignment('_activeAnalysisId'),
+    marksMethodAssignment('_pickAnalysis'),
     marksMethodAssignment('_analysisMenuModel'),
     marksMethodAssignment('_createAnalysisButton'),
     marksMethodAssignment('_applyAnalysisButtonState'),

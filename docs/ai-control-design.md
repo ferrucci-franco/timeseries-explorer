@@ -429,11 +429,18 @@ siempre: el comando espera.
                                    "type": { "enum": ["timeseries", "dashboard", "phase2d", "phase2dt",
                                                       "phase3d", "state-anim-2", "state-anim-3"] } } }
 
-"add_signal":    { "type": "object", "additionalProperties": false, "required": ["plot", "signals"],
+"add_signal":    { "type": "object", "additionalProperties": false, "required": ["plot"],
                    "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
                                    "signals": { "type": "array", "minItems": 1, "maxItems": 24,
                                                 "items": { "$ref": "#/$defs/SignalRef" } },
+                                   "pairs": { "type": "array", "minItems": 1, "maxItems": 12,
+                                              "items": { "$ref": "#/$defs/SignalPair" } },
                                    "axis": { "enum": ["y", "y2"], "default": "y" } } }
+                 // "signals" o "pairs", uno de los dos (lo controla el que corre el comando)
+
+"SignalPair":    { "type": "object", "additionalProperties": false, "required": ["x", "y"],
+                   "properties": { "x": { "$ref": "#/$defs/SignalRef" }, "y": { "$ref": "#/$defs/SignalRef" },
+                                   "z": { "$ref": "#/$defs/SignalRef" } } }
 
 "remove_signal": { "type": "object", "additionalProperties": false, "required": ["plot", "signal"],
                    "properties": { "plot": { "$ref": "#/$defs/PlotRef" },
@@ -454,10 +461,11 @@ siempre: el comando espera.
 ```
 
 Los análisis no son tipos de plot (en la app tampoco: van por el menú
-Análisis), así que no están en `set_plot_type`. En un plot de fase, `add_signal`
-toma las señales de a pares (x, y) o tríos (x, y, z), como el arrastre
-(`_addDroppedVariables`); un par incompleto es un error con pista, no un
-`phasePending` colgado. Una señal con un eje de tiempo incompatible devuelve
+Análisis), así que no están en `set_plot_type`. En un plot de fase (2D, 2D+t,
+3D, y la correlación), `add_signal` toma `pairs`: cada par sus señales x, y (y z
+en 3D, sólo ahí) de un mismo archivo, soltadas una tras otra como el arrastre
+(`_handleVariableDrop`, que completa el par en `_addPhaseVar`); un par
+incompleto es un error con pista, no un `phasePending` colgado. Una señal con un eje de tiempo incompatible devuelve
 `incompatible_time_axis` en lugar de la alerta (`_canAddTraceWithFileTime`).
 
 **Análisis**
@@ -1340,7 +1348,8 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     antes, con las señales que se van, si el plot muestra algo (`_setMode`,
     como el teléfono). Como `add_signal` todavía no llena un plot de fase ni
     una animación, la respuesta lo dice en `note`: por ahora las señales las
-    arrastra el usuario. `add_signal` en esos tipos queda para después.
+    arrastra el usuario. `add_signal` en esos tipos queda para después (los
+    plots de fase llegaron en la 2d, tercera parte, segunda mitad: `pairs`).
   - Con esto la 2c está completa.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
@@ -1387,6 +1396,59 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     calendario en memoria y lazy: los mismos números en los dos modos.
   - De paso: la integral pedía a Plotly redimensionar gráficos que ya no
     estaban en la página (al partir el panel), y Plotly rechazaba la promesa.
+- **La 2d, tercera parte, primera mitad** (ajuste de curvas y tendencia en
+  `set_analysis`):
+  - Los dos son listas: cada ajuste (segmento) tiene su señal, su rango y su
+    modelo (su banda de valores y su exponencial). `fits` (`segments`)
+    reemplaza la lista entera por la del pedido, con
+    `_setCurveFits(panelId, {fits, extrapolate, timeUnit})` y
+    `_setTrends(panelId, {segments, curves, timeUnit})`; el cajón del panel
+    llama a lo mismo para Extrapolar, las curvas dibujadas y la unidad de t′.
+    Un rango que falta se siembra de la vista, como el botón Agregar (en la
+    tendencia, sin pisar los otros segmentos).
+  - El rango va en cada ajuste o segmento: un `range` suelto se rechaza
+    (`invalid_arguments`), y una señal que el plot no muestra también
+    (`signal_not_in_plot`: primero `add_signal`).
+  - El resumen es la tabla del CSV de resumen que ya exporta cada análisis
+    (`_curveFitSummaryCsv`, `_trendSummaryCsv`), en filas con nombre:
+    coeficientes, R², RMSE, filas usadas y descartadas por la banda.
+  - En lazy, los ajustes y la tendencia son sumas de DuckDB: la prueba compara
+    memoria y lazy con una tolerancia relativa de 1e-6.
+  - **Correlación y ajuste 2D quedan para la segunda mitad**: trabajan sobre
+    pares x/y de un plot de fase, y `add_signal` todavía no arma pares.
+- **La 2d, tercera parte, segunda mitad: pares y correlación** (el ajuste 2D
+  va en una entrega aparte):
+  - `add_signal` toma `pairs` en un plot 2D, 2D+t o 3D (o su correlación):
+    `{x, y}` o, en 3D, `{x, y, z}`, de un mismo archivo. Cada señal se suelta
+    como en el arrastre (`_handleVariableDrop`), una tras otra, y la última
+    completa el par. Un par que el plot ya muestra no se repite. Si el
+    usuario había soltado una X sin su Y, se descarta (`cancelPhasePending`)
+    y la respuesta lo dice en `note`, porque si no esa X se casaría con la
+    nuestra. `signals` en un plot de pares, o `pairs` en una serie
+    temporal, devuelven un error que dice cuál va.
+  - `set_analysis` en un plot 2D: `correlation` (sólo `range`; la correlación
+    no tiene ajustes propios) y `none`. Se encienden con `_pickAnalysis`, la
+    elección del menú Análisis sacada a un método que el menú y el comando
+    llaman. El rango va por `_setCorrelationRange` y el interruptor
+    Completo/Selección del panel por `_setCorrelationRangeMode`, el mismo
+    código. Un análisis de serie temporal en un plot 2D, o la correlación en
+    una serie temporal, devuelven `not_available_in_mode`.
+  - El resumen es la tabla de estadísticas de la correlación: por par, r y
+    r², las filas apareadas y excluidas, las medias y desvíos; un par sin r
+    (una señal constante) dice por qué en `status`.
+  - `get_state` lista los pares de un plot como `{file, x, y[, z]}`.
+  - Los esquemas que lee el cliente ya no llevan `allOf`/`oneOf`/`anyOf` en
+    su raíz: la API de Claude rechaza la herramienta entera ("input_schema
+    does not support oneOf, allOf, or anyOf at the top level"). La regla
+    "los parámetros del análisis pedido y ningún otro" (y "`signals` o
+    `pairs`") la sigue controlando el que corre el comando, con el esquema
+    entero (`validationSchemaOf`); `tools/list` publica `inputSchemaOf`, sin
+    esas palabras en la raíz. `params` lista los esquemas de cada análisis
+    en un `anyOf` dentro de la propiedad, donde sí se admite.
+  - Prueba: `e2e:ai-analyses` suma un plot 2D con dos pares y su correlación
+    en memoria y lazy (r = −1 exacto sobre todas las filas del rango; con una
+    constante, sin r), y `test:ai-catalog` que ningún esquema publicado tenga
+    esas palabras en su raíz.
 
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del

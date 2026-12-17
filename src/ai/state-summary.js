@@ -19,10 +19,33 @@ const clip = (text, limit = TEXT_LIMIT) => {
 const ANALYSIS_SETTINGS = Object.fromEntries(Object.entries(ANALYSIS_PARAMS)
     .map(([mode, def]) => [mode, Object.keys(SCHEMA_DEFS[def].properties)]));
 // Where each analysis keeps its state on the plot.
-const STATE_KEY = { fft: 'fft', histogram: 'histogram', heatmap: 'heatmap', 'temporal-profile': 'temporalProfile', integral: 'integral' };
-// A setting the state keeps in another shape: the profile's bin width is per period.
+const STATE_KEY = {
+    fft: 'fft', histogram: 'histogram', heatmap: 'heatmap', 'temporal-profile': 'temporalProfile', integral: 'integral',
+    'curve-fit': 'curveFit', trend: 'trend', correlation: 'correlation',
+};
+// The analyses with a range per fit (segment) rather than one range.
+const LIST_ANALYSES = new Set(['curve-fit', 'trend']);
+// An item's own range, as the model reads it.
+const itemRange = (item, kind) => (item.rangeFull
+    ? { full: true }
+    : { start: axisValueOut(Number(item.x1), kind), end: axisValueOut(Number(item.x2), kind) });
+const itemSignal = item => (item.varName ? { file: item.fileId, name: item.varName } : null);
+// A setting the state keeps in another shape: the profile's bin width is per
+// period; a fit's (segment's) signal and range are the app's own fields.
 const DERIVED_SETTING = {
     'temporal-profile': { resolutionMinutes: state => state.resolutionByPeriod?.[state.period] ?? null },
+    'curve-fit': {
+        fits: (state, kind) => (state.fits || []).map(fit => ({ signal: itemSignal(fit), model: fit.model, range: itemRange(fit, kind) })),
+    },
+    trend: {
+        segments: (state, kind) => (state.segments || []).map(segment => ({
+            signal: itemSignal(segment),
+            range: itemRange(segment, kind),
+            ...(segment.bandOn ? { band: { lower: segment.lower, upper: segment.upper } } : {}),
+            expModel: segment.expModel || 'none',
+        })),
+        curves: state => ({ ...state.curves }),
+    },
 };
 
 /** The panels in reading order (the layout's own order). */
@@ -151,6 +174,8 @@ export function plotType(app, plot) {
 /** The file whose time axis a plot's x axis is. */
 export function plotTimeFile(app, plot) {
     const pm = app.plotManager;
+    // Correlation's time pane is its first pair's file's axis.
+    if (plot?.mode === 'correlation') return plot.phaseTraces?.[0]?.fileId || null;
     return pm._primaryTimeFileId?.(plot) || plot?.traces?.[0]?.fileId || null;
 }
 
@@ -172,15 +197,16 @@ export function analysisSummary(app, panelId, plot) {
     const stateKey = STATE_KEY[mode];
     if (stateKey && plot[stateKey]) {
         const state = plot[stateKey];
-        const derived = DERIVED_SETTING[mode] || {};
-        out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode]
-            .map(key => [key, derived[key] ? derived[key](state) : (state[key] ?? null)]));
         const fileId = plotTimeFile(app, plot);
         const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
-        out.range = state.rangeFull !== false
+        const derived = DERIVED_SETTING[mode] || {};
+        // Correlation has none of its own: only its range.
+        if (ANALYSIS_SETTINGS[mode].length) out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode]
+            .map(key => [key, derived[key] ? derived[key](state, kind) : (state[key] ?? null)]));
+        if (!LIST_ANALYSES.has(mode)) out.range = state.rangeFull !== false
             ? { full: true }
             : { start: axisValueOut(Number(state.x1), kind), end: axisValueOut(Number(state.x2), kind) };
-        if (state.autoRangeLimited) out.range.limited_automatically = true;
+        if (state.autoRangeLimited && out.range) out.range.limited_automatically = true;
         const warnings = Array.isArray(state.warnings) ? state.warnings : [];
         if (warnings.length) out.warnings = warnings.slice(0, 5).map(text => clip(text));
     }
