@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('omvDesktop', {
     getStatus: () => ipcRenderer.invoke('omv:ai-get-status'),
     setEnabled: enabled => ipcRenderer.invoke('omv:ai-set-enabled', !!enabled),
     newToken: () => ipcRenderer.invoke('omv:ai-new-token'),
+    addToClaudeCode: () => ipcRenderer.invoke('omv:ai-add-to-claude-code'),
     ready: () => ipcRenderer.send('omv:ai-ready'),
     reply: (id, answer) => ipcRenderer.send('omv:ai-result', { id, answer }),
     onCall: callback => subscribe('omv:ai-call', callback),
