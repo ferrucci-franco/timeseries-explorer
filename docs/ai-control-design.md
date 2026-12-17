@@ -2,8 +2,8 @@
 
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
-diciembre, el botón "Agregar a Claude Code" de la 2b y la primera mitad de
-la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
+diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
+en un clic) y la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1169,7 +1169,8 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   minutos, punteado en pausa), que abre el diálogo de More ▸ AI assistants:
   activar (desconectar = desactivar), nivel de privacidad, Pausa, token (copiar,
   nuevo), los fragmentos para Claude Desktop, Claude Code y clientes HTTP, y
-  los últimos comandos.
+  los últimos comandos. (El diálogo se rehízo después: ver más abajo
+  "El diálogo, rehecho" y "El diálogo, revisado".)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene
@@ -1222,8 +1223,80 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   (code.claude.com/docs/en/desktop, "Shared configuration"), las sesiones
   Local de la pestaña Code de la app de escritorio leen la misma
   configuración, así que el botón vale también para ellas; queda por
-  confirmarlo en la prueba (sección 16). Falta de la 2b: el plugin, los
-  fragmentos de otros clientes y el chat de Claude Desktop.
+  confirmarlo en la prueba (sección 16).
+- **El diálogo, rehecho: "Conectar una aplicación de IA".** Al verlo, al
+  dueño no le gustó que el diálogo mostrara siempre el JSON de Claude
+  Desktop, el comando de Claude Code y la dirección HTTP, uno debajo del
+  otro, y pidió botones y un lugar para muchas otras IA. Ahora:
+  - una lista desplegable (`src/ai/clients.js`) con tres grupos: las que se
+    conectan con un clic (Claude Code, Claude Desktop), las que se
+    configuran a mano (otra aplicación por HTTP) y las que vienen
+    (Codex CLI, Gemini CLI, Cursor, VS Code con Copilot, Windsurf, Zed, Cline,
+    Goose, LM Studio), en gris y sin poder elegirse;
+  - debajo, la aplicación elegida: su estado (conectada, conectada a otra
+    copia de la app, no conectada, no instalada), qué hace el botón,
+    **Conectar** o **Desconectar** y qué pasó; el modo a mano queda plegado
+    ("Hacerlo a mano"), con la ruta del archivo de Claude Desktop cuando se
+    conoce. El token y la dirección solo aparecen en "Otra aplicación, por
+    HTTP": Claude Code y Claude Desktop no los necesitan (el puente los lee
+    de `mcp.json`);
+  - mientras el usuario no elige, se muestra la primera conectada; lo que
+    elige se recuerda (`omv-ai-client`);
+  - el estado de Claude Code se lee de `~/.claude.json` sin escribirlo
+    (`claude mcp get` arrancaría el servidor para comprobarlo); el de Claude
+    Desktop, de `claude_desktop_config.json`. "Otra copia" es una entrada que
+    corre otro ejecutable o puente (una compilación de desarrollo y la
+    instalada, por ejemplo): el botón dice "Conectar esta copia";
+  - **Claude Desktop en un clic**, que la sección 14 dejaba para después de
+    probar su chat: lo pidió el dueño. La app escribe la entrada
+    `time-series-explorer` de `mcpServers` y nada más, copia antes el
+    archivo a `.bak`, escribe al lado y renombra, y no toca un archivo que
+    no sea un objeto JSON (`electron/claude-desktop-setup.cjs`; en Windows,
+    primero la carpeta del paquete de la Store, que la app lee antes que
+    `%APPDATA%`). Si el chat de Claude Desktop carga el servidor queda por
+    ver en la computadora del dueño;
+  - la Pausa dice ahora "mientras esté marcada", y el aviso de privacidad
+    va debajo de su selector.
+- **El diálogo, revisado por experiencia de uso.** Una revisión pensando en
+  quien lo abre por primera vez y solo quiere "que Claude vea mi app" (un
+  estudiante o un docente, no un programador):
+  - **el orden**: el interruptor con su estado y la Pausa debajo (va con él;
+    apagado, está deshabilitada); "Qué puede ver la aplicación de IA" (antes
+    "Qué pueden llevar las respuestas") con la lista del ancho del diálogo
+    —el nivel elegido se leía cortado— y su aviso debajo (decía "se elige
+    abajo" con el selector arriba); "Conectar una aplicación de IA";
+    "Comandos recientes";
+  - **apagado**, la sección Conectar ya no desaparece: queda el título y
+    una línea que dice qué la habilita. El nivel de privacidad se ve y se
+    elige antes de encender;
+  - **menos jerga**: el título ya no dice "(MCP)", el estado dice "Encendido.
+    Solo las aplicaciones de esta computadora pueden conectarse" en vez de la
+    dirección (que sigue en "Otra aplicación, por HTTP"), y la introducción
+    ya no nombra Codex ni Gemini CLI, que la lista marca "Próximamente";
+  - **el paso siguiente, siempre a la vista**: bajo el estado, la línea dice
+    lo que toca. Conectada: cómo llega a verla la aplicación (reiniciar
+    Claude Desktop del todo; `/mcp ▸ Reconnect` en Claude Code) y qué
+    pedirle para probar, con Time Series Explorer abierto — antes eso solo
+    aparecía justo después de pulsar Conectar, y bajo "✓ Conectada" seguía
+    la explicación de un botón que ya no estaba. No instalada: instalarla y
+    volver. Si no, qué hace el botón;
+  - **los estados se leen de nuevo al volver a la ventana** (evento `focus`;
+    solo lectura de archivos, como al abrir): quien instala Claude Desktop o
+    cambia algo afuera no tiene que cerrar y abrir el diálogo;
+  - **accesibilidad**: el verde, el naranja y el rojo del tema, como texto
+    chico sobre el tema claro, no llegaban a 3:1 de contraste; en el diálogo
+    se mezclan con el color del texto (4,5:1 o más en los dos temas). El
+    estado del servidor es `role=status`; la lista de aplicaciones y el
+    selector de privacidad se describen con las líneas que los explican
+    (`aria-describedby`); Escape cierra solo el diálogo de arriba (antes,
+    en la pregunta de "Nuevo token", cerraba los dos).
+  La lista desplegable nativa se dejó: con teclado y lector de pantalla
+  funciona sola, y los grupos dicen qué se puede hoy.
+  Pruebas: `test:claude-code-setup` (el estado leído del archivo, quitar),
+  `test:claude-desktop-setup` (rutas, agregar sin tocar el resto, copia,
+  archivo inválido intacto, quitar, otra copia, el registro) y el e2e del
+  diálogo. Falta de la 2b: el plugin y las aplicaciones de la lista que
+  vienen.
 - **La etapa 2c, primera mitad: plots y vista.** Seis comandos, cada uno por
   el código de su botón:
   - `create_plot` parte un plot como ▶ y ▼ (`splitPanel`; `direction`
@@ -1365,11 +1438,14 @@ computadora, y eso no se hace. Para 2b, entonces:
   paquete npm con versión fija (hoy vive dentro de la app, en una ruta que
   cambia en cada computadora) y encuentra `mcp.json` en la carpeta de datos
   de la app;
-- el botón "Agregar a Claude Code" sigue tal cual;
+- el botón "Agregar a Claude Code" sigue tal cual (ahora en "Conectar una
+  aplicación de IA", sección 15);
 - el chat de Claude Desktop: antes de un botón, probar en la computadora del
   dueño si el chat todavía carga un servidor local de
   `claude_desktop_config.json` o de un `.mcpb` instalado a mano. Si no, el
-  chat queda para la etapa 3 (el panel de chat dentro de la app).
+  chat queda para la etapa 3 (el panel de chat dentro de la app). (El dueño
+  pidió después el botón de todos modos: está en "Conectar una aplicación de
+  IA", sección 15; la prueba del chat sigue pendiente.)
 
 Fuentes: [Publish to the directory](https://claude.com/docs/directory/publish),
 [Plugins: platform support](https://claude.com/docs/plugins/platform-support.md),

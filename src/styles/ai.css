@@ -33,6 +33,13 @@
 .ai-settings-dialog {
     max-width: min(44rem, 94vw);
     width: 44rem;
+    /* The theme's green, orange and red are too pale as small text on the
+       light theme: each is drawn towards the text colour (4.5:1 or more on
+       both themes' backgrounds). */
+    --ai-ok: color-mix(in srgb, var(--success-color) 60%, var(--text-primary));
+    --ai-warn: color-mix(in srgb, var(--warning-color) 50%, var(--text-primary));
+    --ai-bad: color-mix(in srgb, var(--danger-color) 65%, var(--text-primary));
+    --ai-muted: color-mix(in srgb, var(--text-secondary) 80%, var(--text-primary));
 }
 
 .ai-settings-content {
@@ -49,7 +56,7 @@
 
 .ai-settings-note {
     font-size: 0.88rem;
-    color: var(--text-secondary);
+    color: var(--ai-muted);
 }
 
 .ai-settings-row {
@@ -69,29 +76,55 @@
     font-size: 0.9rem;
 }
 
+/* What the AI app can see: the label, the list as wide as the dialog so the
+   level chosen is read whole, and under it what that means. */
+.ai-settings-privacy,
+.ai-settings-setup {
+    border-top: 1px solid var(--border-color);
+    margin-top: 0.8rem;
+    padding-top: 0.2rem;
+}
+
+.ai-settings-privacy .ai-settings-section-title {
+    display: block;
+}
+
 .ai-settings-privacy select {
-    flex: 1 1 18rem;
-    min-width: 0;
+    display: block;
+    width: 100%;
+    margin: 0.35rem 0 0.45rem;
+}
+
+.ai-settings-privacy .ai-settings-note {
+    margin-bottom: 0.2rem;
 }
 
 .ai-settings-status {
     font-size: 0.88rem;
-    color: var(--text-secondary);
-    margin: 0 0 0.6rem 1.6rem;
+    color: var(--ai-muted);
+    margin: 0 0 0.35rem 1.6rem;
 }
 
 .ai-settings-status.on {
-    color: var(--success-color);
+    color: var(--ai-ok);
 }
 
-.ai-settings-setup {
-    border-top: 1px solid var(--border-color);
-    margin-top: 0.8rem;
-    padding-top: 0.4rem;
+/* The pause, under the switch it belongs to. */
+.ai-settings-pause {
+    margin: 0.35rem 0 0.35rem 1.6rem;
+    font-size: 0.92rem;
 }
 
-.ai-settings-setup[hidden] {
-    display: none;
+.ai-settings-pause.disabled {
+    color: var(--ai-muted);
+}
+
+.ai-settings-setup [hidden] {
+    display: none !important;
+}
+
+.ai-connect-off {
+    margin: 0.3rem 0 0.6rem;
 }
 
 .ai-settings-token-value {
@@ -106,22 +139,114 @@
     font-size: 0.85rem;
 }
 
-.ai-settings-snippet {
-    margin: 0.7rem 0;
+.ai-settings-section-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    margin: 0.6rem 0 0.2rem;
 }
 
-.ai-settings-snippet-head {
+/* Connect an app: the list, then what the app picked needs. */
+.ai-connect-pick select {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
+.ai-connect-panel {
+    margin: 0.4rem 0 0.6rem;
+    padding: 0.6rem 0.8rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+}
+
+.ai-connect-panel [hidden] {
+    display: none !important;
+}
+
+.ai-connect-state {
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.ai-connect-state.connected {
+    color: var(--ai-ok);
+}
+
+.ai-connect-state.other-copy,
+.ai-connect-state.invalid {
+    color: var(--ai-warn);
+}
+
+.ai-connect-state.checking,
+.ai-connect-state.not-connected,
+.ai-connect-state.not-installed {
+    color: var(--ai-muted);
+}
+
+.ai-connect-hint {
+    margin: 0.3rem 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--ai-muted);
+    line-height: 1.4;
+}
+
+.ai-connect-actions {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 0.5rem;
-    font-size: 0.88rem;
+    flex-wrap: wrap;
+}
+
+.ai-connect-result {
+    margin-top: 0.45rem;
+    font-size: 0.82rem;
+    color: var(--ai-muted);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.ai-connect-result.ok {
+    color: var(--ai-ok);
+}
+
+.ai-connect-result.failed {
+    color: var(--ai-bad);
+}
+
+.ai-connect-manual {
+    margin-top: 0.55rem;
+    font-size: 0.85rem;
+}
+
+.ai-connect-manual summary {
+    cursor: pointer;
+    color: var(--ai-muted);
+}
+
+.ai-connect-manual-label {
+    margin: 0.4rem 0 0.3rem;
+    white-space: pre-line;
+    word-break: break-word;
+}
+
+/* A command or a file's lines, with its Copy button beside it. */
+.ai-settings-code {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ai-settings-code .modal-btn {
+    flex: none;
 }
 
 .ai-settings-snippet-text {
-    margin: 0.35rem 0 0;
-    padding: 0.5rem 0.6rem;
-    background: var(--bg-secondary);
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0.45rem 0.6rem;
+    background: var(--bg-primary);
     border: 1px solid var(--border-color);
     border-radius: 0.35rem;
     font-size: 0.78rem;
@@ -131,39 +256,23 @@
     overflow: auto;
 }
 
-.ai-settings-add {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 0.35rem 0;
+.ai-connect-http .ai-settings-row {
+    flex-wrap: nowrap;
 }
 
-.ai-settings-add-result {
-    flex: 1 1 14rem;
-    font-size: 0.82rem;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-
-.ai-settings-add-result.ok {
-    color: var(--success-color);
-}
-
-.ai-settings-add-result.failed {
-    color: var(--danger-color);
+.ai-connect-http .ai-settings-label {
+    flex: 0 0 7.5rem;
 }
 
 .ai-settings-log {
     margin: 0.3rem 0 0.8rem;
     padding-left: 1.2rem;
     font-size: 0.82rem;
-    color: var(--text-secondary);
+    color: var(--ai-muted);
 }
 
 .ai-settings-log li.failed {
-    color: var(--danger-color);
+    color: var(--ai-bad);
 }
 
 .ai-settings-log li.none {

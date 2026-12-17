@@ -259,6 +259,7 @@
     "test:analysis-jobs": "node scripts/test-analysis-jobs.mjs",
     "test:ai-catalog": "node scripts/test-ai-catalog.mjs",
     "test:claude-code-setup": "node scripts/test-claude-code-setup.mjs",
+    "test:claude-desktop-setup": "node scripts/test-claude-desktop-setup.mjs",
     "test:ai-mcp-server": "node scripts/test-ai-mcp-server.mjs",
     "test:analysis-range": "node scripts/test-analysis-range.mjs",
     "test:analysis-side": "node scripts/test-analysis-side.mjs",

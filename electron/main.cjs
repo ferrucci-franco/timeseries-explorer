@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { addToClaudeCode } = require('./claude-code-setup.cjs');
+const { isClient, clientStatuses, connectClient, disconnectClient } = require('./ai-clients.cjs');
 const {
   AUDIO_FILE_EXTENSIONS,
   fileInfoPayload,
@@ -355,18 +355,25 @@ ipcMain.handle('omv:ai-new-token', (event) => {
   return aiStatus();
 });
 
-// "Add to Claude Code": runs the user's `claude mcp add -s user …` for the
-// bridge (electron/claude-code-setup.cjs). Only from the window, on a click.
-let aiAddingToClaudeCode = null;
-ipcMain.handle('omv:ai-add-to-claude-code', (event) => {
+// Connect an app (More ▸ AI assistants): whether Claude Code and Claude
+// Desktop run the bridge, and putting it there or taking it out
+// (electron/ai-clients.cjs). Only from the window, on a click; one change at a
+// time.
+ipcMain.handle('omv:ai-clients', async (event) => {
   if (!fromMainWindow(event)) return null;
-  if (!aiAddingToClaudeCode) {
-    aiAddingToClaudeCode = addToClaudeCode({ bridge: aiStatus().bridge })
-      .catch(error => ({ ok: false, reason: 'failed', output: error?.message || String(error) }))
-      .finally(() => { aiAddingToClaudeCode = null; });
-  }
-  return aiAddingToClaudeCode;
+  return clientStatuses({ bridge: aiStatus().bridge });
 });
+
+let aiClientChange = null;
+for (const [channel, change] of [['omv:ai-client-connect', connectClient], ['omv:ai-client-disconnect', disconnectClient]]) {
+  ipcMain.handle(channel, (event, id) => {
+    if (!fromMainWindow(event) || !isClient(id)) return null;
+    if (aiClientChange) return { ok: false, reason: 'busy' };
+    aiClientChange = change(id, { bridge: aiStatus().bridge })
+      .finally(() => { aiClientChange = null; });
+    return aiClientChange;
+  });
+}
 
 app.on('before-quit', () => { aiServer.stop().catch(() => {}); });
 
