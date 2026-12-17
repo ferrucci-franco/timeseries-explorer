@@ -280,9 +280,11 @@ panel does and what is next.
   `../python/console-helpers.js`), drawn in the layer of colours; Run section
   runs the one the caret is in. A
   small internal API is there for the AI layer: `_pythonOpenTab({ name, text,
-  saved, activate })` → id, `_pythonRunTab(id)` (the path of Run),
-  `_pythonTabs()`, `_pythonTabIsDirty(id)`, `_pythonCloseTab(id, { force })`
-  — so an assistant can leave its script in a tab of its own. Output
+  saved, activate })` → id, `_pythonRunTab(id, { tap, answer })` (the path of
+  Run, answering what it printed and how it ended), `_pythonTabText(id)`,
+  `_pythonReplaceTabText(id, text)`, `_pythonTabs()`, `_pythonTabIsDirty(id)`,
+  `_pythonCloseTab(id, { force })` — so an assistant leaves its script in a
+  tab of its own (`run_python`'s `script`). Output
   reaches the page once per frame and is capped per run, so a loop that prints
   for ever leaves Stop within reach. Keys typed in it do not propagate to the
   app's shortcuts, and `_versionCheckBusy` counts a running Python
@@ -330,7 +332,8 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   code the GUI calls (`_handleVariableDrop`, `_requestModeChange`, the options
   setters `_setFftOptions` / `_setHistogramOptions` and the range setters, then
   `whenAnalysisSettled`; `_pythonLoadFile`, the Signals… button's load, for
-  `run_python`'s `load`, then `_pythonRunCode`; `_pythonPlotVariable` with the
+  `run_python`'s `load`, then `_pythonRunCode` (or, with `script`, the
+  assistant's own tab and `_pythonRunTab`); `_pythonPlotVariable` with the
   X axis `_pythonAxisOptions` picks, for `plot_python_variable`; `removeFile`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time.

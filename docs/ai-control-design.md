@@ -1,7 +1,8 @@
 # Una IA que maneja Time Series Explorer: diseño
 
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
-replanteada tras la primera prueba real.** El dueño revisó la propuesta y
+replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
+diciembre.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1123,7 +1124,7 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
 
 | Pieza | Archivo |
 |---|---|
-| Catálogo (5 comandos, esquemas, anotaciones, confirmación, privacidad) | `src/ai/command-catalog.js` |
+| Catálogo (6 comandos con `plot_python_variable`, esquemas, anotaciones, confirmación, privacidad) | `src/ai/command-catalog.js` |
 | Validador | `src/ai/validate.js` |
 | Resumen de estado (`get_state`) | `src/ai/state-summary.js` |
 | Resúmenes de resultados, valores del eje | `src/ai/result-summary.js` |
@@ -1189,6 +1190,21 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   `nothing_to_load`, `too_large`, `python_busy`, `cancelled_by_user` (el
   usuario detuvo la carga). Cancelar desde el cliente detiene la carga como el
   botón Stop; Python y sus variables quedan.
+- **La etapa 2a (Python), hecha después de la prueba.**
+  `plot_python_variable` dibuja una variable con `_pythonPlotVariable`, el
+  código de arrastrarla, con el eje X que elegiría el diálogo
+  (`_pythonAxisOptions`) o el que nombra `x`; `plot: "new"` parte el panel
+  activo hacia abajo. `run_python` con `script` deja el código en una pestaña
+  del asistente (`_pythonOpenTab`) y la corre con `_pythonRunTab`, el camino
+  de Run, que ahora devuelve la salida al comando (`{ tap, answer }`): la
+  consola dice el nombre del script, el valor de la última línea se ve, y los
+  gráficos dibujados desde Python se actualizan. El asistente recuerda sus
+  pestañas (id y el texto que puso) mientras la app está abierta; volver a
+  escribir una que el usuario editó pregunta (No: `denied_by_user`, el texto
+  del usuario queda); una pestaña del usuario con ese nombre no se toca, el
+  script toma el siguiente libre y la respuesta lo dice. Como un archivo
+  abierto, el script ocupa la única pestaña del editor si está vacía. Tras
+  recargar la página, las pestañas del asistente cuentan como del usuario.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en
@@ -1240,11 +1256,11 @@ sobre la resolución en frecuencia del tramo que eligió.
    Signals…; la descripción dice que las señales no están hasta cargarlas y
    que ese Python no lee el disco; `get_state` dice qué hay cargado.
 2. **Graficó con matplotlib**, no en la app, porque no tenía cómo:
-   `plot_python_variable` (PR 2a).
+   `plot_python_variable` (PR 2a, #518).
 3. **Todo quedó en la consola**: al usuario no le queda un script. De ahí la
-   pestaña del asistente (6.3, PR 2a), que necesitó pestañas en el editor
-   (#515, ya hechas: `_pythonOpenTab`, `_pythonRunTab`, `_pythonTabs`,
-   `_pythonTabIsDirty`).
+   pestaña del asistente (6.3, PR 2a: `run_python` con `script`), que
+   necesitó pestañas en el editor (#515) y el Run que muestra el valor de la
+   última línea (#517).
 
 **Lo que se aprende para lo que sigue.** El modelo usa lo que la descripción
 le ofrece y, si falta algo, lo resuelve por fuera de la app: cada comando

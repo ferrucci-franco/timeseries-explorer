@@ -18,8 +18,11 @@
 //     output and the error; its "load" hands the file's signals to Python as
 //     the Signals… button does, every row in both modes, the same numbers;
 //     plot_python_variable draws a signal of sig and a spectrum over its own
-//     axis in new plots, redraws in place, and says what cannot be drawn
-//     (where Pyodide is there: npm run fetch:pyodide);
+//     axis in new plots, redraws in place, and says what cannot be drawn;
+//     run_python's "script" leaves the code in a tab of the assistant's own
+//     and runs it as Run does, writes that tab again (asking first when the
+//     user edited it: No keeps their text) and never writes a tab of the
+//     user (where Pyodide is there: npm run fetch:pyodide);
 //   - close_file asks every time, names the assistant, has the focus on No;
 //     No keeps the file, Yes closes it.
 //
@@ -292,6 +295,58 @@ async function scenario(mode) {
         assert.equal(answer.error?.code, 'python_variable_not_found');
         assert.deepEqual(answer.error.did_you_mean, ['a']);
 
+        // ─── run_python with "script" ─────────────────────────────────
+        // The code goes to a tab of its own and runs as Run runs it.
+        const tabs = () => page.evaluate(() => window.app._pythonTabs().map(tab => ({ id: tab.id, name: tab.name })));
+        // The editor's one empty tab takes the script, as a file opened in it does.
+        const tabsBefore = await page.evaluate(() => {
+            const all = window.app._pythonTabs();
+            return all.length === 1 && !window.app._pythonTabText(all[0].id) ? 0 : all.length;
+        });
+        const scriptCode = '# spec, f: from sig (signal a of the CSV), loaded with Signals…\nspec = np.abs(np.fft.rfft(sig["a"])) / len(sig["a"])\nf = np.fft.rfftfreq(len(sig["a"]), 1 / fs)\nprint("peak", float(f[np.argmax(spec[1:]) + 1]))\nfloat(spec.sum())';
+        answer = await call('run_python', { script: 'spectrum.py', code: scriptCode });
+        assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 800));
+        assert.deepEqual(answer.result.script, { name: 'spectrum.py', tab: 'new' });
+        assert.match(answer.result.stdout, /^peak /);
+        out.pyScript = [answer.result.stdout, answer.result.value];
+        let names = await tabs();
+        assert.equal(names.length, tabsBefore + 1, 'the script has a tab of its own');
+        const scriptTab = names.find(tab => tab.name === 'spectrum.py');
+        assert.equal(await page.evaluate(id => window.app._pythonTabText(id), scriptTab.id), scriptCode);
+        assert.match(await page.evaluate(() => document.getElementById('python-dock')?.textContent || ''), /spectrum\.py/,
+            'the console says the script ran');
+        // The same name again: the same tab, replaced without a question.
+        answer = await call('run_python', { script: 'spectrum.py', code: 'spec = spec / 2\nspec.max()' });
+        assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 500));
+        assert.equal(answer.result.script.tab, 'replaced');
+        assert.equal((await tabs()).length, tabsBefore + 1);
+        // A tab of the user is never written: the script takes the next free name.
+        await page.evaluate(() => window.app._pythonOpenTab({ name: 'mine.py', text: 'kept = 1\n' }));
+        answer = await call('run_python', { script: 'mine.py', code: 'mine = 2' });
+        assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 500));
+        assert.equal(answer.result.script.name, 'mine 2.py');
+        assert.match(answer.result.script.note, /mine\.py/);
+        names = await tabs();
+        assert.equal(await page.evaluate(id => window.app._pythonTabText(id), names.find(tab => tab.name === 'mine.py').id), 'kept = 1\n');
+        if (mode === 'memory') {
+            // The user edits the assistant's tab: writing it again asks; No keeps their text.
+            await page.evaluate(id => { window.app._pythonTab(id).code.value = '# my notes\n'; }, scriptTab.id);
+            let pending = call('run_python', { script: 'spectrum.py', code: 'spec.max()' });
+            await answerConfirm(page, { yes: false, expect: /spectrum\.py/ });
+            assert.equal((await pending).error?.code, 'denied_by_user');
+            assert.equal(await page.evaluate(id => window.app._pythonTabText(id), scriptTab.id), '# my notes\n');
+            pending = call('run_python', { script: 'spectrum.py', code: 'spec.max()' });
+            await answerConfirm(page, { yes: true, expect: /spectrum\.py/ });
+            answer = await pending;
+            assert.ok(answer.ok && answer.result.ok, JSON.stringify(answer).slice(0, 500));
+            assert.equal(answer.result.script.tab, 'replaced');
+            assert.equal(await page.evaluate(id => window.app._pythonTabText(id), scriptTab.id), 'spec.max()');
+        }
+        answer = await call('run_python', { script: 'spectrum.py' });
+        assert.equal(answer.error?.code, 'invalid_arguments');
+        answer = await call('run_python', { script: '../x.py', code: 'pass' });
+        assert.equal(answer.error?.code, 'invalid_arguments');
+
         // Nothing that can be loaded, and neither code nor load.
         answer = await call('run_python', { load: { signals: ['time'] } });
         assert.equal(answer.error?.code, 'nothing_to_load', JSON.stringify(answer));
@@ -351,6 +406,7 @@ try {
     assert.deepEqual(results.lazy.histogramRange, results.memory.histogramRange, 'the same bins and counts over the range');
     assert.equal(results.lazy.python, results.memory.python, 'Python is given the same numbers');
     assert.deepEqual(results.lazy.pyPlotY, results.memory.pyPlotY, 'the same values drawn from Python');
+    assert.deepEqual(results.lazy.pyScript, results.memory.pyScript, 'the same script output');
     console.log('e2e ai-commands: memory and lazy answer the same');
 } finally {
     await browser.close();
