@@ -19,7 +19,9 @@
 //     shown already is not added twice), then correlation over ten days: r
 //     and q at -1 over every row, r and the constant c undefined; None goes
 //     back to the 2D plot with its pairs; a time-series analysis is refused
-//     on it, and correlation on a time series;
+//     on it, and correlation on a time series; then the 2D fit: a line of q
+//     against r over the same days (slope -2, intercept 5, R² = 1, every
+//     row), one model per pair, the display asked;
 //   - a plot without a calendar axis is refused for the heatmap;
 //   - memory and lazy answer the same, within a relative 1e-9 where DuckDB
 //     sums in another order (1e-6 for the fits and trends, whose sums are
@@ -297,6 +299,40 @@ async function scenario(mode) {
     assert.equal(answer.result.signals.length, 2);
     listed = (await call('get_state', {})).result.plots.find(plot => plot.id === pairsPlot);
     assert.deepEqual([listed.type, listed.analysis], ['phase2d', 'none']);
+    // ─── 2D fit ───────────────────────────────────────────────────────
+    answer = await call('set_analysis', { plot: pairsPlot, analysis: 'phase2d-fit', params: { models: ['linear', 'none', 'linear'] } });
+    assert.equal(answer.error?.code, 'invalid_arguments', 'more models than pairs');
+    result = done(await call('set_analysis', {
+        plot: pairsPlot, analysis: 'phase2d-fit', range: tenDays, wait_s: 120,
+        params: { models: ['linear', 'none'], displayMode: 'markers', markerSize: 6 },
+    }));
+    assert.equal(result.analysis, 'phase2d-fit');
+    assert.deepEqual(result.settings.models, ['linear', 'none']);
+    assert.equal(result.settings.displayMode, 'markers');
+    assert.equal(result.settings.markerSize, 6);
+    assert.equal(Date.parse(result.range.start), Date.parse(tenDays.start));
+    const [lineFit, unfitted] = result.result.fits;
+    assert.equal(lineFit.model, 'linear');
+    assert.equal(lineFit.status, 'ok', JSON.stringify(lineFit));
+    assert.ok(Math.abs(lineFit.linear_slope + 2) < 1e-9, `q = 5 - 2r: slope ${lineFit.linear_slope}`);
+    assert.ok(Math.abs(lineFit.linear_intercept - 5) < 1e-9, `intercept ${lineFit.linear_intercept}`);
+    assert.equal(lineFit.r_squared, 1);
+    assert.equal(lineFit.n_pair, rowsOf(10), 'every row of the ten days');
+    assert.equal(unfitted.model, 'none');
+    const drawerModel = await page.evaluate(id => document.querySelector(`.layout-panel[data-id="${id}"] .phase2d-fit-type-select`)?.value ?? null, pairsPlot);
+    assert.equal(drawerModel, 'linear', 'the drawer shows the active pair\'s model');
+    listed = (await call('get_state', {})).result.plots.find(plot => plot.id === pairsPlot);
+    assert.deepEqual([listed.type, listed.analysis], ['phase2d', 'phase2d-fit']);
+    // The fit turned off; the models stay on their pairs.
+    answer = await call('set_analysis', { plot: pairsPlot, analysis: 'none' });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    listed = (await call('get_state', {})).result.plots.find(plot => plot.id === pairsPlot);
+    assert.equal(listed.analysis, 'none');
+    // n_scope and n_displayed count the rows in memory (on a lazy file, those
+    // of its overview); the fit itself is the file's.
+    const { n_scope: _fitScope, n_displayed: _shown, ...lineBoth } = lineFit;
+    out.phase2dFit = lineBoth;
+
     // n_scope is counted only in memory (the rows the slice spans).
     const { n_scope: _scope, ...linkedBoth } = linked;
     out.correlation = linkedBoth;
@@ -338,7 +374,7 @@ try {
     console.log('e2e ai-analyses: memory ok');
     const lazy = await scenario('lazy');
     console.log('e2e ai-analyses: lazy ok');
-    const tolerance = { curveFit: 1e-6, trend: 1e-6, correlation: 1e-6 };
+    const tolerance = { curveFit: 1e-6, trend: 1e-6, correlation: 1e-6, phase2dFit: 1e-6 };
     for (const key of Object.keys(memory)) near(lazy[key], memory[key], tolerance[key] ?? 1e-9, key);
     console.log('e2e ai-analyses: memory and lazy answer the same');
 } finally {

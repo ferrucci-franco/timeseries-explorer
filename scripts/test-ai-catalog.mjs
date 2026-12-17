@@ -11,9 +11,10 @@ import {
     HISTOGRAM_BIN_MODE, HISTOGRAM_VALUE_RANGE, HISTOGRAM_NORMALIZATION, HISTOGRAM_BAR_MODE, HISTOGRAM_MAX_BINS,
     commandByName, inputSchemaOf, validationSchemaOf, toolList, PLOT_TYPE_KEYS,
     ANALYSES, ANALYSIS_PARAMS, PROFILE_PERIOD, PROFILE_RENDER_MODE, INTEGRAL_METHOD, INTEGRAL_MISSING,
-    INTEGRAL_GROUP_BY, INTEGRAL_SCALE, FIT_MODEL, TREND_EXP_MODEL, FIT_TIME_UNIT, FIT_MAX_ITEMS,
+    INTEGRAL_GROUP_BY, INTEGRAL_SCALE, FIT_MODEL, TREND_EXP_MODEL, FIT_TIME_UNIT, FIT_MAX_ITEMS, PHASE2D_DISPLAY,
 } from '../src/ai/command-catalog.js';
 import { FIT_MODELS } from '../src/utils/fit-models.js';
+import { PHASE2D_DISPLAY_MODES, PHASE2D_FIT_MODELS, MARKER_SIZE_MIN, MARKER_SIZE_MAX, MARKER_OPACITY_MIN, MARKER_OPACITY_MAX } from '../src/plots/phase2d-state.js';
 import { EXP_FAMILY_MODELS } from '../src/utils/exp-fit.js';
 import { CURVE_FIT_MAX_FITS, CURVE_FIT_TIME_UNITS } from '../src/plots/curve-fit-state.js';
 import { TREND_MAX_SEGMENTS } from '../src/plots/trend-state.js';
@@ -196,6 +197,23 @@ test('add_signal: "signals" or "pairs", not both, not neither', () => {
     bad('add_signal', { plot: 'active', pairs: [{ x: { name: 'u' } }] }, /y/);
     bad('add_signal', { plot: 'active', pairs: [{ x: { name: 'u' }, y: { name: 'T' }, w: { name: 'v' } }] }, /w/);
     bad('add_signal', { plot: 'active', pairs: Array.from({ length: 13 }, () => ({ x: { name: 'u' }, y: { name: 'T' } })) });
+});
+
+test('2D fit choices are the app\'s', () => {
+    const def = SCHEMA_DEFS.Phase2dFitParams.properties;
+    assert.deepEqual([...def.models.items.enum].sort(), [...PHASE2D_FIT_MODELS].sort());
+    assert.deepEqual([...PHASE2D_DISPLAY].sort(), [...PHASE2D_DISPLAY_MODES].sort());
+    assert.deepEqual([def.markerSize.minimum, def.markerSize.maximum], [MARKER_SIZE_MIN, MARKER_SIZE_MAX]);
+    assert.deepEqual([def.markerOpacity.minimum, def.markerOpacity.maximum], [MARKER_OPACITY_MIN, MARKER_OPACITY_MAX]);
+});
+
+test('set_analysis: the 2D fit, a model per pair and the display', () => {
+    ok('set_analysis', { plot: 'active', analysis: 'phase2d-fit', params: { models: ['linear', 'none'] }, range: { start: 0, end: 5 } });
+    ok('set_analysis', { plot: 'active', analysis: 'phase2d-fit', params: { displayMode: 'markers', markerSize: 6, markerOpacity: 0.5 } });
+    bad('set_analysis', { plot: 'active', analysis: 'phase2d-fit', params: { models: ['cubic'] } });
+    bad('set_analysis', { plot: 'active', analysis: 'phase2d-fit', params: { models: [] } });
+    bad('set_analysis', { plot: 'active', analysis: 'phase2d-fit', params: { markerSize: 30 } });
+    bad('set_analysis', { plot: 'active', analysis: 'phase2d-fit', params: { fits: [] } }, /fits/);
 });
 
 test('set_analysis: correlation takes a range and no settings', () => {

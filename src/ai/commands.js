@@ -293,8 +293,9 @@ export function createCommandRunner(app, hooks) {
         trend: { options: '_setTrends' },
         // Of a 2D plot's pairs.
         correlation: { range: '_setCorrelationRange' },
+        'phase2d-fit': { options: '_setPhase2dFitOptions', range: '_setPhase2dFitRange' },
     };
-    const PAIR_ANALYSES = new Set(['correlation']);
+    const PAIR_ANALYSES = new Set(['correlation', 'phase2d-fit']);
 
     // A signal of a list analysis: one the plot shows.
     function plotTrace(id, plot, ref) {
@@ -378,6 +379,7 @@ export function createCommandRunner(app, hooks) {
         if (plot.mode === 'curve-fit') return tableSummary(pm()._curveFitSummaryCsv(plot), 'fits');
         if (plot.mode === 'trend') return tableSummary(pm()._trendSummaryCsv(plot), 'segments');
         if (plot.mode === 'correlation') return correlationSummary(plot._correlationResults || []);
+        if (plot.mode === 'phase2d' && plot.phase2d?.fitEnabled) return tableSummary(pm()._phase2dFitSummaryCsv(plot), 'fits');
         return null;
     }
 
@@ -457,12 +459,18 @@ export function createCommandRunner(app, hooks) {
         await waitFor(() => {
             const now = pm().plots.get(key);
             if (now?.mode !== mode || !now.div) return false;
-            return mode !== 'correlation' || !!now.correlationDiv;
+            if (target === 'correlation') return !!now.correlationDiv;
+            if (target === 'phase2d-fit') return !!now.phase2d?.fitEnabled && !!now.phase2dFitContainer?.isConnected;
+            return !now.phase2d?.fitEnabled;
         }, { signal });
         const now = pm().plots.get(key);
         if (target === 'phase2d') return { result: { plot: id, analysis: 'none', signals: signalsOf(now) } };
         const setters = ANALYSIS_SETTERS[target];
         const params = args.params || {};
+        const pairs = (now.phaseTraces || []).length;
+        if (params.models && params.models.length > pairs) {
+            fail('invalid_arguments', `"models" has ${params.models.length} entries; plot ${id} shows ${pairs} pair${pairs === 1 ? '' : 's'} (one model each, in their order).`);
+        }
         if (Object.keys(params).length) {
             pm()[setters.options](key, params);
             const shown = pm().plots.get(key);
