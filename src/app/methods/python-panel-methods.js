@@ -1484,19 +1484,24 @@ export function installPythonPanelMethods(ViewerApp) {
          * Runs the editor's script. When it ends well, the plots drawn from
          * Python's variables take their new values (python-plot-methods.js):
          * a script run again is a result asked again.
+         *
+         * `tap` and `answer` are _pythonRunCode's: a command that runs a tab
+         * (src/ai/commands.js) reads what it printed and how it ended.
          */
-        async _pythonRunScript(tabId) {
+        async _pythonRunScript(tabId, { tap = null, answer: wantAnswer = false } = {}) {
             const tab = tabId === undefined ? this._pythonActiveTab() : this._pythonTab(tabId);
-            if (!tab) return false;
+            const none = wantAnswer ? { ok: false, error: { type: '', message: '' } } : false;
+            if (!tab) return none;
             const code = tab.code.value;
             const name = tab.name;
-            if (!code.trim()) return false;
+            if (!code.trim()) return none;
             this._pythonAppend('ran', `${name}\n`);
             // The value of the last line, when it is an expression, is shown
             // as the console shows it: `df.describe()` at the end needs no print.
-            const ok = await this._pythonRunCode(code, { filename: name });
+            const answer = await this._pythonRunCode(code, { filename: name, tap, answer: wantAnswer });
+            const ok = wantAnswer ? !!answer?.ok : answer;
             if (ok) await this._pythonRefreshPlots?.({ quiet: true });
-            return ok;
+            return answer;
         },
 
         /**
@@ -1953,9 +1958,9 @@ export function installPythonPanelMethods(ViewerApp) {
         // saved as (`saved`; null when that is not known). The tabs and their
         // text are kept in the browser (TABS_KEY) and open again with the page.
         //
-        // The AI layer (src/ai/commands.js) is meant to use _pythonOpenTab,
-        // _pythonRunTab, _pythonTabs and _pythonTabIsDirty: an assistant
-        // leaves its script in a tab of its own, never in the user's.
+        // The AI layer (src/ai/commands.js) uses _pythonOpenTab, _pythonRunTab,
+        // _pythonTabText and _pythonReplaceTabText: an assistant leaves its
+        // script in a tab of its own, never in the user's.
 
         /** The tab shown, or null before the panel is built. */
         _pythonActiveTab() {
@@ -2262,10 +2267,31 @@ export function installPythonPanelMethods(ViewerApp) {
             return true;
         },
 
-        /** Runs a tab's script the way Run does, whether it is shown or not. */
-        _pythonRunTab(id) {
-            if (!this._pythonTab(id)) return Promise.resolve(false);
-            return this._pythonRunScript(id);
+        /**
+         * Runs a tab's script the way Run does, whether it is shown or not.
+         * `options` are _pythonRunScript's (`tap`, `answer`).
+         */
+        _pythonRunTab(id, options = {}) {
+            if (!this._pythonTab(id)) return this._pythonRunScript(null, options);
+            return this._pythonRunScript(id, options);
+        },
+
+        /** A tab's text, or null when no tab has that id. */
+        _pythonTabText(id) {
+            return this._pythonTab(id)?.code.value ?? null;
+        },
+
+        /**
+         * Shows a tab and puts `text` in it, as an edit Ctrl+Z undoes while
+         * the editor is shown. Resolves to whether the tab is there.
+         */
+        _pythonReplaceTabText(id, text) {
+            const tab = this._pythonTab(id);
+            if (!tab) return false;
+            if (tab.id !== this._pythonPanel.activeTab) this._pythonActivateTab(tab.id, { focus: false });
+            this._pythonPutTabText(tab, String(text ?? '').replace(/\r\n?/g, '\n'));
+            this._pythonKeepTabs({ now: true });
+            return true;
         },
 
         /**

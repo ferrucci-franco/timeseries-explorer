@@ -387,12 +387,57 @@ export function createCommandRunner(app, hooks) {
         return out;
     }
 
+    // The scripts the assistant left in the editor, by the name it asked
+    // for: their tab and the text it last put there. Only these tabs are
+    // ever written; a tab whose text is no longer that text was edited.
+    const assistantScripts = new Map();
+
+    // The tab a script goes to: the assistant's own of that name (written
+    // again, after asking when the user changed it since), or a new one,
+    // with the next free name when a tab of the user has it.
+    async function putScript(name, code, { client, signal }) {
+        const mine = assistantScripts.get(name);
+        const before = mine ? app._pythonTabText(mine.tab) : null;
+        if (before !== null) {
+            if (before !== mine.text && before !== code) {
+                const tabName = app._pythonTabs().find(tab => tab.id === mine.tab)?.name || name;
+                const yes = await hooks.confirm({
+                    command: 'run_python', client, signal,
+                    title: text('aiConfirmScriptTitle', { name: tabName }),
+                    message: text('aiConfirmScriptBody', { client, name: tabName }),
+                    confirmText: text('aiConfirmScriptReplace'),
+                });
+                if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+                if (!yes) {
+                    fail('denied_by_user', `The user kept their changes to ${tabName}: nothing was run. Give another script name, or ask them.`);
+                }
+            }
+            if (app._pythonReplaceTabText(mine.tab, code)) {
+                assistantScripts.set(name, { tab: mine.tab, text: code });
+                return { tab: mine.tab, replaced: true };
+            }
+        }
+        const tab = app._pythonOpenTab({ name, text: code, saved: false, activate: true, focus: false });
+        assistantScripts.set(name, { tab, text: code });
+        return { tab, replaced: false };
+    }
+
+    function scriptOut(asked, script) {
+        const name = app._pythonTabs().find(tab => tab.id === script.tab)?.name || asked;
+        const out = { name, tab: script.replaced ? 'replaced' : 'new' };
+        if (!script.replaced && name !== asked) out.note = `A tab of the user is called ${asked}, so the script is in ${name}.`;
+        return out;
+    }
+
     async function runPython(args, { signal, client, connection }) {
         if (!app._pythonIsOffered?.()) {
             fail('python_unavailable', 'Python is not offered in this window of the app.');
         }
         if (args.code === undefined && args.load === undefined) {
             fail('invalid_arguments', 'Give "code", "load" or both.');
+        }
+        if (args.script !== undefined && args.code === undefined) {
+            fail('invalid_arguments', '"script" names the tab the code goes to: give "code" too.');
         }
         // Wrong names are said before the user is asked anything.
         if (args.load) {
@@ -424,7 +469,10 @@ export function createCommandRunner(app, hooks) {
         if (args.code === undefined) {
             return { result: { loaded, ...pythonVariables(engine) } };
         }
-        app._pythonAppend?.('echo', args.code, { force: true });
+        // A script goes to the assistant's own tab and runs as Run runs it;
+        // other code is typed in the console, where the user sees it.
+        const script = args.script !== undefined ? await putScript(args.script, args.code, { client, signal }) : null;
+        if (!script) app._pythonAppend?.('echo', args.code, { force: true });
         let out = '';
         let err = '';
         const figures = [];
@@ -454,7 +502,9 @@ export function createCommandRunner(app, hooks) {
         signal?.addEventListener?.('abort', onAbort, { once: true });
         let answer;
         try {
-            answer = await app._pythonRunCode(args.code, { filename: '<assistant>', tap, answer: true });
+            answer = script
+                ? await app._pythonRunTab(script.tab, { tap, answer: true })
+                : await app._pythonRunCode(args.code, { filename: '<assistant>', tap, answer: true });
         } finally {
             clearTimeout(timer);
             signal?.removeEventListener?.('abort', onAbort);
@@ -471,6 +521,7 @@ export function createCommandRunner(app, hooks) {
         const stderr = capText(err, Math.max(2000, PYTHON_OUTPUT_CHARS - stdout.text.length));
         const result = {
             ...(loaded ? { loaded } : {}),
+            ...(script ? { script: scriptOut(args.script, script) } : {}),
             ok: !!answer?.ok,
             stdout: stdout.text,
             stderr: stderr.text,

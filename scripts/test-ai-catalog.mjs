@@ -163,6 +163,11 @@ test('run_python and close_file', () => {
     bad('run_python', { code: '' });
     bad('run_python', { code: 'x', timeout_s: 0 });
     bad('run_python', { code: 'x', figures: 'svg' });
+    ok('run_python', { code: 'x = 1', script: 'pendulum energy.py' });
+    bad('run_python', { code: 'x = 1', script: 'notes.txt' });
+    bad('run_python', { code: 'x = 1', script: 'a/b.py' });
+    bad('run_python', { code: 'x = 1', script: 'C:\\b.py' });
+    bad('run_python', { code: 'x = 1', script: '.py' });
     // "load": the signals of one file into Python before the code runs.
     ok('run_python', { load: { signals: 'all' } });
     ok('run_python', { load: { file: 'f2', signals: ['a', 'b'], form: 'pandas' }, code: 'df.describe()' });
