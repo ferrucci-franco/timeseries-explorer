@@ -35,7 +35,9 @@
 //   - More ▸ AI assistants ▸ Connect an app (the desktop's side stubbed): the
 //     list (the apps still to come greyed out), the connected app first, the
 //     manual way folded (the Claude Code command has -s user), Connect and
-//     Disconnect saying what came back, HTTP's address and token.
+//     Disconnect saying what came back, HTTP's address and token; the next
+//     step under the state, the states read again when the window gets the
+//     focus back, and what is left of the section while the server is off.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-commands`.
 import assert from 'node:assert/strict';
@@ -150,6 +152,10 @@ async function checkConnectClients(page) {
     assert.ok(options.filter(o => o.disabled).length >= 5, 'the apps still to come are listed, greyed out');
     assert.match(options.find(o => o.id === 'claude-desktop').text, /✓/);
     assert.ok(await shown('#ai-disconnect') && !(await shown('#ai-connect')));
+    // Connected: the line under the state says the next step, not what a button does.
+    assert.match(await text('#ai-connect-hint'), /Claude Desktop.*Time Series Explorer/s);
+    // The level chosen is read whole: the list is as wide as the dialog.
+    assert.ok(await page.$eval('#ai-privacy', el => el.getBoundingClientRect().width > 0.8 * el.closest('.ai-settings-content').clientWidth));
     // The manual way is folded; opened, it names the file.
     assert.equal(await page.$eval('#ai-connect-manual', d => d.open), false);
     await page.click('#ai-connect-manual summary');
@@ -173,13 +179,36 @@ async function checkConnectClients(page) {
     assert.match(await said('failed'), /something broke/);
     assert.match(await said('ok'), /claude\.exe/);
     assert.match(await text('#ai-connect-state'), /✓/);
+    assert.match(await text('#ai-connect-hint'), /\/mcp/, 'connected: how Claude Code gets to see it');
+
+    // Back in the window after installing or changing an app elsewhere: the
+    // states are read again, without a click.
+    await page.evaluate(() => {
+        window.omvDesktop.ai.clients = async () => {
+            window.__clientCalls.push('status');
+            return { 'claude-code': { state: 'not-installed' }, 'claude-desktop': { state: 'not-connected' } };
+        };
+        window.dispatchEvent(new Event('focus'));
+    });
+    await page.waitForSelector('.ai-connect-state.not-installed', { timeout: 5000 });
+    assert.ok(await page.isDisabled('#ai-connect'), 'not installed: nothing to connect');
+    assert.match(await text('#ai-connect-hint'), /Claude Code/, 'not installed: what to do');
 
     // Over HTTP: the address and the token, no button.
     await page.selectOption('#ai-client', 'http');
     assert.equal(await text('#ai-setup-http'), 'http://127.0.0.1:8977/mcp');
     assert.ok(await shown('.ai-settings-token') && !(await shown('#ai-connect')) && !(await shown('#ai-connect-manual')));
     assert.deepEqual(await page.evaluate(() => window.__clientCalls),
-        ['status', 'disconnect claude-desktop', 'connect claude-code', 'connect claude-code', 'connect claude-code']);
+        ['status', 'disconnect claude-desktop', 'connect claude-code', 'connect claude-code', 'connect claude-code', 'status']);
+
+    // Off: the section stays and says what turns it on; nothing to pick or pause.
+    await page.evaluate(() => {
+        window.app._aiStatus = { enabled: false, running: false };
+        window.app._aiSettingsDialog.refresh();
+    });
+    assert.ok(await shown('.ai-connect-off') && !(await shown('#ai-client')) && !(await shown('.ai-connect-panel')));
+    assert.ok(await page.isDisabled('#ai-pause'));
+    assert.ok(await shown('#ai-privacy'), 'what the AI app can see is there before it is turned on');
     await page.keyboard.press('Escape');
     await page.evaluate(() => { delete window.omvDesktop; localStorage.removeItem('omv-ai-client'); });
 }

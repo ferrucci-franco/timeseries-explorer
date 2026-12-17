@@ -210,13 +210,19 @@ export function installAiMethods(ViewerApp) {
             enable.id = 'ai-enable';
             enableRow.append(enable, element('span', '', i18n.t('aiEnable')));
             const statusLine = element('div', 'ai-settings-status');
+            statusLine.id = 'ai-settings-status';
+            statusLine.setAttribute('role', 'status');
+            enable.setAttribute('aria-describedby', statusLine.id);
             content.append(enableRow, statusLine);
 
-            // What the answers may carry, and what that means
-            const privacyRow = element('label', 'ai-settings-row ai-settings-privacy');
-            privacyRow.append(element('span', 'ai-settings-label', i18n.t('aiPrivacyLabel')));
+            // What the AI app can see, and what that means: the label above
+            // the list, so the level chosen is read whole, and the note under it.
+            const privacyRow = element('div', 'ai-settings-privacy');
+            const privacyLabel = element('label', 'ai-settings-section-title', i18n.t('aiPrivacyLabel'));
+            privacyLabel.htmlFor = 'ai-privacy';
             const privacy = element('select');
             privacy.id = 'ai-privacy';
+            privacy.setAttribute('aria-describedby', 'ai-privacy-note');
             const privacyKeys = { structure: 'aiPrivacyStructure', results: 'aiPrivacyResults', python: 'aiPrivacyPython' };
             for (const level of PRIVACY_LEVELS) {
                 const option = element('option', '', i18n.t(privacyKeys[level]));
@@ -225,10 +231,12 @@ export function installAiMethods(ViewerApp) {
             }
             privacy.value = this._aiPrivacyLevel();
             privacy.addEventListener('change', () => writeLocal(PRIVACY_KEY, privacy.value));
-            privacyRow.append(privacy);
             const privacyNote = element('p', 'ai-settings-note', i18n.t('aiSettingsPrivacyNote'));
+            privacyNote.id = 'ai-privacy-note';
+            privacyRow.append(privacyLabel, privacy, privacyNote);
 
-            const pauseRow = element('label', 'ai-settings-row');
+            // The pause belongs to the switch: it stands under it.
+            const pauseRow = element('label', 'ai-settings-row ai-settings-pause');
             const pause = element('input');
             pause.type = 'checkbox';
             pause.id = 'ai-pause';
@@ -242,6 +250,8 @@ export function installAiMethods(ViewerApp) {
             // Connect an app: one list, and below it what the app picked needs.
             const setup = element('div', 'ai-settings-setup');
             setup.append(element('div', 'ai-settings-section-title', i18n.t('aiConnectTitle')));
+            // Off: the section stays, and says what turns it on.
+            const setupOff = element('p', 'ai-settings-note ai-connect-off', i18n.t('aiConnectOff'));
             const pickRow = element('label', 'ai-settings-row ai-connect-pick');
             pickRow.append(element('span', 'ai-settings-label', i18n.t('aiConnectApp')));
             const picker = element('select');
@@ -261,9 +271,12 @@ export function installAiMethods(ViewerApp) {
             pickRow.append(picker);
 
             const panel = element('div', 'ai-connect-panel');
+            panel.setAttribute('role', 'group');
             const state = element('div', 'ai-connect-state');
             state.id = 'ai-connect-state';
             const hint = element('p', 'ai-connect-hint');
+            hint.id = 'ai-connect-hint';
+            picker.setAttribute('aria-describedby', `${state.id} ${hint.id}`);
             const actions = element('div', 'ai-connect-actions');
             const connectBtn = element('button', 'modal-btn modal-btn-confirm');
             connectBtn.type = 'button';
@@ -310,12 +323,12 @@ export function installAiMethods(ViewerApp) {
             httpBox.append(urlRow, tokenRow);
 
             panel.append(state, hint, actions, result, manual, httpBox);
-            setup.append(pickRow, panel);
+            setup.append(setupOff, pickRow, panel);
 
             // What was done
             const logTitle = element('div', 'ai-settings-section-title', i18n.t('aiActivityTitle'));
             const log = element('ol', 'ai-settings-log');
-            content.append(privacyRow, privacyNote, pauseRow, setup, logTitle, log);
+            content.append(pauseRow, privacyRow, setup, logTitle, log);
 
             const buttons = element('div', 'modal-buttons');
             const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
@@ -346,23 +359,29 @@ export function installAiMethods(ViewerApp) {
                 if (statuses) settled = id;
                 return id;
             };
-            const loadStatuses = () => {
-                if (!canChange || loading || statuses) return;
+            const loadStatuses = (again = false) => {
+                if (!canChange || loading || busy || (statuses && !again)) return;
                 loading = true;
                 desktop.clients().then((answer) => {
-                    statuses = answer || {};
+                    // A change made meanwhile has the newer answer.
+                    if (!busy) statuses = answer || statuses || {};
                 }).catch(() => {
-                    statuses = {};
+                    statuses = statuses || {};
                 }).finally(() => {
                     loading = false;
                     refresh();
                 });
             };
+            // Back from installing an app, or from changing it elsewhere: the
+            // states are read again (files only, nothing is written or started).
+            const recheck = () => { if (this._aiStatus?.running) loadStatuses(true); };
+            window.addEventListener('focus', recheck);
 
             const showClient = (status) => {
                 const id = current();
                 const client = aiClientById(id);
                 picker.value = id;
+                panel.setAttribute('aria-label', clientName(client));
                 for (const option of picker.options) {
                     const entry = aiClientById(option.value);
                     const connected = statuses?.[option.value]?.state === 'connected';
@@ -375,6 +394,7 @@ export function installAiMethods(ViewerApp) {
                 actions.hidden = http || !canChange;
                 result.hidden = http || !canChange || !result.textContent;
                 if (http) {
+                    hint.hidden = false;
                     hint.textContent = i18n.t('aiHttpHint');
                     urlCode.pre.textContent = status.url || '';
                     tokenValue.textContent = status.token ? `${status.token.slice(0, 6)}…` : '';
@@ -383,7 +403,14 @@ export function installAiMethods(ViewerApp) {
                 const snippets = aiSetupSnippets(status);
                 const clientStatus = statuses?.[id] || null;
                 const kind = clientStatus?.state || (canChange ? 'checking' : '');
-                hint.textContent = i18n.t(`aiConnectHint_${id.replace(/-/g, '_')}`);
+                // Under the state, what comes next: once connected, how the app
+                // gets to see it and what to ask; not installed, what to do;
+                // otherwise what the button does.
+                const suffix = id.replace(/-/g, '_');
+                if (kind === 'connected') hint.textContent = `${i18n.t(`aiConnectNext_${suffix}`)} ${i18n.t('aiConnectTry')}`;
+                else if (kind === 'not-installed') hint.textContent = i18n.t(`aiConnectMissing_${suffix}`);
+                else hint.textContent = i18n.t(`aiConnectHint_${suffix}`);
+                hint.hidden = kind === 'invalid';
                 state.className = `ai-connect-state ${kind}`;
                 state.textContent = kind ? i18n.t(clientStateKey(id, kind)) : '';
                 connectBtn.textContent = i18n.t(kind === 'other-copy' ? 'aiConnectThisCopy' : 'aiConnect');
@@ -412,7 +439,12 @@ export function installAiMethods(ViewerApp) {
                     ? fill('aiStatusError', { error: errorText })
                     : status.running ? fill('aiStatusOn', { url: status.url }) : i18n.t('aiStatusOff');
                 statusLine.classList.toggle('on', !!status.running);
-                setup.hidden = !status.running;
+                // Off: nothing to pause, and nothing to connect yet.
+                pause.disabled = !status.running;
+                pauseRow.classList.toggle('disabled', !status.running);
+                setupOff.hidden = !!status.running;
+                pickRow.hidden = !status.running;
+                panel.hidden = !status.running;
                 if (status.running) {
                     loadStatuses();
                     showClient(status);
@@ -472,9 +504,15 @@ export function installAiMethods(ViewerApp) {
                 refresh();
             });
 
-            const escHandler = (event) => { if (event.key === 'Escape') close(); };
+            // Escape closes the dialog on top: a question asked from here first.
+            const escHandler = (event) => {
+                if (event.key !== 'Escape') return;
+                const top = [...document.querySelectorAll('.modal-overlay.show')].pop();
+                if (!top || top === overlay) close();
+            };
             const close = () => {
                 document.removeEventListener('keydown', escHandler);
+                window.removeEventListener('focus', recheck);
                 if (this._aiSettingsDialog === dialog) this._aiSettingsDialog = null;
                 Modal.close(overlay, previousActive);
             };
@@ -499,6 +537,7 @@ export function installAiMethods(ViewerApp) {
             line.className = `ai-connect-result ${ok ? 'ok' : 'failed'}`;
             const desktopApp = id === 'claude-desktop';
             if (ok && action === 'connect') {
+                // The next step is in the panel, under "Connected".
                 line.textContent = desktopApp
                     ? [i18n.t('aiAddedToClaudeDesktop'), answer.backup ? fill('aiConfigBackup', { path: answer.backup }) : '']
                         .filter(Boolean).join('\n')

@@ -1169,7 +1169,8 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   minutos, punteado en pausa), que abre el diálogo de More ▸ AI assistants:
   activar (desconectar = desactivar), nivel de privacidad, Pausa, token (copiar,
   nuevo), los fragmentos para Claude Desktop, Claude Code y clientes HTTP, y
-  los últimos comandos.
+  los últimos comandos. (El diálogo se rehízo después: ver más abajo
+  "El diálogo, rehecho" y "El diálogo, revisado".)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene
@@ -1256,6 +1257,41 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     ver en la computadora del dueño;
   - la Pausa dice ahora "mientras esté marcada", y el aviso de privacidad
     va debajo de su selector.
+- **El diálogo, revisado por experiencia de uso.** Una revisión pensando en
+  quien lo abre por primera vez y solo quiere "que Claude vea mi app" (un
+  estudiante o un docente, no un programador):
+  - **el orden**: el interruptor con su estado y la Pausa debajo (va con él;
+    apagado, está deshabilitada); "Qué puede ver la aplicación de IA" (antes
+    "Qué pueden llevar las respuestas") con la lista del ancho del diálogo
+    —el nivel elegido se leía cortado— y su aviso debajo (decía "se elige
+    abajo" con el selector arriba); "Conectar una aplicación de IA";
+    "Comandos recientes";
+  - **apagado**, la sección Conectar ya no desaparece: queda el título y
+    una línea que dice qué la habilita. El nivel de privacidad se ve y se
+    elige antes de encender;
+  - **menos jerga**: el título ya no dice "(MCP)", el estado dice "Encendido.
+    Solo las aplicaciones de esta computadora pueden conectarse" en vez de la
+    dirección (que sigue en "Otra aplicación, por HTTP"), y la introducción
+    ya no nombra Codex ni Gemini CLI, que la lista marca "Próximamente";
+  - **el paso siguiente, siempre a la vista**: bajo el estado, la línea dice
+    lo que toca. Conectada: cómo llega a verla la aplicación (reiniciar
+    Claude Desktop del todo; `/mcp ▸ Reconnect` en Claude Code) y qué
+    pedirle para probar, con Time Series Explorer abierto — antes eso solo
+    aparecía justo después de pulsar Conectar, y bajo "✓ Conectada" seguía
+    la explicación de un botón que ya no estaba. No instalada: instalarla y
+    volver. Si no, qué hace el botón;
+  - **los estados se leen de nuevo al volver a la ventana** (evento `focus`;
+    solo lectura de archivos, como al abrir): quien instala Claude Desktop o
+    cambia algo afuera no tiene que cerrar y abrir el diálogo;
+  - **accesibilidad**: el verde, el naranja y el rojo del tema, como texto
+    chico sobre el tema claro, no llegaban a 3:1 de contraste; en el diálogo
+    se mezclan con el color del texto (4,5:1 o más en los dos temas). El
+    estado del servidor es `role=status`; la lista de aplicaciones y el
+    selector de privacidad se describen con las líneas que los explican
+    (`aria-describedby`); Escape cierra solo el diálogo de arriba (antes,
+    en la pregunta de "Nuevo token", cerraba los dos).
+  La lista desplegable nativa se dejó: con teclado y lector de pantalla
+  funciona sola, y los grupos dicen qué se puede hoy.
   Pruebas: `test:claude-code-setup` (el estado leído del archivo, quitar),
   `test:claude-desktop-setup` (rutas, agregar sin tocar el resto, copia,
   archivo inválido intacto, quitar, otra copia, el registro) y el e2e del
