@@ -1278,35 +1278,54 @@ export function installPlotMarksMethods(TargetClass) {
         return this._analysisModes(plot).some(item => item.id === mode) ? mode : '';
     };
 
-    proto._analysisMenuModel = function(panelId, plot) {
-        const mode = plot?.mode;
+    // Turn on the analysis `id` of the plot's family, as the Analysis menu
+    // does ('timeseries' or 'phase2d' is None). The analysis that is on stays
+    // on, as it is: only None turns it off. The AI commands call it too.
+    proto._pickAnalysis = function(panelId, id) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return;
+        const mode = plot.mode;
         const active = this._activeAnalysisId(plot);
         if (mode === 'phase2d' || mode === 'correlation') {
             // None goes back to the plain 2D plot; the pairs are kept across
-            // the whole family. Picking the analysis that is on changes
-            // nothing: it stays on, as it is.
-            const backTo2d = () => {
+            // the whole family.
+            if (id === 'phase2d') {
                 if (mode === 'correlation') this._requestModeChange(panelId, 'phase2d');
                 else if (active === 'phase2d-fit') this._togglePhase2dFit(panelId);
-            };
-            const pick = (id) => {
-                this._closeMarksMenu();
-                if (id === 'phase2d') return backTo2d();
-                if (id === active) return;
-                const state = this._ensurePhase2dState(plot);
-                if (id === 'correlation') {
-                    // The fit workspace belongs to the 2D plot: closed on the way out.
-                    state.fitEnabled = false;
-                    this._requestModeChange(panelId, 'correlation');
-                } else if (mode === 'correlation') {
-                    // Leave Correlation with the flag set, so the 2D plot is
-                    // built with its fit workspace already open.
-                    state.fitEnabled = true;
-                    this._requestModeChange(panelId, 'phase2d');
-                } else {
-                    this._togglePhase2dFit(panelId);
-                }
-            };
+                return;
+            }
+            if (id === active) return;
+            const state = this._ensurePhase2dState(plot);
+            if (id === 'correlation') {
+                // The fit workspace belongs to the 2D plot: closed on the way out.
+                state.fitEnabled = false;
+                this._requestModeChange(panelId, 'correlation');
+            } else if (mode === 'correlation') {
+                // Leave Correlation with the flag set, so the 2D plot is
+                // built with its fit workspace already open.
+                state.fitEnabled = true;
+                this._requestModeChange(panelId, 'phase2d');
+            } else {
+                this._togglePhase2dFit(panelId);
+            }
+            return;
+        }
+        if (id === 'timeseries') {
+            if (mode !== 'timeseries') this._requestModeChange(panelId, 'timeseries');
+            return;
+        }
+        if (id === mode) return;
+        this._toggleTimeseriesAnalysisMode(panelId, id);
+    };
+
+    proto._analysisMenuModel = function(panelId, plot) {
+        const mode = plot?.mode;
+        const active = this._activeAnalysisId(plot);
+        const pick = (id) => {
+            this._closeMarksMenu();
+            this._pickAnalysis(panelId, id);
+        };
+        if (mode === 'phase2d' || mode === 'correlation') {
             return [
                 { key: 'phase2d', label: 'compactAnalysisNone2d', title: 'analysisItemNoneTitle2d', checked: !active, run: () => pick('phase2d') },
                 { divider: true },
@@ -1315,16 +1334,6 @@ export function installPlotMarksMethods(TargetClass) {
                 )),
             ];
         }
-        const pick = (id) => {
-            this._closeMarksMenu();
-            if (id === 'timeseries') {
-                if (mode !== 'timeseries') this._requestModeChange(panelId, 'timeseries');
-                return;
-            }
-            // The analysis that is on stays on, as it is: None turns it off.
-            if (id === mode) return;
-            this._toggleTimeseriesAnalysisMode(panelId, id);
-        };
         return [
             { key: 'timeseries', label: 'analysisItemNone', title: 'analysisItemNoneTitle', checked: mode === 'timeseries', run: () => pick('timeseries') },
             { divider: true },

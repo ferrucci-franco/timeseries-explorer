@@ -1059,18 +1059,6 @@ export function installPlotCorrelationMethods(TargetClass) {
         // analysis has rather than a copy that drifts from it.
         const domain = this._correlationDomain(plot);
         const usesCalendar = this._correlationUsesCalendarTime(plot);
-        const seedSelectionFromView = () => {
-            const xa = plot.div?._fullLayout?.xaxis;
-            let lo = this._coerceAxisValue(xa?.range?.[0]);
-            let hi = this._coerceAxisValue(xa?.range?.[1]);
-            if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = domain?.min; hi = domain?.max; }
-            if (Number.isFinite(lo) && Number.isFinite(hi)) {
-                if (lo > hi) [lo, hi] = [hi, lo];
-                if (domain) { lo = Math.max(domain.min, Math.min(domain.max, lo)); hi = Math.max(domain.min, Math.min(domain.max, hi)); }
-                state.x1 = lo; state.x2 = hi;
-            }
-            this._ensureCorrelationRange(plot);
-        };
         // The shared range block (analysis-range-methods.js), as in every
         // other analysis.
         const writeBound = (key, value, { recompute = true } = {}) => {
@@ -1090,17 +1078,7 @@ export function installPlotCorrelationMethods(TargetClass) {
             hi: state.x2,
             domain,
             calendar: usesCalendar,
-            onMode: (isFull) => {
-                const st = this._ensureCorrelationState(plot);
-                st.autoRangeWarning = null;
-                st.autoRangeLimited = false;
-                st.rangeByUser = true;
-                st.rangeFull = isFull;
-                if (!isFull) seedSelectionFromView();
-                this._updateCorrelationSelectionShapes(panelId, plot);
-                this._scheduleCorrelationRecompute(panelId, { immediate: true });
-                this._renderCorrelationOptionsPanel(panelId, plot);
-            },
+            onMode: (isFull) => this._setCorrelationRangeMode(panelId, isFull),
             onType: (key, value) => {
                 writeBound(key, value);
                 this._syncCorrelationRangeInputs(plot);
@@ -1249,6 +1227,58 @@ export function installPlotCorrelationMethods(TargetClass) {
             icon: 'Σ', html: true, className: 'modal-dialog-stats',
             copyText: dialog => tableText(dialog.querySelector('.stats-table')),
         });
+    };
+
+    // Full or Selection, as the range block's switch sets it: a selection
+    // starts as the view, clamped to the data.
+    proto._setCorrelationRangeMode = function(panelId, isFull) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return;
+        const st = this._ensureCorrelationState(plot);
+        st.autoRangeWarning = null;
+        st.autoRangeLimited = false;
+        st.rangeByUser = true;
+        st.rangeFull = isFull;
+        if (!isFull) {
+            const domain = this._correlationDomain(plot);
+            const xa = plot.div?._fullLayout?.xaxis;
+            let lo = this._coerceAxisValue(xa?.range?.[0]);
+            let hi = this._coerceAxisValue(xa?.range?.[1]);
+            if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = domain?.min; hi = domain?.max; }
+            if (Number.isFinite(lo) && Number.isFinite(hi)) {
+                if (lo > hi) [lo, hi] = [hi, lo];
+                if (domain) { lo = Math.max(domain.min, Math.min(domain.max, lo)); hi = Math.max(domain.min, Math.min(domain.max, hi)); }
+                st.x1 = lo; st.x2 = hi;
+            }
+            this._ensureCorrelationRange(plot);
+        }
+        this._updateCorrelationSelectionShapes(panelId, plot);
+        this._scheduleCorrelationRecompute(panelId, { immediate: true });
+        this._renderCorrelationOptionsPanel(panelId, plot);
+    };
+
+    // The range a command sets: Full, or a selection between x1 and x2 (in
+    // the axis units), clamped to the data — as typing both bounds does.
+    proto._setCorrelationRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return;
+        if (full) {
+            this._setCorrelationRangeMode(panelId, true);
+            return;
+        }
+        const st = this._ensureCorrelationState(plot);
+        const domain = this._correlationDomain(plot);
+        const clamp = (value) => (domain ? Math.max(domain.min, Math.min(domain.max, value)) : value);
+        st.autoRangeWarning = null;
+        st.autoRangeLimited = false;
+        st.rangeByUser = true;
+        st.rangeFull = false;
+        st.x1 = clamp(Math.min(x1, x2));
+        st.x2 = clamp(Math.max(x1, x2));
+        this._ensureCorrelationRange(plot);
+        this._updateCorrelationSelectionShapes(panelId, plot);
+        this._renderCorrelationOptionsPanel(panelId, plot);
+        this._scheduleCorrelationRecompute(panelId, { immediate: true });
     };
 
     proto._syncCorrelationRangeInputs = function(plot, options = {}) {

@@ -21,7 +21,7 @@ const ANALYSIS_SETTINGS = Object.fromEntries(Object.entries(ANALYSIS_PARAMS)
 // Where each analysis keeps its state on the plot.
 const STATE_KEY = {
     fft: 'fft', histogram: 'histogram', heatmap: 'heatmap', 'temporal-profile': 'temporalProfile', integral: 'integral',
-    'curve-fit': 'curveFit', trend: 'trend',
+    'curve-fit': 'curveFit', trend: 'trend', correlation: 'correlation',
 };
 // The analyses with a range per fit (segment) rather than one range.
 const LIST_ANALYSES = new Set(['curve-fit', 'trend']);
@@ -174,6 +174,8 @@ export function plotType(app, plot) {
 /** The file whose time axis a plot's x axis is. */
 export function plotTimeFile(app, plot) {
     const pm = app.plotManager;
+    // Correlation's time pane is its first pair's file's axis.
+    if (plot?.mode === 'correlation') return plot.phaseTraces?.[0]?.fileId || null;
     return pm._primaryTimeFileId?.(plot) || plot?.traces?.[0]?.fileId || null;
 }
 
@@ -198,7 +200,8 @@ export function analysisSummary(app, panelId, plot) {
         const fileId = plotTimeFile(app, plot);
         const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
         const derived = DERIVED_SETTING[mode] || {};
-        out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode]
+        // Correlation has none of its own: only its range.
+        if (ANALYSIS_SETTINGS[mode].length) out.settings = Object.fromEntries(ANALYSIS_SETTINGS[mode]
             .map(key => [key, derived[key] ? derived[key](state, kind) : (state[key] ?? null)]));
         if (!LIST_ANALYSES.has(mode)) out.range = state.rangeFull !== false
             ? { full: true }

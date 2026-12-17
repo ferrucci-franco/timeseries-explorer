@@ -15,10 +15,16 @@
 //     signal the plot does not show is refused, and so is a single "range";
 //   - trend: two segments, one with a value band that drops a known number
 //     of rows, and the curves drawn as asked;
+//   - pairs: a 2D plot filled by add_signal "pairs" (not "signals"; a pair
+//     shown already is not added twice), then correlation over ten days: r
+//     and q at -1 over every row, r and the constant c undefined; None goes
+//     back to the 2D plot with its pairs; a time-series analysis is refused
+//     on it, and correlation on a time series;
 //   - a plot without a calendar axis is refused for the heatmap;
 //   - memory and lazy answer the same, within a relative 1e-9 where DuckDB
 //     sums in another order (1e-6 for the fits and trends, whose sums are
-//     DuckDB's: an exact line's residual is 0 in memory, ~1e-7 there).
+//     DuckDB's: an exact line's residual is 0 in memory, ~1e-7 there; and
+//     for the correlation, DuckDB's own).
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-analyses`.
 import assert from 'node:assert/strict';
@@ -27,19 +33,21 @@ import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
 
 // Every 5 minutes for 120 days from Monday 1 January 2024, UTC. "p" peaks at
-// 12:30 every day, 3 lower on weekends; "c" is a constant 2.
+// 12:30 every day, 3 lower on weekends; "c" is a constant 2; "r" a ramp and
+// "q" = 5 - 2r exactly (their correlation is -1).
 const STEP_MIN = 5;
 const DAYS = 120;
 const ROWS = DAYS * 24 * 60 / STEP_MIN;
 const T0 = Date.UTC(2024, 0, 1);
-const lines = ['time,p,c,n,r'];
+const lines = ['time,p,c,n,r,q'];
 for (let i = 0; i < ROWS; i++) {
     const ms = T0 + i * STEP_MIN * 60000;
     const date = new Date(ms);
     const hours = date.getUTCHours() + date.getUTCMinutes() / 60;
     const weekend = date.getUTCDay() === 0 || date.getUTCDay() === 6;
     const p = 10 + 5 * Math.sin(2 * Math.PI * (hours - 6.5) / 24) - (weekend ? 3 : 0) + ((i * 7919) % 101) / 10000;
-    lines.push(`${date.toISOString().slice(0, 19)}Z,${p.toFixed(6)},2,${i % 7},${(1 + i / 1000).toFixed(3)}`);
+    const r = (1 + i / 1000).toFixed(3);
+    lines.push(`${date.toISOString().slice(0, 19)}Z,${p.toFixed(6)},2,${i % 7},${r},${(5 - 2 * Number(r)).toFixed(3)}`);
 }
 const calendarFile = { name: 'ai-analyses.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n') + '\n') };
 const secondsFile = { name: 'ai-seconds.csv', mimeType: 'text/csv', buffer: Buffer.from('time,v\n0,1\n1,2\n2,3\n3,4\n') };
@@ -241,6 +249,58 @@ async function scenario(mode) {
     assert.deepEqual(Object.fromEntries(drawn), { mean: true, linear: true, quadratic: false, exp: false }, 'the drawer shows the curves asked');
     out.trend = result.result;
 
+    // ─── Pairs and correlation ────────────────────────────────────────
+    answer = await call('set_analysis', { plot: 'active', analysis: 'correlation' });
+    assert.equal(answer.error?.code, 'not_available_in_mode', JSON.stringify(answer));
+    answer = await call('create_plot', {});
+    assert.ok(answer.ok, JSON.stringify(answer));
+    const [pairsPlot] = answer.result.created;
+    answer = await call('set_plot_type', { plot: pairsPlot, type: 'phase2d' });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.match(answer.result.note, /pairs/);
+    answer = await call('add_signal', { plot: pairsPlot, signals: [{ name: 'r' }] });
+    assert.equal(answer.error?.code, 'invalid_arguments', JSON.stringify(answer));
+    answer = await call('add_signal', { plot: pairsPlot, pairs: [{ x: { name: 'r' }, y: { name: 'q' }, z: { name: 'c' } }] });
+    assert.equal(answer.error?.code, 'invalid_arguments', 'no z on a 2D plot');
+    const rq = { x: { name: 'r' }, y: { name: 'q' } };
+    const rc = { x: { name: 'r' }, y: { name: 'c' } };
+    answer = await call('add_signal', { plot: pairsPlot, pairs: [rq, rc] });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual(answer.result.added.map(pair => `${pair.x}/${pair.y}`), ['r/q', 'r/c']);
+    answer = await call('add_signal', { plot: pairsPlot, pairs: [rq] });
+    assert.deepEqual([answer.result.added.length, answer.result.already_there.length, answer.result.pairs.length], [0, 1, 2]);
+    const timePlot = (await call('get_state', {})).result.plots[0].id;
+    answer = await call('add_signal', { plot: timePlot, pairs: [rq] });
+    assert.equal(answer.error?.code, 'not_available_in_mode', 'pairs on a time series');
+    let listed = (await call('get_state', {})).result.plots.find(plot => plot.id === pairsPlot);
+    assert.equal(listed.type, 'phase2d');
+    assert.deepEqual(listed.signals.map(pair => `${pair.x}/${pair.y}`), ['r/q', 'r/c']);
+    answer = await call('set_analysis', { plot: pairsPlot, analysis: 'histogram' });
+    assert.equal(answer.error?.code, 'not_available_in_mode', JSON.stringify(answer));
+    result = done(await call('set_analysis', { plot: pairsPlot, analysis: 'correlation', range: tenDays, wait_s: 120 }));
+    assert.equal(result.analysis, 'correlation');
+    assert.ok(!('settings' in result), 'correlation has no settings of its own');
+    assert.equal(Date.parse(result.range.start), Date.parse(tenDays.start));
+    assert.equal(Date.parse(result.range.end), Date.parse(tenDays.end));
+    const [linked, flat] = result.result.pairs;
+    assert.equal(linked.status, 'ok', JSON.stringify(linked));
+    assert.ok(Math.abs(linked.r + 1) < 1e-9, `r and q: ${linked.r}`);
+    assert.equal(linked.n_pair, rowsOf(10), 'every row of the ten days');
+    assert.notEqual(flat.status, 'ok', `a constant has no r: ${JSON.stringify(flat)}`);
+    assert.ok(!('r' in flat));
+    listed = (await call('get_state', {})).result.plots.find(plot => plot.id === pairsPlot);
+    assert.deepEqual([listed.type, listed.analysis], ['phase2d', 'correlation']);
+    // The same pairs, kept when correlation is turned off.
+    answer = await call('set_analysis', { plot: pairsPlot, analysis: 'none' });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.equal(answer.result.analysis, 'none');
+    assert.equal(answer.result.signals.length, 2);
+    listed = (await call('get_state', {})).result.plots.find(plot => plot.id === pairsPlot);
+    assert.deepEqual([listed.type, listed.analysis], ['phase2d', 'none']);
+    // n_scope is counted only in memory (the rows the slice spans).
+    const { n_scope: _scope, ...linkedBoth } = linked;
+    out.correlation = linkedBoth;
+
     // ─── No calendar axis: no heatmap ─────────────────────────────────
     await page.setInputFiles('#file-input', [secondsFile]);
     await page.waitForFunction(() => window.app.plotManager.files.size === 2, null, { timeout: 60000 });
@@ -278,7 +338,7 @@ try {
     console.log('e2e ai-analyses: memory ok');
     const lazy = await scenario('lazy');
     console.log('e2e ai-analyses: lazy ok');
-    const tolerance = { curveFit: 1e-6, trend: 1e-6 };
+    const tolerance = { curveFit: 1e-6, trend: 1e-6, correlation: 1e-6 };
     for (const key of Object.keys(memory)) near(lazy[key], memory[key], tolerance[key] ?? 1e-9, key);
     console.log('e2e ai-analyses: memory and lazy answer the same');
 } finally {

@@ -68,7 +68,8 @@ export const FIT_TIME_UNIT = ['s', 'min', 'h', 'd'];
 // The most fits (segments) one plot holds (CURVE_FIT_MAX_FITS, TREND_MAX_SEGMENTS).
 export const FIT_MAX_ITEMS = 12;
 
-export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend'];
+// The analyses of a time series, then those of a 2D plot's pairs.
+export const ANALYSES = ['none', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'correlation'];
 // Each analysis' parameters, by the name of their schema in SCHEMA_DEFS.
 export const ANALYSIS_PARAMS = {
     fft: 'FftParams',
@@ -78,6 +79,7 @@ export const ANALYSIS_PARAMS = {
     integral: 'IntegralParams',
     'curve-fit': 'CurveFitParams',
     trend: 'TrendParams',
+    correlation: 'CorrelationParams',
 };
 
 // The types of plot set_plot_type can turn a plot into (the gallery's keys).
@@ -108,6 +110,15 @@ const DEFS = {
         properties: {
             file: { $ref: '#/$defs/FileRef' },
             name: { type: 'string', minLength: 1 },
+        },
+    },
+    SignalPair: {
+        type: 'object', additionalProperties: false, required: ['x', 'y'],
+        description: 'A pair of a 2D (2D+t, 3D) plot: the signal on x, on y (and on z, on a 3D plot only), from one file. Their samples are matched by time.',
+        properties: {
+            x: { $ref: '#/$defs/SignalRef' },
+            y: { $ref: '#/$defs/SignalRef' },
+            z: { $ref: '#/$defs/SignalRef' },
         },
     },
     AxisValue: {
@@ -242,6 +253,10 @@ const DEFS = {
             showValues: { type: 'boolean' },
         },
     },
+    CorrelationParams: {
+        type: 'object', additionalProperties: false, properties: {},
+        description: 'Correlation has no settings of its own: Pearson\'s r of each pair, over "range".',
+    },
     CurveFitParams: {
         type: 'object', additionalProperties: false,
         description: [
@@ -345,14 +360,20 @@ export const COMMANDS = [
         name: 'add_signal',
         title: 'Plot signals',
         description: [
-            'Adds one or more signals to a plot, as dragging them from the variable list does.',
-            'A signal already in the plot is not added twice. The answer lists what the plot shows after.',
+            'Adds one or more signals to a plot, as dragging them from the variable list does: "signals" on a',
+            'time series or a dashboard; "pairs" on a 2D, 2D+t or 3D plot (and its correlation), each pair',
+            'its x and y (and z on a 3D plot) from one file. What the plot shows already is not added twice.',
+            'The answer lists what the plot shows after.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
             signals: { type: 'array', minItems: 1, maxItems: 24, items: { $ref: '#/$defs/SignalRef' } },
+            pairs: { type: 'array', minItems: 1, maxItems: 12, items: { $ref: '#/$defs/SignalPair' } },
             axis: { enum: ['y', 'y2'], default: 'y' },
-        }, ['plot', 'signals']),
+        }, ['plot'], {
+            // Checked by the runner; not published (validationSchemaOf).
+            oneOf: [{ required: ['signals'] }, { required: ['pairs'] }],
+        }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
         privacy: 'structure',
@@ -512,10 +533,15 @@ export const COMMANDS = [
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
             analysis: { enum: ANALYSES },
-            params: { type: 'object', description: 'The analysis\' own: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams, IntegralParams, CurveFitParams or TrendParams.' },
+            params: {
+                type: 'object',
+                description: 'The analysis\' own settings: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams, IntegralParams, CurveFitParams, TrendParams or CorrelationParams.',
+                anyOf: Object.values(ANALYSIS_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
+            },
             range: { $ref: '#/$defs/Range' },
             wait_s: { $ref: '#/$defs/Wait' },
         }, ['plot', 'analysis'], {
+            // Checked by the runner; not published (validationSchemaOf).
             allOf: [
                 ...Object.entries(ANALYSIS_PARAMS).map(([analysis, def]) => ({
                     if: { properties: { analysis: { const: analysis } }, required: ['analysis'] },
@@ -654,8 +680,20 @@ export function commandByName(name) {
     return COMMANDS.find(command => command.name === name) || null;
 }
 
+// Keywords a client may refuse at the top of a tool's input schema (the
+// Claude API does: "input_schema does not support oneOf, allOf, or anyOf at
+// the top level"). The runner checks them; the schema a client reads leaves
+// them out.
+const TOP_LEVEL_ONLY_HERE = ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else'];
+
+// The schema the runner validates a call against: the whole of it.
+export function validationSchemaOf(command) {
+    return { ...command.inputSchema, $defs: DEFS };
+}
+
 // A command's input schema as a client reads it: its own `$defs` inlined, so
-// every schema stands alone (JSON Schema 2020-12).
+// every schema stands alone (JSON Schema 2020-12), and nothing at its top a
+// client may refuse.
 export function inputSchemaOf(command) {
     const used = new Set();
     const collect = (node) => {
@@ -669,8 +707,10 @@ export function inputSchemaOf(command) {
         }
         for (const value of Object.values(node)) collect(value);
     };
-    collect(command.inputSchema);
-    const schema = { $schema: 'https://json-schema.org/draft/2020-12/schema', ...command.inputSchema };
+    const published = { ...command.inputSchema };
+    for (const key of TOP_LEVEL_ONLY_HERE) delete published[key];
+    collect(published);
+    const schema = { $schema: 'https://json-schema.org/draft/2020-12/schema', ...published };
     if (used.size) schema.$defs = Object.fromEntries([...used].sort().map(name => [name, DEFS[name]]));
     return schema;
 }

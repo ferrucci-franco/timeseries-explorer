@@ -9,7 +9,7 @@ import {
     COMMANDS, COMMAND_NAMES, SCHEMA_DEFS, PRIVACY_LEVELS, DEFAULT_PRIVACY_LEVEL, privacyAllows,
     FFT_WINDOWS, FFT_ZERO_PADDING, FFT_AMPLITUDE_SCALES, FFT_X_AXIS,
     HISTOGRAM_BIN_MODE, HISTOGRAM_VALUE_RANGE, HISTOGRAM_NORMALIZATION, HISTOGRAM_BAR_MODE, HISTOGRAM_MAX_BINS,
-    commandByName, inputSchemaOf, toolList, PLOT_TYPE_KEYS,
+    commandByName, inputSchemaOf, validationSchemaOf, toolList, PLOT_TYPE_KEYS,
     ANALYSES, ANALYSIS_PARAMS, PROFILE_PERIOD, PROFILE_RENDER_MODE, INTEGRAL_METHOD, INTEGRAL_MISSING,
     INTEGRAL_GROUP_BY, INTEGRAL_SCALE, FIT_MODEL, TREND_EXP_MODEL, FIT_TIME_UNIT, FIT_MAX_ITEMS,
 } from '../src/ai/command-catalog.js';
@@ -23,7 +23,7 @@ import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../sr
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
 import {
-    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, axisValueIn, axisValueOut, capText, fingerprint,
+    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, correlationSummary, axisValueIn, axisValueOut, capText, fingerprint,
 } from '../src/ai/result-summary.js';
 import { normalizeFftWindow, normalizeFftScale, normalizeZeroPaddingFactor } from '../src/utils/fft.js';
 import { normalizeFftXAxisMode, FFT_X_AXIS_MODES } from '../src/utils/fft-period-axis.js';
@@ -43,7 +43,7 @@ function test(name, fn) {
     }
 }
 
-const check = (name, args) => validate(inputSchemaOf(commandByName(name)), args);
+const check = (name, args) => validate(validationSchemaOf(commandByName(name)), args);
 const ok = (name, args) => {
     const result = check(name, args);
     assert.ok(result.ok, `${name} ${JSON.stringify(args)} should pass: ${describeErrors(result.errors)}`);
@@ -94,6 +94,19 @@ test('every schema stands alone: each $ref resolves inside it', () => {
         assert.equal(tool.inputSchema.$schema, 'https://json-schema.org/draft/2020-12/schema');
         assert.equal(tool.annotations.title, tool.title);
     }
+});
+
+test('no published schema has a combinator at its top (a client may refuse the tool)', () => {
+    for (const tool of toolList()) {
+        for (const key of ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else']) {
+            assert.ok(!(key in tool.inputSchema), `${tool.name}: ${key}`);
+        }
+        assert.equal(tool.inputSchema.type, 'object', tool.name);
+    }
+    // What the runner checks stays: set_analysis' per-analysis params.
+    const published = toolList().find(tool => tool.name === 'set_analysis').inputSchema;
+    for (const def of Object.values(ANALYSIS_PARAMS)) assert.ok(published.$defs[def], def);
+    assert.ok(validationSchemaOf(commandByName('set_analysis')).allOf.length > 1);
 });
 
 test('the privacy levels are ordered, results by default', () => {
@@ -173,6 +186,23 @@ test('add_signal: plots by id, "active" or index; signals by file and name', () 
     bad('add_signal', { plot: 'active', signals: [{ name: '' }] });
     bad('add_signal', { plot: 'active', signals: [{ name: 'T', unit: 'K' }] });
     bad('add_signal', { plot: 'active', signals: Array.from({ length: 25 }, (_, i) => ({ name: `s${i}` })) });
+});
+
+test('add_signal: "signals" or "pairs", not both, not neither', () => {
+    ok('add_signal', { plot: 'active', pairs: [{ x: { name: 'u' }, y: { name: 'T' } }] });
+    ok('add_signal', { plot: 'active', pairs: [{ x: { file: 'f1', name: 'u' }, y: { file: 'f1', name: 'T' }, z: { file: 'f1', name: 'v' } }] });
+    bad('add_signal', { plot: 'active', signals: [{ name: 'T' }], pairs: [{ x: { name: 'u' }, y: { name: 'T' } }] });
+    bad('add_signal', { plot: 'active', pairs: [] });
+    bad('add_signal', { plot: 'active', pairs: [{ x: { name: 'u' } }] }, /y/);
+    bad('add_signal', { plot: 'active', pairs: [{ x: { name: 'u' }, y: { name: 'T' }, w: { name: 'v' } }] }, /w/);
+    bad('add_signal', { plot: 'active', pairs: Array.from({ length: 13 }, () => ({ x: { name: 'u' }, y: { name: 'T' } })) });
+});
+
+test('set_analysis: correlation takes a range and no settings', () => {
+    ok('set_analysis', { plot: 'active', analysis: 'correlation' });
+    ok('set_analysis', { plot: 'active', analysis: 'correlation', range: { start: 0, end: 5 } });
+    ok('set_analysis', { plot: 'active', analysis: 'correlation', params: {} });
+    bad('set_analysis', { plot: 'active', analysis: 'correlation', params: { method: 'spearman' } }, /method/);
 });
 
 test('set_analysis: the params of the analysis asked, and no other', () => {
@@ -407,6 +437,22 @@ test('table summary: an export\'s columns as rows, numbers as numbers', () => {
     ] });
     assert.equal(tableSummary({ headers: ['a'], columns: [Array.from({ length: 70 }, (_, i) => i)] }, 'rows').left_out, 10);
     assert.deepEqual(tableSummary(null, 'fits'), { fits: [] });
+});
+
+test('correlationSummary: r of each pair, the counts and moments; a pair with no r says why', () => {
+    const summary = correlationSummary([
+        { pair: { fileId: 'f1', x: 'u', y: 'T' }, status: 'ok', r: 0.98765432, r2: 0.97546, nPair: 100, nExcluded: 2, nScope: 102, meanX: 1, stdX: 0.5, meanY: 2, stdY: 0.25 },
+        { pair: { fileId: 'f1', x: 'u', y: 'k' }, status: 'undefined', nPair: 100, nExcluded: 0, meanX: 1, stdX: 0.5, meanY: 3, stdY: 0 },
+    ]);
+    assert.equal(summary.method, 'pearson');
+    assert.deepEqual(summary.pairs[0], {
+        pair: 1, file: 'f1', x: 'u', y: 'T', status: 'ok', r: 0.987654, r_squared: 0.97546,
+        n_pair: 100, n_excluded: 2, n_scope: 102, mean_x: 1, std_x: 0.5, mean_y: 2, std_y: 0.25,
+    });
+    assert.equal(summary.pairs[1].status, 'undefined');
+    assert.ok(!('r' in summary.pairs[1]));
+    assert.equal(summary.pairs[1].std_y, 0);
+    assert.equal(correlationSummary(Array.from({ length: 30 }, () => ({ status: 'ok', r: 1 }))).left_out, 6);
 });
 
 test('axis values: ISO dates on a calendar axis, numbers otherwise', () => {
