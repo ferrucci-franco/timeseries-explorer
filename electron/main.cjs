@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { addToClaudeCode } = require('./claude-code-setup.cjs');
 const {
   AUDIO_FILE_EXTENSIONS,
   fileInfoPayload,
@@ -352,6 +353,19 @@ ipcMain.handle('omv:ai-new-token', (event) => {
   writePrivateFile(aiTokenPath(), aiTokenValue);
   aiServer.tokenChanged();
   return aiStatus();
+});
+
+// "Add to Claude Code": runs the user's `claude mcp add -s user …` for the
+// bridge (electron/claude-code-setup.cjs). Only from the window, on a click.
+let aiAddingToClaudeCode = null;
+ipcMain.handle('omv:ai-add-to-claude-code', (event) => {
+  if (!fromMainWindow(event)) return null;
+  if (!aiAddingToClaudeCode) {
+    aiAddingToClaudeCode = addToClaudeCode({ bridge: aiStatus().bridge })
+      .catch(error => ({ ok: false, reason: 'failed', output: error?.message || String(error) }))
+      .finally(() => { aiAddingToClaudeCode = null; });
+  }
+  return aiAddingToClaudeCode;
 });
 
 app.on('before-quit', () => { aiServer.stop().catch(() => {}); });

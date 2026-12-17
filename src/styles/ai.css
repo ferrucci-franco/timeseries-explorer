@@ -131,6 +131,30 @@
     overflow: auto;
 }
 
+.ai-settings-add {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.35rem 0;
+}
+
+.ai-settings-add-result {
+    flex: 1 1 14rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.ai-settings-add-result.ok {
+    color: var(--success-color);
+}
+
+.ai-settings-add-result.failed {
+    color: var(--danger-color);
+}
+
 .ai-settings-log {
     margin: 0.3rem 0 0.8rem;
     padding-left: 1.2rem;

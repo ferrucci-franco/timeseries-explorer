@@ -2,7 +2,7 @@
 
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
-diciembre.** El dueño revisó la propuesta y
+diciembre, y el botón "Agregar a Claude Code" de la 2b.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1209,6 +1209,20 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   script toma el siguiente libre y la respuesta lo dice. Como un archivo
   abierto, el script ocupa la única pestaña del editor si está vacía. Tras
   recargar la página, las pestañas del asistente cuentan como del usuario.
+- **La etapa 2b, primera parte: "Agregar a Claude Code".** En More ▸ AI
+  assistants, un botón corre `claude mcp add -s user time-series-explorer …`
+  por el usuario (`electron/claude-code-setup.cjs`): busca `claude` en el
+  PATH y donde lo ponen sus instaladores (`~/.local/bin`, `%APPDATA%\npm`,
+  Homebrew), quita antes el servidor de ese nombre (`add` no acepta un
+  nombre tomado) y dice debajo qué pasó: agregado, no encontrado (y que
+  corra el comando a mano) o el error de `claude`. El comando que se muestra
+  para copiar lleva `-s user`. No escribe `~/.claude.json`: lo hace
+  `claude`, el camino documentado. Según la documentación de Claude Code
+  (code.claude.com/docs/en/desktop, "Shared configuration"), las sesiones
+  Local de la pestaña Code de la app de escritorio leen la misma
+  configuración, así que el botón vale también para ellas; queda por
+  confirmarlo en la prueba (sección 16). Falta de la 2b: el plugin, los
+  fragmentos de otros clientes y el chat de Claude Desktop.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en
@@ -1245,6 +1259,22 @@ el repositorio (`npm run desktop`) y Claude Code en una terminal.
 - Lo que sí anduvo: el puente con el binario de Electron
   (`ELECTRON_RUN_AS_NODE`), `/mcp` con las cinco herramientas, el token y el
   servidor que se enciende solo al abrir la app.
+
+**Al volver a probar (17 de diciembre), con la etapa 2a:**
+
+- `npm run desktop` compiló la app **sin Python**: a `node_modules` le
+  faltaba el paquete `pyodide` (una instalación que no terminó), y
+  `fetch-pyodide` avisa y sigue, a propósito, para compilar sin red. El aviso
+  queda arriba en la salida y no se ve; la app dice después "built without
+  Python". `npm.cmd install` lo arregla.
+- La pestaña Code de la app de escritorio en modo **Cloud** no puede ver el
+  servidor (corre en la nube); en modo **Local** la sesión no tenía las
+  herramientas, y `/mcp` ahí abre la página de conectores de la cuenta, que
+  no lista los servidores de Claude Code.
+- En la terminal, `/mcp` dijo "No MCP servers configured": el registro de
+  alcance usuario de la primera prueba ya no estaba, sin causa conocida. Eso
+  explica también lo de la sesión Local. De ahí el botón "Agregar a Claude
+  Code" (sección 15), que lo vuelve a registrar en un clic.
 
 **Usar.** `get_state` describió bien un `.mat` del péndulo (20 002 filas, 11
 señales, 6 parámetros, un gráfico vacío, Python apagado) sin mandar datos;

@@ -48,7 +48,8 @@ export function aiSetupSnippets(status) {
         },
     }, null, 2) : '';
     const code = bridge
-        ? ['claude mcp add time-series-explorer --env ELECTRON_RUN_AS_NODE=1 --', quote(bridge.command), ...bridge.args.map(quote)].join(' ')
+        // -s user: for every folder, not only the one it is run in.
+        ? ['claude mcp add -s user time-series-explorer --env ELECTRON_RUN_AS_NODE=1 --', quote(bridge.command), ...bridge.args.map(quote)].join(' ')
         : '';
     return { desktop, code, url: status?.url || '' };
 }
@@ -245,6 +246,15 @@ export function installAiMethods(ViewerApp) {
             };
             const desktopSnippet = snippet('aiSetupClaudeDesktop', 'ai-setup-claude-desktop');
             const codeSnippet = snippet('aiSetupClaudeCode', 'ai-setup-claude-code');
+            // Or the app runs that command itself (electron/claude-code-setup.cjs).
+            const addRow = element('div', 'ai-settings-add');
+            const addBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('aiAddToClaudeCode'));
+            addBtn.type = 'button';
+            addBtn.id = 'ai-add-claude-code';
+            const addResult = element('div', 'ai-settings-add-result');
+            addResult.setAttribute('role', 'status');
+            addRow.append(addBtn, addResult);
+            codeSnippet.block.insertBefore(addRow, codeSnippet.pre);
             const httpSnippet = snippet('aiSetupHttp', 'ai-setup-http');
             setup.append(tokenRow, desktopSnippet.block, codeSnippet.block, httpSnippet.block);
 
@@ -295,6 +305,21 @@ export function installAiMethods(ViewerApp) {
                     refresh();
                 }
             });
+            addBtn.hidden = typeof desktop.addToClaudeCode !== 'function';
+            addBtn.addEventListener('click', async () => {
+                addBtn.disabled = true;
+                addResult.className = 'ai-settings-add-result';
+                addResult.textContent = i18n.t('aiAddingToClaudeCode');
+                let answer = null;
+                try {
+                    answer = await desktop.addToClaudeCode();
+                } catch (error) {
+                    answer = { ok: false, reason: 'failed', output: error?.message || String(error) };
+                } finally {
+                    addBtn.disabled = false;
+                }
+                this._aiShowAddResult(addResult, answer);
+            });
             copyToken.addEventListener('click', () => this._aiCopy(this._aiStatus?.token || '', copyToken));
             newToken.addEventListener('click', async () => {
                 const yes = await Modal.confirm(i18n.t('aiTokenNewConfirm'), { icon: '🔑' });
@@ -323,6 +348,19 @@ export function installAiMethods(ViewerApp) {
             }).catch(() => {});
             requestAnimationFrame(() => overlay.classList.add('show'));
             setTimeout(() => enable.focus(), 100);
+        },
+
+        /** What "Add to Claude Code" did, in words, under its button. */
+        _aiShowAddResult(line, answer) {
+            const ok = !!answer?.ok;
+            line.className = `ai-settings-add-result ${ok ? 'ok' : 'failed'}`;
+            if (ok) {
+                line.textContent = fill('aiAddedToClaudeCode', { path: answer.claude || 'claude' });
+                return;
+            }
+            if (answer?.reason === 'not-found') line.textContent = i18n.t('aiClaudeCodeNotFound');
+            else if (answer?.reason === 'unsafe') line.textContent = i18n.t('aiClaudeCodeUnsafe');
+            else line.textContent = fill('aiClaudeCodeFailed', { error: answer?.output || '?' });
         },
 
         async _aiCopy(text, button) {

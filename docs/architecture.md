@@ -344,6 +344,9 @@ of the desktop edition (design and plan: `ai-control-design.md`).
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
   token) and the stdio bridge; see `desktop-security.md`.
+- `../../electron/claude-code-setup.cjs` — "Add to Claude Code": finds
+  `claude` and runs `claude mcp add -s user …` for the bridge, on the user's
+  click (IPC `omv:ai-add-to-claude-code`).
 
 ### `src/i18n`
 

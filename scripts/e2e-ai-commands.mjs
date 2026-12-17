@@ -25,6 +25,8 @@
 //     user (where Pyodide is there: npm run fetch:pyodide);
 //   - close_file asks every time, names the assistant, has the focus on No;
 //     No keeps the file, Yes closes it.
+//   - More ▸ AI assistants (the desktop's side stubbed): the Claude Code
+//     command has -s user, and "Add to Claude Code" says what came back.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-commands`.
 import assert from 'node:assert/strict';
@@ -92,6 +94,48 @@ async function answerConfirm(page, { yes, expect }) {
     await page.click(`.modal-dialog-ai ${yes ? '.modal-btn-confirm' : '.modal-btn-cancel'}`);
     await page.waitForFunction(() => !document.querySelector('.modal-dialog-ai'), null, { timeout: 5000 });
     return seen;
+}
+
+// More ▸ AI assistants, with the desktop's side stubbed (electron/main.cjs
+// answers these in the app): the Claude Code command has -s user, and "Add to
+// Claude Code" says what claude answered — added, not found, an error.
+async function checkAddToClaudeCode(page) {
+    await page.evaluate(() => {
+        const status = {
+            enabled: true, running: true, url: 'http://127.0.0.1:8977/mcp', token: 'x'.repeat(43),
+            bridge: { command: 'C:\\App\\app.exe', args: ['C:\\App\\bridge.cjs', '--endpoint', 'C:\\Data\\mcp.json'], env: { ELECTRON_RUN_AS_NODE: '1' } },
+        };
+        window.__addAnswers = [
+            { ok: true, claude: 'C:\\Users\\ana\\.local\\bin\\claude.exe' },
+            { ok: false, reason: 'not-found' },
+            { ok: false, reason: 'failed', output: 'something broke' },
+        ];
+        window.__addCalls = 0;
+        window.omvDesktop = {
+            ai: {
+                getStatus: async () => status,
+                setEnabled: async () => status,
+                newToken: async () => status,
+                addToClaudeCode: async () => { window.__addCalls += 1; return window.__addAnswers.shift(); },
+            },
+        };
+        window.app._aiStatus = status;
+        window.app.openAiSettings();
+    });
+    await page.waitForSelector('#ai-add-claude-code', { state: 'visible', timeout: 5000 });
+    const command = await page.textContent('#ai-setup-claude-code');
+    assert.match(command, /^claude mcp add -s user time-series-explorer --env ELECTRON_RUN_AS_NODE=1 -- "C:\\App\\app\.exe" "C:\\App\\bridge\.cjs"/);
+    const said = async (kind) => {
+        await page.click('#ai-add-claude-code');
+        await page.waitForSelector(`.ai-settings-add-result.${kind}`, { timeout: 5000 });
+        return page.textContent('.ai-settings-add-result');
+    };
+    assert.match(await said('ok'), /claude\.exe/);
+    assert.match(await said('failed'), /claude/i);
+    assert.match(await said('failed'), /something broke/);
+    assert.equal(await page.evaluate(() => window.__addCalls), 3);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { delete window.omvDesktop; });
 }
 
 async function scenario(mode) {
@@ -381,6 +425,8 @@ async function scenario(mode) {
     assert.ok(answer.ok, JSON.stringify(answer));
     assert.equal(answer.result.closed, fileId);
     assert.equal(await ownFiles(), 0);
+
+    if (mode === 'memory') await checkAddToClaudeCode(page);
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);
     await page.context().close();
