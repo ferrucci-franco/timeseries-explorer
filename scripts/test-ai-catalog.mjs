@@ -46,8 +46,8 @@ const bad = (name, args, pattern) => {
 
 // ─── The catalog ────────────────────────────────────────────────────────────
 
-test('five commands, each named, described and with an object schema', () => {
-    assert.deepEqual(COMMAND_NAMES, ['get_state', 'add_signal', 'set_analysis', 'run_python', 'close_file']);
+test('the commands, each named, described and with an object schema', () => {
+    assert.deepEqual(COMMAND_NAMES, ['get_state', 'add_signal', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file']);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
         assert.ok(command.description.length > 40, command.name);
@@ -171,6 +171,14 @@ test('run_python and close_file', () => {
     bad('run_python', { load: { signals: ['a'], form: 'polars' } });
     bad('run_python', { load: { file: 'data.csv', signals: ['a'] } });
     bad('run_python', { load: { names: ['a'] } });
+    // plot_python_variable: a plot or "new", a variable, its X axis.
+    ok('plot_python_variable', { plot: 'new', name: 'spec', x: 'f' });
+    ok('plot_python_variable', { plot: 'active', name: 'sig', column: 'Etot', axis: 'y2' });
+    ok('plot_python_variable', { plot: { index: 2 }, name: 'x', x: 'tsim', x_seconds: true });
+    bad('plot_python_variable', { plot: 'new' });
+    bad('plot_python_variable', { plot: 'old', name: 'x' });
+    bad('plot_python_variable', { plot: 'new', name: 'x', x: '' });
+    bad('plot_python_variable', { plot: 'new', name: 'x', color: 'red' });
     ok('close_file', { file: 'f3' });
     bad('close_file', {});
     bad('close_file', { file: 'f3', force: true });

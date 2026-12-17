@@ -14,7 +14,8 @@ import {
     PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, SCHEMA_DEFS,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
-import { axisValueIn, capText, fftSpectrumSummary, histogramSummary } from './result-summary.js';
+import { axisValueIn, axisValueOut, capText, fftSpectrumSummary, histogramSummary } from './result-summary.js';
+import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
     activePanelId, analysisSummary, buildStateSummary, panelElement, panelIds,
     plotKey, plotTimeFile, plotType, timeKindOf,
@@ -60,8 +61,28 @@ function base64(bytes) {
     return btoa(binary);
 }
 
+// The edits (insert, delete, change a character) from one text to another,
+// or `limit + 1` once it is past `limit`.
+function editDistance(a, b, limit) {
+    if (Math.abs(a.length - b.length) > limit) return limit + 1;
+    let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+        const current = [i];
+        let best = i;
+        for (let j = 1; j <= b.length; j++) {
+            current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            if (current[j] < best) best = current[j];
+        }
+        if (best > limit) return limit + 1;
+        previous = current;
+    }
+    return previous[b.length];
+}
+
 // Names close to one that is not there: the same name in other case, then
-// those that hold it, then those it holds. At most five.
+// those that hold it, then those it holds; when none of those, the names a
+// typo away (one edit in four characters; names of three characters or more,
+// where one edit is not most of the name). At most five.
 function closeNames(name, names) {
     const lower = String(name).toLowerCase();
     const out = [];
@@ -69,6 +90,10 @@ function closeNames(name, names) {
     for (const n of names) if (n.toLowerCase() === lower) push(n);
     for (const n of names) if (n.toLowerCase().includes(lower)) push(n);
     for (const n of names) if (lower.includes(n.toLowerCase()) && n.length > 2) push(n);
+    if (!out.length && lower.length >= 3) {
+        const limit = Math.max(1, Math.floor(lower.length / 4));
+        for (const n of names) if (n.length >= 3 && editDistance(lower, n.toLowerCase(), limit) <= limit) push(n);
+    }
     return out;
 }
 
@@ -110,9 +135,13 @@ export function createCommandRunner(app, hooks) {
 
     function resolveFile(ref) {
         if (ref === undefined) {
+            // The file the user opened: a dataset the app made of Python
+            // variables does not make "file" needed.
             const ids = [...pm().files.keys()];
-            if (ids.length === 1) return ids[0];
+            const own = ids.filter(id => !app.files?.get(id)?.python);
+            if (own.length === 1) return own[0];
             if (!ids.length) fail('no_file_open', 'No file is open: the user opens one in the app.');
+            if (!own.length && ids.length === 1) return ids[0];
             fail('file_required', `Several files are open: give "file" (${ids.join(', ')}).`);
         }
         if (!pm().files.has(ref)) {
@@ -455,6 +484,167 @@ export function createCommandRunner(app, hooks) {
         return { result, images: figures.map(png => ({ mimeType: 'image/png', data: base64(png) })) };
     }
 
+    // ─── plot_python_variable ─────────────────────────────────────────
+
+    const NOT_A_SIGNAL = {
+        missing: 'there is no such variable',
+        complex: 'its values are complex numbers',
+        dates: 'its values are dates: draw them as the X axis of another variable',
+        shape: 'it is not one-dimensional',
+        text: 'its values are not numbers',
+        'not-a-signal': 'it is not an array, a Series or a column',
+    };
+
+    // A panel below the active one, as the panel's ▼ button splits it.
+    function openNewPlot() {
+        const layout = app.layoutManager;
+        if (!layout?.splitPanel || !layout._collectPanelIds) {
+            fail('not_available_in_mode', 'A new plot cannot be opened in this layout: give an existing plot.');
+        }
+        const before = layout._collectPanelIds(layout.root);
+        const anchor = activePanelId(app) || before[before.length - 1];
+        layout.splitPanel(anchor, 'h');
+        const id = layout._collectPanelIds(layout.root).find(panelId => !before.includes(panelId));
+        if (!id) fail('internal_error', 'The new plot could not be opened.');
+        return id;
+    }
+
+    // What an option of the X axes is called for the model.
+    function xChoice(option) {
+        if (option.loadedTime) return 'loaded-time';
+        if (option.id === 'index' || option.id === 'rows') return option.id;
+        if (option.fileId) return option.fileId;
+        return option.recipe?.name || option.id;
+    }
+
+    function resolvePythonX(item, source, args) {
+        const expression = source.column != null ? `${source.name}[${JSON.stringify(source.column)}]` : source.name;
+        const choice = app._pythonAxisOptions(item, source);
+        if (choice.error === 'index-text') {
+            fail('invalid_x', `The index of ${expression} is text, so it cannot be an X axis: give it a numeric or date index in Python.`);
+        }
+        if (choice.fixed) {
+            const note = args.x !== undefined && !['loaded-time', 'index'].includes(args.x)
+                ? `${expression} is drawn over its own index (or the loaded time); "x" was not used.` : '';
+            return { spec: choice.fixed, note };
+        }
+        const options = choice.options;
+        const byX = (x) => {
+            if (x === 'loaded-time') return options.find(option => option.loadedTime);
+            if (x === 'index' || x === 'rows') return options.find(option => option.id === x);
+            return options.find(option => option.id === `variable:${x}`) || options.find(option => option.fileId === x);
+        };
+        const option = args.x === undefined ? options.find(option => option.id === choice.preselected) : byX(args.x);
+        if (!option) {
+            fail('invalid_x', `"${args.x}" cannot be the X axis of ${expression} (${item.length ?? '?'} values): an X axis has as many values.`, {
+                x_choices: options.map(xChoice),
+            });
+        }
+        if (args.x_seconds && !option.canBeSeconds) {
+            return { spec: app._pythonAxisSpecOf(option, false), note: 'x_seconds applies to a Python array or an index of numbers only; it was not used.' };
+        }
+        return { spec: app._pythonAxisSpecOf(option, !!args.x_seconds), note: '' };
+    }
+
+    function finiteRange(values) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (let i = 0; i < values.length; i++) {
+            const v = values[i];
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+        return Number.isFinite(min) ? { min, max } : null;
+    }
+
+    async function plotPythonVariable(args) {
+        if (!app._pythonIsOffered?.()) fail('python_unavailable', 'Python is not offered in this window of the app.');
+        const engine = app._python || null;
+        if (!engine || engine.state === 'off') {
+            fail('python_not_running', 'Python is not running, so it has no variables: compute one with run_python first.');
+        }
+        if (engine.state !== 'ready' || app._pythonPanel?.load) {
+            fail('python_busy', 'Python is busy (running code or loading signals): try again when it is done.');
+        }
+        const list = engine.variables || [];
+        const item = list.find(entry => entry.name === args.name);
+        if (!item) {
+            fail('python_variable_not_found', `Python has no variable "${args.name}".`, {
+                did_you_mean: closeNames(args.name, list.map(entry => entry.name)),
+            });
+        }
+        const source = { name: args.name, column: args.column ?? null };
+        if (source.column != null) {
+            const columns = (item.columns || []).map(entry => entry.name);
+            if (!columns.includes(source.column)) {
+                fail('python_variable_not_found', `${args.name} has no column "${source.column}".`, {
+                    did_you_mean: closeNames(source.column, columns),
+                });
+            }
+        }
+        if (!pythonPlottable(item, source.column)) {
+            const why = app._pythonWhyNotASignal(item, source);
+            fail('not_plottable', `${args.name}${source.column != null ? `["${source.column}"]` : ''} cannot be drawn as a signal: ${NOT_A_SIGNAL[why.reason] || why.reason}.`);
+        }
+        const { spec, note } = resolvePythonX(item, source, args);
+
+        const created = args.plot === 'new';
+        const id = created ? openNewPlot() : resolvePlot(args.plot).id;
+        const { key, plot } = resolvePlot(id);
+        const { type } = plotType(app, plot);
+        if (!ADD_SIGNAL_MODES.has(type)) {
+            fail('not_available_in_mode', `plot_python_variable draws in a time-series plot or a dashboard; plot ${id} is "${type}". Use plot "new".`);
+        }
+        const axis = args.axis === 'y2' && plot.timeseriesY2Enabled ? 'y2' : 'y';
+        app._aiState.lastPanelId = id;
+        let answer;
+        try {
+            answer = await app._pythonPlotVariable(id, panelElement(id), source, { axis, axisSpec: spec });
+        } catch (err) {
+            if (created) app.layoutManager.closePanel(id);
+            throw err;
+        }
+        if (!answer?.ok) {
+            if (created) app.layoutManager.closePanel(id);
+            const reason = answer?.reason || 'failed';
+            if (reason === 'busy') fail('python_busy', 'Python is busy: try again when it is done.');
+            fail('plot_failed', `The variable could not be drawn (${reason}); the Python panel says why.`, { reason });
+        }
+        await nextFrame();
+        const dataset = pm().files.get(answer.fileId)?.data;
+        const meta = dataset?.metadata || {};
+        const time = dataset?.variables?.[meta.timeName]?.data || [];
+        const values = dataset?.variables?.[answer.name]?.data || [];
+        const xKind = meta.timeKind === 'datetime' ? 'calendar' : meta.timeKind === 'index' ? 'index'
+            : meta.independentAxis ? 'other' : 'seconds';
+        const now = pm().plots.get(key);
+        const drawn = (now?.traces || []).some(trace => trace.fileId === answer.fileId && trace.varName === answer.name);
+        const result = {
+            plot: id,
+            created_plot: created,
+            signal: { file: answer.fileId, name: answer.name },
+            dataset: app._fileDisplayName?.(app.files?.get(answer.fileId)) || answer.fileId,
+            points: values.length,
+            x: {
+                kind: xKind,
+                name: meta.timeName || '',
+                start: axisValueOut(time[0], xKind),
+                end: axisValueOut(time[time.length - 1], xKind),
+            },
+            in_plot: drawn,
+        };
+        if (privacyAllows(hooks.privacyLevel(), 'results')) {
+            const range = finiteRange(values);
+            result.y = range ? { min: axisValueOut(range.min, 'seconds'), max: axisValueOut(range.max, 'seconds') } : null;
+        }
+        const notes = [];
+        if (note) notes.push(note);
+        if (args.axis === 'y2' && axis !== 'y2') notes.push('The plot has no right axis turned on: the trace went on the left one.');
+        if (!drawn) notes.push('The values are in the app (dataset above), but the plot did not take them: its X axis is of another kind. Use plot "new".');
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
     async function closeFile(args, { signal, client }) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
@@ -491,6 +681,7 @@ export function createCommandRunner(app, hooks) {
         add_signal: addSignal,
         set_analysis: setAnalysis,
         run_python: runPython,
+        plot_python_variable: plotPythonVariable,
         close_file: closeFile,
     };
 
