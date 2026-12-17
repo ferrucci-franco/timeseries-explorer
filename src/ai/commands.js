@@ -21,6 +21,7 @@ import {
     plotKey, plotTimeFile, plotType, plotXRange, timeKindOf,
 } from './state-summary.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
+import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 
 const MAX_FIGURES = 4;
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
@@ -783,6 +784,43 @@ export function createCommandRunner(app, hooks) {
         return { result: { removed: id, plots: panelIds(app) } };
     }
 
+    // The modes whose signals go with a switch between them (_requestModeChange):
+    // a time series, its analyses and the dashboard; a 2D plot and Correlation.
+    const TIME_TRACE_MODES = new Set(['timeseries', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'dashboard']);
+    const PAIR_MODES = new Set(['phase2d', 'correlation']);
+
+    async function setPlotType(args, context) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const target = PLOT_TYPES.find(type => type.key === args.type);
+        const previous = plotType(app, plot).type;
+        if (previous === target.key) return { result: { plot: id, type: target.key, changed: false } };
+        const keeps = (TIME_TRACE_MODES.has(plot.mode) && TIME_TRACE_MODES.has(target.mode))
+            || (PAIR_MODES.has(plot.mode) && PAIR_MODES.has(target.mode));
+        const shown = signalsOf(plot);
+        const clears = !keeps && pm()._hasContent(plot);
+        if (clears) {
+            const yes = await ask('set_plot_type', context,
+                { title: 'aiConfirmPlotTypeTitle', body: 'aiConfirmPlotTypeBody', allow: 'aiConfirmPlotTypeAllow' },
+                { index: panelIds(app).indexOf(id) + 1, type: text(target.labelKey), signals: signalNames(plot) });
+            if (!yes) fail('denied_by_user', `The user kept plot ${id} as "${previous}".`);
+            if (!panelIds(app).includes(id)) fail('plot_not_found', `Plot ${id} was closed meanwhile.`);
+        }
+        const dim = target.dim || null;
+        if (keeps) pm()._requestModeChange(key, target.mode, dim);
+        else pm()._setMode(key, target.mode, dim);
+        await waitFor(() => {
+            const now = pm().plots.get(key);
+            return now?.mode === target.mode && (!dim || now.stateAnimDim === dim) && !!now.div;
+        }, { signal: context.signal });
+        app._aiState.lastPanelId = id;
+        const result = { plot: id, type: target.key, previous, changed: true, signals: signalsOf(pm().plots.get(key)) };
+        if (clears) result.removed = shown;
+        if (!TIME_TRACE_MODES.has(target.mode)) {
+            result.note = 'add_signal does not fill this type of plot yet: the user drags its signals onto it.';
+        }
+        return { result };
+    }
+
     async function removeSignal(args) {
         const { id, key, plot } = resolvePlot(args.plot);
         const { fileId, name } = resolveSignal(args.signal);
@@ -950,6 +988,7 @@ export function createCommandRunner(app, hooks) {
         undo_view: undoView,
         set_plot_options: setPlotOptions,
         capture_plot: capturePlot,
+        set_plot_type: setPlotType,
     };
 
     // ─── One call ──────────────────────────────────────────────────────

@@ -20,6 +20,7 @@
 //     remove_plot ask (No keeps it), and the only plot cannot be closed;
 //     set_plot_options turns the View menu's toggles on and off;
 //     capture_plot answers a PNG of the plot (at the highest privacy level);
+//     set_plot_type keeps the signals for a dashboard, asks before a 2D plot;
 //   - run_python asks once (No, then Yes), runs in the panel and answers the
 //     output and the error; its "load" hands the file's signals to Python as
 //     the Signals… button does, every row in both modes, the same numbers;
@@ -343,6 +344,34 @@ async function scenario(mode) {
     assert.equal(answer.error?.code, 'chart_not_found');
     assert.deepEqual(answer.error.charts, ['plot']);
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'results'));
+
+    // ─── set_plot_type: a dashboard keeps the signals, a 2D plot clears ─
+    answer = await call('set_plot_type', { plot: 'active', type: 'dashboard' });
+    assert.ok(answer.ok && answer.result.changed, JSON.stringify(answer));
+    assert.deepEqual(answer.result.signals, [{ file: fileId, name: 'a' }], 'a dashboard shows the same signals');
+    answer = await call('set_plot_type', { plot: 'active', type: 'timeseries' });
+    assert.deepEqual(answer.result?.signals, [{ file: fileId, name: 'a' }], JSON.stringify(answer));
+    answer = await call('set_plot_type', { plot: 'active', type: 'timeseries' });
+    assert.equal(answer.result.changed, false);
+    if (mode === 'memory') {
+        const pending = call('set_plot_type', { plot: 'active', type: 'phase2d' });
+        await answerConfirm(page, { yes: false, expect: /\ba\b/ });
+        assert.equal((await pending).error?.code, 'denied_by_user');
+    }
+    pendingPlot = call('set_plot_type', { plot: 'active', type: 'phase2d' });
+    await answerConfirm(page, { yes: true, expect: /2D/ });
+    answer = await pendingPlot;
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual([answer.result.type, answer.result.previous], ['phase2d', 'timeseries']);
+    assert.deepEqual(answer.result.removed, [{ file: fileId, name: 'a' }]);
+    assert.ok(answer.result.note, 'says add_signal does not fill it');
+    out.plotType = { type: answer.result.type, signals: answer.result.signals };
+    state = await call('get_state', {});
+    assert.equal(state.result.plots[0].type, 'phase2d');
+    answer = await call('set_plot_type', { plot: 'active', type: 'timeseries' });
+    assert.ok(answer.ok && answer.result.changed, `an empty plot: not asked ${JSON.stringify(answer)}`);
+    answer = await call('add_signal', { plot: 'active', signals: [{ name: 'a' }] });
+    assert.ok(answer.ok, JSON.stringify(answer));
 
     // ─── run_python ───────────────────────────────────────────────────
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));

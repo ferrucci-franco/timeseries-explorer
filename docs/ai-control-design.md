@@ -3,7 +3,7 @@
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, el botón "Agregar a Claude Code" de la 2b y la primera mitad de
-la 2c (plots, vista, opciones y `capture_plot`).** El dueño revisó la propuesta y
+la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1261,7 +1261,14 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     varios (los ids de `_exportableCharts`; sin él, el de la exportación);
     el alto sigue la proporción del panel. Pide el nivel `python`, como las
     figuras: una imagen muestra los datos.
-  - Lo que queda de la 2c: `set_plot_type`.
+  - `set_plot_type` cambia el tipo como el botón de tipo de plot: entre serie
+    temporal (con sus análisis) y tablero las señales pasan, sin preguntar
+    (`_requestModeChange`); cualquier otro cambio vacía el plot y pregunta
+    antes, con las señales que se van, si el plot muestra algo (`_setMode`,
+    como el teléfono). Como `add_signal` todavía no llena un plot de fase ni
+    una animación, la respuesta lo dice en `note`: por ahora las señales las
+    arrastra el usuario. `add_signal` en esos tipos queda para después.
+  - Con esto la 2c está completa.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en

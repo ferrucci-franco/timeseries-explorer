@@ -54,6 +54,9 @@ export const HISTOGRAM_MAX_BINS = 500;
 
 export const ANALYSES = ['none', 'fft', 'histogram'];
 
+// The types of plot set_plot_type can turn a plot into (the gallery's keys).
+export const PLOT_TYPE_KEYS = ['timeseries', 'dashboard', 'phase2d', 'phase2dt', 'phase3d', 'state-anim-2', 'state-anim-3'];
+
 // The panes of a plot capture_plot can draw (_exportableCharts' ids).
 export const CAPTURE_CHARTS = ['plot', 'time', 'scatter', 'spectrum', 'histogram', 'heatmap', 'profile', 'bars', 'pie', 'correlation', 'residuals'];
 
@@ -269,6 +272,23 @@ export const COMMANDS = [
         }, ['plot']),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'set_plot_type',
+        title: 'Change the type of a plot',
+        description: [
+            'Turns a plot into another type, as the plot-type button does: "timeseries", "dashboard"',
+            '(cards), "phase2d" (y against x), "phase2dt", "phase3d", "state-anim-2", "state-anim-3"',
+            '(an animated state). Analyses are not types: use set_analysis. A time series and a dashboard',
+            'keep their signals both ways; any other change clears the plot, and the app asks the user first.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            type: { enum: PLOT_TYPE_KEYS },
+        }, ['plot', 'type']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'if-needed',
         privacy: 'structure',
     },
     {

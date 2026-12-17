@@ -9,8 +9,9 @@ import {
     COMMANDS, COMMAND_NAMES, SCHEMA_DEFS, PRIVACY_LEVELS, DEFAULT_PRIVACY_LEVEL, privacyAllows,
     FFT_WINDOWS, FFT_ZERO_PADDING, FFT_AMPLITUDE_SCALES, FFT_X_AXIS,
     HISTOGRAM_BIN_MODE, HISTOGRAM_VALUE_RANGE, HISTOGRAM_NORMALIZATION, HISTOGRAM_BAR_MODE, HISTOGRAM_MAX_BINS,
-    commandByName, inputSchemaOf, toolList,
+    commandByName, inputSchemaOf, toolList, PLOT_TYPE_KEYS,
 } from '../src/ai/command-catalog.js';
+import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
 import {
     spectrumPeaks, fftSpectrumSummary, histogramSummary, axisValueIn, axisValueOut, capText, fingerprint,
@@ -48,7 +49,7 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'create_plot', 'clear_plot',
+        'get_state', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
         'remove_plot', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
@@ -187,6 +188,11 @@ test('the plot commands', () => {
     ok('set_plot_options', { plot: 'active' });
     bad('set_plot_options', { plot: 'active', log_x: true });
     bad('set_plot_options', { plot: 'active', stacked: 'yes' });
+    ok('set_plot_type', { plot: 'active', type: 'phase2d' });
+    bad('set_plot_type', { plot: 'active', type: 'fft' });
+    bad('set_plot_type', { plot: 'active' });
+    assert.equal(commandByName('set_plot_type').confirm, 'if-needed');
+    assert.deepEqual(PLOT_TYPE_KEYS, PLOT_TYPES.map(type => type.key), 'set_plot_type offers the gallery\'s types');
     assert.equal(commandByName('remove_plot').confirm, 'always');
     assert.equal(commandByName('clear_plot').confirm, 'always');
     assert.equal(commandByName('create_plot').confirm, 'if-needed');
