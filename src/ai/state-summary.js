@@ -217,6 +217,7 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
             stacked: !!plot.timeseriesStacked,
             y2: !!plot.timeseriesY2Enabled,
             log_y: !!plot.timeseriesYLog,
+            log_y2: !!(plot.timeseriesY2Enabled && plot.timeseriesY2Log),
             show_nan: !!plot.showNaN,
             show_gaps: !!plot.showGaps,
             show_samples: !!plot.showSamples,

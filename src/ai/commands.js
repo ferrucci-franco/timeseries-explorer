@@ -800,6 +800,54 @@ export function createCommandRunner(app, hooks) {
         return { result: { plot: id, removed: { file: fileId, name }, signals: signalsOf(pm().plots.get(key)) } };
     }
 
+    // set_plot_options: each option, its flag on the plot and the toggle its
+    // View-menu entry or marks button calls. y2 before stacked: turning one on
+    // turns the other off, as in the menu.
+    const PLOT_OPTIONS = [
+        ['y2', 'timeseriesY2Enabled', (key) => pm()._toggleTimeseriesY2(key)],
+        ['stacked', 'timeseriesStacked', (key) => pm()._toggleTimeseriesStack(key)],
+        ['log_y', 'timeseriesYLog', (key) => pm()._toggleTimeseriesLogAxis(key, 'y')],
+        ['log_y2', 'timeseriesY2Log', (key) => pm()._toggleTimeseriesLogAxis(key, 'y2')],
+        ['show_nan', 'showNaN', (key) => pm()._toggleNaN(key)],
+        ['show_gaps', 'showGaps', (key) => pm()._toggleGaps(key)],
+        ['show_samples', 'showSamples', (key) => pm()._toggleSamples(key)],
+        ['show_repeated', 'showRepeated', (key) => pm()._toggleRepeated(key)],
+    ];
+
+    function plotOptions(plot) {
+        const options = {};
+        for (const [name, flag] of PLOT_OPTIONS) options[name] = !!plot?.[flag];
+        if (!options.y2) options.log_y2 = false;
+        return options;
+    }
+
+    async function setPlotOptions(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'timeseries' || !plot.div) {
+            if (!(plot.traces || []).length) fail('plot_empty', `Plot ${id} shows no signal: add one first.`);
+            fail('not_available_in_mode', `set_plot_options works on a time-series plot; plot ${id} is "${plot.mode}".`);
+        }
+        if (args.stacked && args.y2) fail('invalid_arguments', '"stacked" and "y2" cannot both be on.');
+        const y2After = args.y2 ?? (args.stacked ? false : !!plot.timeseriesY2Enabled);
+        if (args.log_y2 && !y2After) fail('invalid_arguments', '"log_y2" needs the right axis: give "y2": true too.');
+        const notes = [];
+        for (const [name, flag, toggle] of PLOT_OPTIONS) {
+            if (args[name] === undefined) continue;
+            const now = pm().plots.get(key);
+            if (!!now?.[flag] === args[name]) continue;
+            toggle(key);
+            // A toggle that redraws the chart: wait for it before the next one.
+            await nextFrame();
+            await waitFor(() => !!pm().plots.get(key)?.div, { signal });
+            if (!!pm().plots.get(key)?.[flag] !== args[name]) notes.push(`${name} could not be set here.`);
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        const result = { plot: id, options: plotOptions(pm().plots.get(key)) };
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
     // The view steps settle a moment after the last relayout
     // (view-history-methods.js): wait for that, so undo_view finds the step.
     const viewSettled = (signal) => waitFor(() => !pm()._viewHistoryTimer && !pm()._viewHistoryRestoring, { timeoutMs: 3000, signal });
@@ -874,6 +922,7 @@ export function createCommandRunner(app, hooks) {
         remove_signal: removeSignal,
         set_x_range: setXRange,
         undo_view: undoView,
+        set_plot_options: setPlotOptions,
     };
 
     // ─── One call ──────────────────────────────────────────────────────

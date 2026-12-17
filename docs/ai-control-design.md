@@ -3,7 +3,7 @@
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, el botón "Agregar a Claude Code" de la 2b y la primera mitad de
-la 2c (plots y vista).** El dueño revisó la propuesta y
+la 2c (plots, vista y opciones).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1248,8 +1248,13 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     salvo en un archivo lazy: el resumen en memoria no llega a las puntas, así
     que el rango va hasta las del archivo (`_lazyTimeExtent`). El botón de la
     app sigue quedándose corto por eso (unas centésimas en la prueba).
-  - Lo que queda de la 2c: `set_plot_type`, `set_plot_options`,
-    `capture_plot`.
+  - `set_plot_options` prende o apaga, sobre una serie temporal, lo del menú
+    View y los botones de marcas, con sus mismos toggles: `stacked`, `y2`,
+    `log_y`, `log_y2` (nuevo frente a 6.3; `log_x` no está: una serie
+    temporal no tiene X logarítmica), `show_nan`, `show_gaps`,
+    `show_samples`, `show_repeated`. `y2` va antes que `stacked`, y los dos
+    juntos son un error, como en el menú.
+  - Lo que queda de la 2c: `set_plot_type` y `capture_plot`.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en

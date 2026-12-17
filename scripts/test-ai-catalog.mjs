@@ -48,7 +48,7 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'create_plot', 'clear_plot',
+        'get_state', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'create_plot', 'clear_plot',
         'remove_plot', 'set_analysis', 'run_python', 'plot_python_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
@@ -178,6 +178,10 @@ test('the plot commands', () => {
     bad('set_x_range', { plot: 'active' });
     bad('set_x_range', { plot: 'active', range: { start: 0 } });
     ok('undo_view', { plot: 'active' });
+    ok('set_plot_options', { plot: 'active', stacked: true, show_gaps: false });
+    ok('set_plot_options', { plot: 'active' });
+    bad('set_plot_options', { plot: 'active', log_x: true });
+    bad('set_plot_options', { plot: 'active', stacked: 'yes' });
     assert.equal(commandByName('remove_plot').confirm, 'always');
     assert.equal(commandByName('clear_plot').confirm, 'always');
     assert.equal(commandByName('create_plot').confirm, 'if-needed');

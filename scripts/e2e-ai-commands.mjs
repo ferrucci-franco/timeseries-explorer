@@ -18,6 +18,7 @@
 //     goes back; remove_signal takes one off; create_plot opens a plot to
 //     the right, or a grid (asked when a plot shows signals); clear_plot and
 //     remove_plot ask (No keeps it), and the only plot cannot be closed;
+//     set_plot_options turns the View menu's toggles on and off;
 //   - run_python asks once (No, then Yes), runs in the panel and answers the
 //     output and the error; its "load" hands the file's signals to Python as
 //     the Signals… button does, every row in both modes, the same numbers;
@@ -308,6 +309,25 @@ async function scenario(mode) {
     answer = await call('add_signal', { plot: { index: 1 }, signals: [{ name: 'a' }] });
     assert.ok(answer.ok, JSON.stringify(answer));
 
+    // ─── set_plot_options: the View menu's toggles ────────────────────
+    await call('add_signal', { plot: 'active', signals: [{ name: 'b' }] });
+    answer = await call('set_plot_options', { plot: 'active', y2: true, log_y: true, show_gaps: true });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual([answer.result.options.y2, answer.result.options.log_y, answer.result.options.show_gaps], [true, true, true], JSON.stringify(answer.result));
+    answer = await call('set_plot_options', { plot: 'active', stacked: true });
+    assert.equal(answer.result.options.stacked, true);
+    assert.equal(answer.result.options.y2, false, 'stacking turns the right axis off, as in the menu');
+    out.options = answer.result.options;
+    answer = await call('set_plot_options', { plot: 'active', log_y2: true });
+    assert.equal(answer.error?.code, 'invalid_arguments', 'log_y2 needs y2');
+    answer = await call('set_plot_options', { plot: 'active', stacked: true, y2: true });
+    assert.equal(answer.error?.code, 'invalid_arguments');
+    answer = await call('set_plot_options', { plot: 'active', stacked: false, log_y: false, show_gaps: false });
+    assert.deepEqual(Object.values(answer.result.options).filter(Boolean), [], JSON.stringify(answer.result));
+    state = await call('get_state', { detail: 'full' });
+    assert.equal(state.result.plots[0].options.stacked, false);
+    await call('remove_signal', { plot: 'active', signal: { name: 'b' } });
+
     // ─── run_python ───────────────────────────────────────────────────
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
     // Before Python runs there is nothing to draw.
@@ -522,6 +542,7 @@ try {
     assert.equal(results.lazy.python, results.memory.python, 'Python is given the same numbers');
     assert.deepEqual(results.lazy.pyPlotY, results.memory.pyPlotY, 'the same values drawn from Python');
     assert.deepEqual(results.lazy.xRange, results.memory.xRange, 'the same zoom');
+    assert.deepEqual(results.lazy.options, results.memory.options, 'the same options');
     assert.deepEqual(results.lazy.pyScript, results.memory.pyScript, 'the same script output');
     console.log('e2e ai-commands: memory and lazy answer the same');
 } finally {

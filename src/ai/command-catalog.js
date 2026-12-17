@@ -226,6 +226,31 @@ export const COMMANDS = [
         privacy: 'structure',
     },
     {
+        name: 'set_plot_options',
+        title: 'Set a plot\'s display options',
+        description: [
+            'Turns the display options of a time-series plot on or off, as its View menu and its marks',
+            'buttons do: "stacked" (one lane per signal), "y2" (a right axis), "log_y" and "log_y2" (log',
+            'scales; log_y2 needs y2), "show_nan" (where values are missing), "show_gaps" (gaps in the time',
+            'step), "show_samples" (a dot on each sample), "show_repeated" (repeated values). Give only',
+            'the ones to change; stacked and y2 cannot both be on. The answer gives every option after.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            stacked: { type: 'boolean' },
+            y2: { type: 'boolean' },
+            log_y: { type: 'boolean' },
+            log_y2: { type: 'boolean' },
+            show_nan: { type: 'boolean' },
+            show_gaps: { type: 'boolean' },
+            show_samples: { type: 'boolean' },
+            show_repeated: { type: 'boolean' },
+        }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
         name: 'create_plot',
         title: 'Open a plot',
         description: [
