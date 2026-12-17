@@ -3,7 +3,7 @@
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, el botón "Agregar a Claude Code" de la 2b y la primera mitad de
-la 2c (plots, vista y opciones).** El dueño revisó la propuesta y
+la 2c (plots, vista, opciones y `capture_plot`).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1254,7 +1254,14 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     temporal no tiene X logarítmica), `show_nan`, `show_gaps`,
     `show_samples`, `show_repeated`. `y2` va antes que `stacked`, y los dos
     juntos son un error, como en el menú.
-  - Lo que queda de la 2c: `set_plot_type` y `capture_plot`.
+  - `capture_plot` devuelve un PNG del plot como lo dibuja su exportación
+    PNG: `_exportPlotImage` se partió en `_plotImageDataUrl` (tema, Plotly
+    `toImage`, vuelta al tema), que la exportación guarda en un archivo y el
+    comando entrega como imagen. `chart` elige el panel de un plot con
+    varios (los ids de `_exportableCharts`; sin él, el de la exportación);
+    el alto sigue la proporción del panel. Pide el nivel `python`, como las
+    figuras: una imagen muestra los datos.
+  - Lo que queda de la 2c: `set_plot_type`.
 - **El histograma**: sin `cumulative` (la interfaz no lo ofrece) y
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en

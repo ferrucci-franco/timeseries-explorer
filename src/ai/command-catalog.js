@@ -54,6 +54,9 @@ export const HISTOGRAM_MAX_BINS = 500;
 
 export const ANALYSES = ['none', 'fft', 'histogram'];
 
+// The panes of a plot capture_plot can draw (_exportableCharts' ids).
+export const CAPTURE_CHARTS = ['plot', 'time', 'scatter', 'spectrum', 'histogram', 'heatmap', 'profile', 'bars', 'pie', 'correlation', 'residuals'];
+
 const DEFS = {
     FileRef: {
         type: 'string', pattern: '^f[0-9]+$',
@@ -162,6 +165,24 @@ export const COMMANDS = [
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
         privacy: 'structure',
+    },
+    {
+        name: 'capture_plot',
+        title: 'See a plot',
+        description: [
+            'Returns a PNG of a plot as the user sees it, drawn as its PNG export draws it: the way to look',
+            'at a result (the shape of a spectrum, an outlier, whether a fit follows the data). "chart"',
+            'picks one pane of a plot that has several ("time", "spectrum", "histogram", …); left out, the',
+            'pane the user works in. An image shows the data, so it needs the highest privacy level.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            chart: { enum: CAPTURE_CHARTS },
+            width: { type: 'integer', minimum: 200, maximum: 1600, default: 900 },
+        }, ['plot']),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'python',
     },
     {
         name: 'add_signal',

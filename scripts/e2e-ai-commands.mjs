@@ -19,6 +19,7 @@
 //     the right, or a grid (asked when a plot shows signals); clear_plot and
 //     remove_plot ask (No keeps it), and the only plot cannot be closed;
 //     set_plot_options turns the View menu's toggles on and off;
+//     capture_plot answers a PNG of the plot (at the highest privacy level);
 //   - run_python asks once (No, then Yes), runs in the panel and answers the
 //     output and the error; its "load" hands the file's signals to Python as
 //     the Signals… button does, every row in both modes, the same numbers;
@@ -327,6 +328,21 @@ async function scenario(mode) {
     state = await call('get_state', { detail: 'full' });
     assert.equal(state.result.plots[0].options.stacked, false);
     await call('remove_signal', { plot: 'active', signal: { name: 'b' } });
+
+    // ─── capture_plot: what the user sees, as a PNG ───────────────────
+    answer = await call('capture_plot', { plot: 'active' });
+    assert.equal(answer.error?.code, 'privacy_level', 'an image shows the data: the highest level only');
+    await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
+    answer = await call('capture_plot', { plot: 'active', width: 640 });
+    assert.ok(answer.ok, JSON.stringify(answer).slice(0, 400));
+    assert.equal(answer.result.chart, 'plot');
+    assert.equal(answer.images?.[0]?.mimeType, 'image/png');
+    const png = Buffer.from(answer.images[0].data, 'base64');
+    assert.equal(png.readUInt32BE(16), 640, 'a PNG 640 pixels wide');
+    answer = await call('capture_plot', { plot: 'active', chart: 'spectrum' });
+    assert.equal(answer.error?.code, 'chart_not_found');
+    assert.deepEqual(answer.error.charts, ['plot']);
+    await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'results'));
 
     // ─── run_python ───────────────────────────────────────────────────
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));

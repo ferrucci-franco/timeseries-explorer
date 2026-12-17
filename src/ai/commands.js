@@ -848,6 +848,32 @@ export function createCommandRunner(app, hooks) {
         return { result };
     }
 
+    async function capturePlot(args) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const charts = pm()._exportableCharts(plot);
+        if (!charts.length) fail('plot_empty', `Plot ${id} has nothing drawn yet.`);
+        const chart = args.chart
+            ? charts.find(entry => entry.id === args.chart)
+            : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
+        if (!chart) {
+            fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
+        }
+        const width = args.width ?? 900;
+        const height = Math.max(150, Math.min(1600, Math.round(chart.height * width / Math.max(1, chart.width))));
+        let dataUrl;
+        try {
+            dataUrl = await pm()._plotImageDataUrl(key, plot, chart, { format: 'png', width, height });
+        } catch (error) {
+            fail('capture_failed', `The plot could not be drawn as an image: ${error?.message || error}`);
+        }
+        const data = String(dataUrl).slice(String(dataUrl).indexOf(',') + 1);
+        if (data.length * 0.75 > MAX_FIGURE_BYTES) fail('capture_failed', 'The image is too large: ask for a smaller width.');
+        return {
+            result: { plot: id, chart: chart.id, charts: charts.map(entry => entry.id), width, height },
+            images: [{ mimeType: 'image/png', data }],
+        };
+    }
+
     // The view steps settle a moment after the last relayout
     // (view-history-methods.js): wait for that, so undo_view finds the step.
     const viewSettled = (signal) => waitFor(() => !pm()._viewHistoryTimer && !pm()._viewHistoryRestoring, { timeoutMs: 3000, signal });
@@ -923,6 +949,7 @@ export function createCommandRunner(app, hooks) {
         set_x_range: setXRange,
         undo_view: undoView,
         set_plot_options: setPlotOptions,
+        capture_plot: capturePlot,
     };
 
     // ─── One call ──────────────────────────────────────────────────────
