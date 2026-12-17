@@ -946,6 +946,129 @@ proto._setCalendarHeatmapRangeMode = function(panelId, full) {
     this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
 };
 
+// The values a grid draws for an aggregation (what a command summarizes).
+proto._calendarHeatmapZ = function(grid, aggregation) {
+    return zForAggregation(grid, aggregation);
+};
+
+// A shared color range only means something with a second visible signal.
+proto._calendarHeatmapSharedRangeAvailable = function(plot) {
+    return (plot?.traces || []).filter(trace => this._isVisible(trace)).length > 1;
+};
+
+// The settings the options panel changes, each as its control does: the panel
+// calls this, and so does a command (src/ai/commands.js). The geometry and the
+// row height recompute (and rebuild the panel where it shows other fields);
+// the aggregation recomputes only where a lazy file's cached cells cannot
+// answer it; the colors restyle what is drawn. A value the control would not
+// take is ignored, as there. Returns whether anything changed.
+proto._setCalendarHeatmapOptions = function(panelId, patch = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return false;
+    const state = this._ensureCalendarHeatmapState(plot);
+    let changed = false;
+    let recompute = false;
+    let rebuild = false;
+    let restyle = false;
+    let manualColor = false;
+    const set = (key, value) => {
+        if (state[key] === value) return false;
+        state[key] = value;
+        changed = true;
+        return true;
+    };
+    for (const [key, value] of Object.entries(patch)) {
+        if (key === 'calendarMode' && HEATMAP_CALENDAR_MODES.has(value)) {
+            if (set('calendarMode', value)) recompute = rebuild = true;
+        } else if (key === 'rowStepMode' && (value === 'auto' || value === 'fixed')) {
+            if (set('rowStepMode', value)) recompute = rebuild = true;
+        } else if (key === 'rowStepMinutes') {
+            // Only a height that divides the day tiles it: the nearest one that does.
+            const typed = Number(value) * CALENDAR_HEATMAP_MINUTE_MS;
+            if (!(typed > 0)) continue;
+            const minutes = normalizeCalendarHeatmapRowStepMs(typed) / CALENDAR_HEATMAP_MINUTE_MS;
+            const fixed = set('rowStepMode', 'fixed');
+            if (set('rowStepMinutes', minutes) || fixed) recompute = true;
+            if (fixed) rebuild = true;
+        } else if (key === 'aggregation' && HEATMAP_AGGREGATIONS.has(value)) {
+            const previous = state.aggregation;
+            if (!set('aggregation', value)) continue;
+            // Eager keeps every accumulator, so any switch is a restyle. Lazy
+            // caches one aggregate shape: switching to or from the Integral (a
+            // different SQL pipeline and cell shape) needs a re-query; among the
+            // sample-weighted aggregations the cached cells already carry
+            // sum/mean/min/max/count.
+            const hasLazy = (plot.traces || []).some(trace => traceIsLazy(this, trace));
+            if (hasLazy && (value === 'integral' || previous === 'integral')) recompute = true;
+            else restyle = true;
+        } else if (key === 'colorScale' && HEATMAP_COLOR_SCALES.has(value)) {
+            if (set('colorScale', value)) restyle = true;
+        } else if (key === 'reverseColorScale' && typeof value === 'boolean') {
+            if (set('reverseColorScale', value)) restyle = true;
+        } else if (key === 'sharedColorRange' && typeof value === 'boolean') {
+            if (value && !this._calendarHeatmapSharedRangeAvailable(plot)) continue;
+            if (!set('sharedColorRange', value)) continue;
+            restyle = true;
+            if (value && state.aggregation !== 'count') {
+                const units = new Set((plot._calendarHeatmapModels || [])
+                    .filter(model => this._isVisible(model.trace))
+                    .map(model => this._varUnit(model.trace.varName, model.trace.fileId) || ''));
+                if (units.size > 1) this._setCalendarHeatmapStatus(plot, text('heatmapSharedUnitsWarning'), 'warning');
+            }
+        } else if (key === 'colorRangeMode' && HEATMAP_COLOR_RANGE_MODES.has(value)) {
+            if (!set('colorRangeMode', value)) continue;
+            // Manual starts from the range drawn, so its fields are never empty.
+            if (value === 'manual' && !(Number.isFinite(state.colorMin) && Number.isFinite(state.colorMax) && state.colorMin < state.colorMax)) {
+                const matrices = (plot._calendarHeatmapModels || []).map(model => zForAggregation(model.grid, state.aggregation));
+                const bounds = this._calendarHeatmapColorBounds({ ...state, colorRangeMode: 'auto' }, matrices);
+                state.colorMin = bounds[0];
+                state.colorMax = bounds[1];
+            }
+            rebuild = restyle = true;
+        } else if (key === 'colorMin' || key === 'colorMax') {
+            if (set(key, finiteOrNull(value))) manualColor = true;
+        }
+    }
+    if (!changed) return false;
+    if (rebuild) this._renderCalendarHeatmapOptionsPanel(panelId, plot);
+    if (manualColor && !restyle && state.colorRangeMode === 'manual') {
+        if (Number.isFinite(state.colorMin) && Number.isFinite(state.colorMax) && state.colorMin < state.colorMax) restyle = true;
+        else this._setCalendarHeatmapStatus(plot, text('heatmapManualRangeInvalid'), 'warning');
+    }
+    if (recompute) {
+        this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
+    } else if (restyle) {
+        // z is derived from the retained per-cell accumulators/customdata; no
+        // transformed source array is read again here.
+        this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
+        this._syncCalendarHeatmapSummary(plot);
+    }
+    return true;
+};
+
+// The range the heatmap reads, as the range section sets it: the whole signal,
+// or [x1, x2] (milliseconds since 1970), kept inside the signal.
+proto._setCalendarHeatmapRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    if (full) {
+        this._setCalendarHeatmapRangeMode(panelId, true);
+        return;
+    }
+    const state = this._ensureCalendarHeatmapState(plot);
+    const domain = this._calendarHeatmapDomain(plot);
+    const clamp = (value) => (domain ? Math.max(domain.min, Math.min(domain.max, value)) : value);
+    state.autoRangeWarning = null;
+    state.autoRangeLimited = false;
+    state.rangeByUser = true;
+    state.rangeFull = false;
+    state.x1 = clamp(Math.min(x1, x2));
+    state.x2 = clamp(Math.max(x1, x2));
+    this._updateCalendarHeatmapSelectionShapes(panelId, plot);
+    this._renderCalendarHeatmapOptionsPanel(panelId, plot);
+    this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
+};
+
 proto._scheduleCalendarHeatmapRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.heatmapDiv || plot.mode !== 'heatmap') return;
@@ -2046,12 +2169,7 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
     options.appendChild(segmented([
         { value: 'week-day', label: text('heatmapWeekDay'), title: text('heatmapWeekDayTooltip') },
         { value: 'day-hour', label: text('heatmapDayHour'), title: text('heatmapDayHourTooltip') },
-    ], state.calendarMode, (mode) => {
-        if (!HEATMAP_CALENDAR_MODES.has(mode)) return;
-        state.calendarMode = mode;
-        this._renderCalendarHeatmapOptionsPanel(panelId, plot);
-        this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
-    }));
+    ], state.calendarMode, (mode) => this._setCalendarHeatmapOptions(panelId, { calendarMode: mode })));
 
     // How tall one row of a Day x hour grid is. A week's rows are its seven
     // days, so the control only belongs to the other geometry.
@@ -2076,13 +2194,11 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
             ...presets,
             { value: 'custom', label: text('heatmapRowStepCustom'), title: text('heatmapRowStepCustomTooltip') },
         ], current, (value) => {
-            if (value === 'auto') state.rowStepMode = 'auto';
-            else {
-                state.rowStepMode = 'fixed';
-                if (value !== 'custom') state.rowStepMinutes = Number(value);
-            }
-            this._renderCalendarHeatmapOptionsPanel(panelId, plot);
-            this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
+            const patch = value === 'auto' ? { rowStepMode: 'auto' }
+                : value === 'custom' ? { rowStepMode: 'fixed' }
+                    : { rowStepMode: 'fixed', rowStepMinutes: Number(value) };
+            // "Custom" on a height already fixed changes nothing but the panel.
+            if (!this._setCalendarHeatmapOptions(panelId, patch)) this._renderCalendarHeatmapOptionsPanel(panelId, plot);
         });
         rowStepSelect.dataset.heatmapRowStep = 'true';
         row(text('heatmapRowStep'), rowStepSelect, text('heatmapRowStepTooltip'));
@@ -2091,12 +2207,8 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
             // snapped to the nearest one that does and written back: the box
             // never says one thing while the grid draws another.
             const minutesInput = numberInput(fixedMinutes, (value) => {
-                const typed = Number(value) * CALENDAR_HEATMAP_MINUTE_MS;
-                const minutes = normalizeCalendarHeatmapRowStepMs(typed) / CALENDAR_HEATMAP_MINUTE_MS;
-                state.rowStepMode = 'fixed';
-                state.rowStepMinutes = minutes;
-                minutesInput.value = String(minutes);
-                this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
+                this._setCalendarHeatmapOptions(panelId, { rowStepMinutes: value });
+                minutesInput.value = String(state.rowStepMinutes);
             });
             minutesInput.min = '1';
             minutesInput.step = '1';
@@ -2121,26 +2233,11 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
         { value: 'count', label: text('heatmapCount'), title: text('heatmapCountTooltip') },
         { value: 'integral', label: text('heatmapIntegral'), title: text('heatmapIntegralTooltip') },
     ], state.aggregation, (aggregation) => {
-        if (!HEATMAP_AGGREGATIONS.has(aggregation)) return;
-        const previous = state.aggregation;
-        state.aggregation = aggregation;
-        aggregationHint.textContent = text(aggregationTooltipKey[aggregation]);
+        if (!this._setCalendarHeatmapOptions(panelId, { aggregation })) return;
+        aggregationHint.textContent = text(aggregationTooltipKey[state.aggregation]);
         // The bottom help is not re-rendered on a restyle, so refresh it here.
         const samplingHelp = options.querySelector('.heatmap-sampling-help');
-        if (samplingHelp) samplingHelp.textContent = text(aggregation === 'integral' ? 'heatmapIntegralHelp' : 'heatmapSamplingHelp');
-        // Eager keeps every accumulator, so any switch is a restyle. Lazy caches
-        // one aggregate shape: switching to or from the Integral (a different SQL
-        // pipeline and cell shape) needs a re-query; among the sample-weighted
-        // aggregations the cached cells already carry sum/mean/min/max/count.
-        const hasLazy = (plot.traces || []).some(trace => traceIsLazy(this, trace));
-        if (hasLazy && (aggregation === 'integral' || previous === 'integral')) {
-            this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
-        } else {
-            // z is derived from the retained per-cell accumulators/customdata; no
-            // transformed source array is read again here.
-            this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
-            this._syncCalendarHeatmapSummary(plot);
-        }
+        if (samplingHelp) samplingHelp.textContent = text(state.aggregation === 'integral' ? 'heatmapIntegralHelp' : 'heatmapSamplingHelp');
     }), text('heatmapAggregationTooltip'));
     options.appendChild(aggregationHint);
     const zone = document.createElement('input');
@@ -2155,28 +2252,16 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
         { value: 'Viridis', label: 'Viridis' },
         { value: 'Cividis', label: 'Cividis' },
         { value: 'RdBu', label: 'RdBu' },
-    ], state.colorScale, (colorScale) => {
-        if (!HEATMAP_COLOR_SCALES.has(colorScale)) return;
-        state.colorScale = colorScale;
-        this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
-    }), text('heatmapPaletteTooltip'));
+    ], state.colorScale, (colorScale) => this._setCalendarHeatmapOptions(panelId, { colorScale })), text('heatmapPaletteTooltip'));
     row(text('heatmapReversePalette'), checkbox(state.reverseColorScale, (checked) => {
-        state.reverseColorScale = checked;
-        this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
+        this._setCalendarHeatmapOptions(panelId, { reverseColorScale: checked });
     }), text('heatmapReversePaletteTooltip'));
     // A shared color range only means something when there is a second Heatmap
     // to compare against, so the control is inert with a single visible signal.
-    const sharedRangeAvailable = (plot?.traces || []).filter(trace => this._isVisible(trace)).length > 1;
+    const sharedRangeAvailable = this._calendarHeatmapSharedRangeAvailable(plot);
     if (!sharedRangeAvailable && state.sharedColorRange) state.sharedColorRange = false;
     const sharedRangeRow = row(text('heatmapSharedRange'), checkbox(state.sharedColorRange, (checked) => {
-        state.sharedColorRange = checked;
-        if (checked && state.aggregation !== 'count') {
-            const units = new Set((plot._calendarHeatmapModels || [])
-                .filter(model => this._isVisible(model.trace))
-                .map(model => this._varUnit(model.trace.varName, model.trace.fileId) || ''));
-            if (units.size > 1) this._setCalendarHeatmapStatus(plot, text('heatmapSharedUnitsWarning'), 'warning');
-        }
-        this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
+        this._setCalendarHeatmapOptions(panelId, { sharedColorRange: checked });
     }, { disabled: !sharedRangeAvailable }), sharedRangeAvailable
         ? text('heatmapSharedRangeTooltip')
         : text('heatmapSharedRangeDisabled'));
@@ -2186,27 +2271,10 @@ proto._renderCalendarHeatmapOptionsPanel = function(panelId, plot) {
     options.appendChild(segmented([
         { value: 'auto', label: text('heatmapRangeAuto'), title: text('heatmapRangeAutoTooltip') },
         { value: 'manual', label: text('heatmapRangeManual'), title: text('heatmapRangeManualTooltip') },
-    ], state.colorRangeMode, (mode) => {
-        state.colorRangeMode = mode;
-        if (mode === 'manual' && !(Number.isFinite(state.colorMin) && Number.isFinite(state.colorMax) && state.colorMin < state.colorMax)) {
-            const matrices = (plot._calendarHeatmapModels || []).map(model => zForAggregation(model.grid, state.aggregation));
-            const bounds = this._calendarHeatmapColorBounds({ ...state, colorRangeMode: 'auto' }, matrices);
-            state.colorMin = bounds[0];
-            state.colorMax = bounds[1];
-        }
-        this._renderCalendarHeatmapOptionsPanel(panelId, plot);
-        this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
-    }));
+    ], state.colorRangeMode, (mode) => this._setCalendarHeatmapOptions(panelId, { colorRangeMode: mode })));
     if (state.colorRangeMode === 'manual') {
-        const updateManual = () => {
-            if (Number.isFinite(state.colorMin) && Number.isFinite(state.colorMax) && state.colorMin < state.colorMax) {
-                this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
-            } else {
-                this._setCalendarHeatmapStatus(plot, text('heatmapManualRangeInvalid'), 'warning');
-            }
-        };
-        row(text('heatmapColorMin'), numberInput(state.colorMin, (value) => { state.colorMin = finiteOrNull(value); updateManual(); }), text('heatmapColorMinTooltip'));
-        row(text('heatmapColorMax'), numberInput(state.colorMax, (value) => { state.colorMax = finiteOrNull(value); updateManual(); }), text('heatmapColorMaxTooltip'));
+        row(text('heatmapColorMin'), numberInput(state.colorMin, (value) => this._setCalendarHeatmapOptions(panelId, { colorMin: value })), text('heatmapColorMinTooltip'));
+        row(text('heatmapColorMax'), numberInput(state.colorMax, (value) => this._setCalendarHeatmapOptions(panelId, { colorMax: value })), text('heatmapColorMaxTooltip'));
     }
 
     const help = document.createElement('p');

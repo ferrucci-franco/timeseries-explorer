@@ -1360,6 +1360,33 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     un `cancel_analysis` que esperara al `set_analysis` que viene a cortar no
     serviría. El `set_analysis` que esperaba responde `cancelled_by_user`.
   - El aviso de `computing` remite a `get_analysis_result`.
+- **La 2d, segunda parte** (mapa de calor, perfil temporal, integral en
+  `set_analysis`):
+  - Cada análisis tiene ahora su `_set…Options(panelId, patch)` y su
+    `_set…Range(panelId, {full, x1, x2})`, como FFT e histograma: el panel de
+    opciones llama a esas funciones y el comando también
+    (`_setCalendarHeatmapOptions`, `_setTemporalProfileOptions`,
+    `_setIntegralOptions`). La integral valida cada valor con la lectura de
+    estado de la propia app (`_normalizeIntegralState`) y descarta, sin eje
+    de calendario, lo que el panel atenúa (agrupar, descartar días, por día).
+  - Después de los parámetros, el comando reconstruye el panel de opciones,
+    para que los controles muestren lo que se puso (un campo que el usuario
+    escribe no se reconstruye bajo su mano, pero un comando no escribe en
+    ningún campo).
+  - Mapa de calor y perfil temporal piden un eje de calendario: sin él,
+    `not_available_in_mode` antes de cambiar el plot.
+  - `resolutionMinutes` del perfil es el ancho de bin del período en curso
+    (o del que el mismo pedido pone); el estado lo guarda por período.
+  - Los resúmenes (`result-summary.js`): el mapa de calor da por señal filas,
+    columnas, celdas con datos y la celda máxima y la mínima con su día (el
+    lunes de la semana en `week-day`) y su fila (día de la semana o la hora);
+    el perfil da cada bin si son a lo sumo 48, y si no los cinco más altos y
+    los cinco más bajos; la integral, las filas de su exportación CSV (total,
+    por día, media, con unidades y de dónde salió la unidad), a lo sumo 60.
+  - La prueba es un e2e propio, `e2e:ai-analyses` (grupo 2), con un CSV de
+    calendario en memoria y lazy: los mismos números en los dos modos.
+  - De paso: la integral pedía a Plotly redimensionar gráficos que ya no
+    estaban en la página (al partir el panel), y Plotly rechazaba la promesa.
 
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del

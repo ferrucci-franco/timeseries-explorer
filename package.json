@@ -320,6 +320,7 @@
     "e2e:trend": "node scripts/e2e-trend.mjs",
     "e2e:analysis-cancel": "node scripts/e2e-analysis-cancel.mjs",
     "e2e:ai-commands": "node scripts/e2e-ai-commands.mjs",
+    "e2e:ai-analyses": "node scripts/e2e-ai-analyses.mjs",
     "e2e:range-cursor": "node scripts/e2e-range-cursor.mjs",
     "e2e:feedback-send": "node scripts/e2e-feedback-send.mjs",
     "e2e:version-check": "node scripts/e2e-version-check.mjs",
