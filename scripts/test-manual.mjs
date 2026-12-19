@@ -35,9 +35,9 @@ assert.deepEqual(HELP_TOPICS.map(topic => topic.section).sort(), helpSections, '
 // Every figure: one file, of the size the page says, on a topic, with a
 // caption in every language; and every topic with a screen to show has one.
 const DEVICES = ['desktop', 'phone', 'tablet', 'tablet-portrait'];
-// Live Update exists in the desktop edition only: its figure cannot be
-// captured from the web build. The last topic is the credits.
-const TOPICS_WITHOUT_FIGURE = new Set(['12', '14']);
+// Live Update and the AI assistants exist in the desktop edition only: their
+// figures cannot be captured from the web build. Topic 14 is the credits.
+const TOPICS_WITHOUT_FIGURE = new Set(['12', '14', '19']);
 assert.equal(new Set(MANUAL_FIGURES.map(figure => figure.id)).size, MANUAL_FIGURES.length, 'figure ids are unique');
 assert.ok(MANUAL_FIGURES.length >= 22, 'the manual shows the app: at least 22 figures');
 const sizes = new Map();

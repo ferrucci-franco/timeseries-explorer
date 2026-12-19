@@ -68,6 +68,11 @@ export const PHASE2D_DISPLAY = ['lines', 'markers', 'lines+markers'];
 export const DATA_TOOLS = ['removeOutliers', 'interpolate', 'derivative', 'integrate', 'movingAverage', 'detrend', 'filter', 'interarrival'];
 // The tools that make a new dataset (a derived file), not a signal.
 export const DATASET_TOOLS = ['resample', 'xcorr', 'collapse'];
+export const EXPORT_FORMATS = ['png', 'svg', 'csv'];
+export const EXPORT_THEMES = ['current', 'light', 'dark', 'light-transparent'];
+// A file name of this computer: no folder, none of the characters a file
+// system refuses.
+const FILE_NAME = { type: 'string', minLength: 1, maxLength: 120, pattern: '^[^/\\\\:*?"<>|]+$' };
 export const DATA_TOOL_PARAMS = {
     removeOutliers: 'RemoveOutliersParams',
     interpolate: 'InterpolateParams',
@@ -615,6 +620,45 @@ export const COMMANDS = [
         privacy: 'structure',
     },
     {
+        name: 'get_cursors',
+        title: 'Read the cursors',
+        description: [
+            'What the A|B cursor box of a plot reads: where A and B are, the value each reads on its signal,',
+            'Δx, Δy, the slope and 1/Δx (in a spectrum: each cursor\'s frequency and period, Δf, 1/Δf).',
+            '{"enabled": false} when the cursors are off: set_cursors turns them on. "view" "spectrum" reads',
+            'the spectrum pane of an FFT plot.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            view: { enum: ['time', 'spectrum'], default: 'time' },
+        }, ['plot']),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'results',
+    },
+    {
+        name: 'set_cursors',
+        title: 'Place the cursors',
+        description: [
+            'Turns a plot\'s A|B cursors on (or off with enabled false), places A and B on the x axis (an',
+            'ISO date-time on a calendar axis; a frequency, or a period, in a spectrum) and picks the signal',
+            'each reads (one drawn in the plot). A position outside the signal\'s span is moved to its end, as',
+            'a drag is. Answers what get_cursors answers.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            enabled: { type: 'boolean', default: true },
+            view: { enum: ['time', 'spectrum'], default: 'time' },
+            a: { $ref: '#/$defs/AxisValue' },
+            b: { $ref: '#/$defs/AxisValue' },
+            trace_a: { $ref: '#/$defs/SignalRef' },
+            trace_b: { $ref: '#/$defs/SignalRef' },
+        }, ['plot']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'results',
+    },
+    {
         name: 'capture_plot',
         title: 'See a plot',
         description: [
@@ -1012,6 +1056,62 @@ export const COMMANDS = [
         inputSchema: objectSchema({ signal: { $ref: '#/$defs/SignalRef' } }, ['signal']),
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
         confirm: 'always',
+        privacy: 'structure',
+    },
+    {
+        name: 'export',
+        title: 'Save a plot to a file',
+        description: [
+            'Saves a plot as the export dialog does: an image (png, svg) of one of its panes ("chart", as',
+            'capture_plot names them; left out: the pane the user works in) or its data as CSV (every row of a',
+            'file in memory-saving mode, as the dialog writes it). The file goes where the app saves downloads',
+            '(the desktop may ask the user where); nothing of it is sent to you. The user is asked in the app',
+            'first. Answers the file name.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            format: { enum: EXPORT_FORMATS },
+            chart: { type: 'string', minLength: 1 },
+            file_name: FILE_NAME,
+            scale: { enum: [1, 2, 3, 4], default: 2 },
+            theme: { enum: EXPORT_THEMES, default: 'current' },
+            csv_time_layout: { enum: ['shared', 'per-trace'], default: 'shared' },
+        }, ['plot', 'format']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'always',
+        privacy: 'structure',
+    },
+    {
+        name: 'save_view',
+        title: 'Save the workspace',
+        description: [
+            'Saves the workspace as the menu\'s Save does: a view (JSON: the plots, analyses and settings, not',
+            'the data; it reopens on the same files) or a project (ZIP: the same with a copy of every file; the',
+            'app offers a view instead when a file is in memory-saving mode). The user is asked in the app',
+            'first. Answers the file name.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            kind: { enum: ['view', 'project'] },
+            file_name: FILE_NAME,
+        }, ['kind']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'always',
+        privacy: 'structure',
+    },
+    {
+        name: 'open_file',
+        title: 'Open a file',
+        description: [
+            'Opens a file in the app: one of this computer by its full path (the desktop app; the user is asked',
+            'first), or one of the app\'s examples by id (no question: it opens in a new tab when the workspace',
+            'has plots). Answers the files opened, as get_state lists them.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            path: { type: 'string', minLength: 1, maxLength: 1024 },
+            example: { type: 'string', minLength: 1, maxLength: 80 },
+        }, [], { oneOf: [{ required: ['path'] }, { required: ['example'] }] }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'if-needed',
         privacy: 'structure',
     },
     {

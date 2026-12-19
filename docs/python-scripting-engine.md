@@ -753,7 +753,7 @@ Límites, dichos:
 ## 10. Pruebas
 
 La Ayuda: `npm run test:manual` (el tema tiene su figura y su pie en cada
-idioma) y `npm run test:help-layout` (los dieciocho temas, en su orden). La
+idioma) y `npm run test:help-layout` (todos los temas, en su orden). La
 figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
 (necesita `public/pyodide/`).
 

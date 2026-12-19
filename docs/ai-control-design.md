@@ -4,8 +4,9 @@
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
 en un clic) y la 2c (plots, vista, opciones, tipos e imagen), la 2d (todos los
-análisis) y la 2e (variables, estadísticas, transformaciones, herramientas de
-datos, fórmulas y borrar).** El dueño revisó la propuesta y
+análisis), la 2e (variables, estadísticas, transformaciones, herramientas de
+datos, fórmulas y borrar) y la 2f (cursores, exportar, guardar, abrir, el
+registro de actividad completo y el tema de Ayuda).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -787,7 +788,7 @@ verde, antes de que un comando la use **[propuesto]**:
 | Cambio de modo | `_requestModeChange` muestra un aviso en el panel que no devuelve nada | devuelve una promesa (`true` si se cambió) y acepta `{ confirm }`; el aviso del panel es la confirmación por defecto |
 | Fin de un análisis | no existe | `whenAnalysisSettled(panelId, { signal })`: resuelve con `done`, `error` o `cancelled` cuando `_noteAnalysisStatus` anota un estado que no es `loading` y no quedan ranuras ni temporizadores (la misma condición del banco) |
 | Quitar una señal | `removeTrace` sólo en serie temporal | `removeSignal(panelId, ref)` que despacha por modo con la tabla de `COMPACT_ANALYSES` y `_removePhaseTraceFromLegend` |
-| Lectura de cursores | HTML en `_updateCursorBox` | `_cursorReadout(view)` → objeto; `_updateCursorBox` lo dibuja |
+| Lectura de cursores | HTML en `_updateCursorBox` | `_cursorReadout(view)` → objeto; `_updateCursorBox` lo dibuja. **Hecho en la 2f**: `_cursorMeasurements` calcula las cifras, que `_updateCursorBox` dibuja y `_cursorReadout(panelId, view)` devuelve; `_setCursorsFor` los coloca con el mismo recorte que un arrastre |
 | Exportar | `_runExport` termina en `downloadFile` | `delivery: 'path'` en desktop: un IPC `omv:save-export` que escribe en Descargas |
 | Confirmaciones | `Modal.confirm(texto)` | `Modal.confirm(texto, { requester })`: el encabezado de quién pide |
 | Dibujar una variable de Python | `_pythonPlotVariable` pregunta el eje x con un diálogo (`_pythonChooseAxis`) cuando hay más de uno posible | `_pythonPlotVariable(…, { axisSpec })`: con el eje dado no pregunta; la GUI sigue preguntando. Devuelve el trazo creado |
@@ -1579,11 +1580,69 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     al redondeo, como dice `docs/any-size-files.md`), los rechazos, el dibujo,
     y el panel del usuario intacto.
 
+**La 2f: cursores, exportar, guardar, abrir; el registro y la Ayuda.** Con
+ella el catálogo de la sección 6.2 está completo.
+
+- `get_cursors` y `set_cursors` leen y mueven los cursores A|B de un plot
+  (`view: "time"`, o `"spectrum"` en una FFT). La lectura es la del cuadro de
+  cursores: `_updateCursorBox` se partió en `_cursorMeasurements` (las cifras)
+  y el dibujo, y `_cursorReadout(panelId, view)` devuelve las mismas cifras
+  como objeto: A y B (señal, x, y, unidad), Δx, Δy, la pendiente y 1/Δx en el
+  tiempo; frecuencia, período, Δf y 1/Δf en el espectro. `set_cursors` pasa
+  por `_setCursorsFor`, que enciende los cursores como el botón y recorta una
+  posición fuera de la señal como un arrastre. En lazy los cursores leen la
+  curva dibujada, como el cuadro (una brecha ya registrada en
+  `docs/any-size-files.md`); la respuesta lo dice en `values_from: "drawn"` y
+  una nota.
+- `export` guarda un plot como el diálogo de exportar: PNG o SVG de uno de sus
+  paneles (`chart`, con los nombres de `capture_plot`), o CSV con sus datos
+  (todas las filas en lazy, como el diálogo). Llama a `_runExport` con la
+  entrega "descargar": el archivo va adonde la app guarda las descargas, y al
+  modelo sólo vuelve el nombre. `save_view` guarda la vista (JSON) o el
+  proyecto (ZIP) por `saveViewSession` / `saveProjectSession`, que ahora
+  aceptan un nombre de archivo; un proyecto con un archivo lazy hace lo que
+  hace el menú (ofrece la vista). Las dos preguntan siempre: escriben en el
+  disco.
+- `open_file` abre un ejemplo por su id sin preguntar (lo mismo que el menú
+  de ejemplos), o un archivo por su ruta absoluta en el desktop, tras
+  preguntar. La ruta pasa por `_openLocalPaths`, que se separó de
+  `_openResultFilesFromUser`: el diálogo Abrir y el comando abren igual
+  (copia por el servidor local con su capa y su Cancelar, después
+  `loadFiles`). En la web la respuesta es `not_available_web`. La respuesta
+  lista los archivos abiertos como los describe `get_state`.
+- **El registro de actividad completo** (7.4): el runner pasa a `onActivity`,
+  además del comando y cómo terminó, los argumentos, las preguntas hechas al
+  usuario con su respuesta (`hooks.confirm` envuelto: sólo pregunta un comando
+  de la cola, y la cola corre uno por vez) y la respuesta entera que volvió al
+  modelo. El diálogo muestra las últimas diez llamadas y, con "Ver todas",
+  hasta 200; cada línea se abre para ver lo que mandó el asistente, lo que se
+  preguntó y lo que se contestó, y el JSON exacto que volvió, con las imágenes
+  como imágenes (las conservan las últimas diez llamadas; las más viejas dicen
+  su tamaño). Una línea abierta sigue abierta cuando llegan llamadas. El
+  registro vive en la memoria de la página, nunca en el disco; "Copiar el
+  registro" lo pone en el portapapeles como JSON, las imágenes por su tamaño.
+- **El tema de Ayuda** "Asistentes de IA" (sección 19 de la Ayuda y del
+  manual, tras Python): qué hace, cómo activarlo y conectar una aplicación,
+  qué ve según el nivel, qué pregunta antes, el registro, y los archivos
+  lazy. No tiene figura en el manual: el diálogo existe sólo en el desktop,
+  como Actualización en vivo. La nota del diálogo, que decía que preguntan
+  cerrar un archivo y Python, ahora dice la regla: lo que no se deshace,
+  guarda o abre un archivo, o ejecuta Python.
+- Errores nuevos: `signal_not_in_plot`, `chart_not_found` (con los paneles que
+  hay), `plot_empty`, `open_failed`, `not_available_web`.
+- Prueba: `e2e:ai-view`, el mismo CSV en memoria y lazy: los cursores sobre
+  una recta (Δy, pendiente, 1/Δx), el recorte, una señal que no está, los del
+  espectro de una senoidal de 5 Hz; un PNG y un CSV exportados con No y Sí
+  (el CSV con todas sus filas también en lazy, y la misma última fila en los
+  dos modos), la vista y el proyecto guardados, un ejemplo abierto, una ruta
+  rechazada en la web; y el registro: diez líneas, "Ver todas", la imagen de
+  `capture_plot`, la respuesta igual a la que volvió, la pregunta con su Sí o
+  su No, una línea abierta que sigue abierta, Copiar y Borrar.
+
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
-la prueba de la sección 16): el resto del
-catálogo; instalar en un clic (sección 13, PR 2b) y fragmentos para Codex, Gemini CLI,
-Cursor y VS Code; un tema de Ayuda; el registro de actividad más allá de los
-últimos diez comandos del diálogo.
+la prueba de la sección 16): el resto de la 2b, un plugin (el servidor y una
+skill que enseña a usar la app, con el puente como paquete npm) y fragmentos
+para Codex, Gemini CLI, Cursor y VS Code.
 
 ---
 

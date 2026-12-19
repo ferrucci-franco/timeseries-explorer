@@ -72,8 +72,8 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'close_file',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -454,6 +454,42 @@ test('create_formula and delete_variable', () => {
     assert.equal(commandByName('delete_variable').confirm, 'always', 'a deletion asks the user');
     assert.equal(commandByName('delete_variable').annotations.destructiveHint, true);
     assert.equal(commandByName('create_formula').confirm, 'never');
+});
+
+test('get_cursors and set_cursors', () => {
+    ok('get_cursors', { plot: 'active' });
+    ok('get_cursors', { plot: 'p_1', view: 'spectrum' });
+    bad('get_cursors', {});
+    bad('get_cursors', { plot: 'active', view: 'phase' });
+    ok('set_cursors', { plot: 'active', a: 1.5, b: '2024-01-01T00:00:10Z', trace_a: { name: 'x' } });
+    ok('set_cursors', { plot: 'active', enabled: false });
+    bad('set_cursors', { plot: 'active', a: true });
+    bad('set_cursors', { plot: 'active', trace_a: 'x' });
+    assert.equal(commandByName('get_cursors').privacy, 'results', 'a reading is a result');
+    assert.equal(commandByName('set_cursors').privacy, 'results');
+});
+
+test('export, save_view and open_file', () => {
+    ok('export', { plot: 'active', format: 'png' });
+    ok('export', { plot: 'p_1', format: 'csv', file_name: 'run 3.csv', csv_time_layout: 'per-trace' });
+    ok('export', { plot: 'active', format: 'svg', chart: 'fft', scale: 3, theme: 'light-transparent' });
+    bad('export', { plot: 'active' });
+    bad('export', { plot: 'active', format: 'pdf' });
+    bad('export', { plot: 'active', format: 'png', scale: 8 });
+    bad('export', { plot: 'active', format: 'png', file_name: '../up.png' });
+    ok('save_view', { kind: 'view' });
+    ok('save_view', { kind: 'project', file_name: 'lab' });
+    bad('save_view', {});
+    bad('save_view', { kind: 'zip' });
+    ok('open_file', { example: 'pendulum' });
+    ok('open_file', { path: '/home/me/data.csv' });
+    bad('open_file', {});
+    bad('open_file', { example: 'pendulum', path: '/x.csv' });
+    for (const name of ['export', 'save_view']) {
+        assert.equal(commandByName(name).confirm, 'always', `${name} writes a file: the user is asked`);
+        assert.equal(commandByName(name).privacy, 'structure', `${name} sends nothing to the model`);
+    }
+    assert.equal(commandByName('open_file').confirm, 'if-needed');
 });
 
 test('validator: types, numbers and messages', () => {

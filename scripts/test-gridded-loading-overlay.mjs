@@ -93,16 +93,20 @@ assert.match(body(files, 'proto._showFileLoadingOverlay = function(total = 1, lo
     /if \(existing\?\.classList\.contains\('show'\)\) \{/, 'a visible overlay is reused, not faded out and in');
 
 // ── Desktop: the copy from the local server, covered and cancellable ───────
-const picker = body(files, 'proto._openResultFilesFromUser = async function() {');
+// The Open dialog's choice and the AI assistant's open_file both open paths
+// through _openLocalPaths.
+const picker = body(files, 'proto._openLocalPaths = async function(paths) {');
+const pickerCaller = body(files, 'proto._openResultFilesFromUser = async function() {');
+assert.match(pickerCaller, /await this\._openLocalPaths\(paths\);/, 'the Open dialog opens the paths chosen through it');
 assert.ok(picker.indexOf('const copyToken = createLoadToken();') < picker.indexOf('this._showFileLoadingOverlay(paths.length, copyToken);'),
     'the copy has its own token, shown with the overlay');
 assert.ok(picker.indexOf('if (this._isDesktopFetchedByPartsExtension(this._fileExtension(localPath))) {') < picker.indexOf('this._showFileLoadingOverlay(paths.length, copyToken);'),
     'for a netCDF, GRIB or ZIP path');
 assert.ok(picker.indexOf('await this._waitForNextPaint();') < picker.indexOf('await this._readLocalResultPath(localPath, { signal: copyToken.signal });'),
     'painted before the file is copied, and the copy aborts with the token');
-assert.match(picker, /\} catch \(err\) \{\s*if \(copyToken\.cancelled\) return;\s*throw err;\s*\} finally \{[\s\S]{0,200}?this\._hideFileLoadingOverlay\(\);\s*\}/,
+assert.match(picker, /\} catch \(err\) \{\s*if \(copyToken\.cancelled\) return null;\s*throw err;\s*\} finally \{[\s\S]{0,200}?this\._hideFileLoadingOverlay\(\);\s*\}/,
     'a cancelled copy ends the open quietly, not with the browser picker; the overlay comes down either way');
-assert.match(picker, /\} catch \(err\) \{\s*this\._hideFileLoadingOverlay\(\);\s*console\.warn\('Desktop file picker failed/,
+assert.match(pickerCaller, /\} catch \(err\) \{\s*this\._hideFileLoadingOverlay\(\);\s*console\.warn\('Desktop file picker failed/,
     'and a failure takes it down before the browser picker is offered');
 const desktopRead = body(files, 'proto._readLocalResultPath = async function(filePath, { signal = null } = {}) {');
 assert.match(desktopRead, /fetch\(`\$\{origin\}\$\{LOCAL_API_BASE\}\/file\?path=\$\{encodeURIComponent\(filePath\)\}`, \{ cache: 'no-store', signal \}\)/,

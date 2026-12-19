@@ -362,14 +362,23 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   Create with the command's settings, and `_runFileDataToolFromFields`, its
   resample / xcorr / collapse split into `_prepare…Commit` and
   `_finish…Commit`, for `run_data_tool`; `_createFormulaVariableFor` for
-  `create_formula`; `_removeDerivedVariable` for `delete_variable`). So a command on a lazy
+  `create_formula`; `_removeDerivedVariable` for `delete_variable`;
+  `_cursorReadout`, the numbers the cursor box draws, and `_setCursorsFor`
+  for `get_cursors` / `set_cursors`; the export dialog's `_runExport` for
+  `export`; `saveViewSession` / `saveProjectSession` for `save_view`;
+  `loadExample`, or `_openLocalPaths` (the desktop Open dialog's path) for
+  `open_file`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
-  `get_analysis_result`, `cancel_analysis`, `list_variables` and
-  `describe_signal` do not wait behind it.
+  `get_analysis_result`, `cancel_analysis`, `list_variables`,
+  `describe_signal` and `get_cursors` do not wait behind it. Each call, once
+  answered, goes to `hooks.onActivity` with its arguments, the questions the
+  user was asked with their answers, and the whole answer that went back.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands
   over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
-  `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants) and
+  `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants),
+  its activity log (the last 200 calls, in the page's memory only: each opens
+  on what came in, what the user was asked and exactly what went back) and
   the top bar's "AI" button.
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a

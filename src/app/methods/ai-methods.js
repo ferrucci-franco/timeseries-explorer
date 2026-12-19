@@ -17,7 +17,11 @@ import { AI_CLIENTS, DEFAULT_AI_CLIENT, aiClientById, aiClientOffered } from '..
 
 const PRIVACY_KEY = 'omv-ai-privacy';
 const CLIENT_KEY = 'omv-ai-client';
-const LOG_SIZE = 30;
+// The activity log: kept while the app is open, never written anywhere.
+const LOG_SIZE = 200;
+const LOG_SHOWN = 10; // in the dialog until "Show all"
+const LOG_IMAGES_KEPT = 10; // the newest calls keep their pictures
+const LOG_TEXT_MAX = 100000; // characters of one call's arguments or answer
 // A client is "connected" in the top bar while it called within this time.
 const RECENT_MS = 10 * 60 * 1000;
 
@@ -37,6 +41,15 @@ function element(tag, className, text) {
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+}
+
+// A call's arguments or answer as the log shows it: the JSON that went over
+// the wire, pictures apart (they are shown as pictures).
+function logText(value) {
+    let textValue;
+    try { textValue = JSON.stringify(value, null, 2) ?? ''; } catch (_) { textValue = String(value); }
+    if (textValue.length <= LOG_TEXT_MAX) return textValue;
+    return `${textValue.slice(0, LOG_TEXT_MAX)}\n${fill('aiActivityTruncated', { count: textValue.length - LOG_TEXT_MAX })}`;
 }
 
 const clientName = client => (client.nameKey ? i18n.t(client.nameKey) : client.name);
@@ -152,12 +165,99 @@ export function installAiMethods(ViewerApp) {
 
         _aiNoteActivity(entry) {
             this._aiLog = this._aiLog || [];
-            this._aiLog.unshift({ ...entry, at: Date.now() });
+            this._aiLogSeq = (this._aiLogSeq || 0) + 1;
+            const { images = [], ...answer } = entry.answer || {};
+            this._aiLog.unshift({
+                id: this._aiLogSeq,
+                at: Date.now(),
+                command: entry.command,
+                client: entry.client,
+                ms: entry.ms,
+                ok: entry.ok,
+                code: entry.code,
+                asked: entry.asked || [],
+                args: logText(entry.args ?? {}),
+                answer: logText(answer),
+                images: images.map(image => ({
+                    mimeType: image.mimeType,
+                    bytes: Math.round(((image.data || '').length * 3) / 4),
+                    data: image.data || null,
+                })),
+            });
             this._aiLog.length = Math.min(this._aiLog.length, LOG_SIZE);
+            for (const old of this._aiLog.slice(LOG_IMAGES_KEPT)) {
+                for (const image of old.images) image.data = null;
+            }
             this._aiLastClient = entry.client;
             this._aiLastCallAt = Date.now();
             this._aiSyncTopbar();
             this._aiSettingsDialog?.refresh();
+        },
+
+        /**
+         * One call in the log: a line, and opened, what the assistant sent,
+         * what the user was asked, and exactly what went back to it.
+         */
+        _aiLogItem(entry, open = false) {
+            const item = element('li', entry.ok ? '' : 'failed');
+            const details = element('details', 'ai-log-entry');
+            details.dataset.id = String(entry.id);
+            const time = new Date(entry.at).toLocaleTimeString();
+            const outcome = entry.ok ? i18n.t('aiActivityOk') : fill('aiActivityFailed', { code: entry.code });
+            const asked = entry.asked.length ? ` · ${i18n.t('aiActivityAskedMark')}` : '';
+            details.append(element('summary', '', `${time} · ${entry.client} · ${entry.command} · ${outcome}${asked}`));
+            const fillBody = () => {
+                if (details.querySelector('.ai-log-body')) return;
+                const body = element('div', 'ai-log-body');
+                for (const question of entry.asked) {
+                    body.append(element('p', 'ai-log-asked', fill('aiActivityAsked', {
+                        title: question.title,
+                        answer: i18n.t(question.answer === 'yes' ? 'aiActivityAnswerYes' : 'aiActivityAnswerNo'),
+                    })));
+                }
+                body.append(
+                    element('div', 'ai-log-label', i18n.t('aiActivityArgs')),
+                    element('pre', 'ai-log-json ai-log-args', entry.args),
+                    element('div', 'ai-log-label', fill('aiActivityReturned', { ms: entry.ms })),
+                    element('pre', 'ai-log-json ai-log-answer', entry.answer),
+                );
+                for (const image of entry.images) {
+                    const kb = Math.max(1, Math.round(image.bytes / 1024));
+                    if (image.data) {
+                        const picture = element('img', 'ai-log-image');
+                        picture.src = `data:${image.mimeType};base64,${image.data}`;
+                        picture.alt = fill('aiActivityImage', { size: kb });
+                        body.append(element('div', 'ai-log-label', fill('aiActivityImage', { size: kb })), picture);
+                    } else {
+                        body.append(element('div', 'ai-log-label', fill('aiActivityImageDropped', { size: kb })));
+                    }
+                }
+                details.append(body);
+            };
+            details.addEventListener('toggle', () => { if (details.open) fillBody(); });
+            if (open) {
+                fillBody();
+                details.open = true;
+            }
+            item.append(details);
+            return item;
+        },
+
+        /** The log as text for the clipboard: the pictures by their size. */
+        _aiLogExport() {
+            const value = (textValue) => { try { return JSON.parse(textValue); } catch (_) { return textValue; } };
+            return JSON.stringify((this._aiLog || []).map(entry => ({
+                at: new Date(entry.at).toISOString(),
+                client: entry.client,
+                command: entry.command,
+                ok: entry.ok,
+                ...(entry.code ? { code: entry.code } : {}),
+                ms: entry.ms,
+                ...(entry.asked.length ? { asked: entry.asked } : {}),
+                arguments: value(entry.args),
+                answer: value(entry.answer),
+                ...(entry.images.length ? { images: entry.images.map(image => ({ mimeType: image.mimeType, bytes: image.bytes })) } : {}),
+            })), null, 2);
         },
 
         /** The top bar's button: there while the server is on. */
@@ -327,8 +427,22 @@ export function installAiMethods(ViewerApp) {
 
             // What was done
             const logTitle = element('div', 'ai-settings-section-title', i18n.t('aiActivityTitle'));
+            const logNote = element('p', 'ai-log-note', fill('aiActivityKept', { count: LOG_SIZE }));
             const log = element('ol', 'ai-settings-log');
-            content.append(pauseRow, privacyRow, setup, logTitle, log);
+            log.id = 'ai-activity-log';
+            const logActions = element('div', 'ai-log-actions');
+            const showAll = element('button', 'modal-btn modal-btn-cancel ai-log-show-all');
+            showAll.type = 'button';
+            const copyLog = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiActivityCopy'));
+            copyLog.type = 'button';
+            const clearLog = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiActivityClear'));
+            clearLog.type = 'button';
+            logActions.append(showAll, copyLog, clearLog);
+            let logAll = false;
+            showAll.addEventListener('click', () => { logAll = !logAll; refresh(); });
+            copyLog.addEventListener('click', () => this._aiCopy(this._aiLogExport(), copyLog));
+            clearLog.addEventListener('click', () => { this._aiLog = []; refresh(); });
+            content.append(pauseRow, privacyRow, setup, logTitle, logNote, log, logActions);
 
             const buttons = element('div', 'modal-buttons');
             const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
@@ -449,12 +563,16 @@ export function installAiMethods(ViewerApp) {
                     loadStatuses();
                     showClient(status);
                 }
-                log.replaceChildren(...(this._aiLog || []).slice(0, 10).map((entry) => {
-                    const time = new Date(entry.at).toLocaleTimeString();
-                    const outcome = entry.ok ? i18n.t('aiActivityOk') : fill('aiActivityFailed', { code: entry.code });
-                    return element('li', entry.ok ? '' : 'failed', `${time} · ${entry.client} · ${entry.command} · ${outcome}`);
-                }));
+                // An entry the user opened stays open as calls arrive.
+                const open = new Set([...log.querySelectorAll('details[open]')].map(node => node.dataset.id));
+                const entries = this._aiLog || [];
+                log.replaceChildren(...entries.slice(0, logAll ? LOG_SIZE : LOG_SHOWN)
+                    .map(entry => this._aiLogItem(entry, open.has(String(entry.id)))));
                 if (!log.childElementCount) log.append(element('li', 'none', i18n.t('aiActivityNone')));
+                showAll.hidden = entries.length <= LOG_SHOWN;
+                showAll.textContent = logAll ? fill('aiActivityShowRecent', { count: LOG_SHOWN }) : fill('aiActivityShowAll', { count: entries.length });
+                copyLog.disabled = !entries.length;
+                clearLog.disabled = !entries.length;
             };
             enable.addEventListener('change', async () => {
                 enable.disabled = true;

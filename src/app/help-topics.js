@@ -17,6 +17,7 @@ export const HELP_TOPICS = [
     { section: '10', icon: 'formula', color: '#f97316' },
     { section: '17', icon: 'wave', color: '#0d9488' },
     { section: '18', icon: 'code', color: '#3776ab' },
+    { section: '19', icon: 'robot', color: '#d97757' },
     { section: '11', icon: 'database', color: '#64748b' },
     { section: '12', icon: 'reload', color: '#0ea5e9' },
     { section: '13', icon: 'save', color: '#22c55e' },

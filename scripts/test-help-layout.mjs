@@ -13,14 +13,15 @@ const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.me
 // The topic list lives in a module of its own, shared with the manual page.
 const helpTopics = readFileSync(new URL('../src/app/help-topics.js', import.meta.url), 'utf8');
 const topicSections = [...helpTopics.matchAll(/\{ section: '(\d+)', icon: '(\w+)', color: '#[0-9a-f]+' \}/gi)];
-assert.equal(topicSections.length, 18, 'Help should expose all eighteen topics in its navigation');
+assert.equal(topicSections.length, 19, 'Help should expose all nineteen topics in its navigation');
 // Section 15 (Align and reindex files) sits right after Time-series plots (5);
-// section 17 (Create data) follows Create and process signals (10), and
-// section 18 (Python) follows it; section 16 (Phone and tablet) comes last
+// section 17 (Create data) follows Create and process signals (10),
+// section 18 (Python) follows it and section 19 (AI assistants) follows
+// Python; section 16 (Phone and tablet) comes last
 // before About.
-assert.deepEqual(topicSections.map(match => Number(match[1])), [1, 2, 3, 4, 5, 15, 6, 7, 8, 9, 10, 17, 18, 11, 12, 13, 16, 14], 'Help topics should follow the user workflow');
-assert.equal(new Set(topicSections.map(match => match[1])).size, 18, 'Help topic ids must be unique');
-assert.equal(new Set(topicSections.map(match => match[2])).size, 18, 'Each Help topic should have a distinct icon');
+assert.deepEqual(topicSections.map(match => Number(match[1])), [1, 2, 3, 4, 5, 15, 6, 7, 8, 9, 10, 17, 18, 19, 11, 12, 13, 16, 14], 'Help topics should follow the user workflow');
+assert.equal(new Set(topicSections.map(match => match[1])).size, 19, 'Help topic ids must be unique');
+assert.equal(new Set(topicSections.map(match => match[2])).size, 19, 'Each Help topic should have a distinct icon');
 
 for (const section of topicSections.map(match => match[1])) {
     assert.equal(
@@ -79,6 +80,8 @@ for (const locale of ['en', 'fr', 'es', 'it', 'zh']) {
     for (const mention of guide.match(/.{0,24}Desktop.{0,24}/g) || []) {
         // "Desktop" is also a choice of More → Layout in the phone layout.
         if (/Mobile, Desktop\)|Layout → Desktop/.test(mention)) continue;
+        // Claude Desktop is an AI app the AI assistants topic connects to.
+        if (/Claude Desktop/.test(mention)) continue;
         assert.match(mention, /Full Desktop version|versi(?:on|ón|one) Full Desktop/i, `${locale} Help should make clear that Desktop means the Full Desktop version`);
     }
 }
