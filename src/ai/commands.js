@@ -29,6 +29,70 @@ import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 
 const MAX_FIGURES = 4;
 const DESCRIPTION_CHARS = 300;
+// run_data_tool's params as the Data tools panel's fields (their ids): the
+// panel's own code reads them (_runDataToolFromFields). A field left out takes
+// the panel's default, as its input in index.html has it.
+const listText = values => values.join(', ');
+const DATA_TOOL_FIELDS = {
+    removeOutliers: p => ({
+        'outlier-method': p.method ?? 'spike',
+        'outlier-spike-sensitivity': p.sensitivity ?? 6,
+        'outlier-lower-bound': p.lower,
+        'outlier-upper-bound': p.upper,
+        'outlier-iqr-factor': p.factor ?? 1.5,
+        'outlier-replacement': p.replacement ?? 'nan',
+    }),
+    interpolate: p => ({
+        'interpolate-method': p.method ?? 'linear',
+        'interpolate-max-gap': p.maxGap ?? 0,
+        'interpolate-edges': p.edges ?? 'leave',
+        'interpolate-window': p.window ?? 21,
+    }),
+    derivative: p => ({ 'derivative-method': p.method ?? 'centered' }),
+    integrate: p => ({
+        'integral-method': p.method ?? 'trapezoidal',
+        'integral-gap-policy': p.gapPolicy ?? 'zero',
+        'integral-initial': p.initial ?? 0,
+    }),
+    movingAverage: p => ({ 'moving-average-window': p.window ?? 21 }),
+    detrend: p => ({
+        'detrend-method': p.method ?? 'linear',
+        'detrend-order': p.order ?? 2,
+        'detrend-window': p.window ?? 101,
+    }),
+    filter: (p) => {
+        const fields = {
+            'filter-mode': p.mode ?? 'forward',
+            'filter-causality': 'causal',
+            'filter-init': p.init ?? 'steady',
+            'filter-restart-gap': 0,
+        };
+        if (p.level !== undefined) fields['filter-init-level'] = String(p.level);
+        if (p.manual) {
+            Object.assign(fields, { 'filter-source': 'manual', 'filter-b': listText(p.manual.b), 'filter-a': listText(p.manual.a) });
+        } else {
+            const d = p.design;
+            Object.assign(fields, {
+                'filter-source': 'design',
+                'filter-design-family': d.family,
+                'filter-design-response': d.response,
+                'filter-design-order': d.order ?? 4,
+                'filter-design-cutoff': d.cutoff,
+                'filter-design-cutoff-high': d.cutoff_high,
+                'filter-design-ripple': d.ripple_db ?? 1,
+                'filter-design-attenuation': d.attenuation_db ?? 40,
+            });
+        }
+        return fields;
+    },
+    interarrival: p => ({
+        'interarrival-edge': p.edge ?? 'both',
+        'interarrival-deadband': p.deadband ?? 0,
+        'interarrival-output': p.output ?? 'interval',
+        'interarrival-placement': p.placement ?? 'edge',
+        'interarrival-rate-unit': p.rateUnit ?? 's',
+    }),
+};
 // What set_file_transform's time_display names, as the file panel's Format.
 const TIME_DISPLAYS = new Set(['calendar', 'elapsedDateTime', 'elapsedSeconds']);
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
@@ -1391,6 +1455,38 @@ export function createCommandRunner(app, hooks) {
         };
     }
 
+    // ─── Data tools ───────────────────────────────────────────────────
+
+    async function runDataTool(args, context) {
+        const { fileId, name, variable } = resolveSignal(args.signal);
+        const params = args.params || {};
+        if (variable.dataType === 'string') fail('not_plottable', `"${name}" holds text: no data tool runs on it.`);
+        if (args.tool === 'filter') {
+            if (!!params.design === !!params.manual) fail('invalid_arguments', 'A filter takes "design" or "manual", one of them.');
+            if (params.design && ['bandpass', 'bandstop'].includes(params.design.response) && params.design.cutoff_high === undefined) {
+                fail('invalid_arguments', `A ${params.design.response} filter needs cutoff_high too.`);
+            }
+            if (params.init === 'level' && params.level === undefined) fail('invalid_arguments', 'init "level" needs "level", the value before the start.');
+        }
+        if (args.tool === 'removeOutliers' && params.method === 'bounds' && params.lower === undefined && params.upper === undefined) {
+            fail('invalid_arguments', 'method "bounds" needs "lower", "upper" or both.');
+        }
+        if (args.output_name && pm().files.get(fileId)?.data?.variables?.[args.output_name]) {
+            fail('name_taken', `File ${fileId} already has a signal "${args.output_name}": give another output_name, or delete_variable first.`);
+        }
+        const run = await app._runDataToolFromFields({
+            fileId, tool: args.tool, sourceName: name, outputName: args.output_name || '',
+            fields: DATA_TOOL_FIELDS[args.tool](params),
+        });
+        if (run.error) fail(run.error.code === 'invalid_arguments' || run.error.code === 'busy' ? run.error.code : 'tool_refused', run.error.message, { reason: run.error.code });
+        const result = { file: fileId, ...run.result };
+        if (args.plot !== undefined) {
+            const drawn = await addSignal({ plot: args.plot, signals: [{ file: fileId, name: run.result.name }] }, context);
+            result.plot = drawn.result.plot;
+        }
+        return { result };
+    }
+
     async function closeFile(args, { signal, client }) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
@@ -1443,6 +1539,7 @@ export function createCommandRunner(app, hooks) {
         list_variables: listVariables,
         describe_signal: describeSignal,
         set_file_transform: setFileTransform,
+        run_data_tool: runDataTool,
     };
 
     // Read-only, or there to stop what another call waits on: these run at

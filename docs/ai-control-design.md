@@ -4,8 +4,8 @@
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
 en un clic) y la 2c (plots, vista, opciones, tipos e imagen), la 2d (todos los
-análisis) y la primera parte de la 2e (variables, estadísticas,
-transformaciones).** El dueño revisó la propuesta y
+análisis) y las dos primeras partes de la 2e (variables, estadísticas,
+transformaciones; herramientas de datos que hacen una variable).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -783,7 +783,7 @@ verde, antes de que un comando la use **[propuesto]**:
 
 | Pieza | Hoy | Después |
 |---|---|---|
-| Herramientas de datos | `_commitDataToolNow` lee `#data-tool-select`, `#outlier-variable`, `#outlier-output-name` y el formulario | `_readDataToolForm()` → `{context, config}` y `_runDataTool(context, config)`; la GUI llama a las dos, el comando sólo a la segunda tras `_normalizeDataToolParams`. Igual para `commitResampleTool`/`commitXcorrTool`/`commitCollapseTool` → `_compute…Dataset` |
+| Herramientas de datos | `_commitDataToolNow` lee `#data-tool-select`, `#outlier-variable`, `#outlier-output-name` y el formulario | `_readDataToolForm()` → `{context, config}` y `_runDataTool(context, config)`; la GUI llama a las dos, el comando sólo a la segunda tras `_normalizeDataToolParams`. Igual para `commitResampleTool`/`commitXcorrTool`/`commitCollapseTool` → `_compute…Dataset`. **Hecho de otra forma en la 2e** (sección 15): los lectores del formulario pasan por `data-tool-form.js`, que responde los campos del comando mientras arma la configuración |
 | Cambio de modo | `_requestModeChange` muestra un aviso en el panel que no devuelve nada | devuelve una promesa (`true` si se cambió) y acepta `{ confirm }`; el aviso del panel es la confirmación por defecto |
 | Fin de un análisis | no existe | `whenAnalysisSettled(panelId, { signal })`: resuelve con `done`, `error` o `cancelled` cuando `_noteAnalysisStatus` anota un estado que no es `loading` y no quedan ranuras ni temporizadores (la misma condición del banco) |
 | Quitar una señal | `removeTrace` sólo en serie temporal | `removeSignal(panelId, ref)` que despacha por modo con la tabla de `COMPACT_ANALYSES` y `_removePhaseTraceFromLegend` |
@@ -1511,6 +1511,43 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     variables, una de texto, huecos): páginas y filtros, las cifras del Σ
     iguales a las calculadas aparte y bit a bit entre los dos modos, ganancia,
     recorte en fechas, desplazamiento, segundos transcurridos y vuelta atrás.
+- **La 2e, segunda parte** (`run_data_tool` con las herramientas que hacen
+  una variable: picos, derivada, integral, media móvil, relleno, detrend,
+  filtro, tiempos entre eventos):
+  - La refactorización de 8.1 se hizo de otra forma, más chica: el panel
+    arma la configuración leyendo su formulario en decenas de lugares
+    (`_getDataToolConfig`, el diseño del filtro, la medida del paso en lazy).
+    En vez de partir cada lector, todos leen ahora por una sola puerta,
+    `src/app/methods/data-tool-form.js`: `formValue(id)`, `formChecked`,
+    `formRadio` y `formFileId` devuelven el campo del DOM o, mientras corre
+    `withDataToolForm(form, fn)`, el que dio el comando. Un campo que el
+    comando no da se lee como un elemento que no está: el valor por defecto
+    del panel. La puerta sólo se abre de forma síncrona (rechaza una función
+    asíncrona), así que nada que haga el usuario lee los campos del comando,
+    y el formulario que el usuario está llenando queda como estaba.
+  - `_runDataToolFromFields({fileId, tool, sourceName, outputName, fields})`
+    arma contexto y configuración dentro de la puerta (y espera la medida del
+    paso si un filtro en hercios la necesita en lazy, como el panel), corre
+    `_createDataToolVariable` —el mismo código que el botón Crear, en memoria
+    o por trozos en lazy— con el panel marcado ocupado, y devuelve el nombre,
+    la cuenta, el aviso o el error que el panel habría mostrado.
+  - Los parámetros de cada herramienta están en el catálogo (`$defs`
+    `…Params`); un `if/then` por herramienta los valida y el esquema publicado
+    los muestra como `anyOf`. Las opciones son las del código de la app
+    (`test:ai-catalog` lo comprueba); la condición inicial "muestras pasadas"
+    del filtro y el método de picos "manual" no se ofrecen. Un filtro lleva
+    `design` (familia, respuesta, orden, cortes) o `manual` (coeficientes b y
+    a), no los dos. `plot` dibuja la señal nueva, como `add_signal`.
+  - Errores: `name_taken` (el nombre existe), `tool_refused` con el motivo
+    del panel (un filtro inestable, una ventana más larga que la señal),
+    `busy` si el panel ya está calculando.
+  - Prueba: `e2e:ai-data-tools`, el mismo CSV en memoria y lazy: cada
+    herramienta da lo que debe (la pendiente de una recta, la integral de una
+    constante, un detrend lineal que deja cero, los picos fuera de un límite,
+    los huecos rellenos, un pasabajos que quita 30 Hz, los semiperíodos de una
+    onda cuadrada), las cifras del Σ iguales bit a bit entre modos (el
+    detrend lineal al redondeo, como dice `docs/any-size-files.md`), los
+    rechazos, el dibujo, y el panel del usuario intacto.
 
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del
