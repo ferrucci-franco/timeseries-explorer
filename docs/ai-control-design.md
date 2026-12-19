@@ -3,7 +3,9 @@
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
-en un clic) y la 2c (plots, vista, opciones, tipos e imagen).** El dueño revisó la propuesta y
+en un clic) y la 2c (plots, vista, opciones, tipos e imagen), la 2d (todos los
+análisis) y la primera parte de la 2e (variables, estadísticas,
+transformaciones).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1472,6 +1474,44 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     ordenada 5, R² = 1, todas las filas de diez días) en memoria y lazy, con
     los mismos números.
 
+- **La 2e, primera parte** (`list_variables`, `describe_signal`,
+  `set_file_transform`):
+  - `list_variables` pagina las variables de un archivo (`offset`, `limit`
+    hasta 200) y las filtra por una subcadena o un glob con `*` y `?`, sin
+    distinguir mayúsculas. Cada fila es la de `get_state` (la misma función,
+    `variableRows`), y `get_state` dice ahora con qué llamada seguir cuando un
+    archivo tiene más de veinte.
+  - `describe_signal` da unidad, descripción, tipo, filas y cómo la hizo la app
+    (herramienta y señal de origen, o la fórmula). Con `stats` agrega las cifras
+    del panel Σ (mínimo, máximo, media, RMS, faltantes, total) sobre todas las
+    filas tal como se grafican: en memoria `seriesStats` sobre los valores
+    transformados, en lazy `_readLazyPanelStats`, que lee el archivo por trozos
+    con el mismo acumulador (los mismos bits) y la superposición de ocupado con
+    su Cancelar; ahora acepta la señal de la llamada y no muestra el error en un
+    diálogo cuando lo pide un comando. Las estadísticas son resultados: piden el
+    nivel `results` aunque el comando sea `structure`. No hay `range`: el Σ no
+    lo tiene (se apartó del esquema de 6.3).
+  - `set_file_transform` escribe los campos del panel de transformación con
+    `_updateFileTransform`: recorte (en el eje propio del archivo, antes del
+    desplazamiento, como el panel), desplazamiento en segundos (en un eje de
+    fechas se guarda como duración, `"3600 s"`, porque ahí un número solo son
+    milisegundos), ganancia y offset. `time_display` es el Formato del panel en
+    un eje de fecha y hora (calendario, transcurrido d hh:mm:ss o en segundos)
+    y, como el panel, entre calendario y transcurrido borra recorte y
+    desplazamiento. `reset` limpia primero. Si la app rechaza el cambio (rompería
+    un plot que superpone archivos), lo dice.
+  - De paso, un error de `get_state` desde la etapa 1: en un archivo lazy con
+    recorte, los extremos del eje salían del resumen en memoria
+    (`_lazyTimeExtent` transforma la primera y la última fila del archivo, que
+    el recorte deja fuera). Ahora se leen del archivo:
+    `DuckDbSource.timeExtentOver` (mínimo y máximo del tiempo dentro del
+    recorte) y `_lazyTimeExtentExact`, que `get_state` espera antes de armar el
+    resumen.
+  - Prueba: `e2e:ai-files`, el mismo CSV en memoria y lazy (fecha y hora, 28
+    variables, una de texto, huecos): páginas y filtros, las cifras del Σ
+    iguales a las calculadas aparte y bit a bit entre los dos modos, ganancia,
+    recorte en fechas, desplazamiento, segundos transcurridos y vuelta atrás.
+
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del
 catálogo; instalar en un clic (sección 13, PR 2b) y fragmentos para Codex, Gemini CLI,
@@ -1568,7 +1608,14 @@ computadora, y eso no se hace. Para 2b, entonces:
   `claude_desktop_config.json` o de un `.mcpb` instalado a mano. Si no, el
   chat queda para la etapa 3 (el panel de chat dentro de la app). (El dueño
   pidió después el botón de todos modos: está en "Conectar una aplicación de
-  IA", sección 15; la prueba del chat sigue pendiente.)
+  IA", sección 15.)
+
+**El chat de Claude Desktop sí carga el servidor** (probado por el dueño en
+Windows, 18 de diciembre de 2026): con el botón Conectar de Claude Desktop, que
+escribe la entrada en `claude_desktop_config.json`, y Claude Desktop cerrado del
+todo y abierto de nuevo, el chat común tiene las herramientas y maneja la app.
+Claude Code en la terminal también anduvo, con el botón de Claude Code. El chat
+de Claude Desktop no depende entonces de la etapa 3.
 
 Fuentes: [Publish to the directory](https://claude.com/docs/directory/publish),
 [Plugins: platform support](https://claude.com/docs/plugins/platform-support.md),

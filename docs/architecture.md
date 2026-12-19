@@ -327,7 +327,9 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   dependencies.
 - `state-summary.js` — `get_state`: files, plots, analyses and Python as
   names, counts, ranges and settings, never values (a lazy file's ends are
-  `_lazyTimeExtent`'s).
+  `_lazyTimeExtent`'s, or, with a crop, read from the file first:
+  `lazyTimeExtents` → `_lazyTimeExtentExact`); `variableRows`, a file's
+  variables as `get_state` and `list_variables` list them.
 - `result-summary.js` — bounded summaries of results the app has computed
   (spectral peaks, histogram bins, a heatmap's extreme cells, a temporal
   profile, an integral's export rows, the rows of a fit's or trend's summary
@@ -347,10 +349,14 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `undoView`, the View toggles, `_requestModeChange` / `_setMode` and the
   export's `_plotImageDataUrl` for the plot commands; `removeFile`;
   `whenAnalysisSettled` for `get_analysis_result` and the pill's
-  `_cancelAnalysisComputation` for `cancel_analysis`). So a command on a lazy
+  `_cancelAnalysisComputation` for `cancel_analysis`; the panel Σ's
+  `seriesStats`, or `_readLazyPanelStats` on a lazy file, for
+  `describe_signal`'s `stats`; the file panel's `_updateFileTransform` for
+  `set_file_transform`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
-  `get_analysis_result` and `cancel_analysis` do not wait behind it.
+  `get_analysis_result`, `cancel_analysis`, `list_variables` and
+  `describe_signal` do not wait behind it.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands
   over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
   `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants) and

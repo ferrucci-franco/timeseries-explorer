@@ -85,6 +85,7 @@ const GROUPS = [
     [
         ['e2e:version-check', 39],
         ['e2e:file-transform-red', 6],
+        ['e2e:ai-files', 25],
         ['e2e:formula-drag-name', 6],
         ['e2e:help-popover-scroll', 8],
         ['e2e:language-preference', 12],

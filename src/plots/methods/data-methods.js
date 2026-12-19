@@ -718,6 +718,22 @@ proto._lazyTimeExtent = function(fileId) {
     return transformed.time.length ? transformed.time : null;
 };
 
+// The same ends over every row of the file, also with a crop: a crop leaves
+// the file's first and last rows out, and _lazyTimeExtent then has nothing to
+// say. The first and last time inside the crop are read from the file and
+// transformed as its rows are. An empty array when no row is inside the crop.
+proto._lazyTimeExtentExact = async function(fileId, { signal = null } = {}) {
+    const data = this.files.get(fileId)?.data;
+    if (!data?._duckdb) return null;
+    const range = this._phaseSourceTimeRange(fileId);
+    if (!range) return this._lazyTimeExtent(fileId);
+    const ends = await data._duckdb.source.timeExtentOver?.(data, range, { signal });
+    if (!ends) return this._lazyTimeExtent(fileId);
+    if (!ends.every(Number.isFinite)) return [];
+    const transformed = this._transformFetchedPhaseTrajectory(fileId, Float64Array.from(ends), Float64Array.from([0, 0]), new Map(), []);
+    return transformed.time.length ? transformed.time : [];
+};
+
 // Whether a lazy file's rows must be counted before its axis can be placed: a
 // CSV opened as a view is not counted when it loads (one more scan of the
 // file), and an axis generated from the row number needs the count to put the

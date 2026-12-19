@@ -98,15 +98,22 @@ function fileFormat(entry, pmEntry) {
     return ext || metadata.format || 'dataset';
 }
 
-function timeSummary(app, fileId, info) {
+/** A file's time axis: its name, kind, unit and ends (a lazy file's own ends). */
+export function fileTimeSummary(app, fileId, info = null, exactExtent = undefined) {
+    info = info || app.plotManager._seenColumnsInfo?.(fileId) || null;
     const pm = app.plotManager;
     const kind = info?.timeKind || timeKindOf(app, fileId);
     let start = null;
     let end = null;
     try {
-        const lazyExtent = info?.lazy ? pm._lazyTimeExtent?.(fileId) : null;
-        const time = lazyExtent ? null : pm._getTransformedTimeData(fileId);
-        if (lazyExtent) {
+        // A lazy file's ends are the file's, never the overview's: read from
+        // the file when a crop leaves its first and last rows out
+        // (lazyTimeExtents, which the caller awaits first).
+        const lazyExtent = info?.lazy
+            ? (exactExtent !== undefined ? exactExtent : pm._lazyTimeExtent?.(fileId))
+            : null;
+        const time = info?.lazy ? null : pm._getTransformedTimeData(fileId);
+        if (lazyExtent?.length) {
             // The file's own ends: the overview is a sample of its rows.
             start = Math.min(Number(lazyExtent[0]), Number(lazyExtent[1]));
             end = Math.max(Number(lazyExtent[0]), Number(lazyExtent[1]));
@@ -127,7 +134,27 @@ function timeSummary(app, fileId, info) {
     };
 }
 
-function fileSummary(app, fileId, { detail }) {
+/**
+ * A file's variables as get_state and list_variables list them: name, unit,
+ * and what sets one apart (a parameter, not plottable and why, made in the
+ * app). Names and units come from the file: data, clipped.
+ */
+export function variableRows(app, fileId, info = null) {
+    const pm = app.plotManager;
+    const data = pm.files.get(fileId)?.data;
+    if (!data) return [];
+    const seen = info || pm._seenColumnsInfo?.(fileId) || null;
+    return (seen?.variables || []).map(({ name, unit, reason }) => {
+        const variable = data.variables?.[name] || {};
+        const row = { name: clip(name), unit: clip(unit, 40) };
+        if (variable.kind === 'parameter') row.kind = 'parameter';
+        if (reason) row.not_plottable = reason; // text, own-index, no-source
+        if (variable.formula || variable.derived || variable.dataTool) row.made_in_app = true;
+        return row;
+    });
+}
+
+function fileSummary(app, fileId, { detail, lazyExtents = null }) {
     const pm = app.plotManager;
     const pmEntry = pm.files.get(fileId);
     const entry = app.files?.get(fileId);
@@ -136,14 +163,7 @@ function fileSummary(app, fileId, { detail }) {
     const info = pm._seenColumnsInfo?.(fileId) || null;
     const lazy = !!data._duckdb;
     const limit = detail === 'full' ? 200 : 20;
-    const variables = (info?.variables || []).map(({ name, unit, reason }) => {
-        const variable = data.variables?.[name] || {};
-        const row = { name: clip(name), unit: clip(unit, 40) };
-        if (variable.kind === 'parameter') row.kind = 'parameter';
-        if (reason) row.not_plottable = reason; // text, own-index, no-source
-        if (variable.formula || variable.derived || variable.dataTool) row.made_in_app = true;
-        return row;
-    });
+    const variables = variableRows(app, fileId, info);
     const summary = {
         id: fileId,
         name: clip(app._fileDisplayName?.(entry) || pmEntry.name || fileId, 120),
@@ -153,13 +173,13 @@ function fileSummary(app, fileId, { detail }) {
     if (lazy && data.metadata?.lazyReason) summary.lazy_reason = data.metadata.lazyReason;
     summary.rows = info?.rows ?? null;
     summary.rows_exact = info?.rowsExact ?? null;
-    summary.time = timeSummary(app, fileId, info);
+    summary.time = fileTimeSummary(app, fileId, info, lazyExtents?.has(fileId) ? lazyExtents.get(fileId) : undefined);
     summary.variables = {
         count: variables.length,
         first: variables.slice(0, limit),
     };
     if (variables.length > limit) {
-        summary.variables.more = `${variables.length - limit} more not listed`;
+        summary.variables.more = `${variables.length - limit} more: list_variables(file="${fileId}", offset=${limit})`;
     }
     if (pm.activeFileId === fileId) summary.active = true;
     return summary;
@@ -294,11 +314,31 @@ function pythonLoaded(app, engine) {
  * @param {object} app the OpenModelicaViewer
  * @param {{ detail?: 'brief'|'full' }} [options]
  */
-export function buildStateSummary(app, { detail = 'brief' } = {}) {
+/**
+ * The exact ends of the time axis of each lazy file with a crop, read from the
+ * file: `Map(fileId → [start, end] | [])`, for buildStateSummary. Files
+ * without a crop are not read (_lazyTimeExtent knows their ends).
+ */
+export async function lazyTimeExtents(app, { signal = null } = {}) {
+    const pm = app.plotManager;
+    const out = new Map();
+    for (const [fileId, entry] of pm.files) {
+        if (!entry?.data?._duckdb || !pm._phaseSourceTimeRange?.(fileId)) continue;
+        try {
+            out.set(fileId, await pm._lazyTimeExtentExact(fileId, { signal }));
+        } catch (err) {
+            if (err?.name === 'AbortError') throw err;
+            out.set(fileId, []);
+        }
+    }
+    return out;
+}
+
+export function buildStateSummary(app, { detail = 'brief', lazyExtents = null } = {}) {
     const pm = app.plotManager;
     const files = [];
     for (const fileId of pm.files.keys()) {
-        const summary = fileSummary(app, fileId, { detail });
+        const summary = fileSummary(app, fileId, { detail, lazyExtents });
         if (summary) files.push(summary);
     }
     const ids = panelIds(app);

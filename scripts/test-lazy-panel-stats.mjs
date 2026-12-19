@@ -40,9 +40,10 @@ const managerSource = readFileSync(new URL('../src/plots/plot-manager.js', impor
     assert.match(dialog, /this\._isLazyStatsEntry\(entry\)/, 'Σ asks which variables live in a lazy file');
     assert.match(dialog, /await this\._readLazyPanelStats\(lazy\)/, 'and reads those from the file');
     assert.match(dialog, /statsLazyOverviewOnly/, 'and names the ones it cannot read, rather than summing the overview');
-    const reader = managerSource.slice(managerSource.indexOf('async _readLazyPanelStats(entries) {'));
+    const reader = managerSource.slice(managerSource.indexOf('async _readLazyPanelStats(entries, '));
     assert.match(reader, /this\._lazyPanelStats\(entries, \{\s*signal: controller\.signal/, 'the read carries the Cancel');
     assert.match(reader, /onBusyOverlay\?\.\(\{ title: i18n\.t\('statsLazyComputing'\), token \}\)/, 'and the rows are counted on screen');
+    assert.match(reader, /signal\?\.addEventListener\('abort', \(\) => controller\.abort\(\)/, 'a command\'s own signal (describe_signal) stops it too');
 }
 
 // The kernel fed in pieces is the kernel fed whole.
