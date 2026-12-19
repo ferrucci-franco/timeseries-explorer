@@ -1783,6 +1783,12 @@ interfaz todavía (la 3b):
   descripciones de `set_layout` `reset` y de `create_plot` `grid` dicen lo
   mismo. `open_file` contesta también los gráficos que quedan en pantalla,
   con sus ids, como `get_state`.
+- **La conversación no se pierde sin preguntar.** La vista de ajustes (⚙)
+  tiene **Volver al chat**, que vuelve sin guardar. Cambiar las herramientas
+  ofrecidas sigue la misma conversación desde el mensaje siguiente (el pedido
+  ofrece además las herramientas que ya llamó, para que su historial nombre
+  sólo herramientas definidas). Sólo otro proveedor —que no puede leer el
+  historial— y ＋ empiezan una nueva, y las dos cosas preguntan antes.
 - **Precios.** Sólo los de Anthropic vienen con la app (su lista del 3 de
   noviembre de 2026). Los de OpenAI y Google no se pudieron verificar en sus
   páginas desde donde se hizo esto, y las fuentes secundarias no coinciden:

@@ -234,8 +234,11 @@ async function waitIdle(page) {
     assert.match(await page.textContent('.ai-chat-log .ai-chat-error'), /refused the key: check it in Settings/);
     await waitIdle(page);
 
-    // New conversation: empty again.
+    // New conversation: asked first, then empty again.
     await page.click('.ai-chat-btn-new');
+    await page.waitForSelector('.modal-overlay.show');
+    await page.click('.modal-overlay.show .modal-btn-confirm');
+    await page.waitForFunction(() => /Ask about the open files/.test(document.querySelector('.ai-chat-log')?.textContent || ''));
     assert.match(await page.textContent('.ai-chat-log'), /Ask about the open files/);
     assert.equal(await page.textContent('.ai-chat-total'), '');
 
@@ -338,6 +341,50 @@ async function waitIdle(page) {
     assert.match(await page.textContent('.ai-chat-total'), /tokens$/);
     assert.ok(!requests.some(entry => entry.outside), 'nothing went outside');
 
+    // ⚙ and back: the conversation stays.
+    const before = await page.textContent('.ai-chat-log');
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    assert.equal(await page.isVisible('.ai-chat-back'), true, 'a way back to the chat');
+    await page.click('.ai-chat-back');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.equal(await page.textContent('.ai-chat-log'), before, 'Back: the conversation as it was');
+    // Another set of tools: the conversation stays, and goes on with them.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-tools')?.value === 'few');
+    await page.selectOption('#ai-chat-tools', 'all');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.equal(await page.textContent('.ai-chat-log'), before, 'another set of tools: the conversation stays');
+    const sentBefore = requests.filter(entry => entry.body).length;
+    await sendMessage(page, 'And again');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-chat-log .ai-chat-tool').length === 2, null, { timeout: 30000 });
+    await waitIdle(page);
+    const next = requests.filter(entry => entry.body)[sentBefore];
+    assert.equal(next.body.tools.length, COMMANDS.length, 'every tool from then on');
+    assert.ok(next.body.messages.some(message => message.role === 'tool'), 'with the history of the conversation');
+    // ＋ asks first: No keeps the conversation.
+    await page.click('.ai-chat-btn-new');
+    await page.waitForSelector('.modal-overlay.show');
+    assert.match(await page.textContent('.modal-overlay.show'), /Start a new conversation/);
+    await page.click('.modal-overlay.show .modal-btn-cancel');
+    assert.match(await page.textContent('.ai-chat-log'), /And again/, '＋ then No: the conversation stays');
+    // Another provider asks first too: No keeps it.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'anthropic');
+    await page.fill('#ai-chat-key', KEY);
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.modal-overlay.show');
+    assert.match(await page.textContent('.modal-overlay.show'), /Change the provider/);
+    await page.click('.modal-overlay.show .modal-btn-cancel');
+    await page.waitForSelector('.modal-overlay.show', { state: 'detached' }).catch(() => {});
+    await page.click('.ai-chat-back');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.match(await page.textContent('.ai-chat-log'), /And again/, 'another provider, then No: the conversation stays');
+    assert.match(await page.textContent('.ai-chat-model'), /Local model.*qwen3:8b/, 'and its settings');
+
     // The server is not running: said in words.
     down = true;
     await sendMessage(page, 'Again');
@@ -347,7 +394,7 @@ async function waitIdle(page) {
 
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - local model (web): no key, an address on this computer, a few tools, no cost, server down');
+    console.log('ok - local model (web): no key, an address on this computer, a few tools, no cost, settings and back keep the conversation, server down');
 }
 
 // ─── The Assistant button of the top bar ───────────────────────────────────
@@ -422,7 +469,12 @@ async function waitIdle(page) {
     await page.fill('#ai-chat-local-url', 'http://localhost:9931');
     await page.fill('#ai-chat-model-input', 'llama3.2');
     await page.click('.ai-chat-start');
+    // Another provider: asked first, then a new conversation.
+    await page.waitForSelector('.modal-overlay.show');
+    assert.match(await page.textContent('.modal-overlay.show'), /Change the provider/);
+    await page.click('.modal-overlay.show .modal-btn-confirm');
     await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.match(await page.textContent('.ai-chat-log'), /Ask about the open files/, 'yes: a new conversation');
     await sendMessage(page, 'Hi');
     await page.waitForFunction(() => /Hello from the local model/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 20000 });
     const local = (await page.evaluate(() => window.__chatSent)).at(-1);

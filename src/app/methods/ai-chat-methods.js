@@ -19,6 +19,7 @@
  */
 
 import i18n from '../../i18n/index.js';
+import Modal from '../../ui/modal.js';
 import { DEMO_MODE } from '../demo-mode.js';
 import { aiIcon } from '../../ui/ai-icon.js';
 import { toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
@@ -127,11 +128,22 @@ export function installAiChatMethods(ViewerApp) {
             return aiProviderById(provider)?.local ? 'few' : 'all';
         },
 
-        _aiChatTools(toolSet) {
+        /**
+         * The tools a request offers: the set chosen, and every tool the
+         * conversation already called, so that its history names only tools
+         * the request defines when the set changes in the middle of it.
+         */
+        _aiChatTools(toolSet, used = null) {
             this._aiChatAllTools = this._aiChatAllTools || chatTools(toolList());
             return toolSet === 'few'
-                ? this._aiChatAllTools.filter(tool => FEW_TOOLS.includes(tool.name))
+                ? this._aiChatAllTools.filter(tool => FEW_TOOLS.includes(tool.name) || used?.has(tool.name))
                 : this._aiChatAllTools;
+        },
+
+        /** Asks before a conversation is cleared; true when there is none to lose. */
+        async _aiChatMayDrop(titleKey, bodyKey, yesKey) {
+            if (!this._aiChat?.conversation?.history?.length) return true;
+            return Modal.confirm(i18n.t(bodyKey), { title: i18n.t(titleKey), icon: '💬', confirmText: i18n.t(yesKey) });
         },
 
         /** The page's own origin, when it is not on this computer (web). */
@@ -416,8 +428,12 @@ export function installAiChatMethods(ViewerApp) {
             setupError.setAttribute('role', 'alert');
             const start = element('button', 'modal-btn modal-btn-confirm ai-chat-start');
             start.type = 'button';
+            // Back to the conversation, the settings as they were: the way out
+            // of this view besides ⚙ again.
+            const back = element('button', 'modal-btn modal-btn-cancel ai-chat-back', i18n.t('aiChatBack'));
+            back.type = 'button';
             const setupButtons = element('div', 'ai-chat-setup-buttons');
-            setupButtons.append(start);
+            setupButtons.append(back, start);
             const keyBox = element('div', 'ai-chat-keybox');
             keyBox.append(field('aiChatKey', keyInput, 'ai-chat-key'), keyState, forgetKey, rememberRow, rememberNote, keyLink);
             setup.append(
@@ -457,7 +473,7 @@ export function installAiChatMethods(ViewerApp) {
 
             const chat = {
                 root, header, setup, body, log, total, input, send, stop, modelLabel,
-                providerSelect, modelInput, modelList, modelsLine, keyInput, keyState, forgetKey, keyLink,
+                providerSelect, modelInput, modelList, modelsLine, keyInput, keyState, forgetKey, keyLink, back,
                 localBox, localInput, toolsSelect, keyBox,
                 remember, rememberText, rememberNote, prices, priceNote, priceIn, priceOut, levelSelect,
                 setupError, start, view: 'setup',
@@ -611,13 +627,16 @@ export function installAiChatMethods(ViewerApp) {
                     if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) settings.prices[provider][model] = { input, output };
                     else delete settings.prices[provider][model];
                 }
+                // Another provider cannot read this conversation's history: a
+                // new one, after the user's yes. Nothing else clears it.
+                const otherProvider = !!chat.conversation && chat.conversation.provider !== provider;
+                if (otherProvider && !await this._aiChatMayDrop('aiChatSwitchTitle', 'aiChatSwitchBody', 'aiChatSwitchYes')) return;
                 this._aiChatSaveSettings(settings);
-                // Another provider has its own history, and other tools
-                // another request: a new conversation.
-                if (changed && chat.conversation?.provider !== provider) chat.conversation = null;
-                if (chat.conversation && chat.conversation.toolSet !== toolsSelect.value) chat.conversation = null;
+                if (otherProvider) chat.conversation = null;
                 if (chat.conversation) {
                     chat.conversation.model = model;
+                    // Another set of tools: from the next message on.
+                    chat.conversation.toolSet = toolsSelect.value;
                     if (local) chat.conversation.base = base;
                 }
                 this._aiChatShow('chat');
@@ -639,7 +658,8 @@ export function installAiChatMethods(ViewerApp) {
                 }
             });
             stop.addEventListener('click', () => chat.busy?.abort());
-            newButton.addEventListener('click', () => {
+            newButton.addEventListener('click', async () => {
+                if (!await this._aiChatMayDrop('aiChatNewTitle', 'aiChatNewBody', 'aiChatNewYes')) return;
                 chat.busy?.abort();
                 chat.conversation = null;
                 this._aiChatShow('chat');
@@ -647,6 +667,11 @@ export function installAiChatMethods(ViewerApp) {
             });
             logButton.addEventListener('click', () => this.openAiActivityLog());
             settingsButton.addEventListener('click', () => this._aiChatShow(chat.view === 'setup' && this._aiChatSettings().on ? 'chat' : 'setup'));
+            back.addEventListener('click', () => {
+                setupError.textContent = '';
+                this._aiChatShow('chat');
+                input.focus();
+            });
             closeButton.addEventListener('click', () => this.closeAiChat());
             root.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && !document.querySelector('.modal-overlay.show')) {
@@ -735,6 +760,7 @@ export function installAiChatMethods(ViewerApp) {
                 chat.providerSelect.value = settings.provider;
                 chat.levelSelect.value = PRIVACY_LEVELS.includes(localStorage.getItem(PRIVACY_KEY)) ? localStorage.getItem(PRIVACY_KEY) : 'results';
                 chat.start.textContent = i18n.t(settings.on ? 'aiChatSave' : 'aiChatStart');
+                chat.back.hidden = !settings.on;
                 chat.root.querySelector('.ai-chat-btn-settings').setAttribute('aria-pressed', 'true');
                 // Showing the provider asks for the key's state: the fields
                 // are filled once that answers.
@@ -847,6 +873,7 @@ export function installAiChatMethods(ViewerApp) {
                     base: aiProviderById(settings.provider)?.local ? settings.localBase : '',
                     history: [],
                     usage: emptyUsage(),
+                    used: new Set(),
                     cost: 0,
                     costKnown: true,
                 };
@@ -866,7 +893,7 @@ export function installAiChatMethods(ViewerApp) {
                 const outcome = await runChatTurn({
                     adapter: providerAdapter(provider),
                     model,
-                    tools: this._aiChatTools(conversation.toolSet),
+                    tools: this._aiChatTools(conversation.toolSet, conversation.used),
                     history: conversation.history,
                     text,
                     send: this._aiChatTransport(provider, conversation.base).send,
@@ -888,7 +915,10 @@ export function installAiChatMethods(ViewerApp) {
                             if (usage.cost == null) conversation.costKnown = false;
                             else conversation.cost += usage.cost;
                             this._aiChatShowTotal();
-                            for (const call of event.calls) pending.set(call, this._aiChatToolLine(call));
+                            for (const call of event.calls) {
+                                conversation.used.add(call.name);
+                                pending.set(call, this._aiChatToolLine(call));
+                            }
                             chat.log.append(working);
                             working.querySelector('.ai-chat-text').textContent = i18n.t('aiChatWorking');
                         } else if (event.type === 'tool') {
