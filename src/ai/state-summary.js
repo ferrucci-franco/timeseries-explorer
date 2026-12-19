@@ -182,6 +182,14 @@ function fileSummary(app, fileId, { detail, lazyExtents = null }) {
         summary.variables.more = `${variables.length - limit} more: list_variables(file="${fileId}", offset=${limit})`;
     }
     if (pm.activeFileId === fileId) summary.active = true;
+    // A gridded dataset (NetCDF, GRIB): its map, set_map.
+    if (entry?.gridded) {
+        const view = app._griddedState?.().views.get(fileId);
+        summary.gridded = {
+            map_open: app._griddedState?.().visibleFileId === fileId,
+            places: (view?.groups || []).map(group => group.tag),
+        };
+    }
     return summary;
 }
 

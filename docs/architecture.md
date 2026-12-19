@@ -410,7 +410,15 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `_pythonClearConsole`, `_pythonClearVariables`, `_pythonRefreshPlots`,
   `_pythonReloadAndRun`, `_pythonSaveScript`, `_pythonStepTextSize`); for
   `create_dataset`, `_createSharedDataset`, the path Create and a shared
-  link take; the integral's `_setIntegralPieSplit`). So a command on a lazy
+  link take; the integral's `_setIntegralPieSplit`; for `set_map`, the
+  gridded map's own controls (`#gridded-view`: the variable, level, time,
+  stride, speed, palette and scale inputs, the same events), `_openGriddedMap`,
+  `_griddedCloseMap`, `_griddedStep`, `_griddedAutofit`, `_griddedZoomTo`,
+  `_griddedPinAt`, `_griddedExtractPoint`, `_griddedExtractRegion` and
+  `_griddedPlotChecked`; for `remove_map_places`, the list's
+  `_griddedRemoveGroup` and `_griddedRemoveSet`; for `export_map`,
+  `_griddedExportMap` and `_griddedExportSeries` with the dialog's answer
+  given). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   While a command that changes the app runs, `Modal.alertSink` takes the
   app's notices (`Modal.alert`): they go back in the answer's `app_notices`

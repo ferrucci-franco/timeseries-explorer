@@ -3122,6 +3122,22 @@ export function installGriddedMethods(TargetClass) {
         if (div?._fullLayout && div._fullLayout._activeShapeIndex !== undefined) delete div._fullLayout._activeShapeIndex;
     };
 
+    /**
+     * Frame a box of the map ({ north, south, west, east }), or the whole map
+     * (null), as a zoom with the mouse and a double click do: the axes are
+     * moved and the map's own handler keeps the ranges shown and redraws
+     * what it needs. For an assistant (src/ai/commands.js).
+     */
+    proto._griddedZoomTo = async function(view, box) {
+        const div = this._griddedEl('map');
+        if (!box || !div?._fullLayout) {
+            view.zoom = box ? { x: [box.west, box.east], y: [box.south, box.north] } : null;
+            return this._griddedDrawMap(view);
+        }
+        await Plotly.relayout(div, { 'xaxis.range': [box.west, box.east], 'yaxis.range': [box.south, box.north] });
+        return null;
+    };
+
     proto._griddedShownRanges = function(div) {
         const layout = div._fullLayout;
         return { x: [...layout.xaxis.range], y: [...layout.yaxis.range] };
@@ -4902,8 +4918,7 @@ export function installGriddedMethods(TargetClass) {
         const names = this._griddedCheckedSeries(view).map(item => item.variable.name);
         if (!names.length) return;
         if (!document.documentElement.classList.contains('compact') && this._tabsEnabled?.() && this.addTabAtEnd) {
-            this._griddedPlotInNewTab(view, names);
-            return;
+            return this._griddedPlotInNewTab(view, names);
         }
         this._griddedState().returnFileId = view.fileId;
         this._hideGriddedView();
@@ -4917,7 +4932,8 @@ export function installGriddedMethods(TargetClass) {
         // first may split the layout, and a split re-renders every panel,
         // which must not overlap another trace being added.
         const settle = () => new Promise(resolve => setTimeout(() => requestAnimationFrame(() => resolve()), 120));
-        (async () => {
+        // Returned: an assistant waits for the curves (src/ai/commands.js).
+        return (async () => {
             await settle();
             if (panelId !== undefined) {
                 view.plotPanelId = panelId;
@@ -4971,45 +4987,60 @@ export function installGriddedMethods(TargetClass) {
     // The same dialog as every plot panel's download button: CSV for the
     // numbers, PNG or SVG for the figure, with quality and theme.
 
-    proto._griddedExportMap = async function(view) {
+    // `choice`: what the dialog would answer ({ format, fileName, scale,
+    // theme }), given by an assistant (src/ai/commands.js) that asked the
+    // user already; the dialog is then not shown.
+    proto._griddedExportBaseName = function(view, what) {
+        const file = safeFileStem(this.files.get(view.fileId)?.name);
+        return what === 'series' ? `${file}_series` : `${file}_${safeFileStem(this._griddedMapTitle(view))}`;
+    };
+
+    proto._griddedExportMap = async function(view, choice = null) {
         const div = this._griddedEl('map');
-        if (!view.map || !div?._fullLayout) return;
-        const { default: PlotExportDialog } = await import('../../ui/plot-export-dialog.js');
-        const stem = `${safeFileStem(this.files.get(view.fileId)?.name)}_${safeFileStem(this._griddedMapTitle(view))}`;
-        const result = await PlotExportDialog.open({
+        if (!view.map || !div?._fullLayout) return false;
+        const stem = this._griddedExportBaseName(view, 'map');
+        const { default: PlotExportDialog } = choice ? { default: null } : await import('../../ui/plot-export-dialog.js');
+        const result = choice || await PlotExportDialog.open({
             contextLabel: this._griddedMapTitle(view),
             charts: [{ id: 'map', label: i18n.t('griddedExportMapChart'), width: div.clientWidth, height: div.clientHeight }],
             defaultChartId: 'map',
             defaultBaseName: () => stem,
         });
-        if (!result) return;
+        if (!result) return false;
         if (result.format === 'csv') {
             this._griddedExportMapCsv(view, result.fileName);
-            return;
+            return true;
         }
-        await this._griddedExportImage(div, result, theme => this._griddedDrawMap(view, { ...theme, exporting: true }), () => this._griddedDrawMap(view),
+        return this._griddedExportImage(div, result, theme => this._griddedDrawMap(view, { ...theme, exporting: true }), () => this._griddedDrawMap(view),
             { redraw: !!document.getElementById('gridded-view')?.classList.contains('is-side-controls') });
     };
 
-    proto._griddedExportSeries = async function(view) {
-        if (!(view.groups || []).length) return;
+    /** Whether the series' preview is drawn, so it can be saved as a picture. */
+    proto._griddedSeriesChartDrawn = function() {
         const chart = this._griddedEl('preview-chart');
-        const { default: PlotExportDialog } = await import('../../ui/plot-export-dialog.js');
-        const drawn = !this._griddedEl('preview').hidden && chart?._fullLayout;
-        const stem = `${safeFileStem(this.files.get(view.fileId)?.name)}_series`;
-        const result = await PlotExportDialog.open({
+        return !!(!this._griddedEl('preview')?.hidden && chart?._fullLayout);
+    };
+
+    proto._griddedExportSeries = async function(view, choice = null) {
+        if (!(view.groups || []).length) return false;
+        const chart = this._griddedEl('preview-chart');
+        const drawn = this._griddedSeriesChartDrawn();
+        const stem = this._griddedExportBaseName(view, 'series');
+        if (choice && choice.format !== 'csv' && !drawn) return false;
+        const { default: PlotExportDialog } = choice ? { default: null } : await import('../../ui/plot-export-dialog.js');
+        const result = choice || await PlotExportDialog.open({
             contextLabel: i18n.t('griddedResultsHeading'),
             charts: drawn ? [{ id: 'series', label: i18n.t('griddedPreviewTitle'), width: chart.clientWidth, height: chart.clientHeight }] : [],
             defaultChartId: 'series',
             defaultBaseName: () => stem,
         });
-        if (!result) return;
+        if (!result) return false;
         if (result.format === 'csv') {
             this._griddedExportSeriesCsv(view, result.fileName);
-            return;
+            return true;
         }
         const redraw = () => this._griddedDrawPreview(view);
-        await this._griddedExportImage(chart, result, ({ theme, transparent }) => {
+        return this._griddedExportImage(chart, result, ({ theme, transparent }) => {
             const realTheme = this.theme;
             this.theme = theme;
             try { this._griddedDrawPreview(view); } finally { this.theme = realTheme; }
@@ -5038,11 +5069,13 @@ export function installGriddedMethods(TargetClass) {
             });
             const blob = await (await fetch(dataUrl)).blob();
             downloadBlob(blob, fileName);
+            return true;
         } catch (error) {
             Modal.alert(i18n.t('exportFailedTitle'), i18n.t('exportFailedBody'), {
                 details: error?.message || String(error),
                 detailsLabel: i18n.t('exportFailedDetails'),
             });
+            return false;
         } finally {
             if (changed) await restore();
         }

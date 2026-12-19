@@ -1588,6 +1588,533 @@ export function createCommandRunner(app, appHooks) {
         return { result: out };
     }
 
+    // ─── The map of a gridded file (NetCDF, GRIB) ─────────────────────
+
+    const griddedState = () => app._griddedState?.() || { views: new Map(), visibleFileId: null };
+
+    function mapFileOf(ref) {
+        const state = griddedState();
+        if (ref === undefined) {
+            if (state.visibleFileId) return state.visibleFileId;
+            const gridded = [...pm().files.keys()].filter(id => app.files?.get(id)?.gridded && state.views.has(id));
+            if (gridded.length === 1) return gridded[0];
+            if (!gridded.length) fail('not_available', 'No open file is a gridded dataset (NetCDF, GRIB): there is no map.');
+            fail('file_required', `Several gridded files are open: give "file" (${gridded.join(', ')}).`);
+        }
+        const fileId = resolveFile(ref);
+        if (!app.files?.get(fileId)?.gridded || !state.views.has(fileId)) {
+            fail('not_available', `File ${fileId} is not a gridded dataset (NetCDF, GRIB): it has no map.`);
+        }
+        return fileId;
+    }
+
+    const mapEl = (selector) => document.querySelector(`#gridded-view ${selector}`);
+    const mapStatus = () => {
+        const element = mapEl('[data-role="status"]');
+        const textContent = element?.textContent?.trim() || '';
+        return textContent ? { text: cut(textContent, 400), error: element.classList.contains('error') } : null;
+    };
+    const coordinate = (value) => round(value, 7);
+    const cut = (value, limit) => capText(value, limit).text;
+
+    // The map read and drawn, its colour scale fitted, no extraction running.
+    async function mapSettled(view, signal, timeoutMs = 60000) {
+        await nextFrame();
+        await waitFor(() => !view.mapInFlight && !view.job && !!view.map
+            && (view.scale.follow || !!view.scale.range || !!mapStatus()?.error), { timeoutMs, signal });
+        if (view.mapInFlight) await view.mapInFlight;
+        await nextFrame();
+    }
+
+    function axisOf(view, name) {
+        return view.model.axes[name] || null;
+    }
+
+    // A level (or any other dimension's position) named by its label: "850",
+    // "850 hPa", or the label's number.
+    function labelIndex(axis, wanted, what) {
+        const asked = String(wanted).trim();
+        const bare = asked.replace(new RegExp(`\\s*${(axis.units || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), '').trim();
+        let index = axis.labels.findIndex(label => String(label) === asked || String(label) === bare);
+        if (index < 0 && Number.isFinite(Number(bare)) && bare !== '') index = axis.labels.findIndex(label => Number(label) === Number(bare));
+        if (index < 0) {
+            fail('invalid_arguments', `No ${what} "${asked}".`, {
+                [what === 'level' ? 'levels' : 'values']: axis.labels.slice(0, 60).map(String),
+            });
+        }
+        return index;
+    }
+
+    // The step whose time is nearest to the one asked (an ISO date), or the
+    // step with that label.
+    function timeIndex(axis, wanted) {
+        const exact = axis.labels.findIndex(label => String(label) === wanted);
+        if (exact >= 0) return exact;
+        if (axis.kind === 'datetime' && axis.values?.length) {
+            // A date without a zone is UTC, as the map's labels are.
+            const stamp = String(wanted).trim().replace(' ', 'T');
+            const zoned = /([zZ]|[+-]\d\d:?\d\d)$/.test(stamp);
+            const ms = Date.parse(stamp.includes('T') ? (zoned ? stamp : `${stamp}Z`) : `${stamp}T00:00:00Z`);
+            if (Number.isFinite(ms)) {
+                let best = 0;
+                for (let i = 1; i < axis.values.length; i++) if (Math.abs(axis.values[i] - ms) < Math.abs(axis.values[best] - ms)) best = i;
+                return best;
+            }
+        }
+        fail('invalid_arguments', `No time step "${wanted}" on the map: give a date (ISO) or "step".`, {
+            first: String(axis.labels[0]), last: String(axis.labels[axis.labels.length - 1]),
+        });
+        return 0;
+    }
+
+    function variableOf(view, wanted) {
+        const mapable = view.model.variables.filter(variable => variable.mapable);
+        const found = mapable.find(variable => variable.key === wanted)
+            || mapable.find(variable => variable.name === wanted)
+            || mapable.find(variable => variable.key === `/${wanted}`)
+            || mapable.find(variable => (variable.longName || '').toLowerCase() === String(wanted).toLowerCase());
+        if (!found) fail('invalid_arguments', `The map has no variable "${wanted}".`, { variables: mapable.map(variable => variable.name) });
+        return found;
+    }
+
+    function placeOf(view, tag) {
+        const group = (view.groups || []).find(item => item.tag.toLowerCase() === String(tag).trim().toLowerCase());
+        if (!group) fail('place_not_found', `The map has no place "${tag}".`, { places: (view.groups || []).map(item => item.tag) });
+        return group;
+    }
+
+    // A series of a place, named by its label ("t · 850 hPa"), its short
+    // name, or a name of its signals.
+    function setOf(group, wanted) {
+        const lower = String(wanted).trim().toLowerCase();
+        const set = group.sets.find(item => item.label.toLowerCase() === lower || item.short.toLowerCase() === lower
+            || item.names.some(name => name.toLowerCase() === lower));
+        if (!set) fail('series_not_found', `${group.tag} has no series "${wanted}".`, { series: group.sets.map(item => item.short) });
+        return set;
+    }
+
+    function mapOut(fileId, extra = {}) {
+        const state = griddedState();
+        const view = state.views.get(fileId);
+        const variable = view ? app._griddedVariable(view) : null;
+        const out = { file: fileId, name: app.files.get(fileId)?.name, open: state.visibleFileId === fileId };
+        if (!view) return { ...out, ...extra };
+        out.variables = view.model.variables.filter(item => item.mapable).map(item => ({
+            name: item.name,
+            ...(item.longName && item.longName !== item.name ? { long_name: cut(item.longName, 80) } : {}),
+            ...(item.units ? { units: item.units } : {}),
+            ...(item.timeDim && item.timeDim === view.model.primaryTimeDim ? {} : { no_series: true }),
+        }));
+        if (variable) {
+            out.variable = variable.name;
+            const dims = {};
+            variable.dimNames.forEach((name, index) => {
+                const role = variable.roles[index];
+                if (role === 'y' || role === 'x' || role === 't') return;
+                const axis = axisOf(view, name);
+                if (!axis || axis.size < 2) return;
+                const position = Number(view.selection[name]) || 0;
+                if (role === 'z') {
+                    out.level = { value: String(axis.labels[position]), ...(axis.units ? { units: axis.units } : {}), of: axis.labels.slice(0, 60).map(String) };
+                } else {
+                    dims[name] = { value: String(axis.labels[position]), of: axis.labels.slice(0, 60).map(String) };
+                }
+            });
+            if (Object.keys(dims).length) out.dims = dims;
+            const timeDim = variable.timeDim;
+            if (timeDim) {
+                const axis = axisOf(view, timeDim);
+                const index = Number(view.selection[timeDim]) || 0;
+                out.time = {
+                    step: index + 1, steps: axis.size, label: String(axis.labels[index] ?? index),
+                    first: String(axis.labels[0]), last: String(axis.labels[axis.size - 1]),
+                };
+            }
+            const level = app._griddedLevelAxis(view, variable);
+            if (level) {
+                out.extract_levels = (view.extractLevels || []).length
+                    ? app._griddedExtractionLevels(view, variable).map(index => String(level.axis.labels[index]))
+                    : 'map';
+            }
+        }
+        out.playing = !!view.playing;
+        out.speed = view.speed;
+        out.stride = view.stride;
+        out.palette = view.palette;
+        const range = view.map || view.scale.range ? app._griddedCurrentRange(view) : null;
+        out.scale = {
+            ...(range ? { min: round(range[0], 6), max: round(range[1], 6) } : {}),
+            source: view.scale.follow ? 'follow' : view.scale.source,
+            robust: !!view.scale.robust, symmetric: !!view.scale.symmetric,
+        };
+        if (view.map) {
+            const lat = Array.from(view.map.lat);
+            const lon = Array.from(view.map.lon);
+            out.grid = {
+                lat: [coordinate(Math.min(...lat)), coordinate(Math.max(...lat))], lon: [coordinate(Math.min(...lon)), coordinate(Math.max(...lon))],
+                rows: view.map.ny, columns: view.map.nx,
+            };
+        }
+        out.zoom = view.zoom
+            ? { west: coordinate(view.zoom.x[0]), east: coordinate(view.zoom.x[1]), south: coordinate(view.zoom.y[0]), north: coordinate(view.zoom.y[1]) }
+            : 'whole';
+        out.point_method = view.pointMethod;
+        const root = document.getElementById('gridded-view');
+        if (root && out.open) {
+            out.panel = !root.classList.contains('is-panel-hidden');
+            out.results_list = view.resultsHidden ? 'hidden' : 'shown';
+        }
+        if (view.inspect) {
+            const reading = app._griddedInspectorText(view);
+            out.inspect = { at: reading.at, cell: reading.cell, value: reading.value, when: reading.when, pinned: !!view.pinned };
+        }
+        out.places = (view.groups || []).map(group => ({
+            tag: group.tag,
+            kind: group.kind,
+            where: group.where,
+            ...(group.kind === 'point' ? { method: group.method || 'nearest' } : {}),
+            ...(group.note ? { note: cut(group.note, 160) } : {}),
+            series: group.sets.map(set => ({ label: set.short, checked: !!set.checked, signals: set.names })),
+        }));
+        if (view.job) out.busy = true;
+        const status = out.open ? mapStatus() : null;
+        if (status) out.status = status;
+        return { ...out, ...extra };
+    }
+
+    async function setMap(args, { signal }) {
+        const fileId = mapFileOf(args.file);
+        const state = griddedState();
+        const view = state.views.get(fileId);
+        const keys = Object.keys(args).filter(key => key !== 'file');
+        if (args.open === false) {
+            if (keys.length > 1) fail('invalid_arguments', '"open": false closes the map; give nothing else with it.');
+            if (state.visibleFileId === fileId) {
+                await app._griddedCloseMap({ pointAtButton: false });
+                await nextFrame();
+            }
+            return { result: mapOut(fileId) };
+        }
+        if (!keys.length) return { result: mapOut(fileId) };
+        if (args.step !== undefined && (args.time !== undefined || args.go !== undefined)
+            || args.time !== undefined && args.go !== undefined) {
+            fail('invalid_arguments', 'Give one of "step", "time" and "go".');
+        }
+        if (args.scale?.fit !== undefined && (args.scale.min !== undefined || args.scale.max !== undefined)) {
+            fail('invalid_arguments', '"fit" fits the scale; "min" and "max" set it by hand: give one or the other.');
+        }
+        if ((args.scale?.min === undefined) !== (args.scale?.max === undefined)) fail('invalid_arguments', 'Give both "min" and "max".');
+        if (args.scale?.min !== undefined && !(args.scale.max > args.scale.min)) fail('invalid_arguments', '"max" must be above "min".');
+        if (args.extract && !!args.extract.point === !!args.extract.region) fail('invalid_arguments', '"extract" takes "point" or "region".');
+        if (args.extract && args.add_to !== undefined) fail('invalid_arguments', 'Give "extract" (a new place) or "add_to" (a place that is there), not both.');
+        if (args.inspect && args.unpin) fail('invalid_arguments', 'Give "inspect" or "unpin", not both.');
+        const box = args.extract?.region;
+        if (box && !(box.north > box.south)) fail('invalid_arguments', '"north" must be above "south".');
+        if (box && box.west === box.east) fail('invalid_arguments', '"west" and "east" must differ (west above east crosses the antimeridian).');
+        if (args.zoom) {
+            const zoom = args.zoom;
+            const sides = ['north', 'south', 'west', 'east'].filter(side => zoom[side] !== undefined);
+            if (zoom.whole && sides.length) fail('invalid_arguments', '"whole" frames the whole map; give it alone.');
+            if (!zoom.whole && sides.length !== 4) fail('invalid_arguments', 'A zoom takes "north", "south", "west" and "east" (or "whole": true).');
+            if (!zoom.whole && !(zoom.north > zoom.south && zoom.east > zoom.west)) fail('invalid_arguments', '"north" above "south", "east" beyond "west".');
+        }
+
+        // Anything asked of the map opens it, as its globe button does.
+        if (state.visibleFileId !== fileId) {
+            await app._openGriddedMap(fileId);
+            await waitFor(() => state.visibleFileId === fileId, { timeoutMs: 10000, signal });
+            if (state.visibleFileId !== fileId) fail('not_available', 'The map did not open.');
+        }
+        await mapSettled(view, signal);
+        const change = async (element, value, type = 'change') => {
+            element.value = String(value);
+            element.dispatchEvent(new Event(type, { bubbles: true }));
+            await nextFrame();
+        };
+        const select = role => mapEl(`[data-role="${role}"]`);
+
+        if (args.variable !== undefined) {
+            const variable = variableOf(view, args.variable);
+            if (variable.key !== view.variableKey) await change(select('variable'), variable.key);
+        }
+        const variable = app._griddedVariable(view);
+        if (!variable) fail('not_available', 'The map shows no variable.');
+        if (args.level !== undefined) {
+            const level = app._griddedLevelAxis(view, variable);
+            if (!level) fail('not_available', `${variable.name} has one level, or none.`);
+            const index = labelIndex(level.axis, args.level, 'level');
+            const element = mapEl(`select[data-dim="${CSS.escape(level.name)}"]`);
+            if (element && index !== (Number(view.selection[level.name]) || 0)) await change(element, index);
+        }
+        for (const [name, wanted] of Object.entries(args.dims || {})) {
+            const at = variable.dimNames.indexOf(name);
+            const role = at >= 0 ? variable.roles[at] : null;
+            const element = mapEl(`select[data-dim="${CSS.escape(name)}"]`);
+            if (!element || role === 'z' || role === 't') {
+                fail('invalid_arguments', `"${name}" is not a dimension to choose for ${variable.name}${role === 'z' ? ' (its level: "level")' : role === 't' ? ' (its time: "step", "time" or "go")' : ''}.`, {
+                    dims: [...document.querySelectorAll('#gridded-view select[data-dim]')].map(el => el.dataset.dim),
+                });
+            }
+            const index = labelIndex(axisOf(view, name), wanted, name);
+            if (index !== (Number(view.selection[name]) || 0)) await change(element, index);
+        }
+        if (args.extract_levels !== undefined) {
+            const level = app._griddedLevelAxis(view, variable);
+            if (!level) fail('not_available', `${variable.name} has one level, or none: there are no levels to choose.`);
+            const all = args.extract_levels.length === 1 && String(args.extract_levels[0]).toLowerCase() === 'all';
+            const indices = all ? Array.from({ length: level.axis.size }, (_, index) => index)
+                : args.extract_levels.map(wanted => labelIndex(level.axis, wanted, 'level'));
+            // As the levels menu sets them (its "map level only" when none).
+            view.extractLevels = indices.length ? [...new Set(indices)].sort((a, b) => a - b) : null;
+            app._griddedSyncScope(view);
+            app._griddedRenderResults(view);
+        }
+        if (args.point_method !== undefined) await change(select('point-method'), args.point_method);
+
+        const timeDim = app._griddedTimeDim(view);
+        const timeAsked = args.step !== undefined || args.time !== undefined || args.go !== undefined || args.play !== undefined
+            || args.stride !== undefined || args.speed !== undefined;
+        if (timeAsked && !timeDim) fail('not_available', `${variable.name} has no time axis on the map.`);
+        if (args.stride !== undefined) {
+            const options = [...(select('stride')?.options || [])].map(option => option.value);
+            if (!options.includes(args.stride)) fail('invalid_arguments', `This time axis has no stride "${args.stride}".`, { strides: options });
+            await change(select('stride'), args.stride);
+        }
+        if (args.speed !== undefined) await change(select('speed'), args.speed);
+        if (args.step !== undefined || args.time !== undefined) {
+            const axis = axisOf(view, timeDim);
+            const index = args.step !== undefined ? args.step - 1 : timeIndex(axis, args.time);
+            if (index < 0 || index >= axis.size) fail('invalid_arguments', `"step" is from 1 to ${axis.size}.`);
+            if (view.playing) app._griddedStep('play');
+            if (index !== (Number(view.selection[timeDim]) || 0)) await change(select('time'), index, 'input');
+        } else if (args.go !== undefined) {
+            if (view.playing) app._griddedStep('play');
+            app._griddedStep(args.go);
+        }
+        if (args.palette !== undefined) await change(select('palette'), args.palette);
+
+        await mapSettled(view, signal);
+        const scale = args.scale || {};
+        for (const option of ['robust', 'symmetric']) {
+            if (scale[option] === undefined || !!view.scale[option] === scale[option]) continue;
+            const input = mapEl(`[data-scale-option="${option}"]`);
+            input.checked = scale[option];
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            await nextFrame();
+        }
+        if (scale.fit === 'follow') {
+            if (!view.scale.follow) {
+                const input = mapEl('[data-scale-option="follow"]');
+                input.checked = true;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        } else if (scale.fit !== undefined) {
+            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+            const abort = () => mapEl('[data-action="cancel"]')?.click();
+            signal?.addEventListener('abort', abort, { once: true });
+            try {
+                await app._griddedAutofit(view, scale.fit);
+            } finally {
+                signal?.removeEventListener('abort', abort);
+            }
+            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled: the colour scale is as it was.');
+        } else if (scale.min !== undefined) {
+            mapEl('[data-role="range-min"]').value = String(scale.min);
+            await change(mapEl('[data-role="range-max"]'), scale.max);
+        }
+        if (args.zoom) {
+            await app._griddedZoomTo(view, args.zoom.whole ? null : args.zoom);
+        }
+        if (args.panel !== undefined) {
+            const shown = !document.getElementById('gridded-view')?.classList.contains('is-panel-hidden');
+            if (shown !== args.panel) mapEl('[data-action="toggle-panel"]')?.click();
+        }
+        if (args.results_list !== undefined && (args.results_list === 'hide') !== !!view.resultsHidden) {
+            app._griddedToggleResults(view);
+        }
+
+        await mapSettled(view, signal);
+        if (args.unpin) app._griddedUnpin(view);
+        let inspected;
+        if (args.inspect) {
+            const at = args.inspect;
+            const cell = app._griddedPinAt(view, { lat: at.lat, lon: at.lon }, { toggle: false });
+            inspected = !!cell;
+        }
+        for (const entry of args.series || []) {
+            const group = placeOf(view, entry.place);
+            const sets = entry.series === undefined ? group.sets : [setOf(group, entry.series)];
+            for (const set of sets) set.checked = entry.checked;
+        }
+        if ((args.series || []).length) {
+            app._griddedRenderResults(view);
+            app._griddedDrawPreview(view);
+        }
+
+        // A new place, or another variable at one that is there: read from
+        // the file, the place's series answered.
+        let extracted = null;
+        const extractWith = async (run) => {
+            const before = new Map((view.groups || []).map(group => [group.id, group.sets.length]));
+            const abort = () => mapEl('[data-action="cancel"]')?.click();
+            signal?.addEventListener('abort', abort, { once: true });
+            try {
+                await run();
+            } finally {
+                signal?.removeEventListener('abort', abort);
+            }
+            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled: nothing was extracted.');
+            const group = (view.groups || []).find(item => !before.has(item.id) || before.get(item.id) !== item.sets.length);
+            const status = mapStatus();
+            if (!group) {
+                const there = /already/i.test(status?.text || '') || (status && !status.error);
+                if (status?.error || !there) fail('not_extracted', status?.text || 'Nothing was extracted.');
+                return { added: false, note: status.text };
+            }
+            const newSets = group.sets.slice(before.get(group.id) || 0);
+            return {
+                added: true, place: group.tag, kind: group.kind, where: group.where,
+                series: newSets.map(set => ({ label: set.short, signals: set.names })),
+                ...(status ? { note: status.text } : {}),
+            };
+        };
+        if (args.extract || args.add_to !== undefined) {
+            if (view.job) fail('busy', 'The map is reading the file for another extraction: wait, or cancel_analysis is not it — ask again in a moment.');
+            if (!variable.timeDim || variable.timeDim !== view.model.primaryTimeDim) {
+                fail('not_available', `${variable.name} has no series over the file's time: it cannot be extracted.`);
+            }
+        }
+        if (args.add_to !== undefined) {
+            const group = placeOf(view, args.add_to);
+            if (app._griddedGroupHasVariable(view, group, variable)) {
+                extracted = { added: false, place: group.tag, note: `${group.tag} already has ${variable.name} at these levels.` };
+            } else {
+                extracted = await extractWith(async () => {
+                    if (group.kind === 'point') {
+                        view.pointMethod = group.method === 'bilinear' ? 'bilinear' : 'nearest';
+                        await app._griddedExtractPoint(view, { ...group.geometry });
+                    } else {
+                        await app._griddedExtractRegion(view, { ...group.geometry });
+                    }
+                });
+            }
+        } else if (args.extract?.point) {
+            const { lat, lon } = args.extract.point;
+            extracted = await extractWith(() => app._griddedExtractPoint(view, { lat, lon }));
+        } else if (box) {
+            extracted = await extractWith(() => app._griddedExtractRegion(view, {
+                latMax: box.north, latMin: box.south, lonMin: box.west, lonMax: box.east,
+            }));
+        }
+
+        if (args.play !== undefined && args.play !== !!view.playing) app._griddedStep('play');
+        let plotted = null;
+        if (args.plot) {
+            const names = app._griddedCheckedSeries(view).map(item => item.variable.name);
+            if (!names.length) fail('nothing_checked', 'No series of the map is checked: check some with "series", or extract one.');
+            const before = pm().plots ? new Set(pm().plots.keys()) : new Set();
+            await app._griddedPlotChecked(view);
+            await nextFrame();
+            await waitFor(() => names.every(name => [...pm().plots.values()].some(plot => (plot.traces || []).some(trace => trace.fileId === fileId && trace.varName === name))), { timeoutMs: 15000, signal });
+            const panels = [...pm().plots.entries()].filter(([, plot]) => (plot.traces || []).some(trace => trace.fileId === fileId && names.includes(trace.varName)));
+            const ids = panelIds(app);
+            plotted = {
+                signals: names,
+                plots: panels.map(([key]) => ids.find(id => String(plotKey(app, id)) === String(key))).filter(Boolean),
+                new_plots: panels.filter(([key]) => !before.has(key)).length,
+                ...(app.tabs?.items?.length ? { tab: app.tabs.activeIndex + 1 } : {}),
+                note: 'The series are plotted; the map stays on its own tab (set_map opens it again).',
+            };
+        }
+        let copied;
+        if (args.copy_inspector) {
+            if (!view.inspect) fail('not_available', 'The inspector reads no cell: "inspect" one first.');
+            await app._griddedCopyInspector(view);
+            copied = !mapStatus()?.error;
+        }
+        if (!args.plot) await mapSettled(view, signal);
+        return {
+            result: mapOut(fileId, {
+                ...(inspected === false ? { inspect_note: 'That point is outside the grid: there is no cell to read.' } : {}),
+                ...(extracted ? { extracted } : {}),
+                ...(plotted ? { plotted } : {}),
+                ...(copied !== undefined ? { copied_to_clipboard: copied } : {}),
+            }),
+        };
+    }
+
+    async function removeMapPlaces(args, { signal, client }) {
+        const fileId = mapFileOf(args.file);
+        const view = griddedState().views.get(fileId);
+        const given = ['places', 'series', 'all'].filter(key => args[key] !== undefined && args[key] !== false);
+        if (given.length !== 1) fail('invalid_arguments', 'Give one of "places", "series" and "all": true.');
+        if (!(view.groups || []).length) fail('not_available', 'The map has no places: nothing to remove.');
+        const groups = args.all ? [...view.groups] : (args.places || []).map(tag => placeOf(view, tag));
+        const sets = (args.series || []).map(entry => {
+            const group = placeOf(view, entry.place);
+            return { group, set: setOf(group, entry.series) };
+        });
+        const names = [...groups.flatMap(group => group.sets.flatMap(set => set.names)), ...sets.flatMap(item => item.set.names)];
+        const what = args.all ? view.groups.map(group => group.tag).join(', ')
+            : [...groups.map(group => group.tag), ...sets.map(item => `${item.group.tag} · ${item.set.short}`)].join(', ');
+        const yes = await hooks.confirm({
+            command: 'remove_map_places', client, signal,
+            title: text('aiConfirmMapRemoveTitle'),
+            message: text('aiConfirmMapRemoveBody', { client, what, file: app.files.get(fileId)?.name || fileId }),
+            confirmText: text('aiConfirmMapRemoveAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', 'The user kept them.');
+        // As each ✕ of the list removes its place or its series.
+        for (const group of groups) app._griddedRemoveGroup(view, group.id);
+        for (const { group, set } of sets) app._griddedRemoveSet(view, group.id, set.id);
+        await nextFrame();
+        return { result: mapOut(fileId, { removed: names }) };
+    }
+
+    async function exportMap(args, { signal, client }) {
+        const fileId = mapFileOf(args.file);
+        const state = griddedState();
+        const view = state.views.get(fileId);
+        const what = args.what || 'map';
+        if (what === 'series' && !(view.groups || []).length) fail('not_available', 'The map has no places: there are no series to save.');
+        if (state.visibleFileId !== fileId) {
+            await app._openGriddedMap(fileId);
+            await waitFor(() => state.visibleFileId === fileId, { timeoutMs: 10000, signal });
+        }
+        await mapSettled(view, signal);
+        if (what === 'map' && !view.map) fail('not_available', 'The map is not drawn yet.');
+        if (what === 'series' && args.format !== 'csv' && !app._griddedSeriesChartDrawn()) {
+            fail('not_available', 'The series\' preview is not drawn (check a series, and show the results list), so there is no picture to save; "csv" saves the numbers.');
+        }
+        const base = args.file_name ? args.file_name.replace(new RegExp(`\\.${args.format}$`, 'i'), '') : app._griddedExportBaseName(view, what);
+        const fileName = withExtension(base, args.format);
+        const yes = await hooks.confirm({
+            command: 'export_map', client, signal,
+            title: text('aiConfirmExportTitle'),
+            message: text('aiConfirmExportMapBody', {
+                client, name: fileName, format: args.format.toUpperCase(), file: app.files.get(fileId)?.name || fileId,
+                what: text(what === 'map' ? 'aiMapWhatMap' : 'aiMapWhatSeries'),
+            }),
+            confirmText: text('aiConfirmExportAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not save ${fileName}.`);
+        const choice = {
+            format: args.format, fileName, scale: args.scale ?? 2,
+            theme: !args.theme || args.theme === 'current' ? 'current' : args.theme,
+        };
+        const saved = what === 'map' ? await app._griddedExportMap(view, choice) : await app._griddedExportSeries(view, choice);
+        if (!saved) fail('export_failed', 'The app could not save it (it said why).');
+        return {
+            result: {
+                file: fileId, what, format: args.format, file_name: fileName,
+                ...(what === 'series' && args.format === 'csv' ? { columns: app._griddedCheckedSeries(view).length ? 'checked series' : 'every series' } : {}),
+                note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
+            },
+        };
+    }
+
     // ─── python_panel ─────────────────────────────────────────────────
 
     function pythonPanelOut(extra = {}) {
@@ -3632,6 +4159,9 @@ export function createCommandRunner(app, appHooks) {
         set_audio: setAudio,
         python_panel: pythonPanel,
         create_dataset: createDataset,
+        set_map: setMap,
+        remove_map_places: removeMapPlaces,
+        export_map: exportMap,
         set_dashboard: setDashboard,
         set_trace: setTrace,
         set_view: setView,

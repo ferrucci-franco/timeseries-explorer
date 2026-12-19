@@ -13,8 +13,8 @@ Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
 Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
 layout y los tamaños), 5b (opciones y pestañas), 5c (señales y vista), 5d (la vista de
-cada análisis, con el tablero y la animación de 5f), 5e (archivos y variables) y la
-primera parte de 5f (audio, panel de Python, crear un dataset) hechas.** El dueño revisó la propuesta y
+cada análisis, con el tablero y la animación de 5f), 5e (archivos y variables) y 5f
+(audio, panel de Python, crear un dataset, el mapa de un archivo de grilla) hechas.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -331,6 +331,9 @@ Definiciones comunes:
 | `cancel_analysis` | Lo mismo que el botón Cancelar de la píldora | idem | no | structure | `_cancelAnalysisComputation` |
 | **Herramientas de datos** |||||
 | `create_dataset` | Un dataset hecho en la app, como la página Crear datos: eje (segundos, duración o calendario; paso o frecuencia; duración; inicio), señales por fórmula de t y los escenarios de energía (solar, hogar, ciudad, viento) con sus valores | — | no | structure | `_createSharedDataset` (el mismo camino que Crear y que un enlace compartido: el worker para uno grande) |
+| `set_map` | El mapa de un archivo de grilla (NetCDF, GRIB), por sus controles: abrir y cerrar, variable, nivel, otra dimensión, paso de tiempo (número, fecha, un salto), salto, velocidad, Play, paleta, escala (a mano, ajustada, robusta, simétrica, siguiendo cada paso), zoom, panel, lista; el inspector fijado en una celda (y copiar su lectura); extraer un punto (vecino o bilineal) o una región en los niveles elegidos, otra variable en un lugar, marcar series y graficarlas | — | no | structure | los controles de `#gridded-view`, `_openGriddedMap`, `_griddedStep`, `_griddedAutofit`, `_griddedZoomTo`, `_griddedPinAt`, `_griddedExtractPoint`, `_griddedExtractRegion`, `_griddedPlotChecked` |
+| `remove_map_places` | Quita lugares del mapa (P1, R1…), series de un lugar o todos: sus señales salen del archivo | D | **siempre** | structure | `_griddedRemoveGroup`, `_griddedRemoveSet` |
+| `export_map` | Guarda el mapa (PNG, SVG, CSV del campo) o las series extraídas (CSV, o su vista previa en PNG o SVG) | — | **siempre** | structure | `_griddedExportMap`, `_griddedExportSeries` con la respuesta del diálogo dada |
 | `run_data_tool` | Aplica una herramienta; crea una variable o un dataset | — | no | structure | `_normalizeDataToolParams` → `_createDataToolVariable` / `_compute…Dataset` |
 | `create_formula` | Crea una variable con una fórmula | — | no | structure | `_createFormulaVariableFor` |
 | `delete_variable` | Borra una variable derivada o de herramienta | D | **siempre** | structure | `_deleteDataToolVariable`, `_removeDerivedVariable` |
@@ -2023,7 +2026,31 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
 - Prueba: `e2e:ai-extras` (audio en memoria y en lazy con el buffer de todas
   las muestras de la ventana, una señal que no puede sonar, dos datasets y
   los rechazos, la torta, y el panel de Python con sus preguntas).
-- Falta de 5f: el mapa de un archivo de grilla (NetCDF, GRIB).
+
+**La etapa 5f, segunda parte: el mapa de un archivo de grilla.**
+
+- `get_state` marca un archivo de grilla (`gridded`): si su mapa está
+  abierto y sus lugares (P1, R1…).
+- `set_map`: lo que hacen los controles del mapa, con los mismos eventos
+  que un clic (el menú de variable, el de nivel, el deslizador de tiempo,
+  salto, velocidad, paleta, los límites de la escala): lo abre cualquier
+  pedido (en su pestaña) y `open: false` lo cierra. El tiempo por número de
+  paso, por fecha (el paso más cercano) o un salto; la escala a mano o
+  ajustada (una muestra, todos los pasos, el paso, lo visible, o siguiendo
+  cada paso); el zoom como lo deja la rueda (`_griddedZoomTo` mueve los
+  ejes y el mapa hace lo suyo). El inspector se fija en una celda y lee su
+  valor; `copy_inspector` copia la lectura. Las extracciones esperan la
+  lectura del archivo (el worker del mapa, cancelable: Cancelar del cliente
+  pulsa el Cancelar del mapa) y responden el lugar y sus señales.
+  `plot` abre las marcadas en una pestaña nueva, como su botón.
+- `remove_map_places` (pregunta siempre) quita lugares o series, como la ✕
+  de la lista; `export_map` (pregunta siempre) guarda el mapa o las series
+  con la respuesta del diálogo de exportar dada, sin el diálogo.
+- Prueba: `e2e:ai-map` (sobre el ERA5 de prueba: cada control y lo que
+  muestra después, el inspector y el portapapeles, un punto en todos los
+  niveles, uno bilineal, una región, otra variable en P1 con los valores de
+  la fórmula del archivo, graficar, exportar, quitar con su pregunta, y los
+  rechazos).
 
 ---
 
