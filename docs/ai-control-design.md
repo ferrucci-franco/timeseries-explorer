@@ -202,7 +202,7 @@ todos; el modelo no los inventa.
       "cursors": null
     }
   ],
-  "python": { "panel_open": true, "variables": 3 }
+  "python": { "panel_open": true, "variables": 3, "internet": false }
 }
 ```
 
@@ -1037,6 +1037,19 @@ función.
   IA conectado, lo que devuelven sus comandos llega a su proveedor").
 - El registro de actividad muestra **lo que se devolvió**, para que el usuario
   vea exactamente qué salió.
+
+### 10.4 Python no sale a internet
+
+Lo que `run_python` imprime llega al proveedor del modelo (10.2), pero el
+código mismo no puede mandar datos a ningún otro lado: en la web, Python corre
+**sin internet** — sólo llega a la app y a los índices de paquetes de
+`pip install` — salvo que el usuario marque «Permitir que Python se conecte a
+internet» en la nota del estado de Python. Ningún comando la marca; `get_state`
+dice `python.internet`, y la descripción de `run_python` le dice al modelo que
+no intente esquivarlo. Cubre también al asistente engañado: un archivo cuyo
+texto le pida mandar los datos a un servidor (*prompt injection*) no consigue
+que el Python salga. En la versión de escritorio la red ya está cerrada para
+todo el renderer. Cómo está hecho: `docs/python-scripting-engine.md`, 9 bis.
 
 ---
 

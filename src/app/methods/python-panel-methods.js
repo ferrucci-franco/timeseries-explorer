@@ -1402,6 +1402,54 @@ export function installPythonPanelMethods(ViewerApp) {
         },
 
         /**
+         * Whether Python may connect to the internet: a box, off unless the
+         * user turned it on, and what it means. Off, Python reaches only the
+         * app and the package indexes of `pip install`
+         * (src/python/python-network-lock.js). No command of an AI assistant
+         * turns it on: only this box does.
+         */
+        _pythonInternetNodes() {
+            const allowed = this._pythonInternetAllowed();
+            const label = element('label', 'python-info-check');
+            const box = element('input', 'python-internet-box');
+            box.type = 'checkbox';
+            box.checked = allowed;
+            label.append(box, element('span', '', i18n.t('pythonInternetAllow')));
+            box.addEventListener('change', () => this._pythonInternetBoxChanged(box));
+            const nodes = [
+                element('div', 'python-info-label', i18n.t('pythonInternetLabel')),
+                label,
+                element('p', 'python-info-note python-internet-note', i18n.t(allowed ? 'pythonInternetOnNote' : 'pythonInternetOffNote')),
+            ];
+            const network = this._pythonEngine().network;
+            if (!allowed && network?.locked && network.enforced === false) {
+                nodes.push(element('p', 'python-info-note python-internet-partial', i18n.t('pythonInternetPartial')));
+            }
+            return nodes;
+        },
+
+        /** The box changed: a Python that runs restarts, after a yes. */
+        async _pythonInternetBoxChanged(box) {
+            const on = box.checked;
+            const engine = this._pythonEngine();
+            if (engine.state !== 'off') {
+                const ok = await Modal.confirm(i18n.t('pythonInternetRestart'), {
+                    title: i18n.t(on ? 'pythonInternetAllow' : 'pythonInternetForbid'),
+                    icon: '🌐',
+                    confirmText: i18n.t('pythonRestart'),
+                });
+                if (!ok) {
+                    box.checked = !on;
+                    return;
+                }
+            }
+            const stopped = this._pythonSetInternetAllowed(on);
+            this._pythonAppend('info', `${i18n.t(on ? 'pythonInternetNowOn' : 'pythonInternetNowOff')}\n`, { force: true });
+            if (stopped) this._pythonStart();
+            if (!this._pythonPanel.info.hidden) this._pythonRenderInfo();
+        },
+
+        /**
          * The note under the state: the version of Python, the packages the
          * app ships (the four asked for, then what they bring), and the
          * standard library. Read from the build's own manifest, so it is true
@@ -1438,6 +1486,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 nodes.push(panel.infoStdlib);
                 nodes.push(element('p', 'python-info-note', i18n.t('pythonInfoLazy')));
                 nodes.push(element('p', 'python-info-note', i18n.t(this.capabilities?.isDesktop ? 'pythonInfoPipDesktop' : 'pythonInfoPip')));
+                if (!this.capabilities?.isDesktop) nodes.push(...this._pythonInternetNodes());
             }
             // Whose the name and the logo are (ui/python-logo.js).
             nodes.push(element('p', 'python-info-note python-info-trademark', i18n.t('pythonTrademarkNotice')));

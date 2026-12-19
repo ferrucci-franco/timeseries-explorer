@@ -85,6 +85,7 @@ const GROUPS = [
         ['e2e:ai-commands', 60],
         ['e2e:ai-voice', 30],
         ['e2e:ai-analyses', 40],
+        ['e2e:python-network', 30],
     ],
     [
         ['e2e:version-check', 39],

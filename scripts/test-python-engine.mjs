@@ -607,6 +607,40 @@ await check('stop before the start', async () => {
     assert.equal(slow.state, 'off');
 });
 
+await check('a Python without the internet', async () => {
+    // Whether the worker is locked is asked at each start
+    // (src/python/python-network-lock.js has the lock itself).
+    const asked = [];
+    let locked = true;
+    const engine = new PythonEngine({
+        baseUrl: 'https://example.org/app/',
+        canSpawn: () => true,
+        fetchText: async () => MANIFEST,
+        network: { locked: () => locked, message: () => 'no internet here' },
+        spawn: options => { asked.push(options); return new StandInWorker(); },
+    });
+    assert.equal(engine.network, null, 'nothing to say before a start');
+    await engine.start();
+    assert.deepEqual(asked, [{ locked: true, message: 'no internet here' }]);
+    assert.deepEqual(engine.network, { locked: true, enforced: null }, 'not yet checked');
+    engine._onMessage({ type: 'network', locked: true, enforced: true });
+    assert.deepEqual(engine.network, { locked: true, enforced: true }, 'the worker says the browser applies it');
+    assert.equal((await engine.run('1 + 1')).value, '2', 'and Python runs as before');
+    engine.stop();
+    assert.equal(engine.network, null, 'gone with the worker');
+    locked = false;
+    await engine.start();
+    assert.deepEqual(asked[1], { locked: false, message: '' }, 'asked again at the next start');
+    engine._onMessage({ type: 'network', locked: true, enforced: false });
+    assert.deepEqual(engine.network, { locked: false }, 'an open Python is not made to look locked');
+    engine.stop();
+
+    const open = engineWith();
+    await open.engine.start();
+    assert.deepEqual(open.engine.network, { locked: false }, 'without the option, Python is not locked');
+    open.engine.stop();
+});
+
 await check('the app\'s own engine', () => {
     // In Node there is no page and no Worker: it must say so, not throw on creation.
     const own = createPythonEngine();

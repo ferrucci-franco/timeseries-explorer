@@ -1879,3 +1879,21 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
     border-left: 2px solid var(--border-color);
     padding-left: 0.5rem;
 }
+
+/* Whether Python may connect to the internet: a box in the note. */
+.python-info-check {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-start;
+    margin-top: 0.25rem;
+    cursor: pointer;
+}
+
+.python-info-check input {
+    margin: 0.15rem 0 0;
+    flex: 0 0 auto;
+}
+
+.python-internet-partial {
+    color: var(--warning-color);
+}

@@ -25,6 +25,7 @@
 // variables, and the next run starts a new interpreter.
 import { canUseWorkers, spawnWorker } from '../core/worker-pool.js';
 import { PYODIDE_CATALOGUE, PYODIDE_MANIFEST, pyodideIndexUrl, readPyodideManifest } from './pyodide-assets.js';
+import { LockedPythonWorker } from './python-network-lock.js';
 
 /** The page cannot start a worker (the portable page opened from file://). */
 export const PYTHON_NO_WORKERS = 'PYTHON_NO_WORKERS';
@@ -45,7 +46,10 @@ export class PythonEngineError extends Error {
     }
 }
 
-const defaultSpawn = () => spawnWorker('python', () => new Worker(new URL('../workers/python-worker.js', import.meta.url), { type: 'module' }));
+// `locked`: Python may not reach the internet (src/python/python-network-lock.js).
+const defaultSpawn = ({ locked = false, message = '' } = {}) => (locked && typeof document !== 'undefined'
+    ? new LockedPythonWorker({ scriptUrl: () => import('./python-worker-url.js').then(module => module.default), message })
+    : spawnWorker('python', () => new Worker(new URL('../workers/python-worker.js', import.meta.url), { type: 'module' })));
 
 async function defaultFetchText(url) {
     const response = await fetch(url, { cache: 'no-cache' });
@@ -60,12 +64,16 @@ export class PythonEngine {
      * @param {() => Worker} [options.spawn]
      * @param {() => boolean} [options.canSpawn]
      * @param {(url: string) => Promise<string>} [options.fetchText]
+     * @param {{ locked: () => boolean, message?: () => string }} [options.network]
+     *   whether the next start may not reach the internet, and what Python
+     *   reads when it tries (the app's; without it, Python is not locked)
      */
-    constructor({ baseUrl, spawn, canSpawn, fetchText } = {}) {
+    constructor({ baseUrl, spawn, canSpawn, fetchText, network } = {}) {
         this._baseUrl = baseUrl ?? globalThis.document?.baseURI ?? '';
         this._spawn = spawn || defaultSpawn;
         this._canSpawn = canSpawn || (() => canUseWorkers('python'));
         this._fetchText = fetchText || defaultFetchText;
+        this._network = network || null;
         this._worker = null;
         this._starting = null;
         this._startWaiter = null;
@@ -87,6 +95,13 @@ export class PythonEngine {
         this.state = 'off';
         /** `{ pyodide, python, ms }` once started, null otherwise. */
         this.info = null;
+        /**
+         * How the running Python reaches the internet: null with no worker;
+         * `{ locked: false }`; or `{ locked: true, enforced }`, where enforced
+         * is null until the worker has checked that the browser applies the
+         * lock, then true or false.
+         */
+        this.network = null;
     }
 
     /** Calls `listener(state, engine)` on every change of state; returns the undo. */
@@ -154,12 +169,14 @@ export class PythonEngine {
                 throw new PythonEngineError(PYTHON_NOT_IN_BUILD, 'This build of the app does not include Python (npm run fetch:pyodide puts it there).');
             }
             let worker = null;
+            const locked = !!this._network?.locked?.();
             try {
-                worker = this._spawn();
+                worker = this._spawn({ locked, message: locked ? String(this._network.message?.() || '') : '' });
             } catch (cause) {
                 throw new PythonEngineError(PYTHON_NO_WORKERS, 'The Python worker could not be started.', { cause });
             }
             this._worker = worker;
+            this.network = locked ? { locked: true, enforced: null } : { locked: false };
             const ready = new Promise((resolve, reject) => { this._startWaiter = { resolve, reject }; });
             worker.addEventListener('message', event => {
                 if (this._worker === worker) this._onMessage(event.data || {});
@@ -184,6 +201,10 @@ export class PythonEngine {
     }
 
     _onMessage(message) {
+        if (message.type === 'network') {
+            if (this.network?.locked) this.network = { locked: true, enforced: !!message.enforced };
+            return;
+        }
         if (message.type === 'status') {
             if (message.phase === 'ready') {
                 this.info = { pyodide: message.pyodide, python: message.python, ms: message.ms };
@@ -551,6 +572,7 @@ export class PythonEngine {
         this._worker = null;
         this._starting = null;
         this.info = null;
+        this.network = null;
         try { worker?.terminate(); } catch { /* already gone */ }
         const waiter = this._startWaiter;
         this._startWaiter = null;

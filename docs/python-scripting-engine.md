@@ -88,7 +88,8 @@ Python es [Pyodide](https://pyodide.org): CPython compilado a WebAssembly, con
 numpy, pandas, scipy y matplotlib compilados para él. Todo va **dentro de la
 app**, en `pyodide/`, y se sirve desde el mismo origen: funciona sin red y no se
 le pide nada a un tercero — salvo cuando el usuario escribe `pip install`
-(sección 9), que es lo único que sale a internet.
+(sección 9), que es lo único que sale a internet. Y en la web, Python corre
+**sin internet** salvo que el usuario lo permita (sección 9 bis).
 
 - El intérprete se copia del paquete npm `pyodide` (dependencia de desarrollo,
   fijada a una versión exacta).
@@ -726,9 +727,9 @@ Límites, dichos:
   datos ni código — y que un paquete es código de otros que corre como el del
   usuario. Cancelar no descarga nada y el aviso vuelve la vez siguiente; el sí
   se recuerda en el navegador (`omv.python.pip.ok`).
-- El aviso es del comando de la app. El código del usuario siempre pudo pedir
-  a la red por su cuenta (`pyodide.http`, o `micropip` a mano): eso es lo que
-  el usuario escribió, y la app no lo intercepta.
+- El aviso es del comando de la app. El código Python (`pyodide.http`, o
+  `micropip` a mano) llega a los mismos índices de paquetes, y a ningún otro
+  sitio salvo que el usuario lo permita (sección 9 bis).
 - **Dura hasta que Python se reinicia** (Reiniciar, Detener, recargar la
   página). No se guarda en una vista ni en un proyecto: un guion que necesita un
   paquete lo dice con un `ModuleNotFoundError`, y la consola sugiere el
@@ -749,6 +750,47 @@ Límites, dichos:
   esa misma carpeta servida en su lugar, y con el índice de Python real.
 - No hay `pip uninstall` ni opciones de pip; no se instala desde un archivo
   ni desde una dirección.
+
+## 9 bis. Python sin internet (la web)
+
+La app promete que los datos del usuario no salen por la web, y Python es el
+único lugar donde corre código que la app no escribió sobre esos datos: el
+que pega el usuario, o el que manda un asistente de IA con `run_python`
+(`docs/ai-control-design.md`, 10.4). Un worker puede pedir cualquier dirección,
+así que en la web Python corre **encerrado** salvo que el usuario lo permita
+(`src/python/python-network-lock.js`):
+
+- **La regla es una Content-Security-Policy.** GitHub Pages no manda los
+  encabezados que la app elige, y una política en la página ataría a toda la
+  app (sus proveedores de IA, sus mapas…). Así que la política va en un
+  `iframe` oculto propio (`srcdoc`, mismo origen) y el worker arranca ahí desde
+  una dirección `blob:`: un worker así toma la política del documento que lo
+  arranca. El arranque importa después el script real del worker ('self').
+- **Qué deja:** la propia app (`'self'`), `blob:` y `data:`, y las carpetas de
+  los índices de paquetes de `pip install` (`PYTHON_PACKAGE_SOURCES`:
+  `pypi.org/simple/`, `pypi.org/pypi/`, `files.pythonhosted.org/packages/` y
+  `cdn.jsdelivr.net/pyodide/`), por carpeta y nunca un servidor entero. Son
+  índices públicos que no le muestran a nadie lo que se les pidió. Todo lo
+  demás — `fetch`, `XMLHttpRequest`, WebSocket, EventSource, `import()` de un
+  script, una fuente, una imagen — lo frena el navegador antes de salir.
+- **El mensaje:** `fetch`, `XMLHttpRequest`, WebSocket y EventSource van
+  envueltos para que una dirección rechazada falle diciendo por qué y dónde se
+  permite (`pythonInternetRefused`), en vez del «Failed to fetch» del
+  navegador. La política, no los envoltorios, es el cierre.
+- **Se comprueba:** al arrancar, el worker pide una dirección que la política
+  rechaza y mira si el navegador lo avisa (`securitypolicyviolation`). Lo dice
+  en `engine.network` (`{ locked, enforced }`); si el navegador no la aplica,
+  la nota de Python lo dice («no aplica el cierre completo»).
+- **La casilla:** en la nota del estado de Python (un clic en el estado),
+  «Permitir que Python se conecte a internet», apagada por defecto, guardada en
+  el navegador (`omv.python.internet`). Cambiarla con Python andando pregunta
+  y lo reinicia (se pierden las variables). Ningún comando de un asistente de
+  IA la cambia; `get_state` dice `python.internet`.
+- **Escritorio:** no hace falta ni se ofrece: el proceso principal ya rechaza
+  todo pedido que no sea a la app (`docs/desktop-security.md`).
+- El worker habla con la página por un `MessageChannel` creado en la página,
+  así que lo que manda llega hecho de los `Array` y arreglos tipados de la
+  página, como desde cualquier worker.
 
 ## 10. Pruebas
 
@@ -811,6 +853,15 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   Detener corta una descarga; tras reiniciar no queda nada instalado; la app
   de escritorio dice que ahí no se puede y no pide nada; el aviso en español;
   y que en total solo se les pidió algo a esos tres servidores.
+
+- `npm run e2e:python-network` — Python sin internet: el código que manda un
+  asistente con `run_python` no llega a ningún sitio por ninguna de las vías
+  de un worker (fetch, XHR, WebSocket, EventSource, `import()`, fuentes), el
+  navegador las rechaza por la política y numpy sigue cargando de la app; la
+  casilla de la nota (apagada; No no cambia nada; Sí reinicia Python, que
+  entonces llega); se recuerda al recargar; apagarla con Python detenido no
+  pregunta; la app de escritorio no la tiene. `npm run test:python-network-lock`
+  comprueba la política y las direcciones que deja pasar.
 
 - `npm run e2e:python-editor` — lo que el panel hace con el código, en un
   navegador: los colores (cada letra de la capa sobre la suya, también después
