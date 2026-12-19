@@ -20,8 +20,8 @@ import {
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
-    activePanelId, analysisSummary, buildStateSummary, fileTimeSummary, layoutSummary, lazyTimeExtents, panelElement, panelIds,
-    plotKey, plotTimeFile, plotType, plotXRange, timeKindOf, variableRows,
+    activePanelId, analysisSummary, appOptionsSummary, buildStateSummary, CORNER_CODES, fileTimeSummary, layoutSummary, lazyTimeExtents, panelElement, panelIds,
+    plotKey, plotTimeFile, plotType, plotXRange, tabsSummary, timeKindOf, variableRows,
 } from './state-summary.js';
 import { seriesStats } from '../utils/series-stats.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
@@ -1193,6 +1193,181 @@ export function createCommandRunner(app, appHooks) {
         return { result: out };
     }
 
+    // The app's options, through the controls the user sets them with: a
+    // switch of the sidebar's Options is set and its change event fired, so
+    // its own handler runs; a corner is its button pressed; the Display
+    // settings go through _setDisplaySettings, as the dialog's do.
+    async function setAppOptions(args) {
+        if (!Object.keys(args).length) fail('invalid_arguments', 'Give at least one option to set (get_state with detail "full" lists them).');
+        const changed = [];
+        const notes = [];
+        // One change at a time, each once the plots it redrew are drawn: a
+        // person's clicks are that far apart, and Plotly drops a plot that is
+        // drawn again while it is being drawn.
+        const settle = async () => {
+            await nextFrame();
+            await nextFrame();
+            await new Promise(resolve => setTimeout(resolve, 150));
+        };
+        const toggle = async (id, value, name) => {
+            if (value === undefined) return;
+            const box = document.getElementById(id);
+            if (!box) { notes.push(`"${name}" is not offered in this window.`); return; }
+            if (box.checked !== !!value) {
+                box.checked = !!value;
+                box.dispatchEvent(new Event('change', { bubbles: true }));
+                await settle();
+            }
+            changed.push(name);
+        };
+        const press = async (selector, name) => {
+            const button = document.querySelector(selector);
+            if (!button) { notes.push(`"${name}" is not offered in this window.`); return; }
+            button.click();
+            await settle();
+            changed.push(name);
+        };
+        if (args.theme) {
+            if (args.theme !== app.theme) {
+                app.toggleTheme();
+                await settle();
+            }
+            changed.push('theme');
+        }
+        if (args.language) {
+            if (args.language !== app.language) {
+                app.chooseLanguage(args.language);
+                await settle();
+            }
+            changed.push('language');
+        }
+        await toggle('link-time-axes', args.link_time_axes, 'link_time_axes');
+        await toggle('hover-proximity', args.hover_proximity, 'hover_proximity');
+        await toggle('hover-run-parameters', args.hover_run_parameters, 'hover_run_parameters');
+        await toggle('sync-hover', args.sync_hover, 'sync_hover');
+        if (args.sync_hover_corner) await press(`.hover-corner-btn[data-corner="${CORNER_CODES[args.sync_hover_corner]}"]`, 'sync_hover_corner');
+        await toggle('mouse-wheel-zoom', args.mouse_wheel_zoom, 'mouse_wheel_zoom');
+        await toggle('slider-wheel', args.slider_wheel, 'slider_wheel');
+        if (args.legend) {
+            const { position, corner, units } = args.legend;
+            if (position) {
+                const radio = document.querySelector(`input[name="legend-pos"][value="${position}"]`);
+                if (!radio) notes.push('The legend position is not offered in this window.');
+                else {
+                    if (!radio.checked) {
+                        radio.checked = true;
+                        radio.dispatchEvent(new Event('change', { bubbles: true }));
+                        await settle();
+                    }
+                    changed.push('legend.position');
+                }
+            }
+            if (corner) await press(`#legend-corner-picker .legend-corner-btn[data-corner="${CORNER_CODES[corner]}"]`, 'legend.corner');
+            await toggle('legend-units', units, 'legend.units');
+        }
+        if (args.display) {
+            const d = args.display;
+            const points = value => (value === 'all' ? null : value);
+            const decimal = d.decimal_separator ?? app.advancedSettings?.decimalSeparator;
+            const thousands = d.thousands_separator ?? app.advancedSettings?.thousandsSeparator;
+            if ((d.decimal_separator || d.thousands_separator) && decimal !== 'auto' && decimal === thousands) {
+                fail('invalid_arguments', `The decimal and the thousands separator cannot both be "${decimal}".`);
+            }
+            const changes = {};
+            if (d.reset) changes.reset = true;
+            if (d.time_points !== undefined) changes.timeDetail = points(d.time_points);
+            if (d.trajectory_points !== undefined) changes.trajectoryDetail = points(d.trajectory_points);
+            if (d.pan_zoom_refresh) changes.panZoomRefreshMode = d.pan_zoom_refresh;
+            if (d.decimal_separator) changes.decimalSeparator = d.decimal_separator;
+            if (d.thousands_separator) changes.thousandsSeparator = d.thousands_separator;
+            const limits = { csv: 'csvFullLoadMb', parquet: 'parquetFullLoadMb', matlab: 'matlabFullLoadMb', excel: 'excelFullLoadMb', pickle: 'pickleFullLoadMb', pypsa_netcdf: 'pypsaNetcdfFullLoadMb', audio: 'audioFullLoadMb' };
+            for (const [name, key] of Object.entries(limits)) if (d.full_load_mb?.[name] !== undefined) changes[key] = d.full_load_mb[name];
+            if (d.lazy_results_mb !== undefined) changes.lazyResultsMb = d.lazy_results_mb;
+            if (d.lazy_results_storage) changes.lazyResultsStorage = d.lazy_results_storage;
+            if (d.compact_hint_mb !== undefined) changes.csvCompactHintMb = d.compact_hint_mb;
+            app._setDisplaySettings(changes);
+            await settle();
+            changed.push('display');
+        }
+        if (args.fullscreen !== undefined) {
+            const screen = app._appFullscreen;
+            if (!screen?.available) notes.push('Full screen is not offered in this window.');
+            else if (screen.isFullscreen() !== args.fullscreen) {
+                screen.toggle();
+                await new Promise(resolve => setTimeout(resolve, 400));
+                if (screen.isFullscreen() !== args.fullscreen) {
+                    notes.push('The browser did not change full screen: it allows that only on a click or a key of the user (the ⛶ button of the top bar, or F11).');
+                } else changed.push('fullscreen');
+            } else changed.push('fullscreen');
+        }
+        await nextFrame();
+        await nextFrame();
+        const out = { changed, options: appOptionsSummary(app) };
+        if (notes.length) out.notes = notes;
+        return { result: out };
+    }
+
+    // The tabs of the top bar, through the tab strip's own methods.
+    async function setTab(args, context) {
+        if (!app._tabsEnabled?.() || typeof app.switchTab !== 'function') fail('not_available_in_mode', 'This window has no tabs.');
+        const tabs = app._ensureTabsState();
+        const count = tabs.items.length;
+        const index = args.tab === undefined ? tabs.activeIndex : args.tab - 1;
+        if (!tabs.items[index]) fail('tab_not_found', `There is no tab ${args.tab}: there are ${count}.`);
+        const name = app._tabDisplayName(tabs.items[index]);
+        const after = async () => {
+            await nextFrame();
+            await nextFrame();
+            app._aiState.lastPanelId = null;
+            return { result: { tabs: tabsSummary(app), plots: panelIds(app) } };
+        };
+        switch (args.action) {
+        case 'switch':
+            if (index !== tabs.activeIndex) await app.switchTab(index);
+            return after();
+        case 'add':
+            if (args.tab !== undefined && index !== tabs.activeIndex) await app.switchTab(index);
+            await app.addTab();
+            return after();
+        case 'duplicate':
+            await app.duplicateTab(index);
+            return after();
+        case 'close': {
+            if (count < 2) fail('last_tab', 'This is the only tab and cannot be closed: close_all leaves one empty tab, or set_layout reset empties it.');
+            if (app._tabHasContent(index)) {
+                const yes = await ask('set_tab', context,
+                    { title: 'aiConfirmCloseTabTitle', body: 'aiConfirmCloseTabBody', allow: 'aiConfirmCloseTabAllow' },
+                    { name });
+                if (!yes) fail('denied_by_user', `The user kept the tab "${name}".`);
+            }
+            const live = app._ensureTabsState().items.findIndex(item => item === tabs.items[index]);
+            if (live < 0) return after();
+            await app.closeTab(live, { force: true });
+            return after();
+        }
+        case 'close_all': {
+            const yes = await ask('set_tab', context,
+                { title: 'aiConfirmCloseAllTabsTitle', body: 'aiConfirmCloseAllTabsBody', allow: 'aiConfirmCloseAllTabsAllow' },
+                { count });
+            if (!yes) fail('denied_by_user', 'The user kept the tabs.');
+            await app.closeAllTabs({ force: true });
+            return after();
+        }
+        case 'rename':
+            if (args.name === undefined) fail('invalid_arguments', 'Give "name" for rename.');
+            app.renameTab(index, args.name);
+            return after();
+        case 'move': {
+            if (args.to === undefined) fail('invalid_arguments', 'Give "to" for move.');
+            if (args.to > count) fail('tab_not_found', `There are ${count} tabs: "to" is at most ${count}.`);
+            app.moveTab(index, args.to - 1);
+            return after();
+        }
+        default:
+            return fail('invalid_arguments', `Unknown action ${args.action}.`);
+        }
+    }
+
     async function clearPlot(args, context) {
         const { id, key, plot } = resolvePlot(args.plot);
         const shown = signalsOf(plot);
@@ -1936,6 +2111,8 @@ export function createCommandRunner(app, appHooks) {
         delete_variable: deleteVariable,
         create_plot: createPlot,
         set_layout: setLayout,
+        set_app_options: setAppOptions,
+        set_tab: setTab,
         clear_plot: clearPlot,
         remove_plot: removePlot,
         remove_signal: removeSignal,

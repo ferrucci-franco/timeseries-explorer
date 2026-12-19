@@ -376,6 +376,54 @@ export function layoutSummary(app) {
     return summary;
 }
 
+const CORNER_NAMES = { tl: 'top_left', tr: 'top_right', bl: 'bottom_left', br: 'bottom_right' };
+export const CORNER_CODES = Object.fromEntries(Object.entries(CORNER_NAMES).map(([code, name]) => [name, code]));
+const POINTS = value => (value == null ? 'all' : value);
+
+/** The app's options, as set_app_options sets them. */
+export function appOptionsSummary(app) {
+    const pm = app.plotManager;
+    const d = app._displaySettingsState?.() || {};
+    return {
+        theme: app.theme || 'light',
+        language: i18n.currentLang,
+        fullscreen: !!app._appFullscreen?.isFullscreen?.(),
+        link_time_axes: !!pm.syncAxes,
+        hover_proximity: !!pm.hoverProximity,
+        hover_run_parameters: !!pm.hoverRunParameters,
+        sync_hover: !!pm.syncHover,
+        sync_hover_corner: CORNER_NAMES[pm.hoverInfoCorner] || null,
+        mouse_wheel_zoom: !!app.mouseWheelZoom,
+        slider_wheel: !!app.sliderWheel,
+        legend: { position: pm.legendPosition || 'overlay', corner: CORNER_NAMES[pm.legendOverlayCorner] || null, units: !!pm.legendUnits },
+        display: {
+            time_points: POINTS(d.timeDetail),
+            trajectory_points: POINTS(d.trajectoryDetail),
+            pan_zoom_refresh: d.panZoomRefreshMode,
+            decimal_separator: d.decimalSeparator,
+            thousands_separator: d.thousandsSeparator,
+            full_load_mb: {
+                csv: d.csvFullLoadMb, parquet: d.parquetFullLoadMb, matlab: d.matlabFullLoadMb, excel: d.excelFullLoadMb,
+                pickle: d.pickleFullLoadMb, pypsa_netcdf: d.pypsaNetcdfFullLoadMb, audio: d.audioFullLoadMb,
+            },
+            lazy_results_mb: d.lazyResultsMb,
+            lazy_results_storage: d.lazyResultsStorage,
+            compact_hint_mb: d.csvCompactHintMb,
+        },
+    };
+}
+
+/** The tabs of the top bar: number from 1, name, the one on screen. */
+export function tabsSummary(app) {
+    const tabs = app.tabs;
+    if (!tabs?.items?.length) return [{ tab: 1, name: null, current: true }];
+    return tabs.items.map((item, i) => ({
+        tab: i + 1,
+        name: app._tabDisplayName?.(item) ?? (item.name || null),
+        current: i === tabs.activeIndex,
+    }));
+}
+
 export function buildStateSummary(app, { detail = 'brief', lazyExtents = null } = {}) {
     const pm = app.plotManager;
     const files = [];
@@ -405,7 +453,13 @@ export function buildStateSummary(app, { detail = 'brief', lazyExtents = null } 
         python,
     };
     // How the window is laid out, with the full detail (set_layout).
-    if (detail === 'full') body.layout = layoutSummary(app);
+    if (detail === 'full') {
+        body.layout = layoutSummary(app);
+        body.options = appOptionsSummary(app);
+    }
+    // The tabs, when there is more than one, or in full.
+    const tabs = tabsSummary(app);
+    if (tabs.length > 1 || detail === 'full') body.tabs = tabs;
     if (!files.length) body.hint = 'No file is open: the user opens one in the app.';
     return { revision: fingerprint(body), ...body };
 }

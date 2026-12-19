@@ -11,8 +11,8 @@ para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
 Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
-Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a, el
-layout y los tamaños, hecha.** El dueño revisó la propuesta y
+Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
+layout y los tamaños) y 5b (opciones y pestañas) hechas.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -304,6 +304,8 @@ Definiciones comunes:
 | `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
 | `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
 | `remove_plot` | Cierra un panel | D | **siempre** | structure | `closePanel` |
+| `set_app_options` | Tema, idioma, pantalla completa, los interruptores de Opciones, la leyenda, los ajustes de pantalla (puntos, refresco, separadores, límites de archivo, resultados lazy) | idem | no | structure | el `change` de cada interruptor, el clic de cada esquina, `toggleTheme`, `chooseLanguage`, `_setDisplaySettings` |
+| `set_tab` | Pestañas: cambiar, agregar, duplicar, cerrar, cerrar todas, renombrar, mover | — | cerrar una con señales; cerrar todas | structure | `switchTab`, `addTab`, `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab`, `moveTab` |
 | `clear_plot` | Vacía un panel | D | **siempre** | structure | `_clearPanel` |
 | `set_plot_type` | `timeseries`, `dashboard`, `phase2d`, `phase2dt`, `phase3d`, `state-anim-2`, `state-anim-3` | idem | si cambia de familia con trazas (las borra) | structure | `_requestModeChange` |
 | `add_signal` | Pone una o más señales en un plot (en fase, en orden x, y, z) | idem | no | structure | `_handleVariableDrop` / `_addDroppedVariables` con `withActiveFile` |
@@ -1824,6 +1826,36 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
 - Prueba: `e2e:ai-layout`, en la app real: los cuatro lados, las partes y los
   tamaños medidos, los avisos, el área con scroll en px, la barra lateral y la
   superior, el panel de Python y el Asistente, `reset` con No y con Sí.
+
+**La etapa 5b: las opciones y las pestañas.**
+
+- `set_app_options`: el tema, el idioma, la pantalla completa, los
+  interruptores de Opciones de la barra lateral (ejes de tiempo enlazados,
+  hover por proximidad, parámetros que difieren entre archivos, hover
+  sincronizado y la esquina de su cuadro, zoom con la rueda, rueda en los
+  deslizadores), la leyenda (superpuesta en una esquina, arriba, a la derecha
+  u oculta; unidades) y los Ajustes de pantalla (puntos por plot de tiempo y
+  por trayectoria, refresco del pan/zoom, separadores decimal y de miles,
+  límites de tamaño por formato, memoria y lugar de los resultados lazy,
+  umbral del formato compacto; `reset`). Un interruptor se pone y se dispara
+  su `change`, una esquina se presiona: corre el manejador del control y el
+  control muestra lo puesto. Los Ajustes de pantalla pasan por
+  `_setDisplaySettings` (`ui-methods.js`), que ahora usa también el diálogo.
+  Los cambios van de a uno, cada uno cuando los plots que redibujó están
+  dibujados: Plotly pierde un plot que se redibuja mientras se dibuja. Por lo
+  mismo, cuando la puntuación nueva redibuja todos los paneles, los puntos
+  por plot sólo se anotan (el botón Restablecer del diálogo los redibujaba y
+  enseguida reconstruía los paneles: errores de Plotly en la consola). Un
+  navegador concede la pantalla completa sólo a un clic o una tecla del
+  usuario: la respuesta lo dice en `notes`.
+- `set_tab`: `switch`, `add`, `duplicate`, `close` (pregunta si la pestaña
+  muestra señales), `close_all` (pregunta siempre; los archivos quedan
+  abiertos), `rename`, `move`, por número desde 1. `get_state` lista las
+  pestañas cuando hay más de una, y siempre con `detail: "full"`, que suma
+  `options`.
+- Prueba: `e2e:ai-options`: cada opción y lo que muestran sus controles y el
+  diálogo, separadores iguales rechazados, `reset`, la pantalla completa, y
+  las pestañas de punta a punta con sus preguntas.
 
 ---
 

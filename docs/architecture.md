@@ -373,7 +373,12 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `toggleSidebar` / `setSidebarWidth`, `toggleTopBar`, the Python panel's
   `_pythonSetDock` and the Assistant panel's `_aiChatSetGeometry`; and
   `state-summary.js`'s `layoutSummary` reads every size back, for
-  `get_state` with `detail: "full"`). So a command on a lazy
+  `get_state` with `detail: "full"`); for `set_app_options`, each switch of
+  the Options set and its `change` fired, each corner button pressed,
+  `toggleTheme`, `chooseLanguage`, the full-screen control and
+  `_setDisplaySettings` (`ui-methods.js`, which the Display settings dialog
+  calls too); for `set_tab`, the tab strip's `switchTab`, `addTab`,
+  `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab` and `moveTab`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables`,

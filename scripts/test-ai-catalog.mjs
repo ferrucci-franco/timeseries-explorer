@@ -74,7 +74,7 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'set_layout', 'clear_plot',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
         'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
     ]);
     for (const command of COMMANDS) {
@@ -353,6 +353,32 @@ test('set_layout', () => {
     bad('set_layout', { window: { width_px: 800 } });
     assert.equal(commandByName('set_layout').confirm, 'if-needed');
     assert.equal(commandByName('set_layout').privacy, 'structure');
+});
+
+test('set_app_options and set_tab', () => {
+    ok('set_app_options', { theme: 'dark', language: 'zh', fullscreen: true });
+    ok('set_app_options', { link_time_axes: false, hover_proximity: true, hover_run_parameters: false, sync_hover: true, sync_hover_corner: 'bottom_left', mouse_wheel_zoom: false, slider_wheel: true });
+    ok('set_app_options', { legend: { position: 'hidden', corner: 'top_right', units: true } });
+    ok('set_app_options', { display: { reset: true, time_points: 'all', trajectory_points: 10000, pan_zoom_refresh: 'responsive', decimal_separator: 'comma', thousands_separator: 'apostrophe' } });
+    ok('set_app_options', { display: { full_load_mb: { csv: 0, parquet: 50, pypsa_netcdf: 2000 }, lazy_results_mb: 4096, lazy_results_storage: 'disk', compact_hint_mb: 100 } });
+    bad('set_app_options', { theme: 'blue' });
+    bad('set_app_options', { language: 'de' });
+    bad('set_app_options', { sync_hover_corner: 'tl' });
+    bad('set_app_options', { legend: { position: 'below' } });
+    bad('set_app_options', { display: { time_points: 3000 } });
+    bad('set_app_options', { display: { full_load_mb: { hdf5: 10 } } });
+    bad('set_app_options', { display: { full_load_mb: { csv: -1 } } });
+    bad('set_app_options', { display: { compact_hint_mb: 50 } });
+    bad('set_app_options', { zoom: 2 });
+    assert.equal(commandByName('set_app_options').confirm, 'never');
+    for (const action of ['switch', 'add', 'duplicate', 'close', 'close_all', 'rename', 'move']) ok('set_tab', { action });
+    ok('set_tab', { action: 'rename', tab: 2, name: 'Spectra' });
+    ok('set_tab', { action: 'move', tab: 3, to: 1 });
+    bad('set_tab', {});
+    bad('set_tab', { action: 'open' });
+    bad('set_tab', { action: 'switch', tab: 0 });
+    bad('set_tab', { action: 'rename', name: 'x'.repeat(61) });
+    assert.equal(commandByName('set_tab').confirm, 'if-needed');
 });
 
 test('run_python and close_file', () => {
