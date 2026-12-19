@@ -53,6 +53,10 @@
   panel (editor, console, variables), signals loaded into Python and Python
   variables drawn on the plots, with the measurements (download, start-up,
   memory) and the study of the per-trace axis against the code.
+  [python-local-spec.md](python-local-spec.md) is the short specification
+  (draft, in Spanish, nothing built yet) of running the user's own Python —
+  a conda, mamba or venv environment — in Full Desktop, answering findings
+  H10 and H19.
 
 ## Design notes
 

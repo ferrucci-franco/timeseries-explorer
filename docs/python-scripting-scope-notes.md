@@ -228,7 +228,8 @@ una carga lleva como mucho 50 millones de números, dicho en el cuadro.
 ## 9. Fuera, por ahora
 
 - Python instalado en la computadora (concentra el riesgo de seguridad y de
-  plataformas: H10, H19).
+  plataformas: H10, H19). Su especificación corta, en borrador desde el 19 de
+  diciembre de 2026: [python-local-spec.md](python-local-spec.md).
 - Resultados dentro del archivo del CSV.
 - Maquinaria de la app para varios archivos (`files[...]`, selector de archivo
   principal).
