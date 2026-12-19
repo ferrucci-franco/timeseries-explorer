@@ -193,7 +193,8 @@ async function scenario(mode) {
     answer = await call('set_file_transform', { file: fileId, reset: true, time_display: 'calendar' });
     assert.ok(answer.ok, JSON.stringify(answer));
     assert.deepEqual(answer.result.transform, {
-        time_shift: 0, gain: 1, y_offset: 0, crop_start: null, crop_end: null, time_display: 'calendar',
+        time_shift: 0, gain: 1, y_offset: 0, crop_start: null, crop_end: null,
+        time_source: 'file', time_display: 'calendar', clock: '24h',
     });
     assert.equal(answer.result.time.kind, 'calendar');
     answer = await call('set_file_transform', { file: fileId });
