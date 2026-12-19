@@ -15,7 +15,7 @@ import {
     DATA_TOOLS, DATA_TOOL_PARAMS, OUTLIER_REPLACEMENT, DERIVATIVE_METHOD, RUNNING_INTEGRAL_METHOD, INTEGRAL_GAP_POLICY,
     INTERPOLATE_METHOD, INTERPOLATE_EDGES, DETREND_METHOD, FILTER_FAMILY, FILTER_RESPONSE, FILTER_MODE, FILTER_INIT,
     INTERARRIVAL_EDGE, INTERARRIVAL_OUTPUT, INTERARRIVAL_PLACEMENT, INTERARRIVAL_RATE_UNIT,
-    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE,
+    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS,
 } from '../src/ai/command-catalog.js';
 import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES } from '../src/compute/kernels/regrid.js';
 import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION } from '../src/compute/kernels/xcorr.js';
@@ -35,6 +35,7 @@ import { TEMPORAL_PROFILE_PERIODS } from '../src/utils/temporal-profile.js';
 import { INTEGRAL_GROUPINGS, INTEGRAL_MISSING_POLICIES } from '../src/compute/kernels/definite-integral.js';
 import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../src/utils/integral-presentation.js';
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
+import { HELP_TOPICS } from '../src/app/help-topics.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
 import { AI_CLIENTS, AI_SERVER_NAME, clientSnippet } from '../src/ai/clients.js';
 import translations from '../src/i18n/translations.js';
@@ -74,8 +75,8 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'set_animation', 'set_audio', 'set_dashboard', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'create_dataset', 'python_panel', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'convert_to_parquet', 'set_file', 'set_variable', 'close_file',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'set_animation', 'set_audio', 'set_dashboard', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'copy_to_clipboard', 'show_help', 'set_tab', 'clear_plot',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'create_dataset', 'python_panel', 'set_map', 'remove_map_places', 'export_map', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'convert_to_parquet', 'set_file', 'set_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -421,6 +422,25 @@ test('set_app_options and set_tab', () => {
     bad('set_app_options', { display: { full_load_mb: { csv: -1 } } });
     bad('set_app_options', { display: { compact_hint_mb: 50 } });
     bad('set_app_options', { zoom: 2 });
+    ok('set_app_options', { window_zoom: 'in', phone_layout: false, clear_kept_results: true });
+    bad('set_app_options', { window_zoom: 1.5 });
+    bad('set_app_options', { clear_kept_results: false });
+    ok('set_view', { plot: 'p_1', legend: 'hidden' });
+    bad('set_view', { plot: 'p_1', legend: 'off' });
+    ok('copy_to_clipboard', { plot: 'p_1', what: 'cursors' });
+    ok('copy_to_clipboard', { plot: 'p_1', what: 'results' });
+    bad('copy_to_clipboard', { plot: 'p_1' });
+    bad('copy_to_clipboard', { plot: 'p_1', what: 'data' });
+    ok('show_help', { what: 'help', topic: 'measure' });
+    ok('show_help', { what: 'guide', chapter: 'curve-fit' });
+    ok('show_help', { what: 'close' });
+    bad('show_help', { what: 'help', topic: 'cursors' });
+    bad('show_help', { what: 'manual' });
+    bad('show_help', { what: 'guide', chapter: 'Curve Fit' });
+    assert.equal(commandByName('show_help').confirm, 'never');
+    assert.deepEqual(Object.values(HELP_TOPIC_SECTIONS).sort(), HELP_TOPICS.map(t => t.section).sort(), 'every topic of the Help is named');
+    ok('save_view', { kind: 'file', file: 'f2' });
+    bad('save_view', { kind: 'file', file: 'data.csv' });
     assert.equal(commandByName('set_app_options').confirm, 'never');
     for (const action of ['switch', 'add', 'duplicate', 'close', 'close_all', 'rename', 'move']) ok('set_tab', { action });
     ok('set_tab', { action: 'rename', tab: 2, name: 'Spectra' });
@@ -458,6 +478,24 @@ test('run_python and close_file', () => {
     ok('create_dataset', { axis: { kind: 'seconds', duration_s: 10, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(2*pi*5*t)' }] });
     ok('create_dataset', { name: 'Energy', axis: { kind: 'calendar', duration_s: 86400 * 7, step_s: 600, start_date: '2025-01-01T00:00' }, scenarios: [{ id: 'solar', values: { latitude: 40 } }] });
     bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
+    ok('set_map', {});
+    ok('set_map', { file: 'f1', variable: 't', level: '850', step: 2, scale: { fit: 'all', robust: true }, zoom: { north: 60, south: 0, west: 0, east: 90 } });
+    ok('set_map', { extract: { point: { lat: 45, lon: 90 } }, point_method: 'bilinear', extract_levels: ['all'], dims: { number: '0' } });
+    ok('set_map', { series: [{ place: 'P1', checked: false }], plot: true, inspect: { lat: 10, lon: 20 }, speed: 8, stride: '1d', go: 'next' });
+    bad('set_map', { speed: 3 });
+    bad('set_map', { step: 0 });
+    bad('set_map', { add_to: 'X1' });
+    bad('set_map', { inspect: { lat: 95, lon: 0 } });
+    bad('set_map', { zoom: { whole: false } });
+    bad('set_map', { extract: { region: { north: 10, south: 0, west: 0 } } });
+    ok('remove_map_places', { places: ['P1', 'R2'] });
+    ok('remove_map_places', { series: [{ place: 'P1', series: 't 850 hPa' }] });
+    ok('remove_map_places', { all: true });
+    bad('remove_map_places', { places: [] });
+    ok('export_map', { what: 'series', format: 'csv' });
+    ok('export_map', { format: 'png', scale: 3, theme: 'dark', file_name: 'map' });
+    bad('export_map', { format: 'wav' });
+    bad('export_map', { what: 'tree', format: 'png' });
     bad('create_dataset', { axis: { kind: 'hours', duration_s: 10, rate_hz: 1 }, signals: [{ name: 'x', formula: 't' }] });
     bad('create_dataset', { axis: { kind: 'seconds', duration_s: 0, rate_hz: 1 }, signals: [{ name: 'x', formula: 't' }] });
     ok('python_panel', { action: 'run', tab: 'analysis.py', timeout_s: 30 });
@@ -532,8 +570,7 @@ test('the data tools\' choices are the app\'s', () => {
     same(FILTER_FAMILY, FILTER_DESIGN_FAMILIES, 'filter families');
     same(FILTER_RESPONSE, FILTER_DESIGN_RESPONSES, 'filter responses');
     same(FILTER_MODE, FILTER_MODES, 'filter modes');
-    // "past" (past samples of x and y) is the panel's only: not offered.
-    same(FILTER_INIT, [...FILTER_INIT_MODES].filter(m => m !== 'past'), 'filter start');
+    same(FILTER_INIT, FILTER_INIT_MODES, 'filter start');
     same(INTERARRIVAL_EDGE, INTERARRIVAL_EDGES, 'interarrival edges');
     same(INTERARRIVAL_OUTPUT, INTERARRIVAL_OUTPUTS, 'interarrival output');
     same(INTERARRIVAL_PLACEMENT, INTERARRIVAL_PLACEMENTS, 'interarrival placement');
@@ -572,7 +609,11 @@ test('run_data_tool: a tool, its own params and no other', () => {
     bad('run_data_tool', { tool: 'derivative', signal: { name: 'x' }, params: { window: 5 } }, /window/);
     bad('run_data_tool', { tool: 'movingAverage', signal: { name: 'x' }, params: { window: 1 } });
     bad('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { design: { family: 'elliptic', response: 'lowpass', cutoff: 5 } } });
-    bad('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { init: 'past' } });
+    ok('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { manual: { b: [1, -0.5], a: [1, -0.9] }, init: 'past', past: { x: [0.1], y: [0.2] } } });
+    ok('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { manual: { b: [0.5, 0.5], a: [1] }, anchors: { da: 1, db: 0 }, restart_gap: 2 } });
+    ok('run_data_tool', { tool: 'movingAverage', signal: { name: 'x' }, params: { window: 7 }, edit: 'x smooth' });
+    bad('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { anchors: { da: 2000 } } });
+    bad('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { restart_gap: -1 } });
     bad('run_data_tool', { tool: 'removeOutliers', signal: { name: 'x' }, params: { method: 'manual' } });
     bad('run_data_tool', { tool: 'derivative', signal: { name: 'x' }, output_name: '' });
     const published = inputSchemaOf(commandByName('run_data_tool'));

@@ -97,7 +97,16 @@ export const DETREND_METHOD = ['mean', 'linear', 'polynomial', 'movingAverage', 
 export const FILTER_FAMILY = ['butterworth', 'chebyshev1', 'chebyshev2', 'bessel'];
 export const FILTER_RESPONSE = ['lowpass', 'highpass', 'bandpass', 'bandstop'];
 export const FILTER_MODE = ['forward', 'zeroPhase'];
-export const FILTER_INIT = ['steady', 'zero', 'level'];
+export const FILTER_INIT = ['steady', 'zero', 'level', 'past'];
+
+// The topics of the Help, by name: section numbers of src/app/help-topics.js
+// (the runner maps them; test-ai-catalog checks that every topic is named).
+export const HELP_TOPIC_SECTIONS = {
+    overview: '1', files: '2', modelica: '3', variables: '4', time_series: '5', align: '15',
+    frequency: '6', phase: '7', measure: '8', compare: '9', signals: '10', create_data: '17',
+    python: '18', ai: '19', large_files: '11', reload: '12', save: '13', phone: '16', about: '14',
+};
+const HELP_TOPIC_NAMES = Object.keys(HELP_TOPIC_SECTIONS);
 export const INTERARRIVAL_EDGE = ['rising', 'falling', 'both'];
 export const INTERARRIVAL_OUTPUT = ['interval', 'rate'];
 export const INTERARRIVAL_PLACEMENT = ['edge', 'hold'];
@@ -206,7 +215,11 @@ const DEFS = {
             'ripple_db for Chebyshev I, attenuation_db for Chebyshev II; order 1–12. Or "manual": the',
             'coefficients b and a of the difference equation (a[0] first). mode: forward (causal) or zeroPhase',
             '(forward and back, no delay). init: the state it starts from (steady: no start-up transient; zero;',
-            'level: as if the signal had been "level" before it). An unstable filter is refused, with why.',
+            'level: as if the signal had been "level" before it; past: the samples of x and y before the start,',
+            '"past" {x, y}, most recent first). "anchors" {da, db}: the sample each side of the equation is',
+            'anchored at, Σ aₖ·y[n+da−k] = Σ bₖ·x[n+db−k]: the output moves db − da samples ahead (the future: non-causal)',
+            'or, when negative, behind; the samples at that end are left missing. "restart_gap": start',
+            'again from "init" after a gap longer than that many samples (0: never). An unstable filter is refused, with why.',
         ].join(' '),
         properties: {
             design: {
@@ -231,6 +244,21 @@ const DEFS = {
             mode: { enum: FILTER_MODE, default: 'forward' },
             init: { enum: FILTER_INIT, default: 'steady' },
             level: { type: 'number' },
+            past: {
+                type: 'object', additionalProperties: false, required: ['x', 'y'],
+                properties: {
+                    x: { type: 'array', maxItems: 64, items: { type: 'number' } },
+                    y: { type: 'array', maxItems: 64, items: { type: 'number' } },
+                },
+            },
+            anchors: {
+                type: 'object', additionalProperties: false, required: ['da', 'db'],
+                properties: {
+                    da: { type: 'integer', minimum: -1000, maximum: 1000 },
+                    db: { type: 'integer', minimum: -1000, maximum: 1000 },
+                },
+            },
+            restart_gap: { type: 'integer', minimum: 0, default: 0 },
         },
     },
     InterarrivalParams: {
@@ -851,7 +879,9 @@ export const COMMANDS = [
             'in view on the other), "y_range" and "y2_range" of a time series (not stacked), "x_range" and',
             '"y_range" of a 2D plot, each {min, max} in the axis\' units (on a log axis too). A 2D+t or 3D',
             'plot: "camera" (home, top: x–y, front: x–z, side: y–z) and "rotate" by quarter turns about an',
-            'axis. A time series\' x range is set_x_range\'s. undo_view goes back. The answer gives the ranges after.',
+            'axis. A time series\' x range is set_x_range\'s. "legend" shows or hides the plot\'s overlay',
+            'legend, as the small button at its corner does (where the legend sits is set_app_options\'). undo_view',
+            'goes back. The answer gives the ranges after.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
@@ -868,6 +898,7 @@ export const COMMANDS = [
                     quarter_turns: { type: 'integer', minimum: -4, maximum: 4 },
                 },
             },
+            legend: { enum: ['shown', 'hidden'] },
         }, ['plot']),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
@@ -1120,7 +1151,10 @@ export const COMMANDS = [
             'results of data tools on such files and where they are kept, the size above which a CSV is offered',
             'the compact format, and "reset" to the defaults; "variable_list": the buttons above the list of',
             'variables (descriptions, point counts, numeric only, alphabetical order, the filter box, expand or',
-            'fold every group). get_state with detail "full" gives every value.',
+            'fold every group); "window_zoom" zooms the whole window in, out or back to 100% (the desktop app',
+            'only: in a browser its own Ctrl +/- does it); "phone_layout" turns the phone layout on or off;',
+            '"clear_kept_results" empties the results of data tools kept on disk for files in memory-saving mode',
+            '(they are computed again when needed). get_state with detail "full" gives every value.',
         ].join(' '),
         inputSchema: objectSchema({
             theme: { enum: ['light', 'dark'] },
@@ -1171,7 +1205,48 @@ export const COMMANDS = [
                     compact_hint_mb: { type: 'integer', minimum: 100, maximum: 4096 },
                 },
             },
+            window_zoom: { enum: ['in', 'out', 'reset'] },
+            phone_layout: { type: 'boolean' },
+            clear_kept_results: { const: true },
         }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'copy_to_clipboard',
+        title: 'Copy a readout to the clipboard',
+        description: [
+            'Presses a plot\'s copy button, so the user can paste what it shows elsewhere: "cursors" copies the',
+            'cursors\' readout (set_cursors places them), "results" the result of its analysis (the curve fit,',
+            'the trend, the 2D fit, the integral table, the statistics of a histogram or a temporal profile).',
+            'The text goes to the clipboard of this computer, not to you (get_cursors and get_analysis_result',
+            'give you the values). Answers whether it was copied.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            plot: { $ref: '#/$defs/PlotRef' },
+            what: { enum: ['cursors', 'results'] },
+        }, ['plot', 'what']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'show_help',
+        title: 'Show the help',
+        description: [
+            'Opens what the Help menu opens, for the user to read or watch: "help" (the Help, on a "topic";',
+            'the answer also gives that topic\'s text, to read it to the user), "guide" (the animated guide, on',
+            'one demo: "chapter", e.g. csv-parsing, fft, curve-fit, measure, live-update, python-filter; not',
+            'on the phone layout), "formats" (the supported file formats), "feedback" (the feedback form: the',
+            'user writes and sends it; the desktop app opens it in the browser), or "close" to close whichever',
+            'of them is open.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            what: { enum: ['help', 'guide', 'formats', 'feedback', 'close'] },
+            topic: { enum: HELP_TOPIC_NAMES },
+            chapter: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' },
+        }, ['what']),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
         privacy: 'structure',
@@ -1516,6 +1591,136 @@ export const COMMANDS = [
         privacy: 'python',
     },
     {
+        name: 'set_map',
+        title: 'Work on the map of a gridded file',
+        description: [
+            'Does what the map of a gridded file (NetCDF, GRIB: get_state marks it "gridded") does with its',
+            'controls. "open": false closes it; anything else opens it (its own tab); with only the file, it',
+            'reports. "variable" (name), "level" (its label: "850" or "850 hPa"), "dims" (another',
+            'dimension by name → label); the time: "step" (from 1), "time" (an ISO date: the nearest step) or',
+            '"go" (first, prev, next, last: one stride), "stride", "speed" (steps a second), "play"; "palette";',
+            '"scale": "fit" (sample of steps, all steps, the step shown, the visible part, or follow: every',
+            'step its own) or "min" and "max", "robust" (1–99 %), "symmetric" (around 0); "zoom" (north, south,',
+            'west, east, or "whole"); "panel" and "results_list" shown or not. "inspect" {lat, lon} pins that',
+            'cell and reads its value ("unpin"; "copy_inspector" copies the reading). Series over time:',
+            '"extract" a point {lat, lon} (nearest cell, or "point_method" bilinear) or a region (north, south,',
+            'west, east: area-weighted mean, min, max), at the levels "extract_levels" names ([] the map\'s',
+            'level, ["all"]); "add_to" a place ("P1", "R1") the variable now shown; "series" checks or',
+            'unchecks a place\'s series; "plot" opens the checked ones in the plots (a new tab). The new',
+            'series are signals of the file (P1_t_850_hPa…). The answer gives the map after: variables, level,',
+            'time step, scale, grid, zoom, places and their series, the inspector. remove_map_places and',
+            'export_map do the rest.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            file: { $ref: '#/$defs/FileRef' },
+            open: { type: 'boolean' },
+            variable: { type: 'string', minLength: 1, maxLength: 200 },
+            level: { type: 'string', minLength: 1, maxLength: 60 },
+            dims: { type: 'object', additionalProperties: { type: 'string', minLength: 1, maxLength: 60 } },
+            step: { type: 'integer', minimum: 1 },
+            time: { type: 'string', minLength: 4, maxLength: 40 },
+            go: { enum: ['first', 'prev', 'next', 'last'] },
+            stride: { enum: ['step', '1h', '6h', '1d', '1w', '1mo', '1y', 'n10', 'n100', 'n1000'] },
+            speed: { enum: [1, 2, 4, 8, 16, 30] },
+            play: { type: 'boolean' },
+            palette: { enum: ['Viridis', 'Cividis', 'Turbo', 'RdBu', 'Greys'] },
+            scale: objectSchema({
+                fit: { enum: ['sample', 'all', 'step', 'visible', 'follow'] },
+                min: { type: 'number' },
+                max: { type: 'number' },
+                robust: { type: 'boolean' },
+                symmetric: { type: 'boolean' },
+            }),
+            zoom: objectSchema({
+                whole: { const: true },
+                north: { type: 'number', minimum: -90, maximum: 90 },
+                south: { type: 'number', minimum: -90, maximum: 90 },
+                west: { type: 'number', minimum: -360, maximum: 360 },
+                east: { type: 'number', minimum: -360, maximum: 360 },
+            }),
+            panel: { type: 'boolean' },
+            results_list: { enum: ['show', 'hide'] },
+            inspect: objectSchema({
+                lat: { type: 'number', minimum: -90, maximum: 90 },
+                lon: { type: 'number', minimum: -360, maximum: 360 },
+            }, ['lat', 'lon']),
+            unpin: { type: 'boolean' },
+            copy_inspector: { type: 'boolean' },
+            point_method: { enum: ['nearest', 'bilinear'] },
+            extract_levels: { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 60 } },
+            extract: objectSchema({
+                point: objectSchema({
+                    lat: { type: 'number', minimum: -90, maximum: 90 },
+                    lon: { type: 'number', minimum: -360, maximum: 360 },
+                }, ['lat', 'lon']),
+                region: objectSchema({
+                    north: { type: 'number', minimum: -90, maximum: 90 },
+                    south: { type: 'number', minimum: -90, maximum: 90 },
+                    west: { type: 'number', minimum: -360, maximum: 360 },
+                    east: { type: 'number', minimum: -360, maximum: 360 },
+                }, ['north', 'south', 'west', 'east']),
+            }),
+            add_to: { type: 'string', pattern: '^[PRpr][0-9]+$' },
+            series: {
+                type: 'array', minItems: 1, maxItems: 100,
+                items: objectSchema({
+                    place: { type: 'string', pattern: '^[PRpr][0-9]+$' },
+                    series: { type: 'string', minLength: 1, maxLength: 200 },
+                    checked: { type: 'boolean' },
+                }, ['place', 'checked']),
+            },
+            plot: { type: 'boolean' },
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'remove_map_places',
+        title: 'Remove places from a map',
+        description: [
+            'Removes what set_map extracted, as the ✕ of the map\'s list does: whole "places" ("P1", "R2"),',
+            'single "series" of a place (by the label set_map answers), or "all". Their signals leave the',
+            'file and the plots that show them. The user is asked in the app first.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            file: { $ref: '#/$defs/FileRef' },
+            places: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', pattern: '^[PRpr][0-9]+$' } },
+            series: {
+                type: 'array', minItems: 1, maxItems: 100,
+                items: objectSchema({
+                    place: { type: 'string', pattern: '^[PRpr][0-9]+$' },
+                    series: { type: 'string', minLength: 1, maxLength: 200 },
+                }, ['place', 'series']),
+            },
+            all: { type: 'boolean' },
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+        confirm: 'always',
+        privacy: 'structure',
+    },
+    {
+        name: 'export_map',
+        title: 'Save a map or its series to a file',
+        description: [
+            'Saves, as the map\'s download buttons do, "what": the map (png, svg, or csv: the field on screen,',
+            'latitude by longitude) or the extracted series (csv: the checked ones, or all; png or svg: their',
+            'preview). The file goes where the app saves downloads (the desktop may ask the user where);',
+            'nothing of it is sent to you. The user is asked in the app first. Answers the file name.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            file: { $ref: '#/$defs/FileRef' },
+            what: { enum: ['map', 'series'], default: 'map' },
+            format: { enum: ['png', 'svg', 'csv'] },
+            file_name: FILE_NAME,
+            scale: { enum: [1, 2, 3, 4], default: 2 },
+            theme: { enum: EXPORT_THEMES, default: 'current' },
+        }, ['format']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'always',
+        privacy: 'structure',
+    },
+    {
         name: 'run_data_tool',
         title: 'Make a signal or a dataset with a data tool',
         description: [
@@ -1527,7 +1732,9 @@ export const COMMANDS = [
             '"params" are the tool\'s own (left out: the panel\'s defaults). output_name names the new signal or',
             'dataset (left out: the panel\'s suggestion). "plot" also draws it there. On a file in memory-saving',
             'mode the tool reads every row of the file. Answers the name (and a dataset\'s file id and variables),',
-            'and the warning or counts the panel shows. delete_variable takes a signal away, close_file a dataset.',
+            'and the warning or counts the panel shows. "edit" names a signal a tool made: it is computed again with',
+            'these settings in place, as its ✎ does, and what was made from it follows (output_name renames it).',
+            'delete_variable takes a signal away, close_file a dataset.',
         ].join(' '),
         inputSchema: objectSchema({
             tool: { enum: [...DATA_TOOLS, ...DATASET_TOOLS] },
@@ -1539,6 +1746,7 @@ export const COMMANDS = [
                 anyOf: Object.values(DATA_TOOL_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
             },
             output_name: { type: 'string', minLength: 1, maxLength: 120 },
+            edit: { type: 'string', minLength: 1, maxLength: 200 },
             plot: { $ref: '#/$defs/PlotRef' },
         }, ['tool'], {
             allOf: [
@@ -1598,7 +1806,9 @@ export const COMMANDS = [
             'Saves a plot as the export dialog does: an image (png, svg) of one of its panes ("chart", as',
             'capture_plot names them; left out: the pane the user works in), its data as CSV (every row of a',
             'file in memory-saving mode, as the dialog writes it; of a curve fit or a 2D fit, "csv_table" names',
-            'the table: summary, curve or, for the 2D fit, displayed) or a sound as WAV (a time series, FFT,',
+            'the table: summary, curve or, for the 2D fit, displayed; of a time series over several files in',
+            'one time column, "csv_boundary" keeps, averages or takes the first or last row where one file ends',
+            'and the next begins, and "csv_source_column" names the file of each row) or a sound as WAV (a time series, FFT,',
             'histogram or integral whose signal the audio strip can play: "wav" names the signal, or left and',
             'right for stereo, and the encoding; the range is the one the strip plays). The file goes where the app saves downloads',
             '(the desktop may ask the user where); nothing of it is sent to you. The user is asked in the app',
@@ -1612,6 +1822,8 @@ export const COMMANDS = [
             scale: { enum: [1, 2, 3, 4], default: 2 },
             theme: { enum: EXPORT_THEMES, default: 'current' },
             csv_time_layout: { enum: ['shared', 'per-trace'], default: 'shared' },
+            csv_boundary: { enum: ['keep', 'mean', 'first', 'last'], default: 'keep' },
+            csv_source_column: { type: 'boolean', default: false },
             csv_table: { enum: ['summary', 'curve', 'displayed'], default: 'summary' },
             wav: objectSchema({
                 channels: { enum: ['mono', 'stereo'], default: 'mono' },
@@ -1631,11 +1843,14 @@ export const COMMANDS = [
         description: [
             'Saves the workspace as the menu\'s Save does: a view (JSON: the plots, analyses and settings, not',
             'the data; it reopens on the same files) or a project (ZIP: the same with a copy of every file; the',
-            'app offers a view instead when a file is in memory-saving mode). The user is asked in the app',
-            'first. Answers the file name.',
+            'app offers a view instead when a file is in memory-saving mode), or "file": a copy, as CSV, of a',
+            'file made in the app ("file" names it: a dataset of create_dataset or of a data tool, which lives',
+            'only in this window), as the save button of its row does. The user is asked in the app first.',
+            'Answers the file name.',
         ].join(' '),
         inputSchema: objectSchema({
-            kind: { enum: ['view', 'project'] },
+            kind: { enum: ['view', 'project', 'file'] },
+            file: { $ref: '#/$defs/FileRef' },
             file_name: FILE_NAME,
         }, ['kind']),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -1647,8 +1862,9 @@ export const COMMANDS = [
         title: 'Open a file',
         description: [
             'Opens a file in the app: one of this computer by its full path (the desktop app; the user is asked',
-            'first), or one of the app\'s examples by id (no question: it opens in a new tab when the workspace',
-            'has plots); with "workspace", a saved view (.json) or project (.zip) by its path, whose plots and',
+            'first), or one of the app\'s examples by id (it opens in a new tab when the workspace has plots;',
+            'a project example replaces the workspace, so the app asks the user first when something is open);',
+            'with "workspace", a saved view (.json) or project (.zip) by its path, whose plots and',
             'settings replace the ones on screen (the user is asked). Answers the files opened, as get_state',
             'lists them.',
         ].join(' '),

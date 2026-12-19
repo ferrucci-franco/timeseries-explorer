@@ -4615,12 +4615,12 @@ proto._isInMemoryFile = function(entryData) {
  * badge stays: a copy on disk is not the same as this file being backed by one,
  * and reloading the app would still lose it.
  */
-proto.saveInMemoryFile = async function(fileId) {
+proto.saveInMemoryFile = async function(fileId, { download = false, fileName = null } = {}) {
     const entry = this.files.get(fileId);
     if (!this._isInMemoryFile(entry)) return false;
 
     const extension = entry.extension || '.csv';
-    const base = this._safeFileName(this._fileBaseName(this._fileDisplayName(entry)));
+    const base = this._safeFileName(this._fileBaseName(fileName || this._fileDisplayName(entry)));
     const filename = base.toLowerCase().endsWith(extension) ? base : `${base}${extension}`;
 
     try {
@@ -4640,7 +4640,9 @@ proto.saveInMemoryFile = async function(fileId) {
         } else {
             blob = new Blob([await entry.syntheticBytes()], { type: 'text/csv' });
         }
-        const picker = globalThis.showSaveFilePicker;
+        // An assistant's call has no click to open a save dialog with (the
+        // browser asks for one): the copy goes where downloads go.
+        const picker = download ? null : globalThis.showSaveFilePicker;
         if (typeof picker === 'function') {
             let handle;
             try {

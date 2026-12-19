@@ -13,8 +13,9 @@ Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
 Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
 layout y los tamaños), 5b (opciones y pestañas), 5c (señales y vista), 5d (la vista de
-cada análisis, con el tablero y la animación de 5f), 5e (archivos y variables) y la
-primera parte de 5f (audio, panel de Python, crear un dataset) hechas.** El dueño revisó la propuesta y
+cada análisis, con el tablero y la animación de 5f), 5e (archivos y variables) y 5f
+(audio, panel de Python, crear un dataset, el mapa de un archivo de grilla) hechas;
+5g (la revisión "por voz": lo que quedaba sin comando, y la Ayuda) hecha.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -309,7 +310,9 @@ Definiciones comunes:
 | `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
 | `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
 | `remove_plot` | Cierra un panel | D | **siempre** | structure | `closePanel` |
-| `set_app_options` | Tema, idioma, pantalla completa, los interruptores de Opciones, la leyenda, los ajustes de pantalla (puntos, refresco, separadores, límites de archivo, resultados lazy) | idem | no | structure | el `change` de cada interruptor, el clic de cada esquina, `toggleTheme`, `chooseLanguage`, `_setDisplaySettings` |
+| `set_app_options` | Tema, idioma, pantalla completa, los interruptores de Opciones, la leyenda, los ajustes de pantalla (puntos, refresco, separadores, límites de archivo, resultados lazy), el zoom de la ventana (desktop), el layout de teléfono, vaciar los resultados guardados en disco | idem | no | structure | el `change` de cada interruptor, el clic de cada esquina, `toggleTheme`, `chooseLanguage`, `_setDisplaySettings`, `omvDesktop.setZoom`, `_setCompactLayoutOverride`, `clearKeptResults` |
+| `copy_to_clipboard` | Aprieta el botón de copiar de un plot: la lectura de los cursores o el resultado de su análisis; el texto va al portapapeles, no al modelo | — | no | structure | `.cursor-copy-btn`, `.copy-results-btn` |
+| `show_help` | La Ayuda en un tema (y su texto, para leerlo en voz alta), la guía animada en una demo, los formatos, el formulario de comentarios; `close` cierra lo abierto | — | no | structure | `showHelp`, `openGuide`, `showSupportedFormats`, `showFeedbackForm` |
 | `set_tab` | Pestañas: cambiar, agregar, duplicar, cerrar, cerrar todas, renombrar, mover | — | cerrar una con señales; cerrar todas | structure | `switchTab`, `addTab`, `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab`, `moveTab` |
 | `clear_plot` | Vacía un panel | D | **siempre** | structure | `_clearPanel` |
 | `set_plot_type` | `timeseries`, `dashboard`, `phase2d`, `phase2dt`, `phase3d`, `state-anim-2`, `state-anim-3` | idem | si cambia de familia con trazas (las borra) | structure | `_requestModeChange` |
@@ -331,6 +334,9 @@ Definiciones comunes:
 | `cancel_analysis` | Lo mismo que el botón Cancelar de la píldora | idem | no | structure | `_cancelAnalysisComputation` |
 | **Herramientas de datos** |||||
 | `create_dataset` | Un dataset hecho en la app, como la página Crear datos: eje (segundos, duración o calendario; paso o frecuencia; duración; inicio), señales por fórmula de t y los escenarios de energía (solar, hogar, ciudad, viento) con sus valores | — | no | structure | `_createSharedDataset` (el mismo camino que Crear y que un enlace compartido: el worker para uno grande) |
+| `set_map` | El mapa de un archivo de grilla (NetCDF, GRIB), por sus controles: abrir y cerrar, variable, nivel, otra dimensión, paso de tiempo (número, fecha, un salto), salto, velocidad, Play, paleta, escala (a mano, ajustada, robusta, simétrica, siguiendo cada paso), zoom, panel, lista; el inspector fijado en una celda (y copiar su lectura); extraer un punto (vecino o bilineal) o una región en los niveles elegidos, otra variable en un lugar, marcar series y graficarlas | — | no | structure | los controles de `#gridded-view`, `_openGriddedMap`, `_griddedStep`, `_griddedAutofit`, `_griddedZoomTo`, `_griddedPinAt`, `_griddedExtractPoint`, `_griddedExtractRegion`, `_griddedPlotChecked` |
+| `remove_map_places` | Quita lugares del mapa (P1, R1…), series de un lugar o todos: sus señales salen del archivo | D | **siempre** | structure | `_griddedRemoveGroup`, `_griddedRemoveSet` |
+| `export_map` | Guarda el mapa (PNG, SVG, CSV del campo) o las series extraídas (CSV, o su vista previa en PNG o SVG) | — | **siempre** | structure | `_griddedExportMap`, `_griddedExportSeries` con la respuesta del diálogo dada |
 | `run_data_tool` | Aplica una herramienta; crea una variable o un dataset | — | no | structure | `_normalizeDataToolParams` → `_createDataToolVariable` / `_compute…Dataset` |
 | `create_formula` | Crea una variable con una fórmula | — | no | structure | `_createFormulaVariableFor` |
 | `delete_variable` | Borra una variable derivada o de herramienta | D | **siempre** | structure | `_deleteDataToolVariable`, `_removeDerivedVariable` |
@@ -338,7 +344,7 @@ Definiciones comunes:
 | `set_cursors` | Prende/apaga cursores, los ubica, elige trazas, salta (máx, mín, cruce por cero, muestra), secante; devuelve la lectura | idem | no | results | `_setCursorsFor`, `_jumpCursorTo`, `showSecant` |
 | **Exportar** |||||
 | `export` | PNG/SVG/CSV/WAV de un plot a un archivo en disco | — | **siempre** (escribe en disco) | structure | `_runExport` con `delivery` a archivo |
-| `save_view` | Guarda la vista (JSON) o el proyecto (ZIP) | — | **siempre** | structure | `saveViewSession`, `saveProjectSession` |
+| `save_view` | Guarda la vista (JSON), el proyecto (ZIP) o una copia en CSV de un archivo hecho en la app | — | **siempre** | structure | `saveViewSession`, `saveProjectSession`, `saveInMemoryFile` |
 | **Python** |||||
 | `run_python` | Carga señales (`load`, como el botón Signals…) y ejecuta código: en la consola para explorar, o como script en una pestaña propia del asistente (`script`) | — | 1.ª vez en la conexión; reemplazar una pestaña del asistente que el usuario editó | python | `_pythonLoadFile`; `_pythonRunCode` en la consola; `_pythonOpenTab` + `_pythonRunTab` para el script |
 | `python_panel` | Los botones y las pestañas del panel: listar, mostrar, nueva, cerrar (la app pregunta si hay cambios sin guardar), leer, escribir una pestaña (pregunta siempre; Ctrl+Z lo deshace), Run, Stop, Restart y borrar variables (preguntan), limpiar la consola, refrescar los plots de Python, recargar y correr, guardar (.py), tamaño del texto | — | escribir una pestaña, Restart, borrar variables; la 1.ª vez en la conexión para leer, escribir o correr | python | `_pythonTabs`, `_pythonActivateTab`, `_pythonOpenTab`, `_pythonCloseTab`, `_pythonReplaceTabText`, `_pythonRunTab`, `_pythonStop`, `_pythonRestart`, `_pythonClearConsole`, `_pythonClearVariables`, `_pythonRefreshPlots`, `_pythonReloadAndRun`, `_pythonSaveScript`, `_pythonStepTextSize` |
@@ -627,7 +633,7 @@ misma `warning` que muestra el panel).
                                   "csv_time_layout": { "enum": ["shared", "per-signal"] } } }
 
 "save_view":    { "type": "object", "additionalProperties": false, "required": ["kind"],
-                  "properties": { "kind": { "enum": ["view", "project"] },
+                  "properties": { "kind": { "enum": ["view", "project", "file"] },
                                   "file_name": { "type": "string" } } }
 
 "run_python":   { "type": "object", "additionalProperties": false,
@@ -1118,7 +1124,8 @@ archivo: `open_file` toma la ruta). En seis PR:
 | 5c Trazas y vista | estilo de cada traza (color, forma, eje, orden, visible), autoescala, rango y, saltos de cursor, comparar archivos, estadísticas Σ |
 | 5d Análisis | la vista de cada análisis (disposición, residuos, opciones), los parámetros que faltan de la FFT, guardar el ajuste como señal, CSV, pares de la correlación |
 | 5e Archivos y variables | recargar, actualización en vivo, Parquet, hojas de Excel, más transformaciones, invertir signo, unidad, editar fórmula, cargar una sesión |
-| 5f El resto | tablero, audio, acciones del panel de Python, extensiones de las herramientas de datos, WAV, crear datos, mapa en grilla; y una revisión final "por voz" de todo el menú |
+| 5f El resto | tablero, audio, acciones del panel de Python, extensiones de las herramientas de datos, WAV, crear datos, mapa en grilla |
+| 5g Por voz | una revisión de cada botón pensando en quien no usa teclado ni mouse: lo que quedaba sin comando (leyenda de un plot, botones de copiar, la Ayuda y la guía, el zoom de la ventana, el layout de teléfono, guardar un archivo hecho en la app, editar una señal hecha por una herramienta, las muestras pasadas y los anclajes del filtro, las opciones del CSV de varios archivos) y la sección "Todo por voz" de la Ayuda |
 
 Cada etapa termina como todo en este repositorio: traducciones, docs, pruebas,
 PR mergeado a `main` con CI verde.
@@ -2023,7 +2030,101 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
 - Prueba: `e2e:ai-extras` (audio en memoria y en lazy con el buffer de todas
   las muestras de la ventana, una señal que no puede sonar, dos datasets y
   los rechazos, la torta, y el panel de Python con sus preguntas).
-- Falta de 5f: el mapa de un archivo de grilla (NetCDF, GRIB).
+
+**La etapa 5f, segunda parte: el mapa de un archivo de grilla.**
+
+- `get_state` marca un archivo de grilla (`gridded`): si su mapa está
+  abierto y sus lugares (P1, R1…).
+- `set_map`: lo que hacen los controles del mapa, con los mismos eventos
+  que un clic (el menú de variable, el de nivel, el deslizador de tiempo,
+  salto, velocidad, paleta, los límites de la escala): lo abre cualquier
+  pedido (en su pestaña) y `open: false` lo cierra. El tiempo por número de
+  paso, por fecha (el paso más cercano) o un salto; la escala a mano o
+  ajustada (una muestra, todos los pasos, el paso, lo visible, o siguiendo
+  cada paso); el zoom como lo deja la rueda (`_griddedZoomTo` mueve los
+  ejes y el mapa hace lo suyo). El inspector se fija en una celda y lee su
+  valor; `copy_inspector` copia la lectura. Las extracciones esperan la
+  lectura del archivo (el worker del mapa, cancelable: Cancelar del cliente
+  pulsa el Cancelar del mapa) y responden el lugar y sus señales.
+  `plot` abre las marcadas en una pestaña nueva, como su botón.
+- `remove_map_places` (pregunta siempre) quita lugares o series, como la ✕
+  de la lista; `export_map` (pregunta siempre) guarda el mapa o las series
+  con la respuesta del diálogo de exportar dada, sin el diálogo.
+- Prueba: `e2e:ai-map` (sobre el ERA5 de prueba: cada control y lo que
+  muestra después, el inspector y el portapapeles, un punto en todos los
+  niveles, uno bilineal, una región, otra variable en P1 con los valores de
+  la fórmula del archivo, graficar, exportar, quitar con su pregunta, y los
+  rechazos).
+
+**La etapa 5g: todo por voz.**
+
+El dueño pidió imaginar a quien no puede usar teclado ni mouse y maneja la app
+hablándole a una IA, que la maneja por MCP: tiene que poder hacer todo, salvo
+quizás buscar un archivo en las carpetas. Se revisó cada botón, menú y diálogo
+(una búsqueda por todo `src/`) contra el catálogo. Lo que faltaba:
+
+- `set_view` con `legend`: el botoncito en la esquina de una leyenda
+  superpuesta (`legend-toggle.js`), en cada panel del plot.
+- `copy_to_clipboard`: los botones de copiar de los cursores y de los
+  resultados (ajuste de curvas, tendencia, ajuste 2D, integral, histograma,
+  perfil temporal). El texto va al portapapeles de la computadora, no al
+  modelo (los valores ya los dan `get_cursors` y `get_analysis_result`); la
+  respuesta dice si se copió, por la marca que pone el botón.
+- `show_help`: la Ayuda en un tema, con el texto del tema en la respuesta para
+  que la IA lo lea en voz alta; la guía animada en una demo; los formatos
+  (un aviso que se muestra, no se devuelve como `app_notices`); el formulario
+  de comentarios (lo escribe y lo manda el usuario: nada se envía por
+  comando); `close`.
+- `set_app_options`: `window_zoom` (los botones − 100 % + del menú, sólo
+  desktop: en el navegador lo hace su propio zoom, y la respuesta lo dice),
+  `phone_layout` (de vuelta al layout de escritorio, como lo pide la pantalla;
+  en una pantalla chica se fuerza y se avisa) y `clear_kept_results`.
+- `save_view` con `kind: "file"`: una copia en CSV de un archivo hecho en la
+  app (un dataset de `create_dataset` o de una herramienta), como el botón de
+  guardar de su fila, a Descargas: un comando no tiene el clic que el
+  navegador pide para abrir el diálogo de guardar. Pregunta siempre.
+- `run_data_tool`: `edit` (calcular de nuevo una señal hecha por una
+  herramienta, en su lugar, como su ✎; el mismo `_updateDataToolVariable`), y
+  en el filtro `init: "past"` con `past {x, y}`, `anchors {da, db}` y
+  `restart_gap`.
+- `export` de CSV de una serie temporal de varios archivos en un eje:
+  `csv_boundary` y `csv_source_column`, las opciones del diálogo.
+- `open_file`: la descripción decía que un ejemplo no pregunta; uno de
+  proyecto reemplaza el espacio de trabajo y la app pregunta.
+
+Lo que sigue necesitando un clic, a propósito:
+
+- **Las confirmaciones de la sección 7.** La IA nunca se confirma a sí misma.
+  Quien no usa las manos las cliquea con el control por voz del sistema
+  (Acceso por voz en Windows, Control por voz en macOS: «clic en Guardarlo»).
+  La Ayuda lo dice, en «Todo por voz».
+- **Los diálogos que la app abre mientras trabaja un comando**: elegir hoja
+  de Excel o arreglos de un .mat, el aviso de un archivo muy grande, recargar
+  un archivo que hay que elegir de nuevo, Live update (elige el archivo), los
+  formularios de convertir a Parquet, reutilizar o regenerar un eje de tiempo,
+  comprimir el layout, trasponer. Son diálogos de la app, con botones
+  nombrados: el control por voz los cliquea igual. Los avisos que sólo
+  informan (`Modal.alert`) vuelven al modelo en `app_notices`.
+- **Buscar un archivo en las carpetas**: el selector del sistema. En
+  desktop `open_file` abre por ruta; en web, `create_dataset` crea datos.
+
+Huecos que quedan, menores, sin comando: volver a interpretar un CSV con otras
+opciones de lectura, elegir a mano los arreglos de un .mat ya abierto, editar
+un dataset generado y su enlace para compartir, los hallazgos del inspector
+del eje de tiempo, la selección manual de atípicos con el mouse, la vista
+previa de interpolar, convertir un archivo abierto desde su aviso, copiar o
+descargar el modelo Modelica de un ejemplo, la versión en línea, la descarga
+del ejecutable, las rutas de las carpetas de OpenModelica y Dymola. Los ajustes
+de la propia IA (permitir, nivel de privacidad, pausa, claves) quedan fuera a
+propósito: un asistente no se da permisos a sí mismo.
+
+- Prueba: `e2e:ai-voice`, sin elegir ningún archivo: crea los datos con
+  `create_dataset`, layout de teléfono ida y vuelta, la leyenda, copiar los
+  cursores y un ajuste (y leer el portapapeles), la Ayuda en un tema (y que
+  el tema de IA hable de la voz), los formatos, comentarios, la guía, guardar
+  el dataset con su pregunta (No y Sí), el filtro con muestras pasadas
+  (y[0] = x[0] + 0,5·y[−1]) y adelantado una muestra, y editar una media
+  móvil en su lugar.
 
 ---
 
