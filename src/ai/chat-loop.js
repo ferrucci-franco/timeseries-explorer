@@ -70,6 +70,8 @@ export async function runChatTurn({
     if (signal?.aborted) throw abortError();
     if (typeof text === 'string' && text) adapter.appendUser(history, text);
     const usage = emptyUsage();
+    // Only the tools offered run (a model may name another one).
+    const offered = Array.isArray(tools) ? new Set(tools.map(tool => tool.name)) : null;
     for (let step = 1; ; step += 1) {
         if (signal?.aborted) throw abortError();
         const request = adapter.request({ model, system, tools, history, maxTokens });
@@ -90,6 +92,8 @@ export async function runChatTurn({
                 answer = notRun('cancelled_by_user', 'The user stopped the turn before this call ran.');
             } else if (reply.stop === 'length') {
                 answer = notRun('reply_cut_off', 'Your reply reached its length limit, so this call may be incomplete and did not run. Make it again.');
+            } else if (offered && !offered.has(call.name)) {
+                answer = notRun('unknown_tool', `${call.name} is not one of the tools offered here: ${[...offered].join(', ')}.`);
             } else if (call.args?.__invalidArguments !== undefined) {
                 answer = notRun('invalid_arguments', 'The arguments were not a JSON object.');
             } else {

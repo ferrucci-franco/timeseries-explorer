@@ -16,7 +16,11 @@
 //   - the key is forgotten with the page unless "remember" is ticked;
 //   - the calls are in the activity log (📋);
 //   - on the desktop (omvDesktop stubbed), the key goes to the main process
-//     and the page's requests carry none.
+//     and the page's requests carry none;
+//   - a local model (stage 4): the panel says nothing leaves the computer,
+//     asks for the server's address (only one on this computer) and no key,
+//     offers a few tools, shows no cost, and says when the server is not
+//     there; on the desktop the address goes to the main process.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-chat`.
 import assert from 'node:assert/strict';
@@ -73,10 +77,12 @@ async function openApp({ desktop = false } = {}) {
                             return { ok: true, keys: { ...keys }, canRemember: true };
                         },
                         forgetKey: async (provider) => { keys[provider] = null; return { ok: true }; },
-                        request: async (id, provider, request) => {
-                            sent.push({ id, provider, request });
-                            const body = { id: 'm', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn',
-                                content: [{ type: 'text', text: 'Hello from the desktop.' }], usage: { input_tokens: 10, output_tokens: 5 } };
+                        request: async (id, provider, request, base) => {
+                            sent.push({ id, provider, request, base });
+                            const body = provider === 'local'
+                                ? { model: 'llama3.2', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hello from the local model.' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }
+                                : { id: 'm', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn',
+                                    content: [{ type: 'text', text: 'Hello from the desktop.' }], usage: { input_tokens: 10, output_tokens: 5 } };
                             return { status: 200, text: JSON.stringify(body) };
                         },
                         abort() {},
@@ -259,6 +265,82 @@ async function waitIdle(page) {
     console.log('ok - web: setup, a turn through the commands, cost, confirmation, Stop, errors, keys');
 }
 
+// ─── A local model (web) ────────────────────────────────────────────────────
+{
+    const { page, context, errors } = await openApp();
+    const requests = [];
+    let down = false;
+    await page.route('http://127.0.0.1:11434/**', async (route) => {
+        const request = route.request();
+        const body = request.postDataJSON?.() || null;
+        requests.push({ url: request.url(), headers: request.headers(), body });
+        if (down) return route.abort('connectionrefused');
+        if (request.method() === 'GET') {
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ object: 'list', data: [{ id: 'llama3.2' }, { id: 'qwen3:8b' }] }) });
+        }
+        const messages = body.messages;
+        let reply;
+        if (messages.at(-1).role === 'user') {
+            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: JSON.stringify({ plot: 'active', signals: [{ name: 'line' }] }) } }] } }], usage: { prompt_tokens: 1500, completion_tokens: 20 } };
+        } else {
+            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **line**.' } }], usage: { prompt_tokens: 1600, completion_tokens: 6 } };
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(reply) });
+    });
+    await page.route('https://**', route => { requests.push({ url: route.request().url(), outside: true }); return route.abort(); });
+
+    await page.evaluate(() => window.app.openAiChat());
+    await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'local');
+    await page.waitForFunction(() => /nothing leaves this computer/.test(document.querySelector('.ai-chat-privacy')?.textContent || ''));
+    assert.equal(await page.isVisible('#ai-chat-key'), false, 'no key for a local model');
+    assert.equal(await page.isVisible('.ai-chat-prices'), false, 'no prices');
+    assert.equal(await page.inputValue('#ai-chat-local-url'), 'http://127.0.0.1:11434');
+    assert.equal(await page.inputValue('#ai-chat-tools'), 'few');
+    assert.doesNotMatch(await page.textContent('.ai-chat-local-note'), /OLLAMA_ORIGINS/, 'a page on this computer needs no OLLAMA_ORIGINS');
+
+    // Only an address on this computer.
+    await page.fill('#ai-chat-local-url', 'http://192.168.1.20:11434');
+    await page.click('.ai-chat-start');
+    await page.waitForFunction(() => /server on this computer/.test(document.querySelector('.ai-chat-setup-error')?.textContent || ''));
+    assert.equal(requests.length, 0);
+
+    await page.fill('#ai-chat-local-url', 'http://127.0.0.1:11434/v1');
+    await page.click('.ai-chat-list-models');
+    await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
+    await page.fill('#ai-chat-model-input', 'qwen3:8b');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.match(await page.textContent('.ai-chat-model'), /Local model.*qwen3:8b/);
+
+    await sendMessage(page, 'Plot the line');
+    await page.waitForFunction(() => /Plotted line\./.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
+    await waitIdle(page);
+    const plotted = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
+    assert.match(JSON.stringify(plotted), /"line"/, 'the signal is plotted');
+    const posts = requests.filter(entry => entry.body);
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
+    assert.deepEqual(posts[0].body.tools.map(tool => tool.function.name), ['get_state', 'add_signal', 'set_analysis', 'get_analysis_result', 'run_python']);
+    assert.equal(posts[0].headers.authorization, undefined, 'no key');
+    assert.equal(posts[1].body.messages.at(-1).role, 'tool');
+    const meta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
+    assert.match(meta[0], /1,500 tokens in · 20 out$/, 'no cost');
+    assert.match(await page.textContent('.ai-chat-total'), /tokens$/);
+    assert.ok(!requests.some(entry => entry.outside), 'nothing went outside');
+
+    // The server is not running: said in words.
+    down = true;
+    await sendMessage(page, 'Again');
+    await page.waitForSelector('.ai-chat-log .ai-chat-error');
+    assert.match(await page.textContent('.ai-chat-log .ai-chat-error'), /http:\/\/127\.0\.0\.1:11434 did not answer.*Ollama or llama-server/);
+    await waitIdle(page);
+
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - local model (web): no key, an address on this computer, a few tools, no cost, server down');
+}
+
 // ─── Desktop (stubbed main process) ─────────────────────────────────────────
 {
     const { page, context, errors } = await openApp({ desktop: true });
@@ -279,9 +361,24 @@ async function waitIdle(page) {
     assert.equal(sent[0].request.path, '/v1/messages');
     assert.ok(!JSON.stringify(sent).includes(KEY), 'the page sends no key on the desktop');
     assert.equal(await page.evaluate(() => localStorage.getItem('omv-ai-chat-key-anthropic')), null);
+
+    // A local model: the address goes to the main process with the request.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'local');
+    await page.fill('#ai-chat-local-url', 'http://localhost:9931');
+    await page.fill('#ai-chat-model-input', 'llama3.2');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    await sendMessage(page, 'Hi');
+    await page.waitForFunction(() => /Hello from the local model/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 20000 });
+    const local = (await page.evaluate(() => window.__chatSent)).at(-1);
+    assert.equal(local.provider, 'local');
+    assert.equal(local.base, 'http://localhost:9931');
+    assert.equal(local.request.path, '/v1/chat/completions');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - desktop: the key goes to the main process, the requests carry none');
+    console.log('ok - desktop: the key goes to the main process, the requests carry none; a local model\'s address too');
 }
 
 await browser.close();

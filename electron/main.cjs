@@ -417,7 +417,7 @@ ipcMain.handle('omv:ai-chat-forget-key', (event, provider) => {
   return aiKeys().forget(String(provider || ''));
 });
 
-ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request } = {}) => {
+ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request, base } = {}) => {
   if (!fromMainWindow(event)) return null;
   const providers = await aiProviders();
   const key = aiKeys().get(String(provider || ''));
@@ -425,7 +425,9 @@ ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request } = 
   const timer = setTimeout(() => controller.abort(), AI_CHAT_TIMEOUT_MS);
   if (id != null) aiChatRequests.set(id, controller);
   try {
-    return await providers.sendProviderRequest({ providerId: provider, request, key, fetchImpl: fetch, signal: controller.signal });
+    // `base` counts only for the local provider, and only on this computer
+    // (providers.localBase); every other provider goes to its own host.
+    return await providers.sendProviderRequest({ providerId: provider, request, key, base: typeof base === 'string' ? base : undefined, fetchImpl: fetch, signal: controller.signal });
   } catch (error) {
     return {
       error: {

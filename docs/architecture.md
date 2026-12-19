@@ -400,7 +400,9 @@ The Assistant panel (a chat with the user's own key, stage 3 of the design)
 uses the same runner:
 
 - `providers.js` — one adapter per provider (Anthropic Messages, OpenAI
-  Responses, Gemini `generateContent`): the request for a turn, its answer
+  Responses, Gemini `generateContent`, and Chat Completions for a local
+  model server, whose address `localBase` accepts only on this computer;
+  `FEW_TOOLS`, the tools a small model is offered): the request for a turn, its answer
   as text, tool calls and token counts, and the history appended in the
   provider's own format (never edited: thinking and reasoning go back as
   they came). The catalog's tools with their `$ref`s inlined (`chatTools`;

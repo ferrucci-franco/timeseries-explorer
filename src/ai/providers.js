@@ -49,7 +49,47 @@ export const AI_PROVIDERS = [
         keyPage: 'https://aistudio.google.com/apikey',
         authHeader: 'x-goog-api-key',
     },
+    {
+        // A model server on this computer (Ollama, llama.cpp's llama-server,
+        // or another that speaks OpenAI's /v1/chat/completions): no key, no
+        // cost, and nothing leaves the computer. Its address is the user's,
+        // and only an address on this computer is accepted (localBase).
+        id: 'local',
+        name: 'Local model (Ollama, llama.cpp)',
+        base: 'http://127.0.0.1:11434',
+        defaultModel: '',
+        keyPage: '',
+        authHeader: '',
+        local: true,
+    },
 ];
+
+/** Ollama's port; llama-server's is the one it prints when it starts. */
+export const LOCAL_DEFAULT_BASE = 'http://127.0.0.1:11434';
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * A local model server's address as `http://host:port`, or null when it is
+ * not one on this computer (only 127.0.0.1, localhost and [::1]). A trailing
+ * slash or `/v1` is dropped: the adapters add the paths.
+ */
+export function localBase(text) {
+    let url;
+    try { url = new URL(String(text || '').trim()); } catch (_) { return null; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (!/^\/?(v1\/?)?$/.test(url.pathname)) return null;
+    return `${url.protocol}//${url.host}`;
+}
+
+/**
+ * The tools a small model is offered by default: it chooses badly among all
+ * of them. With these it can see what is open, plot, run an analysis, read
+ * its result and run Python.
+ */
+export const FEW_TOOLS = ['get_state', 'add_signal', 'set_analysis', 'get_analysis_result', 'run_python'];
 
 export function aiProviderById(id) {
     return AI_PROVIDERS.find(provider => provider.id === id) || null;
@@ -91,6 +131,7 @@ export const SUGGESTED_MODELS = {
     anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
     openai: [],
     google: [],
+    local: [],
 };
 
 /**
@@ -98,6 +139,7 @@ export const SUGGESTED_MODELS = {
  * id, or for the id a dated one adds its date to (claude-haiku-4-5-20251001).
  */
 export function modelPrices(providerId, model, custom = null) {
+    if (aiProviderById(providerId)?.local) return null; // nothing to pay
     const own = custom?.[providerId]?.[model];
     if (own && Number.isFinite(own.input) && Number.isFinite(own.output)) {
         return { input: own.input, output: own.output, cacheRead: Number.isFinite(own.cacheRead) ? own.cacheRead : own.input, cacheWrite: own.input };
@@ -495,7 +537,82 @@ const google = {
     },
 };
 
-const ADAPTERS = { anthropic, openai, google };
+// OpenAI's Chat Completions format, which local model servers speak (Ollama,
+// llama-server, LM Studio, vLLM). Pictures are not sent: most local models
+// read none, and a server whose model reads none refuses the request.
+const chatCompletions = {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+        return {
+            method: 'POST',
+            path: '/v1/chat/completions',
+            headers: { 'content-type': 'application/json' },
+            body: {
+                model,
+                messages: [{ role: 'system', content: system }, ...history],
+                tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.schema } })),
+                max_tokens: maxTokens,
+                stream: false,
+            },
+        };
+    },
+    parse(json) {
+        const choice = Array.isArray(json?.choices) ? json.choices[0] || {} : {};
+        const message = choice.message || {};
+        const calls = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
+            .filter(call => call?.function?.name)
+            .map((call, index) => {
+                const id = call.id || `call_${index + 1}`;
+                return { id, nativeId: id, name: call.function.name, args: parseArgs(call.function.arguments) };
+            });
+        const usage = json?.usage || {};
+        const cached = usage.prompt_tokens_details?.cached_tokens || 0;
+        let stop = calls.length ? 'tools' : 'end';
+        if (choice.finish_reason === 'length') stop = 'length';
+        else if (choice.finish_reason === 'content_filter') stop = 'refusal';
+        return {
+            text: typeof message.content === 'string' ? message.content : '',
+            calls,
+            usage: { input: Math.max(0, (usage.prompt_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.completion_tokens || 0 },
+            stop,
+            model: json?.model || '',
+            raw: { content: typeof message.content === 'string' ? message.content : '', calls },
+        };
+    },
+    appendUser(history, text) {
+        history.push({ role: 'user', content: text });
+    },
+    appendAssistant(history, reply) {
+        const message = { role: 'assistant', content: reply.raw.content || '' };
+        if (reply.raw.calls.length) {
+            message.tool_calls = reply.raw.calls.map(call => ({
+                id: call.nativeId,
+                type: 'function',
+                function: { name: call.name, arguments: JSON.stringify(call.args?.__invalidArguments !== undefined ? {} : call.args) },
+            }));
+        }
+        history.push(message);
+    },
+    appendResults(history, results) {
+        for (const result of results) {
+            const text = result.images.length
+                ? JSON.stringify({ ...result.answer, images_not_sent: result.images.length })
+                : result.text;
+            history.push({ role: 'tool', tool_call_id: result.nativeId, content: text });
+        }
+    },
+    models() {
+        return { method: 'GET', path: '/v1/models', headers: {} };
+    },
+    modelIds(json) {
+        return (json?.data || []).map(model => model.id).filter(id => typeof id === 'string' && id);
+    },
+    errorMessage(json) {
+        if (typeof json?.error === 'string') return json.error;
+        return json?.error?.message || '';
+    },
+};
+
+const ADAPTERS = { anthropic, openai, google, local: chatCompletions };
 
 export function providerAdapter(providerId) {
     return ADAPTERS[providerId] || null;
@@ -517,6 +634,7 @@ const ALLOWED_PATHS = {
     anthropic: [/^\/v1\/messages$/, /^\/v1\/models(\?limit=\d+)?$/],
     openai: [/^\/v1\/responses$/, /^\/v1\/models$/],
     google: [/^\/v1beta\/models\/[A-Za-z0-9._-]+:generateContent$/, /^\/v1beta\/models(\?pageSize=\d+)?$/],
+    local: [/^\/v1\/chat\/completions$/, /^\/v1\/models$/],
 };
 const ALLOWED_HEADERS = new Set(['content-type', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access']);
 
@@ -549,14 +667,18 @@ export class ProviderError extends Error {
  * Sends one request to a provider with the key, and returns { status, text }.
  * `fetchImpl` is the page's fetch (web) or Node's (desktop main process).
  */
-export async function sendProviderRequest({ providerId, request, key, fetchImpl = globalThis.fetch, signal }) {
+export async function sendProviderRequest({ providerId, request, key, base, fetchImpl = globalThis.fetch, signal }) {
     const problem = checkProviderRequest(providerId, request);
     if (problem) throw new ProviderError(`Request refused: ${problem}.`, { code: 'request_refused' });
-    if (!key) throw new ProviderError('No API key for this provider.', { code: 'no_key' });
     const provider = aiProviderById(providerId);
-    const response = await fetchImpl(`${provider.base}${request.path}`, {
+    // A local server: the user's address, on this computer only, no key.
+    // Any other provider: its own host, never one from the request.
+    const origin = provider.local ? localBase(base || provider.base) : provider.base;
+    if (!origin) throw new ProviderError('Request refused: a local model server must be on this computer (127.0.0.1, localhost or [::1]).', { code: 'request_refused' });
+    if (!key && !provider.local) throw new ProviderError('No API key for this provider.', { code: 'no_key' });
+    const response = await fetchImpl(`${origin}${request.path}`, {
         method: request.method,
-        headers: { ...(request.headers || {}), ...authHeaders(providerId, key) },
+        headers: { ...(request.headers || {}), ...(provider.local ? {} : authHeaders(providerId, key)) },
         body: request.body == null ? undefined : JSON.stringify(request.body),
         signal,
     });

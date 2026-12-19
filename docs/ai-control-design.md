@@ -10,7 +10,7 @@ registro de actividad completo y el tema de Ayuda) y, de la 2b, los fragmentos
 para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
 Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
-del proceso principal (3a) y el panel (3b).** El dueño revisó la propuesta y
+del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -952,7 +952,7 @@ clave de Anthropic, OpenAI o Google:
   web publicada necesita `OLLAMA_ORIGINS` con su dominio, y el panel lo explica.
 - Los modelos chicos eligen mal entre 29 herramientas: se les ofrece un
   subconjunto (estado, `add_signal`, `set_analysis`, `get_analysis_result`,
-  `run_python`) y esquemas más estrictos **[propuesto]**.
+  `run_python`) **[hecho, etapa 4]**; esquemas más estrictos, no (sección 15).
 
 ---
 
@@ -1743,6 +1743,40 @@ web y en desktop (no en la demo):
   llega al modelo como error, Stop, una clave rechazada, la lista de
   modelos, recordar y olvidar la clave, el precio propio, y en desktop que la
   clave va al proceso principal y los pedidos no la llevan.
+
+**La etapa 4: un modelo local.** Un proveedor más en el panel, "Modelo local
+(Ollama, llama.cpp)", como propone 9.3:
+
+- Adaptador `local` en `providers.js`: el formato Chat Completions de OpenAI
+  (`/v1/chat/completions`, `/v1/models`), que hablan Ollama, `llama-server`,
+  LM Studio y vLLM. Los argumentos de una llamada llegan como texto JSON
+  (Ollama) o como objeto, y se aceptan los dos; una llamada sin id recibe
+  `call_n`. Las imágenes no se mandan (la mayoría de los modelos locales no
+  las leen y el servidor rechaza el pedido): el resultado dice
+  `images_not_sent`.
+- La dirección es del usuario (por defecto la de Ollama,
+  `http://127.0.0.1:11434`; la de `llama-server` es la que imprime al
+  arrancar), pero **sólo una de esta computadora**: `localBase` acepta
+  `127.0.0.1`, `localhost` y `[::1]`, sin usuario, consulta ni otra ruta que
+  `/` o `/v1`. Lo revisa la página y, en desktop, de nuevo el proceso
+  principal, que hace el pedido (el filtro de red del renderer sigue igual).
+  Sin clave y sin costo: el panel muestra sólo tokens.
+- En la web, una página servida desde otro origen necesita que Ollama se
+  inicie con `OLLAMA_ORIGINS` igual a ese origen, y el navegador puede pedir
+  permiso para llegar a la red local; el panel lo dice con el origen de la
+  página, y un servidor que no contesta se explica en esas palabras.
+- **Herramientas**: un selector "Todas (28)" / "Unas pocas, para modelos
+  chicos (5)" (`FEW_TOOLS`), por proveedor; el modelo local empieza con las
+  pocas. Cambiarlo empieza una conversación nueva (otro prefijo de pedido).
+  El bucle no corre una herramienta que no se ofreció: le devuelve
+  `unknown_tool` con la lista de las que hay. No se hicieron esquemas "más
+  estrictos": el validador ya rechaza lo que no cumple el esquema, con un
+  mensaje que el modelo puede corregir.
+- Pruebas: `test:ai-chat` (la dirección local, el adaptador, el envío sin
+  clave y sólo a esta computadora, el subconjunto) y `e2e:ai-chat` (el panel
+  con un servidor local simulado: privacidad, dirección rechazada, lista de
+  modelos, un turno con las cinco herramientas, sin costo, servidor caído; en
+  desktop la dirección va al proceso principal).
 
 ---
 
