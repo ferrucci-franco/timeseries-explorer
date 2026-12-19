@@ -367,7 +367,9 @@ async function scenario(mode) {
     assert.ok(answer.ok, JSON.stringify(answer));
     state = await call('get_state', { detail: 'full' });
     assert.equal(state.result.plots[0].analysis, 'none');
-    assert.deepEqual(state.result.plots[0].signals, [{ file: fileId, name: 'a' }]);
+    assert.deepEqual(state.result.plots[0].signals.map(({ file, name }) => ({ file, name })), [{ file: fileId, name: 'a' }]);
+    assert.match(state.result.plots[0].signals[0].color, /^#[0-9a-f]{6}$/i, 'full detail: its colour');
+    assert.equal(state.result.plots[0].signals[0].line, 'linear');
 
     // ─── The view: set_x_range, undo_view ─────────────────────────────
     const near = (range, start, end) => Math.abs(range.start - start) < 1e-6 && Math.abs(range.end - end) < 1e-6;
@@ -448,7 +450,8 @@ async function scenario(mode) {
     answer = await call('set_plot_options', { plot: 'active', stacked: true, y2: true });
     assert.equal(answer.error?.code, 'invalid_arguments');
     answer = await call('set_plot_options', { plot: 'active', stacked: false, log_y: false, show_gaps: false });
-    assert.deepEqual(Object.values(answer.result.options).filter(Boolean), [], JSON.stringify(answer.result));
+    assert.deepEqual(Object.values(answer.result.options).filter(value => value === true), [], JSON.stringify(answer.result));
+    assert.equal(answer.result.options.line_shape, 'auto');
     state = await call('get_state', { detail: 'full' });
     assert.equal(state.result.plots[0].options.stacked, false);
     await call('remove_signal', { plot: 'active', signal: { name: 'b' } });

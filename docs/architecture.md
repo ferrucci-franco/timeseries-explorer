@@ -378,7 +378,15 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `toggleTheme`, `chooseLanguage`, the full-screen control and
   `_setDisplaySettings` (`ui-methods.js`, which the Display settings dialog
   calls too); for `set_tab`, the tab strip's `switchTab`, `addTab`,
-  `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab` and `moveTab`). So a command on a lazy
+  `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab` and `moveTab`;
+  for `set_trace`, the legend menu's `_setTimeseriesLegendSelection` /
+  `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTraceStyle`,
+  `_moveTimeseriesTraceToAxis` and `_setTimeseriesTraceLineShape`; for
+  `set_view`, the toolbar's `_autoScalePlot` / `_autoScalePlotAxis`,
+  `_setPlotAxisRange` (an axis' range in its own units, as a drag of it),
+  `_setCamera` and `_animateRotation`; for `set_plot_options` on a pair
+  plot, the View menu's display, marker, 1:1, log and projection setters;
+  `_compareAcrossFiles` for `compare_across_files`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables`,

@@ -74,7 +74,7 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
         'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
     ]);
     for (const command of COMMANDS) {
@@ -311,8 +311,30 @@ test('the plot commands', () => {
     assert.equal(commandByName('capture_plot').privacy, 'python');
     ok('set_plot_options', { plot: 'active', stacked: true, show_gaps: false });
     ok('set_plot_options', { plot: 'active' });
-    bad('set_plot_options', { plot: 'active', log_x: true });
+    ok('set_plot_options', { plot: 'active', line_shape: 'stairs', show_nan: true, apply_to_all: true });
+    ok('set_plot_options', { plot: 'active', display: 'lines_points', marker_size: 6, marker_opacity: 0.5, log_x: true, equal_aspect: true });
+    ok('set_plot_options', { plot: 'active', projection: 'perspective' });
+    bad('set_plot_options', { plot: 'active', log_z: true });
     bad('set_plot_options', { plot: 'active', stacked: 'yes' });
+    bad('set_plot_options', { plot: 'active', marker_size: 40 });
+    bad('set_plot_options', { plot: 'active', display: 'bars' });
+    ok('set_trace', { plot: 'active', signal: { name: 'u' }, visible: false, color: '#ff8800', axis: 'y2', line: 'stairs', move: 'first' });
+    ok('set_trace', { plot: 'active', pair: 2, only: true });
+    bad('set_trace', { plot: 'active', pair: 0 });
+    bad('set_trace', { plot: 'active', signal: { name: 'u' }, color: 'red' });
+    bad('set_trace', { plot: 'active', signal: { name: 'u' }, move: 'top' });
+    ok('set_view', { plot: 'active', autoscale: true });
+    ok('set_view', { plot: 'active', fit: 'y', y_range: { min: -1, max: 1 }, y2_range: { min: 0, max: 10 } });
+    ok('set_view', { plot: 'active', camera: 'side', rotate: { axis: 'z', quarter_turns: -2 } });
+    bad('set_view', { plot: 'active', y_range: { min: 0 } });
+    bad('set_view', { plot: 'active', camera: 'back' });
+    bad('set_view', { plot: 'active', rotate: { axis: 'z', quarter_turns: 9 } });
+    ok('compare_across_files', { plot: 'active' });
+    bad('compare_across_files', {});
+    ok('set_cursors', { plot: 'active', jump: { cursor: 'a', to: 'max' }, secant: true });
+    ok('set_cursors', { plot: 'active', jump: { cursor: 'b', to: 'zero', direction: 'prev' } });
+    bad('set_cursors', { plot: 'active', jump: { cursor: 'c', to: 'max' } });
+    bad('set_cursors', { plot: 'active', jump: { cursor: 'a' } });
     ok('set_plot_type', { plot: 'active', type: 'phase2d' });
     bad('set_plot_type', { plot: 'active', type: 'fft' });
     bad('set_plot_type', { plot: 'active' });

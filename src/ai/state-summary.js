@@ -249,25 +249,65 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
     if (String(panelId) === String(activeId)) summary.active = true;
     summary.type = type;
     summary.analysis = analysis;
-    const signals = [];
-    for (const trace of plot?.traces || []) {
-        const signal = { file: trace.fileId, name: clip(trace.varName) };
-        if (trace.axis === 'y2') signal.axis = 'y2';
-        if (trace.visible === false) signal.hidden = true;
-        signals.push(signal);
-    }
-    for (const pair of plot?.phaseTraces || []) {
-        const signal = { file: pair.fileId, x: clip(pair.x), y: clip(pair.y) };
-        if (pair.z) signal.z = clip(pair.z);
-        signals.push(signal);
-    }
+    const signals = plotSignals(app, plot, { detail });
     summary.signals = signals;
     if (!signals.length) summary.empty = true;
     const range = plotXRange(app, plot);
     if (range) summary.x_range = range;
     if (analysis !== 'none') summary.analysis_state = analysisSummary(app, panelId, plot);
     if (detail === 'full' && plot) {
-        summary.options = {
+        const options = plotOptionsSummary(app, plot);
+        if (options) summary.options = options;
+    }
+    return summary;
+}
+
+// A legend entry hidden by a click (Plotly's 'legendonly') or by the app.
+const hiddenTrace = trace => trace?.visible === false || trace?.visible === 'legendonly';
+
+/**
+ * The signals of a plot as get_state lists them: a time series' by name, a
+ * pair plot's by its x, y (z), each `pair` its number in the legend from 1.
+ * In full detail each also says its colour and, in a time series, its line
+ * (linear or stairs).
+ */
+export function plotSignals(app, plot, { detail = 'brief' } = {}) {
+    const pm = app.plotManager;
+    const signals = [];
+    for (const trace of plot?.traces || []) {
+        const signal = { file: trace.fileId, name: clip(trace.varName) };
+        if (trace.axis === 'y2') signal.axis = 'y2';
+        if (hiddenTrace(trace)) signal.hidden = true;
+        if (detail === 'full') {
+            if (trace.color) signal.color = trace.color;
+            if (plot.mode === 'timeseries') signal.line = pm._traceIsStepped?.(trace) ? 'stairs' : 'linear';
+        }
+        signals.push(signal);
+    }
+    (plot?.phaseTraces || []).forEach((pair, index) => {
+        const signal = { pair: index + 1, file: pair.fileId, x: clip(pair.x), y: clip(pair.y) };
+        if (pair.z) signal.z = clip(pair.z);
+        if (hiddenTrace(pair)) signal.hidden = true;
+        if (detail === 'full' && pair.color) signal.color = pair.color;
+        signals.push(signal);
+    });
+    return signals;
+}
+
+const DISPLAY_OUT = { lines: 'lines', markers: 'points', 'lines+markers': 'lines_points' };
+
+/**
+ * A plot's display options, by its mode, under the names set_plot_options
+ * takes: a time series' View and Marks menus; a 2D, 2D+t or 3D plot's
+ * points, scales and projection; an animation's 1:1 or projection. null for
+ * a plot with none (an analysis keeps its own in its state).
+ */
+export function plotOptionsSummary(app, plot) {
+    const pm = app.plotManager;
+    if (!plot) return null;
+    if (plot.mode === 'timeseries') {
+        const shape = pm._panelLineShapeState?.(plot) || 'auto';
+        return {
             stacked: !!plot.timeseriesStacked,
             y2: !!plot.timeseriesY2Enabled,
             log_y: !!plot.timeseriesYLog,
@@ -276,9 +316,25 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
             show_gaps: !!plot.showGaps,
             show_samples: !!plot.showSamples,
             show_repeated: !!plot.showRepeated,
+            line_shape: shape === 'hv' ? 'stairs' : shape,
         };
     }
-    return summary;
+    const out = {};
+    if (['phase2d', 'phase2dt', 'phase3d'].includes(plot.mode)) {
+        const display = pm._pairDisplayState?.(plot) || {};
+        out.display = DISPLAY_OUT[display.displayMode] || 'lines';
+        out.marker_size = display.markerSize;
+        out.marker_opacity = display.markerOpacity;
+    }
+    if (plot.mode === 'phase2d') {
+        out.equal_aspect = !!plot.equalAspect2D;
+        out.log_x = !!plot.phase2dXLog;
+        out.log_y = !!plot.phase2dYLog;
+    }
+    const is3d = plot.mode === 'phase2dt' || plot.mode === 'phase3d' || !!pm._isStateAnim3D?.(plot);
+    if (is3d) out.projection = plot.projection === 'perspective' ? 'perspective' : 'orthographic';
+    else if (plot.mode === 'state-anim') out.equal_aspect = !!plot.equalAspect2D;
+    return Object.keys(out).length ? out : null;
 }
 
 /**

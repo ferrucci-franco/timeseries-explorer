@@ -20,7 +20,7 @@ import {
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
-    activePanelId, analysisSummary, appOptionsSummary, buildStateSummary, CORNER_CODES, fileTimeSummary, layoutSummary, lazyTimeExtents, panelElement, panelIds,
+    activePanelId, analysisSummary, appOptionsSummary, plotOptionsSummary, plotSignals, buildStateSummary, CORNER_CODES, fileTimeSummary, layoutSummary, lazyTimeExtents, panelElement, panelIds,
     plotKey, plotTimeFile, plotType, plotXRange, tabsSummary, timeKindOf, variableRows,
 } from './state-summary.js';
 import { seriesStats } from '../utils/series-stats.js';
@@ -1468,37 +1468,285 @@ export function createCommandRunner(app, appHooks) {
         ['show_repeated', 'showRepeated', (key) => pm()._toggleRepeated(key)],
     ];
 
-    function plotOptions(plot) {
-        const options = {};
-        for (const [name, flag] of PLOT_OPTIONS) options[name] = !!plot?.[flag];
-        if (!options.y2) options.log_y2 = false;
-        return options;
+    const plotOptions = plot => plotOptionsSummary(app, plot) || {};
+
+    // One change at a time, each once the plot it redrew is drawn: Plotly
+    // drops a plot that is drawn again while it is being drawn.
+    async function settlePlot(key, signal) {
+        await nextFrame();
+        await nextFrame();
+        await waitFor(() => !!pm().plots.get(key)?.div, { signal });
+        await new Promise(resolve => setTimeout(resolve, 150));
     }
+
+    // Which options a plot of each mode takes (the rest are refused, said).
+    const TIME_OPTION_KEYS = [...PLOT_OPTIONS.map(([name]) => name), 'line_shape', 'apply_to_all'];
+    const PAIR_DISPLAY_KEYS = ['display', 'marker_size', 'marker_opacity'];
+    function optionKeysFor(plot) {
+        if (plot.mode === 'timeseries') return TIME_OPTION_KEYS;
+        if (plot.mode === 'phase2d') return [...PAIR_DISPLAY_KEYS, 'equal_aspect', 'log_x', 'log_y'];
+        if (plot.mode === 'phase2dt' || plot.mode === 'phase3d') return [...PAIR_DISPLAY_KEYS, 'projection'];
+        if (plot.mode === 'state-anim') return pm()._isStateAnim3D?.(plot) ? ['projection'] : ['equal_aspect'];
+        return [];
+    }
+    const DISPLAY_IN = { lines: 'lines', points: 'markers', lines_points: 'lines+markers' };
+    const MARKS_FOR_ALL = new Set(['show_nan', 'show_gaps', 'show_samples', 'show_repeated']);
 
     async function setPlotOptions(args, { signal }) {
         const { id, key, plot } = resolvePlot(args.plot);
-        if (plot.mode !== 'timeseries' || !plot.div) {
-            if (!(plot.traces || []).length) fail('plot_empty', `Plot ${id} shows no signal: add one first.`);
-            fail('not_available_in_mode', `set_plot_options works on a time-series plot; plot ${id} is "${plot.mode}".`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give at least one option to set (get_state with detail "full" lists a plot\'s options).');
+        const { type } = plotType(app, plot);
+        if (!plot.div) {
+            if (!(plot.traces || []).length && !(plot.phaseTraces || []).length) fail('plot_empty', `Plot ${id} shows no signal: add one first.`);
         }
-        if (args.stacked && args.y2) fail('invalid_arguments', '"stacked" and "y2" cannot both be on.');
-        const y2After = args.y2 ?? (args.stacked ? false : !!plot.timeseriesY2Enabled);
-        if (args.log_y2 && !y2After) fail('invalid_arguments', '"log_y2" needs the right axis: give "y2": true too.');
+        const allowed = optionKeysFor(plot);
+        if (!allowed.length) {
+            fail('not_available_in_mode', `Plot ${id} is "${type}": its display options are the analysis' own (set_analysis).`);
+        }
+        const refused = given.filter(name => !allowed.includes(name));
+        if (refused.length) {
+            fail('not_available_in_mode', `${refused.join(', ')}: not an option of a "${type}" plot. Its options: ${allowed.join(', ')}.`);
+        }
         const notes = [];
-        for (const [name, flag, toggle] of PLOT_OPTIONS) {
-            if (args[name] === undefined) continue;
-            const now = pm().plots.get(key);
-            if (!!now?.[flag] === args[name]) continue;
-            toggle(key);
-            // A toggle that redraws the chart: wait for it before the next one.
-            await nextFrame();
-            await waitFor(() => !!pm().plots.get(key)?.div, { signal });
-            if (!!pm().plots.get(key)?.[flag] !== args[name]) notes.push(`${name} could not be set here.`);
+        if (plot.mode === 'timeseries') {
+            if (args.stacked && args.y2) fail('invalid_arguments', '"stacked" and "y2" cannot both be on.');
+            const y2After = args.y2 ?? (args.stacked ? false : !!plot.timeseriesY2Enabled);
+            if (args.log_y2 && !y2After) fail('invalid_arguments', '"log_y2" needs the right axis: give "y2": true too.');
+            if (args.apply_to_all && !given.some(name => MARKS_FOR_ALL.has(name) || name === 'line_shape')) {
+                fail('invalid_arguments', '"apply_to_all" gives every time plot the marks (show_nan, show_gaps, show_samples, show_repeated) or the line_shape set here: give one.');
+            }
+            for (const [name, flag, toggle] of PLOT_OPTIONS) {
+                if (args[name] === undefined) continue;
+                if (args.apply_to_all && MARKS_FOR_ALL.has(name)) {
+                    // As Shift+click does: every time plot of this tab that
+                    // differs, then the other tabs (an app hook).
+                    for (const [otherKey, other] of [...pm().plots]) {
+                        if (other.mode !== 'timeseries' || !!other[flag] === args[name]) continue;
+                        if (name === 'show_samples' && other.timeseriesStacked) continue;
+                        if (name === 'show_gaps') other._gapsPanelShown = true;
+                        toggle(otherKey);
+                        await settlePlot(otherKey, signal);
+                    }
+                    pm().onApplyToAllPlots?.({ key: flag, value: args[name] });
+                    continue;
+                }
+                if (!!pm().plots.get(key)?.[flag] === args[name]) continue;
+                toggle(key);
+                await settlePlot(key, signal);
+                if (!!pm().plots.get(key)?.[flag] !== args[name]) notes.push(`${name} could not be set here.`);
+            }
+            if (args.line_shape !== undefined) {
+                const shape = args.line_shape === 'stairs' ? 'hv' : args.line_shape;
+                if (args.apply_to_all) pm()._setLineShapeOnAllPlots(shape);
+                else pm()._setPanelLineShape(key, shape);
+                await settlePlot(key, signal);
+            }
+        } else {
+            if (args.display !== undefined) {
+                pm()._setPhase2dDisplayMode(key, DISPLAY_IN[args.display]);
+                await settlePlot(key, signal);
+            }
+            if (args.marker_size !== undefined || args.marker_opacity !== undefined) {
+                if (args.marker_size !== undefined) pm()._setPhase2dMarkerSetting(key, 'markerSize', args.marker_size);
+                if (args.marker_opacity !== undefined) pm()._setPhase2dMarkerSetting(key, 'markerOpacity', args.marker_opacity);
+                await settlePlot(key, signal);
+                if (pm()._pairDisplayState(pm().plots.get(key)).displayMode === 'lines') {
+                    notes.push('The points are not drawn while "display" is lines: their size and opacity apply once they are.');
+                }
+            }
+            for (const [name, flag, axis] of [['log_x', 'phase2dXLog', 'x'], ['log_y', 'phase2dYLog', 'y']]) {
+                if (args[name] === undefined || !!pm().plots.get(key)?.[flag] === args[name]) continue;
+                pm()._togglePhase2dLogAxis(key, axis);
+                await settlePlot(key, signal);
+            }
+            if (args.equal_aspect !== undefined && !!pm().plots.get(key)?.equalAspect2D !== args.equal_aspect) {
+                const now = pm().plots.get(key);
+                if (args.equal_aspect && !pm()._equalAspectAllowed(now)) {
+                    notes.push('equal_aspect (1:1) needs both axes linear or both log.');
+                } else {
+                    pm()._toggleEqualAspect2D(key);
+                    await settlePlot(key, signal);
+                }
+            }
+            if (args.projection !== undefined) {
+                const now = pm().plots.get(key);
+                if ((now.projection === 'perspective' ? 'perspective' : 'orthographic') !== args.projection) {
+                    pm()._toggleProjection(key);
+                    await settlePlot(key, signal);
+                }
+            }
         }
-        await nextFrame();
         app._aiState.lastPanelId = id;
         const result = { plot: id, options: plotOptions(pm().plots.get(key)) };
         if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
+    // ─── One signal of a plot (its legend's menu) ──────────────────────
+
+    async function setTrace(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const changes = ['visible', 'only', 'color', 'axis', 'line', 'move'].filter(name => args[name] !== undefined);
+        if (!changes.length) fail('invalid_arguments', 'Give what to change: visible, only, color, axis, line or move.');
+        if (args.visible !== undefined && args.only !== undefined) fail('invalid_arguments', '"visible" and "only" cannot both be given.');
+        const isTime = plot.mode === 'timeseries';
+        const isPair = ['phase2d', 'phase2dt', 'phase3d'].includes(plot.mode);
+        if (!isTime && !isPair) {
+            fail('not_available_in_mode', `set_trace works on a time series and on a 2D, 2D+t or 3D plot; plot ${id} is "${plotType(app, plot).type}".`);
+        }
+        if (!plot.div) fail('plot_empty', `Plot ${id} shows no signal: add one first.`);
+        let trace;
+        if (isTime) {
+            if (!args.signal) fail('invalid_arguments', `Plot ${id} is a time series: name the signal ("signal").`);
+            const { fileId, name } = resolveSignal(args.signal);
+            trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
+        } else {
+            if (!args.pair) fail('invalid_arguments', `Plot ${id} shows pairs: give "pair", its number in the legend from 1.`);
+            trace = (plot.phaseTraces || [])[args.pair - 1];
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`, { signals: plotSignals(app, plot) });
+            if (args.axis !== undefined || args.line !== undefined) {
+                fail('not_available_in_mode', '"axis" and "line" are a time series\' signal\'s: a pair has neither.');
+            }
+        }
+        const notes = [];
+        const current = () => pm().plots.get(key);
+        if (args.visible !== undefined || args.only !== undefined) {
+            const action = args.only ? 'only' : (args.visible === false || args.only === false ? 'hide' : 'show');
+            if (isTime) await pm()._setTimeseriesLegendSelection(key, current(), trace, action);
+            else await pm()._setPhaseLegendSelection(key, current(), trace, action);
+            await settlePlot(key, signal);
+        }
+        if (args.axis !== undefined) {
+            if (current().timeseriesStacked) notes.push('A stacked plot has one lane per signal and no right axis: turn "stacked" off first (set_plot_options).');
+            else {
+                await pm()._moveTimeseriesTraceToAxis(key, current(), trace, args.axis);
+                await settlePlot(key, signal);
+            }
+        }
+        if (args.line !== undefined) {
+            pm()._setTimeseriesTraceLineShape(key, current(), trace, args.line === 'stairs' ? 'hv' : 'linear');
+            await settlePlot(key, signal);
+        }
+        if (args.color !== undefined) {
+            const owner = pm()._traceStyleOwner?.(trace);
+            if (owner && !pm()._traceStyleCanColor(owner, trace)) notes.push('A state band is drawn in its own palette: it has no colour to change.');
+            else pm()._setTraceStyleColor(trace, args.color);
+            await settlePlot(key, signal);
+        }
+        if (args.move !== undefined) {
+            if (!pm()._moveTraceStyle(trace, args.move)) notes.push(`It is already ${args.move === 'up' || args.move === 'first' ? 'first' : 'last'}.`);
+            await settlePlot(key, signal);
+        }
+        app._aiState.lastPanelId = id;
+        const result = { plot: id, signals: plotSignals(app, current(), { detail: 'full' }) };
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
+    // ─── Framing a plot ────────────────────────────────────────────────
+
+    function viewOut(id, plot) {
+        const out = { plot: id };
+        if (plot.mode === 'timeseries') {
+            const x = plotXRange(app, plot);
+            if (x) out.x_range = x;
+            if (!plot.timeseriesStacked) {
+                const y = pm()._plotAxisRange(plot, 'y');
+                if (y) out.y_range = { min: round(y[0]), max: round(y[1]) };
+                if (plot.timeseriesY2Enabled) {
+                    const y2 = pm()._plotAxisRange(plot, 'y2');
+                    if (y2) out.y2_range = { min: round(y2[0]), max: round(y2[1]) };
+                }
+            }
+        } else if (plot.mode === 'phase2d') {
+            for (const axis of ['x', 'y']) {
+                const range = pm()._plotAxisRange(plot, axis);
+                if (range) out[`${axis}_range`] = { min: round(range[0]), max: round(range[1]) };
+            }
+        }
+        const camera = plot.div?._fullLayout?.scene?.camera;
+        if (camera?.eye) {
+            out.camera = { eye: Object.fromEntries(['x', 'y', 'z'].map(c => [c, round(camera.eye[c])])) };
+        }
+        return out;
+    }
+
+    async function setView(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: autoscale, fit, a range, camera or rotate.');
+        if (!plot.div) fail('plot_empty', `Plot ${id} shows nothing to frame: add a signal first.`);
+        const type = plotType(app, plot).type;
+        const is3d = pm()._is3D(plot.mode) || !!pm()._isStateAnim3D?.(plot);
+        const notes = [];
+        const ranges = ['x_range', 'y_range', 'y2_range'].filter(name => args[name] !== undefined);
+        if (ranges.length) {
+            const ok = plot.mode === 'timeseries' ? ['y_range', 'y2_range'] : plot.mode === 'phase2d' ? ['x_range', 'y_range'] : [];
+            const bad = ranges.filter(name => !ok.includes(name));
+            if (bad.length) {
+                const why = plot.mode === 'timeseries' && bad.includes('x_range') ? ' A time series\' x range is set_x_range\'s.' : '';
+                fail('not_available_in_mode', `${bad.join(', ')}: not on a "${type}" plot.${why}`);
+            }
+            if (plot.mode === 'timeseries' && plot.timeseriesStacked) fail('not_available_in_mode', 'A stacked plot has one y axis per lane: turn "stacked" off to set a y range (set_plot_options).');
+            if (args.y2_range && !plot.timeseriesY2Enabled) fail('invalid_arguments', '"y2_range" needs the right axis: set_plot_options y2 true first.');
+            for (const name of ranges) {
+                if (!(args[name].min < args[name].max)) fail('invalid_arguments', `${name}: "min" must be below "max".`);
+            }
+        }
+        if ((args.camera || args.rotate) && !is3d) fail('not_available_in_mode', `"camera" and "rotate" are a 2D+t or 3D plot's; plot ${id} is "${type}".`);
+        if (args.fit && is3d) fail('not_available_in_mode', '"fit" is a flat plot\'s: a 3D one has "camera" and "autoscale".');
+        if (args.autoscale) {
+            await pm()._runWithEagerDetailLoading(key, () => pm()._autoScalePlot(key, pm().plots.get(key)));
+            await settlePlot(key, signal);
+        }
+        if (args.fit) {
+            await pm()._runWithEagerDetailLoading(key, () => pm()._autoScalePlotAxis(key, pm().plots.get(key), args.fit));
+            await settlePlot(key, signal);
+        }
+        const axisOf = { x_range: 'x', y_range: 'y', y2_range: 'y2' };
+        for (const name of ranges) {
+            const done = await pm()._setPlotAxisRange(key, axisOf[name], [args[name].min, args[name].max]);
+            if (done === 'log_needs_positive') notes.push(`${name}: that axis is logarithmic, so both ends must be above 0.`);
+            else if (done !== true) notes.push(`${name}: the plot has no such axis now.`);
+            await settlePlot(key, signal);
+        }
+        if (args.camera) {
+            pm()._setCamera(key, args.camera === 'side' ? 'yz' : args.camera);
+            await settlePlot(key, signal);
+        }
+        if (args.rotate && args.rotate.quarter_turns) {
+            const turns = args.rotate.quarter_turns;
+            for (let i = 0; i < Math.abs(turns); i++) {
+                pm()._animateRotation(key, args.rotate.axis, Math.sign(turns) * Math.PI / 2, 400);
+                await new Promise(resolve => setTimeout(resolve, 460));
+            }
+            await settlePlot(key, signal);
+        }
+        await viewSettled(signal);
+        app._aiState.lastPanelId = id;
+        const result = viewOut(id, pm().plots.get(key));
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
+    async function compareAcrossFiles(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const type = plotType(app, plot).type;
+        if (!pm()._hasContent(plot)) fail('plot_empty', `Plot ${id} shows no signal: add one first.`);
+        if (['state-anim', 'fft', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'correlation', 'dashboard'].includes(plot.mode)) {
+            fail('not_available_in_mode', `Plot ${id} is "${type}": it cannot be compared across files.`);
+        }
+        if (pm().files.size < 2) fail('invalid_arguments', 'Only one file is open: open another run to compare with (open_file).');
+        const before = signalsOf(plot).length;
+        pm()._compareAcrossFiles(key);
+        await settlePlot(key, signal);
+        await viewSettled(signal);
+        app._aiState.lastPanelId = id;
+        const now = pm().plots.get(key);
+        const result = { plot: id, added: signalsOf(now).length - before, signals: plotSignals(app, now) };
+        if (!result.added) result.note = 'No other open file has these signals, or they are already drawn.';
         return { result };
     }
 
@@ -1696,7 +1944,11 @@ export function createCommandRunner(app, appHooks) {
 
     function getCursors(args) {
         const { id, key, plot } = resolvePlot(args.plot);
-        return { result: cursorsOut(id, key, plot, args.view || 'time') };
+        const viewName = args.view || 'time';
+        const out = cursorsOut(id, key, plot, viewName);
+        const view = pm()._cursorViewFor(key, viewName);
+        if (out.enabled && view && !view.isSpectrum) out.secant = !!pm()._viewCursors(view).showSecant;
+        return { result: out };
     }
 
     async function setCursors(args, { signal }) {
@@ -1725,6 +1977,7 @@ export function createCommandRunner(app, appHooks) {
             return drawn;
         };
         const enabled = args.enabled !== false;
+        if (!enabled && (args.jump || args.secant !== undefined)) fail('invalid_arguments', '"jump" and "secant" move or draw cursors that are on: leave "enabled" out.');
         const done = pm()._setCursorsFor(key, {
             which: viewName,
             enabled,
@@ -1735,9 +1988,22 @@ export function createCommandRunner(app, appHooks) {
         });
         if (!done) fail('not_available_in_mode', `Plot ${id} (${plot.mode}) has no cursors.`);
         await nextFrame();
+        const view = pm()._cursorViewFor(key, viewName);
+        if (enabled && args.secant !== undefined && view) {
+            if (view.isSpectrum) fail('not_available_in_mode', 'A spectrum\'s cursors draw no secant.');
+            pm()._viewCursors(view).showSecant = args.secant;
+            pm()._syncCursorDisplay(key, view.plot);
+        }
+        if (enabled && args.jump && view) {
+            // The box's buttons: max, min, next zero crossing, next sample.
+            await pm()._jumpCursorTo(view, args.jump.cursor, args.jump.to, args.jump.direction || 'next');
+            await nextFrame();
+        }
         await viewSettled(signal);
         app._aiState.lastPanelId = id;
-        return { result: cursorsOut(id, key, pm().plots.get(key), viewName) };
+        const out = cursorsOut(id, key, pm().plots.get(key), viewName);
+        if (out.enabled && view && !view.isSpectrum) out.secant = !!pm()._viewCursors(view).showSecant;
+        return { result: out };
     }
 
     // ─── Files and their variables ─────────────────────────────────────
@@ -2096,6 +2362,9 @@ export function createCommandRunner(app, appHooks) {
     }
 
     const RUN = {
+        set_trace: setTrace,
+        set_view: setView,
+        compare_across_files: compareAcrossFiles,
         get_state: getState,
         add_signal: addSignal,
         set_analysis: setAnalysis,
