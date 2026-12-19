@@ -1,0 +1,441 @@
+// The Assistant panel's plumbing (stage 3 of docs/ai-control-design.md, 9.2):
+// the provider adapters (src/ai/providers.js), the turn loop
+// (src/ai/chat-loop.js), the transport (src/ai/chat-transport.js) and the
+// desktop key store (electron/ai-keys.cjs). No network: the providers'
+// answers are canned, in each provider's documented format.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { toolList } from '../src/ai/command-catalog.js';
+import { validate } from '../src/ai/validate.js';
+import {
+    AI_PROVIDERS, MODEL_PRICES, SUGGESTED_MODELS, ProviderError, authHeaders, chatTools, checkProviderRequest,
+    estimateCost, geminiSchema, inlineSchema, modelPrices, providerAdapter, readProviderResponse,
+    sendProviderRequest, toolResult,
+} from '../src/ai/providers.js';
+import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
+import { createChatTransport } from '../src/ai/chat-transport.js';
+
+const require = createRequire(import.meta.url);
+const { createKeyStore } = require('../electron/ai-keys.cjs');
+
+let count = 0;
+async function test(name, fn) {
+    await fn();
+    count += 1;
+    console.log(`ok - ${name}`);
+}
+
+const TOOLS = chatTools(toolList());
+const IMAGE = { mimeType: 'image/png', data: 'iVBORw0KGgo=' };
+
+// Every schema node, the property names of a `properties` skipped.
+const walk = (node, visit) => {
+    if (Array.isArray(node)) return node.forEach(item => walk(item, visit));
+    if (!node || typeof node !== 'object') return;
+    visit(node);
+    for (const [name, value] of Object.entries(node)) {
+        if (name === 'properties') Object.values(value).forEach(child => walk(child, visit));
+        else if (name !== 'enum' && name !== 'default') walk(value, visit);
+    }
+};
+
+await test('every tool has a self-contained object schema', () => {
+    assert.equal(TOOLS.length, toolList().length);
+    for (const tool of TOOLS) {
+        assert.equal(tool.schema.type, 'object', tool.name);
+        walk(tool.schema, (node) => {
+            assert.ok(!('$ref' in node), `${tool.name}: $ref left`);
+            assert.ok(!('$defs' in node), `${tool.name}: $defs left`);
+            assert.ok(!('$schema' in node), `${tool.name}: $schema left`);
+        });
+    }
+});
+
+await test('the inlined schema accepts what the catalog\'s accepts', () => {
+    const schema = { $defs: { A: { type: 'string', enum: ['x'] }, B: { type: 'object', properties: { a: { $ref: '#/$defs/A' } } } },
+        type: 'object', properties: { b: { $ref: '#/$defs/B', description: 'kept' } } };
+    const inlined = inlineSchema(schema);
+    assert.deepEqual(inlined.properties.b, { type: 'object', properties: { a: { type: 'string', enum: ['x'] } }, description: 'kept' });
+    assert.equal(validate(inlined, { b: { a: 'x' } }).ok, true);
+    assert.equal(validate(inlined, { b: { a: 'y' } }).ok, false);
+});
+
+await test('Gemini reads only its subset of JSON Schema', () => {
+    const allowed = new Set(['type', 'format', 'title', 'description', 'enum', 'items', 'prefixItems', 'minItems', 'maxItems',
+        'minimum', 'maximum', 'anyOf', 'properties', 'additionalProperties', 'required', 'minLength', 'maxLength', 'pattern']);
+    for (const tool of TOOLS) {
+        walk(geminiSchema(tool.schema), (node) => {
+            for (const key of Object.keys(node)) assert.ok(allowed.has(key), `${tool.name}: ${key}`);
+            if (node.enum) assert.ok(node.enum.every(value => typeof value === 'string'), `${tool.name}: enum of text`);
+        });
+    }
+    const converted = geminiSchema({ type: 'object', properties: { a: { const: 'x' }, b: { oneOf: [{ type: 'number' }] }, c: { type: 'integer', enum: [1, 2] } } });
+    assert.deepEqual(converted.properties.a, { enum: ['x'] });
+    assert.deepEqual(converted.properties.b, { anyOf: [{ type: 'number' }] });
+    assert.equal(converted.properties.c.type, 'integer');
+    assert.match(converted.properties.c.description, /Allowed: 1, 2\./);
+});
+
+await test('the system prompt and the tools are the same from request to request (cache)', () => {
+    for (const provider of AI_PROVIDERS) {
+        const adapter = providerAdapter(provider.id);
+        const a = adapter.request({ model: 'm', system: CHAT_SYSTEM_PROMPT, tools: TOOLS, history: [] });
+        const b = adapter.request({ model: 'm', system: CHAT_SYSTEM_PROMPT, tools: TOOLS, history: [{ role: 'user' }] });
+        const strip = ({ body }) => JSON.stringify({ ...body, messages: null, input: null, contents: null });
+        assert.equal(strip(a), strip(b), provider.id);
+        assert.equal(checkProviderRequest(provider.id, a), null, provider.id);
+        assert.equal(checkProviderRequest(provider.id, adapter.models()), null, `${provider.id} models`);
+    }
+});
+
+await test('Anthropic: request, reply, results with a picture', () => {
+    const adapter = providerAdapter('anthropic');
+    const request = adapter.request({ model: 'claude-opus-5-5', system: 'S', tools: TOOLS, history: [] });
+    assert.equal(request.path, '/v1/messages');
+    assert.equal(request.headers['anthropic-version'], '2026-10-21');
+    assert.equal(request.headers['anthropic-dangerous-direct-browser-access'], 'true');
+    assert.equal(request.headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+    assert.equal(request.body.fallbacks, 'default');
+    assert.deepEqual(request.body.cache_control, { type: 'ephemeral' });
+    assert.ok(!('temperature' in request.body) && !('thinking' in request.body));
+    assert.equal(request.body.tools[0].input_schema.type, 'object');
+    const older = adapter.request({ model: 'claude-haiku-4-5', system: 'S', tools: TOOLS, history: [] });
+    assert.ok(!('anthropic-beta' in older.headers) && !('fallbacks' in older.body));
+
+    const reply = adapter.parse({
+        model: 'claude-opus-5-5',
+        stop_reason: 'tool_use',
+        content: [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text: 'Looking.' },
+            { type: 'tool_use', id: 'toolu_1', name: 'get_state', input: { detail: 'brief' } }],
+        usage: { input_tokens: 10, cache_read_input_tokens: 2000, cache_creation_input_tokens: 300, output_tokens: 50 },
+    });
+    assert.equal(reply.text, 'Looking.');
+    assert.equal(reply.stop, 'tools');
+    assert.deepEqual(reply.calls, [{ id: 'toolu_1', nativeId: 'toolu_1', name: 'get_state', args: { detail: 'brief' } }]);
+    assert.deepEqual(reply.usage, { input: 10, cacheRead: 2000, cacheWrite: 300, output: 50 });
+    const history = [];
+    adapter.appendUser(history, 'hi');
+    adapter.appendAssistant(history, reply);
+    // What the model said goes back unchanged, thinking included.
+    assert.equal(history[1].content[0].signature, 'sig');
+    adapter.appendResults(history, [toolResult(reply.calls[0], { ok: true, files: [], images: [IMAGE] })]);
+    const result = history[2].content[0];
+    assert.equal(result.type, 'tool_result');
+    assert.equal(result.tool_use_id, 'toolu_1');
+    assert.deepEqual(JSON.parse(result.content[0].text), { ok: true, files: [] });
+    assert.deepEqual(result.content[1], { type: 'image', source: { type: 'base64', media_type: 'image/png', data: IMAGE.data } });
+    adapter.appendResults(history, [toolResult(reply.calls[0], { ok: false, error: { code: 'x' } })]);
+    assert.equal(history[3].content[0].is_error, true);
+    assert.equal(adapter.parse({ stop_reason: 'refusal', content: [] }).stop, 'refusal');
+    assert.deepEqual(adapter.modelIds({ data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] }), ['claude-opus-5-5', 'claude-sonnet-5-5']);
+});
+
+await test('OpenAI: request, reply, results with a picture', () => {
+    const adapter = providerAdapter('openai');
+    const request = adapter.request({ model: 'gpt-x', system: 'S', tools: TOOLS, history: [] });
+    assert.equal(request.path, '/v1/responses');
+    assert.equal(request.body.store, false);
+    assert.equal(request.body.instructions, 'S');
+    assert.deepEqual(request.body.include, ['reasoning.encrypted_content']);
+    assert.equal(request.body.tools[0].type, 'function');
+    const reply = adapter.parse({
+        model: 'gpt-x',
+        status: 'completed',
+        output: [
+            { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'enc' },
+            { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'Hi', annotations: [] }] },
+            { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'get_state', arguments: '{"detail":"full"}', status: 'completed' },
+        ],
+        usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 800 }, output_tokens: 40 },
+    });
+    assert.equal(reply.text, 'Hi');
+    assert.equal(reply.stop, 'tools');
+    assert.deepEqual(reply.calls[0].args, { detail: 'full' });
+    assert.deepEqual(reply.usage, { input: 200, cacheRead: 800, cacheWrite: 0, output: 40 });
+    const history = [];
+    adapter.appendAssistant(history, reply);
+    assert.deepEqual(history[0], { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'enc' });
+    assert.deepEqual(history[1], { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hi' }] });
+    assert.deepEqual(history[2], { type: 'function_call', call_id: 'call_1', name: 'get_state', arguments: '{"detail":"full"}' });
+    adapter.appendResults(history, [toolResult(reply.calls[0], { ok: true, images: [IMAGE] })]);
+    assert.deepEqual(history[3], { type: 'function_call_output', call_id: 'call_1', output: '{"ok":true}' });
+    assert.equal(history[4].role, 'user');
+    assert.equal(history[4].content[1].image_url, `data:image/png;base64,${IMAGE.data}`);
+    assert.equal(adapter.parse({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [] }).stop, 'length');
+    assert.ok(adapter.parse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '{oops' }] }).calls[0].args.__invalidArguments);
+    assert.deepEqual(adapter.modelIds({ data: [{ id: 'gpt-a' }, { id: 'text-embedding-3' }, { id: 'gpt-a-tts' }, { id: 'o9' }] }), ['gpt-a', 'o9']);
+});
+
+await test('Gemini: request, reply, results with a picture', () => {
+    const adapter = providerAdapter('google');
+    const request = adapter.request({ model: 'gemini-x', system: 'S', tools: TOOLS, history: [] });
+    assert.equal(request.path, '/v1beta/models/gemini-x:generateContent');
+    assert.deepEqual(request.body.systemInstruction, { parts: [{ text: 'S' }] });
+    assert.ok(request.body.tools[0].functionDeclarations[0].parametersJsonSchema);
+    const reply = adapter.parse({
+        modelVersion: 'gemini-x',
+        candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'thinking', thought: true }, { text: 'Hi' },
+            { functionCall: { name: 'get_state', args: { detail: 'brief' } }, thoughtSignature: 'ts' }] } }],
+        usageMetadata: { promptTokenCount: 900, cachedContentTokenCount: 500, candidatesTokenCount: 30, thoughtsTokenCount: 20 },
+    });
+    assert.equal(reply.text, 'Hi');
+    assert.equal(reply.stop, 'tools');
+    assert.equal(reply.calls[0].name, 'get_state');
+    assert.equal(reply.calls[0].nativeId, null);
+    assert.deepEqual(reply.usage, { input: 400, cacheRead: 500, cacheWrite: 0, output: 50 });
+    const history = [];
+    adapter.appendAssistant(history, reply);
+    assert.equal(history[0].parts[2].thoughtSignature, 'ts');
+    adapter.appendResults(history, [toolResult(reply.calls[0], { ok: true, images: [IMAGE] })]);
+    assert.deepEqual(history[1].parts[0], { functionResponse: { name: 'get_state', response: { output: { ok: true } } } });
+    assert.deepEqual(history[1].parts[1], { inlineData: { mimeType: 'image/png', data: IMAGE.data } });
+    assert.equal(adapter.parse({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }).stop, 'refusal');
+    assert.deepEqual(adapter.modelIds({ models: [{ name: 'models/gemini-a', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/embedding-1', supportedGenerationMethods: ['embedContent'] }] }), ['gemini-a']);
+});
+
+await test('requests are checked: provider, path, headers', () => {
+    const ok = { method: 'POST', path: '/v1/messages', headers: { 'content-type': 'application/json' }, body: {} };
+    assert.equal(checkProviderRequest('anthropic', ok), null);
+    assert.equal(checkProviderRequest('nobody', ok), 'unknown provider');
+    assert.equal(checkProviderRequest('anthropic', { ...ok, path: '/v1/files' }), 'path not allowed');
+    assert.equal(checkProviderRequest('anthropic', { ...ok, path: '//evil.example/v1/messages' }), 'path not allowed');
+    assert.equal(checkProviderRequest('openai', ok), 'path not allowed');
+    assert.equal(checkProviderRequest('anthropic', { ...ok, method: 'DELETE' }), 'method not allowed');
+    assert.match(checkProviderRequest('anthropic', { ...ok, headers: { 'X-Api-Key': 'k' } }), /header not allowed/);
+    assert.match(checkProviderRequest('openai', { ...ok, path: '/v1/responses', headers: { Authorization: 'Bearer k' } }), /header not allowed/);
+    assert.equal(checkProviderRequest('google', { ...ok, path: '/v1beta/models/../x:generateContent' }), 'path not allowed');
+});
+
+await test('the key is added by the transport, in the provider\'s own header', async () => {
+    assert.deepEqual(authHeaders('anthropic', 'k1'), { 'x-api-key': 'k1' });
+    assert.deepEqual(authHeaders('openai', 'k2'), { authorization: 'Bearer k2' });
+    assert.deepEqual(authHeaders('google', 'k3'), { 'x-goog-api-key': 'k3' });
+    const seen = [];
+    const fetchImpl = async (url, init) => {
+        seen.push({ url, init });
+        return { status: 200, text: async () => '{"data":[{"id":"claude-opus-5-5"}]}' };
+    };
+    const answer = await sendProviderRequest({ providerId: 'anthropic', request: providerAdapter('anthropic').models(), key: 'secret', fetchImpl });
+    assert.equal(seen[0].url, 'https://api.anthropic.com/v1/models?limit=100');
+    assert.equal(seen[0].init.headers['x-api-key'], 'secret');
+    assert.equal(seen[0].init.body, undefined);
+    assert.equal(answer.status, 200);
+    await assert.rejects(sendProviderRequest({ providerId: 'anthropic', request: { method: 'POST', path: '/v1/files' }, key: 'k', fetchImpl }), { code: 'request_refused' });
+    await assert.rejects(sendProviderRequest({ providerId: 'anthropic', request: providerAdapter('anthropic').models(), key: '', fetchImpl }), { code: 'no_key' });
+    assert.equal(seen.length, 1);
+});
+
+await test('a provider\'s error says what it said', () => {
+    assert.throws(() => readProviderResponse('anthropic', { status: 401, text: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}' }),
+        (error) => error instanceof ProviderError && error.code === 'bad_key' && error.message === 'invalid x-api-key');
+    assert.throws(() => readProviderResponse('openai', { status: 429, text: '{"error":{"message":"slow down"}}' }), { code: 'rate_limited', message: 'slow down' });
+    assert.throws(() => readProviderResponse('google', { status: 503, text: 'oops' }), { code: 'provider_down', message: 'oops' });
+    assert.deepEqual(readProviderResponse('google', { status: 200, text: '{"a":1}' }), { a: 1 });
+});
+
+await test('web transport: lists the models; desktop transport: the main process sends', async () => {
+    const web = createChatTransport({
+        providerId: 'openai',
+        getKey: () => 'k',
+        fetchImpl: async () => ({ status: 200, text: async () => '{"data":[{"id":"gpt-b"},{"id":"gpt-a"},{"id":"gpt-a"}]}' }),
+    });
+    assert.deepEqual(await web.listModels(), ['gpt-a', 'gpt-b']);
+    const offline = createChatTransport({ providerId: 'openai', getKey: () => 'k', fetchImpl: async () => { throw new TypeError('Failed to fetch'); } });
+    await assert.rejects(offline.send(providerAdapter('openai').models()), { code: 'network' });
+
+    const calls = [];
+    const aborted = [];
+    const desktopChat = {
+        request: async (id, provider, request) => {
+            calls.push({ id, provider, request });
+            return { status: 200, text: '{"data":[{"id":"claude-opus-5-5"}]}' };
+        },
+        abort: id => aborted.push(id),
+    };
+    const desktop = createChatTransport({ providerId: 'anthropic', desktopChat });
+    assert.deepEqual(await desktop.listModels(), ['claude-opus-5-5']);
+    assert.equal(calls[0].provider, 'anthropic');
+    assert.ok(!JSON.stringify(calls[0]).includes('x-api-key'));
+    const failing = createChatTransport({ providerId: 'anthropic', desktopChat: { request: async () => ({ error: { code: 'no_key', message: 'No API key' } }), abort() {} } });
+    await assert.rejects(failing.send(providerAdapter('anthropic').models()), { code: 'no_key' });
+
+    // Stop while the main process works: it is told, and the turn ends.
+    const controller = new AbortController();
+    const slow = createChatTransport({
+        providerId: 'anthropic',
+        desktopChat: {
+            request: id => new Promise((resolve) => { desktopChat.pending = { id, resolve }; }),
+            abort: (id) => { aborted.push(id); desktopChat.pending.resolve({ error: { name: 'AbortError', message: 'aborted' } }); },
+        },
+    });
+    const sending = slow.send(providerAdapter('anthropic').models(), controller.signal);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    controller.abort();
+    await assert.rejects(sending, { name: 'AbortError' });
+    assert.equal(aborted.length, 1);
+});
+
+// A provider that answers from a script: each request gets the next answer.
+function scripted(answers) {
+    const requests = [];
+    return {
+        requests,
+        send: async (request) => {
+            requests.push(JSON.parse(JSON.stringify(request)));
+            const next = answers.shift();
+            if (!next) throw new Error('no more answers');
+            return typeof next === 'function' ? next() : next;
+        },
+    };
+}
+
+const toolUse = (id, name, input) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }], usage: { input_tokens: 5, output_tokens: 5 } });
+const textReply = text => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 7, output_tokens: 3 } });
+
+await test('a turn runs the calls through the command layer until the model answers in text', async () => {
+    const provider = scripted([toolUse('t1', 'get_state', {}), toolUse('t2', 'add_signal', { plot: 'p1' }), textReply('Done.')]);
+    const ran = [];
+    const events = [];
+    const history = [];
+    const outcome = await runChatTurn({
+        adapter: providerAdapter('anthropic'),
+        model: 'claude-opus-5-5',
+        tools: TOOLS,
+        history,
+        text: 'Plot it',
+        send: provider.send,
+        runTool: async (name, args) => { ran.push([name, args]); return { ok: true, name }; },
+        onEvent: event => events.push(event.type),
+    });
+    assert.equal(outcome.stop, 'end');
+    assert.equal(outcome.steps, 3);
+    assert.deepEqual(outcome.usage, { input: 17, cacheRead: 0, cacheWrite: 0, output: 13 });
+    assert.deepEqual(ran, [['get_state', {}], ['add_signal', { plot: 'p1' }]]);
+    assert.deepEqual(events, ['reply', 'tool', 'reply', 'tool', 'reply']);
+    assert.deepEqual(history.map(message => message.role), ['user', 'assistant', 'user', 'assistant', 'user', 'assistant']);
+    // Each request sends the history so far, unchanged: only appended to.
+    assert.equal(provider.requests[1].body.messages.length, 3);
+    assert.deepEqual(provider.requests[1].body.messages.slice(0, 2), provider.requests[2].body.messages.slice(0, 2));
+    assert.equal(provider.requests[0].body.system[0].text, CHAT_SYSTEM_PROMPT);
+});
+
+await test('Stop during a call: the call ends, the history stays whole, the turn throws AbortError', async () => {
+    const controller = new AbortController();
+    const provider = scripted([{ stop_reason: 'tool_use', content: [
+        { type: 'tool_use', id: 't1', name: 'run_python', input: { code: 'x' } },
+        { type: 'tool_use', id: 't2', name: 'get_state', input: {} },
+    ], usage: {} }]);
+    const ran = [];
+    const history = [];
+    await assert.rejects(runChatTurn({
+        adapter: providerAdapter('anthropic'),
+        model: 'claude-opus-5-5',
+        tools: TOOLS,
+        history,
+        text: 'go',
+        send: provider.send,
+        signal: controller.signal,
+        runTool: async (name, args, signal) => {
+            ran.push(name);
+            controller.abort();
+            assert.ok(signal.aborted);
+            return { ok: false, error: { code: 'cancelled_by_user' } };
+        },
+    }), { name: 'AbortError' });
+    assert.deepEqual(ran, ['run_python']);
+    const results = history.at(-1).content;
+    assert.deepEqual(results.map(block => block.tool_use_id), ['t1', 't2']);
+    assert.match(results[1].content[0].text, /cancelled_by_user/);
+});
+
+await test('a cut-off reply\'s calls do not run; bad arguments do not run', async () => {
+    const provider = scripted([
+        { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 't1', name: 'get_state', input: {} }], usage: {} },
+        textReply('ok'),
+    ]);
+    const ran = [];
+    const history = [];
+    await runChatTurn({ adapter: providerAdapter('anthropic'), model: 'm', tools: TOOLS, history, text: 'x', send: provider.send, runTool: async (name) => { ran.push(name); return { ok: true }; } });
+    assert.deepEqual(ran, []);
+    assert.match(history[2].content[0].content[0].text, /reply_cut_off/);
+
+    const openai = scripted([
+        { output: [{ type: 'function_call', call_id: 'c1', name: 'get_state', arguments: 'not json' }], usage: {} },
+        { output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }], usage: {} },
+    ]);
+    const openaiHistory = [];
+    await runChatTurn({ adapter: providerAdapter('openai'), model: 'm', tools: TOOLS, history: openaiHistory, text: 'x', send: openai.send, runTool: async (name) => { ran.push(name); return { ok: true }; } });
+    assert.deepEqual(ran, []);
+    assert.match(openaiHistory.find(item => item.type === 'function_call_output').output, /invalid_arguments/);
+});
+
+await test('the step limit ends the turn with its results kept, and says so', async () => {
+    const answers = Array.from({ length: 3 }, (_, index) => toolUse(`t${index}`, 'get_state', {}));
+    const provider = scripted(answers);
+    const history = [];
+    const outcome = await runChatTurn({ adapter: providerAdapter('anthropic'), model: 'm', tools: TOOLS, history, text: 'x', send: provider.send, runTool: async () => ({ ok: true }), maxSteps: 3 });
+    assert.equal(outcome.stop, 'steps');
+    assert.equal(outcome.steps, 3);
+    assert.equal(history.at(-1).content[0].type, 'tool_result');
+    assert.ok(MAX_STEPS >= 10);
+});
+
+await test('cost: built-in Claude prices, dated ids, long prompts, the user\'s own prices', () => {
+    for (const id of SUGGESTED_MODELS.anthropic) assert.ok(MODEL_PRICES.anthropic[id], id);
+    const usage = { input: 1000, cacheRead: 100000, cacheWrite: 20000, output: 2000 };
+    // claude-opus-5-5: $4 in, $20 out, $0.20 cache read, $5 cache write per million.
+    assert.ok(Math.abs(estimateCost('anthropic', 'claude-opus-5-5', usage) - (0.004 + 0.02 + 0.1 + 0.04)) < 1e-12);
+    assert.equal(modelPrices('anthropic', 'claude-haiku-4-5-20251001'), MODEL_PRICES.anthropic['claude-haiku-4-5']);
+    assert.equal(modelPrices('anthropic', 'claude-opus-5-50'), null);
+    assert.equal(modelPrices('anthropic', 'claude-opus-5-6'), null);
+    const long = { input: 150000, cacheRead: 0, cacheWrite: 0, output: 1000 };
+    assert.ok(Math.abs(estimateCost('anthropic', 'claude-haiku-5-5', long) - (0.075 + 0.0025)) < 1e-12);
+    assert.equal(estimateCost('openai', 'gpt-x', usage), null);
+    const custom = { openai: { 'gpt-x': { input: 2, output: 10 } } };
+    assert.ok(Math.abs(estimateCost('openai', 'gpt-x', usage, custom) - (0.002 + 0.2 + 0.04 + 0.02)) < 1e-12);
+});
+
+await test('desktop keys: encrypted when remembered, in memory otherwise, never in the status', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omv-ai-keys-'));
+    const file = path.join(dir, 'ai-keys.json');
+    let backend = 'gnome_libsecret';
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        getSelectedStorageBackend: () => backend,
+        encryptString: text => Buffer.from(`enc:${[...text].reverse().join('')}`),
+        decryptString: buffer => [...buffer.toString().slice(4)].reverse().join(''),
+    };
+    const store = createKeyStore({ file, safeStorage });
+    assert.deepEqual(store.status(), { keys: { anthropic: null, openai: null, google: null }, canRemember: true });
+    assert.equal(store.set('anthropic', 'sk-ant-secret-1', true).ok, true);
+    const onDisk = fs.readFileSync(file, 'utf8');
+    assert.ok(!onDisk.includes('sk-ant-secret-1'));
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.equal(store.get('anthropic'), 'sk-ant-secret-1');
+    assert.equal(store.set('openai', 'sk-openai-2', false).ok, true);
+    const status = store.status();
+    assert.deepEqual(status.keys, { anthropic: 'saved', openai: 'session', google: null });
+    assert.ok(!JSON.stringify(status).includes('secret'));
+    assert.ok(!fs.readFileSync(file, 'utf8').includes('openai'));
+    // A second store (the next run) has the saved key, not the session one.
+    const next = createKeyStore({ file, safeStorage });
+    assert.equal(next.get('anthropic'), 'sk-ant-secret-1');
+    assert.equal(next.get('openai'), '');
+    assert.equal(store.set('anthropic', 'has space', false).reason, 'invalid-key');
+    assert.equal(store.set('nobody', 'abcdefghij', false).reason, 'unknown-provider');
+    store.forget('anthropic');
+    assert.equal(fs.existsSync(file), false);
+    // No real encryption (Linux without a keyring): nothing is remembered.
+    backend = 'basic_text';
+    const weak = store.set('google', 'AIza-key-123', true);
+    assert.equal(weak.ok, false);
+    assert.equal(weak.reason, 'no-encryption');
+    assert.equal(weak.canRemember, false);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+console.log(`${count} tests passed`);

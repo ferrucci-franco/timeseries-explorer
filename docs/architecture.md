@@ -396,6 +396,27 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `claude-desktop-setup.cjs` edits the `time-series-explorer` entry of
   `claude_desktop_config.json`, after a `.bak` copy.
 
+The Assistant panel (a chat with the user's own key, stage 3 of the design)
+uses the same runner:
+
+- `providers.js` — one adapter per provider (Anthropic Messages, OpenAI
+  Responses, Gemini `generateContent`): the request for a turn, its answer
+  as text, tool calls and token counts, and the history appended in the
+  provider's own format (never edited: thinking and reasoning go back as
+  they came). The catalog's tools with their `$ref`s inlined (`chatTools`;
+  Gemini's subset in `geminiSchema`), the requests a provider may receive
+  (`checkProviderRequest`), the key's header (`authHeaders`), and the
+  built-in Claude prices for the cost estimate (`estimateCost`).
+- `chat-loop.js` — one turn: request, run the calls through the runner,
+  return the answers, until the model answers in text, Stop, or
+  `MAX_STEPS`; every call gets an answer, run or not, so the history stays
+  whole. `CHAT_SYSTEM_PROMPT`, the same in every request (cache).
+- `chat-transport.js` — the web sends from the page with the user's key;
+  the desktop hands each request to the main process
+  (`omvDesktop.ai.chat.request`), which checks it, adds the key kept by
+  `../../electron/ai-keys.cjs` (`safeStorage`) and sends it; see
+  `desktop-security.md`, "AI assistants (chat panel)".
+
 ### `src/i18n`
 
 - `index.js`

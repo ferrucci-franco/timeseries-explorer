@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell } = require('electron');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -33,6 +33,7 @@ const {
   spellcheckerCodesFor,
 } = require('./spellcheck-languages.cjs');
 const { createAiMcpServer } = require('./ai-mcp-server.cjs');
+const { createKeyStore } = require('./ai-keys.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const staticRoot = path.join(projectRoot, 'dist');
@@ -276,6 +277,7 @@ function aiDispatch({ name, args, client, connection, signal }) {
 
 // The page went away (closed, reloaded, crashed): what it was running ends.
 function aiPageGone() {
+  aiChatPageGone();
   aiRendererReady = false;
   for (const settle of [...aiPending.values()]) {
     settle({ ok: false, error: { code: 'app_closed', message: 'The app window closed or reloaded during the call.' } });
@@ -376,6 +378,76 @@ for (const [channel, change] of [['omv:ai-client-connect', connectClient], ['omv
 }
 
 app.on('before-quit', () => { aiServer.stop().catch(() => {}); });
+
+// ─── AI assistants: the chat panel's requests ───────────────────────────────
+//
+// The Assistant panel talks to a provider with the user's own key. The page
+// cannot reach the network (onBeforeRequest below keeps it offline), so the
+// main process sends its requests: only to the provider's own host, only the
+// paths and headers src/ai/providers.js allows, and only with a key the user
+// gave for that provider, which it adds itself and never hands back.
+// docs/desktop-security.md, "AI assistants (chat panel)".
+
+let aiKeyStore = null;
+function aiKeys() {
+  if (!aiKeyStore) aiKeyStore = createKeyStore({ file: path.join(app.getPath('userData'), 'ai-keys.json'), safeStorage });
+  return aiKeyStore;
+}
+
+let aiProvidersModule = null;
+function aiProviders() {
+  if (!aiProvidersModule) {
+    aiProvidersModule = import(pathToFileURL(unpackedPath(path.join(projectRoot, 'src', 'ai', 'providers.js'))).href);
+  }
+  return aiProvidersModule;
+}
+
+const aiChatRequests = new Map(); // request id -> AbortController
+const AI_CHAT_TIMEOUT_MS = 10 * 60 * 1000;
+
+ipcMain.handle('omv:ai-chat-keys', (event) => (fromMainWindow(event) ? aiKeys().status() : null));
+
+ipcMain.handle('omv:ai-chat-set-key', (event, { provider, key, remember } = {}) => {
+  if (!fromMainWindow(event)) return null;
+  return aiKeys().set(String(provider || ''), key, !!remember);
+});
+
+ipcMain.handle('omv:ai-chat-forget-key', (event, provider) => {
+  if (!fromMainWindow(event)) return null;
+  return aiKeys().forget(String(provider || ''));
+});
+
+ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request } = {}) => {
+  if (!fromMainWindow(event)) return null;
+  const providers = await aiProviders();
+  const key = aiKeys().get(String(provider || ''));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_CHAT_TIMEOUT_MS);
+  if (id != null) aiChatRequests.set(id, controller);
+  try {
+    return await providers.sendProviderRequest({ providerId: provider, request, key, fetchImpl: fetch, signal: controller.signal });
+  } catch (error) {
+    return {
+      error: {
+        name: error?.name || 'Error',
+        code: error?.code || (controller.signal.aborted ? 'aborted' : 'network'),
+        message: String(error?.message || error),
+      },
+    };
+  } finally {
+    clearTimeout(timer);
+    if (id != null) aiChatRequests.delete(id);
+  }
+});
+
+ipcMain.on('omv:ai-chat-abort', (event, id) => {
+  if (fromMainWindow(event)) aiChatRequests.get(id)?.abort();
+});
+
+function aiChatPageGone() {
+  for (const controller of aiChatRequests.values()) controller.abort();
+  aiChatRequests.clear();
+}
 
 // ─── Window zoom ────────────────────────────────────────────────────────────
 //

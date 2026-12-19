@@ -8,7 +8,9 @@ análisis), la 2e (variables, estadísticas, transformaciones, herramientas de
 datos, fórmulas y borrar), la 2f (cursores, exportar, guardar, abrir, el
 registro de actividad completo y el tema de Ayuda) y, de la 2b, los fragmentos
 para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
-Studio.** El dueño revisó la propuesta y
+Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
+(panel de chat con clave propia) en curso: su primera parte, los adaptadores,
+el bucle y el lado del proceso principal, hecha.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1658,11 +1660,59 @@ configuración es interactiva). Prueba: `test:ai-catalog` arma cada formato y
 lo lee de vuelta; `e2e:ai-commands` elige Codex, VS Code y Cursor en el
 diálogo.
 
-**Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
-la prueba de la sección 16): el plugin de la 2b (el servidor y una skill que
-enseña a usar la app), que pide publicar el puente como paquete npm de
-versión fija, o llevarlo dentro del plugin: una decisión del dueño, porque
-publicar en npm es con su cuenta.
+**La etapa 2 se cierra sin el plugin de la 2b** (el servidor y una skill
+que enseña a usar la app). Pedía publicar el puente como paquete npm de
+versión fija, o llevarlo dentro del plugin. El dueño decidió, el 19 de
+diciembre de 2026, diferirlo hasta que haya una distribución pública por el
+marketplace de plugins de Claude: el botón "Conectar" ya instala el servidor
+en Claude Code y Claude Desktop en un clic, y lo que una skill enseñaría está
+casi todo en las descripciones de las herramientas.
+
+**La etapa 3, primera parte (3a): la plomería del panel de chat.** Sin
+interfaz todavía (la 3b):
+
+- `src/ai/providers.js`: un adaptador por proveedor (Anthropic Messages,
+  OpenAI Responses, Gemini `generateContent`), como en 9.2. La historia se
+  guarda en el formato de cada proveedor y sólo se le agrega: lo que el
+  modelo contestó vuelve igual (el razonamiento cifrado de OpenAI, las firmas
+  de Gemini, los bloques de pensamiento de Claude). Las herramientas son las
+  del catálogo con los `$ref` resueltos; Gemini recibe el subconjunto de JSON
+  Schema que lee (`const` como enum de un valor, `oneOf` como `anyOf`, los
+  enums numéricos dichos en la descripción); el validador de la app sigue
+  revisando cada llamada contra el esquema entero. Una imagen que devuelve un
+  comando va como imagen del resultado (Anthropic) o, después de los
+  resultados, como imagen del usuario (OpenAI, Gemini).
+- Anthropic: versión de la API `2026-10-21` (no se manda ningún parámetro de
+  muestreo), caché de las herramientas, las instrucciones y la conversación
+  (`cache_control` de nivel superior), y en los modelos que lo admiten el
+  respaldo del servidor (`fallbacks: "default"`), que vuelve a correr en otro
+  modelo un pedido que el primero rechaza; la respuesta dice qué modelo
+  contestó y el costo se calcula con ese. Modelo por defecto:
+  `claude-opus-5-5`.
+- **Precios.** Sólo los de Anthropic vienen con la app (su lista del 3 de
+  noviembre de 2026). Los de OpenAI y Google no se pudieron verificar en sus
+  páginas desde donde se hizo esto, y las fuentes secundarias no coinciden:
+  la app no inventa números. Para esos proveedores la lista de modelos se le
+  pide al proveedor (`GET /v1/models`, `GET /v1beta/models`) y el usuario
+  puede escribir el precio del modelo que usa; sin él, el panel muestra los
+  tokens y no un costo.
+- `src/ai/chat-loop.js`: el turno. Cada llamada recibe una respuesta, corra o
+  no (Stop, una respuesta cortada por largo, argumentos que no son JSON), así
+  la historia siempre está completa y el siguiente mensaje sigue la
+  conversación. Un tope de 25 pedidos por turno (`MAX_STEPS`) termina el
+  turno con los resultados guardados; el panel lo dice y "seguir" continúa.
+- `src/ai/chat-transport.js`: en la web, la llamada sale de la página con la
+  clave del usuario; en desktop la hace el proceso principal
+  (`omv:ai-chat-request`), que revisa el pedido (`checkProviderRequest`:
+  host fijo del proveedor, rutas y cabeceras permitidas, ninguna con clave),
+  le pone la clave y lo manda. La clave la guarda `electron/ai-keys.cjs`: en
+  memoria, o cifrada con `safeStorage` si el usuario pide recordarla (y
+  nunca con el respaldo `basic_text` de Linux sin llavero); la página sólo
+  sabe si hay una. `docs/desktop-security.md`, "AI assistants (chat panel)",
+  documenta el cambio de frontera.
+- Pruebas: `test:ai-chat` (adaptadores con respuestas en el formato de cada
+  proveedor, el bucle con un proveedor guionado, Stop, el tope, los costos, el
+  transporte y el almacén de claves con un `safeStorage` falso).
 
 ---
 
