@@ -6,6 +6,10 @@
  * - desktop: through the main process, which holds the key and adds it
  *   (electron/main.cjs, "the chat panel's requests"); the page never has it.
  *
+ * A local model server (provider `local`) is reached at the user's address on
+ * this computer (`getBase`), with no key: from the page on the web, through the
+ * main process on the desktop.
+ *
  * Either way `send(request, signal)` resolves to the provider's JSON answer or
  * throws: an AbortError when stopped, a ProviderError otherwise.
  */
@@ -20,7 +24,7 @@ function abortError() {
 
 let requestSeq = 0;
 
-export function createChatTransport({ providerId, desktopChat = null, getKey = () => '', fetchImpl = globalThis.fetch }) {
+export function createChatTransport({ providerId, desktopChat = null, getKey = () => '', getBase = () => '', fetchImpl = globalThis.fetch }) {
     async function send(request, signal) {
         if (signal?.aborted) throw abortError();
         if (desktopChat) {
@@ -29,7 +33,7 @@ export function createChatTransport({ providerId, desktopChat = null, getKey = (
             signal?.addEventListener?.('abort', onAbort, { once: true });
             let answer;
             try {
-                answer = await desktopChat.request(id, providerId, request);
+                answer = await desktopChat.request(id, providerId, request, getBase() || undefined);
             } finally {
                 signal?.removeEventListener?.('abort', onAbort);
             }
@@ -43,7 +47,7 @@ export function createChatTransport({ providerId, desktopChat = null, getKey = (
         }
         let answer;
         try {
-            answer = await sendProviderRequest({ providerId, request, key: getKey(), fetchImpl, signal });
+            answer = await sendProviderRequest({ providerId, request, key: getKey(), base: getBase() || undefined, fetchImpl, signal });
         } catch (error) {
             if (error?.name === 'AbortError' || signal?.aborted) throw abortError();
             if (error instanceof ProviderError) throw error;

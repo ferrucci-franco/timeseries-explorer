@@ -1,7 +1,8 @@
 // The Assistant panel's plumbing (stage 3 of docs/ai-control-design.md, 9.2):
 // the provider adapters (src/ai/providers.js), the turn loop
 // (src/ai/chat-loop.js), the transport (src/ai/chat-transport.js) and the
-// desktop key store (electron/ai-keys.cjs). No network: the providers'
+// desktop key store (electron/ai-keys.cjs), and the local model server
+// (stage 4, 9.3: OpenAI's Chat Completions format, on this computer only). No network: the providers'
 // answers are canned, in each provider's documented format.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,9 +12,9 @@ import { createRequire } from 'node:module';
 import { toolList } from '../src/ai/command-catalog.js';
 import { validate } from '../src/ai/validate.js';
 import {
-    AI_PROVIDERS, MODEL_PRICES, SUGGESTED_MODELS, ProviderError, authHeaders, chatTools, checkProviderRequest,
-    estimateCost, geminiSchema, inlineSchema, modelPrices, providerAdapter, readProviderResponse,
-    sendProviderRequest, toolResult,
+    AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, SUGGESTED_MODELS, ProviderError, authHeaders,
+    chatTools, checkProviderRequest, estimateCost, geminiSchema, inlineSchema, localBase, modelPrices,
+    providerAdapter, readProviderResponse, sendProviderRequest, toolResult,
 } from '../src/ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
 import { createChatTransport } from '../src/ai/chat-transport.js';
@@ -436,6 +437,138 @@ await test('desktop keys: encrypted when remembered, in memory otherwise, never 
     assert.equal(weak.reason, 'no-encryption');
     assert.equal(weak.canRemember, false);
     fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ─── A local model (stage 4) ────────────────────────────────────────────────
+
+await test('a local model server: only an address on this computer', () => {
+    assert.equal(LOCAL_DEFAULT_BASE, 'http://127.0.0.1:11434');
+    assert.equal(localBase('http://127.0.0.1:11434'), 'http://127.0.0.1:11434');
+    assert.equal(localBase(' http://localhost:8080/ '), 'http://localhost:8080');
+    assert.equal(localBase('http://127.0.0.1:9931/v1'), 'http://127.0.0.1:9931');
+    assert.equal(localBase('http://[::1]:11434/v1/'), 'http://[::1]:11434');
+    assert.equal(localBase('https://LOCALHOST:1234'), 'https://localhost:1234');
+    for (const refused of [
+        'http://192.168.1.5:11434', 'http://example.com:11434', 'http://127.0.0.1.example.com',
+        'ftp://127.0.0.1', 'http://user:pw@127.0.0.1:11434', 'http://127.0.0.1:11434/api/chat',
+        'http://127.0.0.1:11434/?x=1', '127.0.0.1:11434', '', null,
+    ]) {
+        assert.equal(localBase(refused), null, String(refused));
+    }
+});
+
+await test('local: Chat Completions request, reply with tool calls, results without pictures', () => {
+    const adapter = providerAdapter('local');
+    const history = [];
+    adapter.appendUser(history, 'Plot it');
+    const request = adapter.request({ model: 'qwen3:8b', system: 'S', tools: TOOLS.slice(0, 2), history });
+    assert.equal(request.path, '/v1/chat/completions');
+    assert.deepEqual(request.body.messages, [{ role: 'system', content: 'S' }, { role: 'user', content: 'Plot it' }]);
+    assert.equal(request.body.tools[0].type, 'function');
+    assert.equal(request.body.tools[0].function.name, TOOLS[0].name);
+    assert.deepEqual(request.body.tools[0].function.parameters, TOOLS[0].schema);
+    assert.equal(request.body.stream, false);
+    assert.equal(checkProviderRequest('local', request), null);
+    // Ollama sends the arguments as a JSON string; some servers as an object.
+    const reply = adapter.parse({
+        model: 'qwen3:8b',
+        choices: [{
+            finish_reason: 'tool_calls',
+            message: {
+                role: 'assistant', content: '',
+                tool_calls: [
+                    { id: 'call_a', type: 'function', function: { name: 'get_state', arguments: '{}' } },
+                    { type: 'function', function: { name: 'run_python', arguments: { code: 'print(1)' } } },
+                ],
+            },
+        }],
+        usage: { prompt_tokens: 900, completion_tokens: 30 },
+    });
+    assert.equal(reply.stop, 'tools');
+    assert.deepEqual(reply.calls.map(call => [call.id, call.name, call.args]), [['call_a', 'get_state', {}], ['call_2', 'run_python', { code: 'print(1)' }]]);
+    assert.deepEqual(reply.usage, { input: 900, cacheRead: 0, cacheWrite: 0, output: 30 });
+    adapter.appendAssistant(history, reply);
+    assert.deepEqual(history[1], {
+        role: 'assistant', content: '',
+        tool_calls: [
+            { id: 'call_a', type: 'function', function: { name: 'get_state', arguments: '{}' } },
+            { id: 'call_2', type: 'function', function: { name: 'run_python', arguments: '{"code":"print(1)"}' } },
+        ],
+    });
+    adapter.appendResults(history, [
+        toolResult(reply.calls[0], { ok: true, files: [] }),
+        toolResult(reply.calls[1], { ok: true, output: '1\n', images: [IMAGE] }),
+    ]);
+    assert.deepEqual(history[2], { role: 'tool', tool_call_id: 'call_a', content: '{"ok":true,"files":[]}' });
+    assert.deepEqual(JSON.parse(history[3].content), { ok: true, output: '1\n', images_not_sent: 1 });
+    assert.equal(history.length, 4, 'no picture message');
+    const text = adapter.parse({ choices: [{ finish_reason: 'stop', message: { content: 'Done.' } }] });
+    assert.equal(text.stop, 'end');
+    assert.equal(text.text, 'Done.');
+    assert.equal(adapter.parse({ choices: [{ finish_reason: 'length', message: { content: 'Do' } }] }).stop, 'length');
+    assert.deepEqual(adapter.modelIds({ data: [{ id: 'qwen3:8b' }, { id: 'llama3.2' }] }), ['qwen3:8b', 'llama3.2']);
+    assert.equal(adapter.errorMessage({ error: 'model "x" not found, try pulling it first' }), 'model "x" not found, try pulling it first');
+    assert.equal(adapter.errorMessage({ error: { message: 'no such model' } }), 'no such model');
+    assert.equal(modelPrices('local', 'qwen3:8b', { local: { 'qwen3:8b': { input: 1, output: 1 } } }), null, 'nothing to pay');
+    assert.equal(estimateCost('local', 'qwen3:8b', { input: 1e6, cacheRead: 0, cacheWrite: 0, output: 1e6 }), null);
+});
+
+await test('local: sent to the user\'s address on this computer, with no key; anywhere else refused', async () => {
+    const sent = [];
+    const fetchImpl = async (url, init) => {
+        sent.push({ url, headers: init.headers });
+        return { status: 200, text: async () => '{"data":[{"id":"llama3.2"}]}' };
+    };
+    const request = providerAdapter('local').models();
+    await sendProviderRequest({ providerId: 'local', request, base: 'http://127.0.0.1:8080/v1', fetchImpl });
+    await sendProviderRequest({ providerId: 'local', request, fetchImpl });
+    assert.deepEqual(sent.map(entry => entry.url), ['http://127.0.0.1:8080/v1/models', 'http://127.0.0.1:11434/v1/models']);
+    assert.deepEqual(sent[0].headers, {}, 'no key header');
+    await assert.rejects(
+        sendProviderRequest({ providerId: 'local', request, base: 'http://10.0.0.2:11434', fetchImpl }),
+        error => error.code === 'request_refused',
+    );
+    // The base counts for the local server only: a provider's host is its own.
+    await sendProviderRequest({ providerId: 'openai', request: providerAdapter('openai').models(), key: 'sk-12345678', base: 'http://127.0.0.1:1', fetchImpl });
+    assert.equal(sent.at(-1).url, 'https://api.openai.com/v1/models');
+    assert.equal(sent.length, 3);
+    // Desktop: the address goes to the main process with the request.
+    const calls = [];
+    const desktopChat = {
+        request: async (id, provider, req, base) => { calls.push({ provider, base }); return { status: 200, text: '{"data":[{"id":"b"},{"id":"a"}]}' }; },
+        abort() {},
+    };
+    const transport = createChatTransport({ providerId: 'local', desktopChat, getBase: () => 'http://127.0.0.1:9931' });
+    assert.deepEqual(await transport.listModels(), ['a', 'b']);
+    assert.deepEqual(calls, [{ provider: 'local', base: 'http://127.0.0.1:9931' }]);
+});
+
+await test('a few tools for small models; a tool not offered does not run', async () => {
+    assert.deepEqual(FEW_TOOLS, ['get_state', 'add_signal', 'set_analysis', 'get_analysis_result', 'run_python']);
+    const few = TOOLS.filter(tool => FEW_TOOLS.includes(tool.name));
+    assert.equal(few.length, FEW_TOOLS.length, 'every one is in the catalog');
+    const replies = [
+        { choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: [{ id: 'c1', function: { name: 'close_file', arguments: '{"file":"f1"}' } }] } }] },
+        { choices: [{ finish_reason: 'stop', message: { content: 'I cannot close files here.' } }] },
+    ];
+    const requests = [];
+    const ran = [];
+    const history = [];
+    const outcome = await runChatTurn({
+        adapter: providerAdapter('local'),
+        model: 'llama3.2',
+        tools: few,
+        history,
+        text: 'Close the file',
+        send: async (request) => { requests.push(request); return replies.shift(); },
+        runTool: async (name) => { ran.push(name); return { ok: true }; },
+    });
+    assert.equal(outcome.stop, 'end');
+    assert.deepEqual(ran, [], 'close_file did not run');
+    assert.equal(requests[0].body.tools.length, FEW_TOOLS.length);
+    const answer = JSON.parse(history.find(message => message.role === 'tool').content);
+    assert.equal(answer.error.code, 'unknown_tool');
+    assert.match(answer.error.message, /get_state, add_signal/);
 });
 
 console.log(`${count} tests passed`);

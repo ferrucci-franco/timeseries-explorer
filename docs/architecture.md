@@ -400,7 +400,9 @@ The Assistant panel (a chat with the user's own key, stage 3 of the design)
 uses the same runner:
 
 - `providers.js` — one adapter per provider (Anthropic Messages, OpenAI
-  Responses, Gemini `generateContent`): the request for a turn, its answer
+  Responses, Gemini `generateContent`, and Chat Completions for a local
+  model server, whose address `localBase` accepts only on this computer;
+  `FEW_TOOLS`, the tools a small model is offered): the request for a turn, its answer
   as text, tool calls and token counts, and the history appended in the
   provider's own format (never edited: thinking and reasoning go back as
   they came). The catalog's tools with their `$ref`s inlined (`chatTools`;
@@ -416,6 +418,12 @@ uses the same runner:
   (`omvDesktop.ai.chat.request`), which checks it, adds the key kept by
   `../../electron/ai-keys.cjs` (`safeStorage`) and sends it; see
   `desktop-security.md`, "AI assistants (chat panel)".
+
+The panel itself is `src/app/methods/ai-chat-methods.js` (☰ ▸ Assistant):
+its settings (provider, model, key, prices, privacy level), the
+conversation, a line per command call, the token and cost lines, Stop and
+Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
+its own, the same section the AI assistants dialog shows.
 
 ### `src/i18n`
 

@@ -1993,6 +1993,11 @@ proto._renderExtraMenu = function() {
     const aiItem = this.capabilities?.isDesktop && globalThis.omvDesktop?.ai
         ? makeAction('🤖', 'extraAiAssistants', () => this.openAiSettings(), { titleKey: 'extraAiAssistantsTooltip' })
         : null;
+    // The Assistant panel (ai-chat-methods.js): a chat with the user's own
+    // key, on the web and the desktop.
+    const aiChatItem = this._aiChatOffered?.()
+        ? makeAction('💬', 'extraAiChat', () => this.toggleAiChat(), { titleKey: 'extraAiChatTooltip' })
+        : null;
 
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
@@ -2079,6 +2084,7 @@ proto._renderExtraMenu = function() {
 
     const items = [createDataItem];
     if (pythonItem) items.push(pythonItem);
+    if (aiChatItem) items.push(aiChatItem);
     if (aiItem) items.push(aiItem);
     items.push(saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem);
     if (phoneLayoutItem) items.push(phoneLayoutItem);

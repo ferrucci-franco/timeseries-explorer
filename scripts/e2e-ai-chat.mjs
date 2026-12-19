@@ -1,0 +1,386 @@
+// The Assistant panel (src/app/methods/ai-chat-methods.js) in the real app,
+// with the provider answered by the test (Playwright routes: nothing leaves):
+//
+//   - More ▸ Assistant opens it on its setup view, which says what leaves and
+//     where before anything is sent; Start without a key asks for one;
+//   - with a key, a message runs a turn: the model's get_state and add_signal
+//     run through the same commands as MCP (the signal is plotted), each call
+//     is listed with what was sent and returned, the reply is shown with its
+//     tokens and estimated cost, and the conversation's total;
+//   - the request carries the key in Anthropic's header, the browser-access
+//     header, the 28 tools, the cache setting, and the tool results;
+//   - a command that asks first (close_file) asks in the app's dialog, naming
+//     the assistant; No reaches the model as the user's no;
+//   - Stop ends a turn that is waiting for the provider; a refused key is said
+//     in words; New conversation starts again;
+//   - the key is forgotten with the page unless "remember" is ticked;
+//   - the calls are in the activity log (📋);
+//   - on the desktop (omvDesktop stubbed), the key goes to the main process
+//     and the page's requests carry none;
+//   - a local model (stage 4): the panel says nothing leaves the computer,
+//     asks for the server's address (only one on this computer) and no key,
+//     offers a few tools, shows no cost, and says when the server is not
+//     there; on the desktop the address goes to the main process.
+//
+// Needs a Chromium for Playwright. Run with `npm run e2e:ai-chat`.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import './support/e2e-navigation-log.mjs';
+import { createServer } from 'vite';
+
+const ROWS = 2000;
+const lines = ['t,wave,line'];
+for (let i = 0; i < ROWS; i++) lines.push([(i * 0.01).toFixed(2), Math.sin(i / 20).toFixed(6), (i / 10).toFixed(3)].join(','));
+const file = { name: 'chat.csv', mimeType: 'text/csv', buffer: Buffer.from(`${lines.join('\n')}\n`) };
+const KEY = 'sk-ant-test-0123456789';
+
+const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server.listen();
+const browser = await chromium.launch();
+
+const toolUse = (id, name, input) => ({
+    id: `msg_${id}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use',
+    content: [{ type: 'tool_use', id, name, input }],
+    usage: { input_tokens: 120, cache_creation_input_tokens: 9000, cache_read_input_tokens: 0, output_tokens: 40 },
+});
+const textReply = text => ({
+    id: 'msg_text', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn',
+    content: [{ type: 'text', text }],
+    usage: { input_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 9500, output_tokens: 25 },
+});
+
+async function openApp({ desktop = false } = {}) {
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    if (desktop) {
+        await page.addInitScript(() => {
+            const sent = [];
+            const keys = { anthropic: null, openai: null, google: null };
+            window.__chatSent = sent;
+            window.__chatKeys = [];
+            window.omvDesktop = {
+                ai: {
+                    getStatus: async () => ({ enabled: false, running: false }),
+                    setEnabled: async () => ({ enabled: false, running: false }),
+                    ready() {},
+                    reply() {},
+                    onCall: () => () => {},
+                    onCancel: () => () => {},
+                    onStatus: () => () => {},
+                    chat: {
+                        keys: async () => ({ keys: { ...keys }, canRemember: true }),
+                        setKey: async (provider, key, remember) => {
+                            window.__chatKeys.push({ provider, key, remember });
+                            keys[provider] = remember ? 'saved' : 'session';
+                            return { ok: true, keys: { ...keys }, canRemember: true };
+                        },
+                        forgetKey: async (provider) => { keys[provider] = null; return { ok: true }; },
+                        request: async (id, provider, request, base) => {
+                            sent.push({ id, provider, request, base });
+                            const body = provider === 'local'
+                                ? { model: 'llama3.2', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hello from the local model.' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }
+                                : { id: 'm', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn',
+                                    content: [{ type: 'text', text: 'Hello from the desktop.' }], usage: { input_tokens: 10, output_tokens: 5 } };
+                            return { status: 200, text: JSON.stringify(body) };
+                        },
+                        abort() {},
+                    },
+                },
+            };
+        });
+    }
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    await page.setInputFiles('#file-input', [file]);
+    await page.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 60000 });
+    return { page, context, errors };
+}
+
+const lastText = page => page.evaluate(() => [...document.querySelectorAll('.ai-chat-log .ai-chat-msg')].map(node => node.textContent));
+
+async function sendMessage(page, text) {
+    await page.fill('.ai-chat-input', text);
+    await page.press('.ai-chat-input', 'Enter');
+}
+
+async function waitIdle(page) {
+    await page.waitForFunction(() => !document.querySelector('.ai-chat-send')?.hidden, null, { timeout: 30000 });
+}
+
+// ─── Web ────────────────────────────────────────────────────────────────────
+{
+    const { page, context, errors } = await openApp();
+    const requests = [];
+    let mode = 'turn';
+    let release = null;
+    await page.route('https://api.anthropic.com/**', async (route) => {
+        const request = route.request();
+        const body = request.postDataJSON?.() || null;
+        requests.push({ url: request.url(), headers: request.headers(), body });
+        if (request.method() === 'GET') {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] }) });
+        }
+        if (mode === 'hang') {
+            await new Promise((resolve) => { release = resolve; });
+            return route.abort().catch(() => {});
+        }
+        if (mode === 'badkey') {
+            return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) });
+        }
+        const messages = body.messages;
+        const last = messages.at(-1);
+        let reply;
+        if (mode === 'close') {
+            reply = last.content[0]?.type === 'tool_result' ? textReply('You said no; the file stays open.') : toolUse('toolu_close', 'close_file', { file: 'f1' });
+        } else if (messages.length === 1) {
+            reply = toolUse('toolu_1', 'get_state', {});
+        } else if (messages.length === 3) {
+            reply = toolUse('toolu_2', 'add_signal', { plot: 'active', signals: [{ name: 'wave' }] });
+        } else {
+            reply = textReply('Done: **wave** is plotted.');
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) });
+    });
+
+    // More ▸ Assistant
+    await page.click('#extra-menu-btn');
+    await page.locator('.extra-menu button, .extra-menu [role="menuitem"]').filter({ hasText: 'Assistant (chat)' }).first().click();
+    await page.waitForSelector('#ai-chat:not([hidden]) .ai-chat-setup:not([hidden])');
+    const privacy = await page.textContent('.ai-chat-privacy');
+    assert.match(privacy, /go to the provider you choose/);
+    assert.match(privacy, /Nothing is sent until you press Send/);
+    assert.equal(await page.inputValue('#ai-chat-provider'), 'anthropic');
+    assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-opus-5-5');
+    assert.match(await page.textContent('.ai-chat-prices'), /\$?4.*input.*20.*output|4 input, 20 output/);
+    assert.equal(requests.length, 0, 'nothing sent before Send');
+
+    // Start without a key: asked for one.
+    await page.click('.ai-chat-start');
+    await page.waitForFunction(() => /API key/.test(document.querySelector('.ai-chat-setup-error')?.textContent || ''));
+    await page.fill('#ai-chat-key', KEY);
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv-ai-chat-key-anthropic')), null, 'not remembered unless asked');
+    assert.equal(requests.length, 0, 'nothing sent before Send');
+
+    // A turn: get_state, add_signal, text.
+    await sendMessage(page, 'Plot the wave');
+    await page.waitForFunction(() => /wave is plotted/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
+    await waitIdle(page);
+    const plotted = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
+    assert.match(JSON.stringify(plotted), /"wave"/, 'the signal is plotted');
+    const toolLines = await page.$$eval('.ai-chat-tool summary', nodes => nodes.map(node => node.textContent));
+    assert.equal(toolLines.length, 2);
+    assert.match(toolLines[0], /get_state · done/);
+    assert.match(toolLines[1], /add_signal · done/);
+    const meta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
+    assert.equal(meta.length, 3);
+    // 120 + 9000 cache write in, 40 out, at $4 / $5 (write) / $20 per million.
+    assert.match(meta[0], /9,120 tokens in · 40 out · ≈ US\$0\.046/);
+    assert.match(meta[2], /9,580 tokens in \(9,500 from the cache\) · 25 out/);
+    assert.match(await page.textContent('.ai-chat-total'), /This conversation: .* tokens · ≈ US\$/);
+    assert.equal(await page.$eval('.ai-chat-assistant strong', node => node.textContent), 'wave');
+
+    // What went out.
+    const posts = requests.filter(entry => entry.body);
+    assert.equal(posts.length, 3);
+    assert.equal(posts[0].headers['x-api-key'], KEY);
+    assert.equal(posts[0].headers['anthropic-dangerous-direct-browser-access'], 'true');
+    assert.equal(posts[0].body.tools.length, 28);
+    assert.deepEqual(posts[0].body.cache_control, { type: 'ephemeral' });
+    const result = posts[1].body.messages[2].content[0];
+    assert.equal(result.type, 'tool_result');
+    assert.equal(result.tool_use_id, 'toolu_1');
+    assert.match(result.content[0].text, /"files"/);
+
+    // A command that asks first: No reaches the model.
+    mode = 'close';
+    await sendMessage(page, 'Close the file');
+    await page.waitForSelector('.modal-dialog-ai', { timeout: 20000 });
+    const requester = await page.evaluate(() => document.querySelector('.modal-dialog-ai')?.textContent || '');
+    assert.match(requester, /Assistant \(Anthropic \(Claude\)\)/);
+    await page.click('.modal-dialog-ai .modal-btn-cancel');
+    await page.waitForFunction(() => /file stays open/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
+    await waitIdle(page);
+    assert.equal(await page.evaluate(() => window.app.plotManager.files.size), 1);
+    const declined = requests.filter(entry => entry.body).at(-1).body.messages.at(-1).content[0];
+    assert.equal(declined.is_error, true);
+    assert.match(declined.content[0].text, /declin|refus|no/i);
+
+    // The activity log has the calls, under the assistant's name.
+    const log = await page.evaluate(() => window.app._aiLog.map(entry => `${entry.client}:${entry.command}`));
+    assert.ok(log.includes('Assistant (Anthropic (Claude)):add_signal'), log.join(', '));
+    await page.click('.ai-chat-btn-log');
+    await page.waitForSelector('.ai-log-dialog #ai-activity-log li');
+    assert.match(await page.textContent('.ai-log-dialog #ai-activity-log'), /add_signal/);
+    await page.click('.ai-log-dialog .modal-btn-confirm');
+
+    // Stop while the provider has not answered.
+    mode = 'hang';
+    await sendMessage(page, 'Something slow');
+    await page.waitForSelector('.ai-chat-stop:not([hidden])');
+    await page.click('.ai-chat-stop');
+    await page.waitForFunction(() => /Stopped\./.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 10000 });
+    release?.();
+    await waitIdle(page);
+
+    // A refused key, in words.
+    mode = 'badkey';
+    await sendMessage(page, 'Hello');
+    await page.waitForSelector('.ai-chat-log .ai-chat-error');
+    assert.match(await page.textContent('.ai-chat-log .ai-chat-error'), /refused the key: check it in Settings/);
+    await waitIdle(page);
+
+    // New conversation: empty again.
+    await page.click('.ai-chat-btn-new');
+    assert.match(await page.textContent('.ai-chat-log'), /Ask about the open files/);
+    assert.equal(await page.textContent('.ai-chat-total'), '');
+
+    // Settings: list the models; remember the key in this browser.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.waitForFunction(() => /until this page closes/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
+    await page.click('.ai-chat-list-models');
+    await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
+    await page.fill('#ai-chat-key', KEY);
+    await page.check('#ai-chat-remember');
+    await page.click('.ai-chat-start');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv-ai-chat-key-anthropic')), KEY);
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForFunction(() => /saved in this browser/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
+    await page.click('.ai-chat-forget');
+    await page.waitForFunction(() => /No key yet/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv-ai-chat-key-anthropic')), null);
+
+    // Another provider: no built-in prices, the user's own are kept.
+    await page.selectOption('#ai-chat-provider', 'openai');
+    await page.fill('#ai-chat-model-input', 'gpt-test');
+    await page.dispatchEvent('#ai-chat-model-input', 'input');
+    assert.match(await page.textContent('.ai-chat-prices'), /Your price for gpt-test/);
+
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - web: setup, a turn through the commands, cost, confirmation, Stop, errors, keys');
+}
+
+// ─── A local model (web) ────────────────────────────────────────────────────
+{
+    const { page, context, errors } = await openApp();
+    const requests = [];
+    let down = false;
+    await page.route('http://127.0.0.1:11434/**', async (route) => {
+        const request = route.request();
+        const body = request.postDataJSON?.() || null;
+        requests.push({ url: request.url(), headers: request.headers(), body });
+        if (down) return route.abort('connectionrefused');
+        if (request.method() === 'GET') {
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ object: 'list', data: [{ id: 'llama3.2' }, { id: 'qwen3:8b' }] }) });
+        }
+        const messages = body.messages;
+        let reply;
+        if (messages.at(-1).role === 'user') {
+            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: JSON.stringify({ plot: 'active', signals: [{ name: 'line' }] }) } }] } }], usage: { prompt_tokens: 1500, completion_tokens: 20 } };
+        } else {
+            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **line**.' } }], usage: { prompt_tokens: 1600, completion_tokens: 6 } };
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(reply) });
+    });
+    await page.route('https://**', route => { requests.push({ url: route.request().url(), outside: true }); return route.abort(); });
+
+    await page.evaluate(() => window.app.openAiChat());
+    await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'local');
+    await page.waitForFunction(() => /nothing leaves this computer/.test(document.querySelector('.ai-chat-privacy')?.textContent || ''));
+    assert.equal(await page.isVisible('#ai-chat-key'), false, 'no key for a local model');
+    assert.equal(await page.isVisible('.ai-chat-prices'), false, 'no prices');
+    assert.equal(await page.inputValue('#ai-chat-local-url'), 'http://127.0.0.1:11434');
+    assert.equal(await page.inputValue('#ai-chat-tools'), 'few');
+    assert.doesNotMatch(await page.textContent('.ai-chat-local-note'), /OLLAMA_ORIGINS/, 'a page on this computer needs no OLLAMA_ORIGINS');
+
+    // Only an address on this computer.
+    await page.fill('#ai-chat-local-url', 'http://192.168.1.20:11434');
+    await page.click('.ai-chat-start');
+    await page.waitForFunction(() => /server on this computer/.test(document.querySelector('.ai-chat-setup-error')?.textContent || ''));
+    assert.equal(requests.length, 0);
+
+    await page.fill('#ai-chat-local-url', 'http://127.0.0.1:11434/v1');
+    await page.click('.ai-chat-list-models');
+    await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
+    await page.fill('#ai-chat-model-input', 'qwen3:8b');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.match(await page.textContent('.ai-chat-model'), /Local model.*qwen3:8b/);
+
+    await sendMessage(page, 'Plot the line');
+    await page.waitForFunction(() => /Plotted line\./.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
+    await waitIdle(page);
+    const plotted = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
+    assert.match(JSON.stringify(plotted), /"line"/, 'the signal is plotted');
+    const posts = requests.filter(entry => entry.body);
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
+    assert.deepEqual(posts[0].body.tools.map(tool => tool.function.name), ['get_state', 'add_signal', 'set_analysis', 'get_analysis_result', 'run_python']);
+    assert.equal(posts[0].headers.authorization, undefined, 'no key');
+    assert.equal(posts[1].body.messages.at(-1).role, 'tool');
+    const meta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
+    assert.match(meta[0], /1,500 tokens in · 20 out$/, 'no cost');
+    assert.match(await page.textContent('.ai-chat-total'), /tokens$/);
+    assert.ok(!requests.some(entry => entry.outside), 'nothing went outside');
+
+    // The server is not running: said in words.
+    down = true;
+    await sendMessage(page, 'Again');
+    await page.waitForSelector('.ai-chat-log .ai-chat-error');
+    assert.match(await page.textContent('.ai-chat-log .ai-chat-error'), /http:\/\/127\.0\.0\.1:11434 did not answer.*Ollama or llama-server/);
+    await waitIdle(page);
+
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - local model (web): no key, an address on this computer, a few tools, no cost, server down');
+}
+
+// ─── Desktop (stubbed main process) ─────────────────────────────────────────
+{
+    const { page, context, errors } = await openApp({ desktop: true });
+    await page.evaluate(() => window.app.openAiChat());
+    await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
+    await page.waitForFunction(() => /No key yet/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
+    assert.match(await page.textContent('.ai-chat-check'), /Remember it on this computer/);
+    await page.fill('#ai-chat-key', KEY);
+    await page.check('#ai-chat-remember');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.deepEqual(await page.evaluate(() => window.__chatKeys), [{ provider: 'anthropic', key: KEY, remember: true }]);
+    await sendMessage(page, 'Hi');
+    await page.waitForFunction(() => /Hello from the desktop/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 20000 });
+    const sent = await page.evaluate(() => window.__chatSent);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].provider, 'anthropic');
+    assert.equal(sent[0].request.path, '/v1/messages');
+    assert.ok(!JSON.stringify(sent).includes(KEY), 'the page sends no key on the desktop');
+    assert.equal(await page.evaluate(() => localStorage.getItem('omv-ai-chat-key-anthropic')), null);
+
+    // A local model: the address goes to the main process with the request.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'local');
+    await page.fill('#ai-chat-local-url', 'http://localhost:9931');
+    await page.fill('#ai-chat-model-input', 'llama3.2');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    await sendMessage(page, 'Hi');
+    await page.waitForFunction(() => /Hello from the local model/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 20000 });
+    const local = (await page.evaluate(() => window.__chatSent)).at(-1);
+    assert.equal(local.provider, 'local');
+    assert.equal(local.base, 'http://localhost:9931');
+    assert.equal(local.request.path, '/v1/chat/completions');
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - desktop: the key goes to the main process, the requests carry none; a local model\'s address too');
+}
+
+await browser.close();
+await server.close();
+console.log('AI chat panel e2e passed.');

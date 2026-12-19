@@ -38,7 +38,7 @@ check(() => {
     assert.match(menu, /this\.convertFileToParquet\(\)/, 'which calls the converter');
     // Grouped with the other file operations rather than lost at the bottom.
     const items = menu.slice(menu.indexOf('const items = ['));
-    assert.match(items.slice(0, 200), /loadSessionItem, convertParquetItem/, 'it sits with the other file actions');
+    assert.match(items.slice(0, 400), /loadSessionItem, convertParquetItem/, 'it sits with the other file actions');
 });
 
 check(() => {
