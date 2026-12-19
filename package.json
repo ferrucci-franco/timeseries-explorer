@@ -334,6 +334,7 @@
     "e2e:ai-file-variables": "node scripts/e2e-ai-file-variables.mjs",
     "e2e:ai-extras": "node scripts/e2e-ai-extras.mjs",
     "e2e:ai-map": "node scripts/e2e-ai-map.mjs",
+    "e2e:ai-voice": "node scripts/e2e-ai-voice.mjs",
     "e2e:range-cursor": "node scripts/e2e-range-cursor.mjs",
     "e2e:feedback-send": "node scripts/e2e-feedback-send.mjs",
     "e2e:version-check": "node scripts/e2e-version-check.mjs",

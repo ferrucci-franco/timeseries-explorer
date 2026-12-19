@@ -454,6 +454,8 @@ export function appOptionsSummary(app) {
         theme: app.theme || 'light',
         language: i18n.currentLang,
         fullscreen: !!app._appFullscreen?.isFullscreen?.(),
+        window_zoom_percent: app._desktopZoom ? Math.round((app._desktopZoom.factor || 1) * 100) : null,
+        phone_layout: !!app._compactIsActive?.(),
         link_time_axes: !!pm.syncAxes,
         hover_proximity: !!pm.hoverProximity,
         hover_run_parameters: !!pm.hoverRunParameters,

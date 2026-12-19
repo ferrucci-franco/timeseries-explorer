@@ -365,7 +365,16 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `create_formula`; `_removeDerivedVariable` for `delete_variable`;
   `_cursorReadout`, the numbers the cursor box draws, and `_setCursorsFor`
   for `get_cursors` / `set_cursors`; the export dialog's `_runExport` for
-  `export`; `saveViewSession` / `saveProjectSession` for `save_view`;
+  `export`; `saveViewSession` / `saveProjectSession` for `save_view`, and
+  `saveInMemoryFile` with `download` (no save dialog: a command has no click
+  to open one with) for its `kind: "file"`; `_runDataToolFromFields` with
+  `edit` (the ✎ of a made signal: `_updateDataToolVariable`) for
+  `run_data_tool`'s `edit`; the copy buttons themselves (`.cursor-copy-btn`,
+  `.copy-results-btn`, whose `copied` class says the clipboard took it) for
+  `copy_to_clipboard`; `showHelp` and its topic tabs, `openGuide`,
+  `showSupportedFormats` (with `Modal.alertSink` held off, so the user sees
+  it) and `showFeedbackForm` for `show_help`; each overlay legend's own
+  button (`legend-toggle.js`) for `set_view`'s `legend`;
   `loadExample`, or `_openLocalPaths` (the desktop Open dialog's path) for
   `open_file`; for `set_layout`, the layout's own setters — `setPanelShare`
   (a split's ratio, as a drag of its handle), `setPanelScrollHeight` (a
@@ -375,9 +384,10 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `state-summary.js`'s `layoutSummary` reads every size back, for
   `get_state` with `detail: "full"`); for `set_app_options`, each switch of
   the Options set and its `change` fired, each corner button pressed,
-  `toggleTheme`, `chooseLanguage`, the full-screen control and
+  `toggleTheme`, `chooseLanguage`, the full-screen control,
   `_setDisplaySettings` (`ui-methods.js`, which the Display settings dialog
-  calls too); for `set_tab`, the tab strip's `switchTab`, `addTab`,
+  calls too), the desktop's `setZoom`, `_setCompactLayoutOverride` and the
+  storage's `clearKeptResults`; for `set_tab`, the tab strip's `switchTab`, `addTab`,
   `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab` and `moveTab`;
   for `set_trace`, the legend menu's `_setTimeseriesLegendSelection` /
   `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTraceStyle`,

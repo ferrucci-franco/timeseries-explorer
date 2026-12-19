@@ -1100,9 +1100,28 @@ proto.commitDataTool = async function(options = {}) {
  * panel's warning and counts — or { error: { code, message } }, the message
  * the panel would show.
  */
-proto._runDataToolFromFields = async function({ fileId, tool, sourceName, outputName = '', fields = {} }) {
+proto._runDataToolFromFields = async function({ fileId, tool, sourceName, outputName = '', fields = {}, edit = '' }) {
     if (!DATA_TOOLS.has(tool)) return { error: { code: 'invalid_arguments', message: `No tool "${tool}" that makes a variable.` } };
     if (this._dataToolBusy) return { error: { code: 'busy', message: i18n.t('dataToolWorking').replace('{tool}', this._dataToolLabel?.(this._getSelectedDataTool?.()) || '') } };
+    // `edit`: the signal a tool made, computed again in place as its ✎ and
+    // Update do (_updateDataToolVariable): what was made from it follows.
+    if (edit) {
+        if (this._dataToolEditing) {
+            return { error: { code: 'busy', message: `The Data tools panel is editing "${this._dataToolEditing.name}": the user finishes or cancels that edit first.` } };
+        }
+        const editing = { fileId, name: edit };
+        this._dataToolEditing = editing;
+        try {
+            return await this._runDataToolFromFieldsAs({ fileId, tool, sourceName, outputName: outputName || edit, fields, editing });
+        } finally {
+            if (this._dataToolEditing === editing) this._dataToolEditing = null;
+            this._dataToolEditBackup = null;
+        }
+    }
+    return this._runDataToolFromFieldsAs({ fileId, tool, sourceName, outputName, fields, editing: null });
+};
+
+proto._runDataToolFromFieldsAs = async function({ fileId, tool, sourceName, outputName = '', fields = {}, editing = null }) {
     const base = { ...fields, 'data-tool-select': tool, 'outlier-variable': sourceName };
     const name = String(outputName || withDataToolForm({ fileId, fields: base }, () => this._suggestDataToolOutputName(sourceName, tool))).trim();
     const form = { fileId, fields: { ...base, 'outlier-output-name': name } };
@@ -1127,7 +1146,9 @@ proto._runDataToolFromFields = async function({ fileId, tool, sourceName, output
     const stopBusy = this._beginDataToolBusy({ message: () => i18n.t('dataToolWorking').replace('{tool}', label) });
     let result;
     try {
-        result = await this._createDataToolVariable(built.context, built.config);
+        result = editing
+            ? await this._updateDataToolVariable(built.context, built.config, editing)
+            : await this._createDataToolVariable(built.context, built.config);
     } finally {
         stopBusy();
     }
@@ -1142,6 +1163,8 @@ proto._runDataToolFromFields = async function({ fileId, tool, sourceName, output
             name: built.context.outputName,
             tool,
             from: sourceName,
+            ...(editing ? { edited: editing.name } : {}),
+            ...(result.renamed ? { renamed_only: true } : {}),
             ...(Number.isFinite(result.count) ? { count: result.count } : {}),
             ...(text(result.warning) ? { warning: text(result.warning) } : {}),
             ...(text(result.note) ? { note: text(result.note) } : {}),

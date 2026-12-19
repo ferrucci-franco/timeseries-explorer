@@ -11,7 +11,7 @@
 
 import {
     commandByName, privacyAllows, DEFAULT_WAIT_S,
-    PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf,
+    PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf, HELP_TOPIC_SECTIONS,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
 import Modal from '../ui/modal.js';
@@ -70,11 +70,13 @@ const DATA_TOOL_FIELDS = {
     filter: (p) => {
         const fields = {
             'filter-mode': p.mode ?? 'forward',
-            'filter-causality': 'causal',
+            'filter-causality': p.anchors && (p.anchors.da || p.anchors.db) ? 'nonCausal' : 'causal',
             'filter-init': p.init ?? 'steady',
-            'filter-restart-gap': 0,
+            'filter-restart-gap': p.restart_gap ?? 0,
         };
+        if (p.anchors) Object.assign(fields, { 'filter-advance-a': p.anchors.da, 'filter-advance-b': p.anchors.db });
         if (p.level !== undefined) fields['filter-init-level'] = String(p.level);
+        if (p.past) Object.assign(fields, { 'filter-init-x': listText(p.past.x), 'filter-init-y': listText(p.past.y) });
         if (p.manual) {
             Object.assign(fields, { 'filter-source': 'manual', 'filter-b': listText(p.manual.b), 'filter-a': listText(p.manual.a) });
         } else {
@@ -2689,6 +2691,47 @@ export function createCommandRunner(app, appHooks) {
                 } else changed.push('fullscreen');
             } else changed.push('fullscreen');
         }
+        if (args.window_zoom) {
+            // The zoom row of the top bar's menu (− 100% +), in the desktop app.
+            const desktop = globalThis.omvDesktop;
+            if (!app.capabilities?.isDesktop || !desktop?.setZoom) {
+                notes.push('The window zoom is a setting of the desktop app; in a browser its own zoom (Ctrl + and Ctrl −) does it.');
+            } else {
+                const factor = await desktop.setZoom(args.window_zoom);
+                app._desktopZoom = { ...app._desktopZoom, factor: Number(factor) || 1 };
+                app._updateZoomReadout?.();
+                await settle();
+                changed.push('window_zoom');
+            }
+        }
+        if (args.phone_layout !== undefined) {
+            if (!app._setCompactLayoutOverride) notes.push('The phone layout is not offered in this window.');
+            else if (!!app._compactIsActive?.() !== args.phone_layout) {
+                if (args.phone_layout) app._setCompactLayoutOverride('compact');
+                else {
+                    // Back to what the screen calls for; on a small screen that
+                    // is still the phone layout, so the desktop one is forced,
+                    // as the Layout choice of its More sheet does.
+                    app._setCompactLayoutOverride('auto');
+                    if (app._compactIsActive?.()) {
+                        app._setCompactLayoutOverride('full');
+                        notes.push('This screen is small: the desktop layout was not drawn for it.');
+                    }
+                }
+                await settle();
+                changed.push('phone_layout');
+            } else changed.push('phone_layout');
+        }
+        if (args.clear_kept_results) {
+            const source = app._duckdbSource;
+            if (source?.storage?.kind !== 'opfs') notes.push('No results of data tools are kept on disk in this window.');
+            else {
+                const before = await source.keptResultsSize();
+                await source.clearKeptResults();
+                changed.push('clear_kept_results');
+                notes.push(`Cleared ${before.count} kept result(s) (${Math.round(before.bytes / 1048576)} MB).`);
+            }
+        }
         await nextFrame();
         await nextFrame();
         const out = { changed, options: appOptionsSummary(app) };
@@ -3108,7 +3151,7 @@ export function createCommandRunner(app, appHooks) {
     async function setView(args, { signal }) {
         const { id, key, plot } = resolvePlot(args.plot);
         const given = Object.keys(args).filter(name => name !== 'plot');
-        if (!given.length) fail('invalid_arguments', 'Give what to do: autoscale, fit, a range, camera or rotate.');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: autoscale, fit, a range, camera, rotate or legend.');
         if (!plot.div) fail('plot_empty', `Plot ${id} shows nothing to frame: add a signal first.`);
         const type = plotType(app, plot).type;
         const is3d = pm()._is3D(plot.mode) || !!pm()._isStateAnim3D?.(plot);
@@ -3156,11 +3199,136 @@ export function createCommandRunner(app, appHooks) {
             }
             await settlePlot(key, signal);
         }
+        let legend;
+        if (args.legend) {
+            // The button at the corner of each overlay legend of the panel (an
+            // analysis has one per pane), pressed where it says otherwise.
+            const panel = panelElement(id, plot);
+            const buttons = [...(panel?.querySelectorAll('.legend-toggle-btn') || [])];
+            if (!buttons.length) {
+                notes.push('This plot shows no overlay legend to hide or show: where the legend sits (or that it is hidden for every plot) is set_app_options legend.position.');
+            } else {
+                const want = args.legend === 'shown';
+                for (const button of buttons) {
+                    if ((button.getAttribute('aria-expanded') === 'true') !== want) button.click();
+                }
+                await nextFrame();
+                legend = buttons.every(button => button.getAttribute('aria-expanded') === 'true') ? 'shown'
+                    : buttons.every(button => button.getAttribute('aria-expanded') === 'false') ? 'hidden' : 'mixed';
+            }
+        }
         await viewSettled(signal);
         app._aiState.lastPanelId = id;
         const result = viewOut(id, pm().plots.get(key));
+        if (legend) result.legend = legend;
         if (notes.length) result.note = notes.join(' ');
         return { result };
+    }
+
+    /** The panel of a plot on screen: its frame, toolbar and side boxes. */
+    function panelElement(id, plot) {
+        return plot?.div?.closest?.('.layout-panel')
+            || document.querySelector(`.layout-panel[data-id="${globalThis.CSS?.escape ? CSS.escape(id) : id}"]`);
+    }
+
+    async function copyToClipboard(args, { signal }) {
+        const { id, plot } = resolvePlot(args.plot);
+        const panel = panelElement(id, plot);
+        const selector = args.what === 'cursors' ? '.cursor-copy-btn' : '.copy-results-btn';
+        const button = [...(panel?.querySelectorAll(selector) || [])].find(b => b.offsetParent !== null)
+            || panel?.querySelector(selector);
+        if (!button) {
+            fail('not_available', args.what === 'cursors'
+                ? `Plot ${id} shows no cursor readout: place the cursors first (set_cursors).`
+                : `Plot ${id} shows no analysis result with a copy button (a curve fit, trend, 2D fit, integral, histogram or temporal profile).`);
+        }
+        button.classList.remove('copied', 'copy-failed');
+        button.click();
+        // The button turns into a check mark (or a red outline) once the
+        // clipboard answered.
+        const answered = await waitFor(() => button.classList.contains('copied') || button.classList.contains('copy-failed'), { timeoutMs: 3000, signal });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!answered) {
+            return { result: { plot: id, what: args.what, copied: false, note: 'The button did not answer: there may be nothing to copy yet.' } };
+        }
+        const copied = button.classList.contains('copied');
+        const result = { plot: id, what: args.what, copied };
+        if (!copied) result.note = 'The clipboard refused the text (a browser lets a page write to it only while the page has the focus).';
+        return { result };
+    }
+
+    async function showHelp(args) {
+        const notes = [];
+        const closeAll = async () => {
+            const closers = [
+                '.help-backdrop .help-modal-close',
+                '.guide-x',
+                '.feedback-close',
+                '.modal-dialog-supported-formats .modal-btn-confirm',
+            ];
+            let closed = 0;
+            for (const selector of closers) {
+                for (const button of document.querySelectorAll(selector)) {
+                    if (button.offsetParent === null && !button.closest('.help-backdrop')) continue;
+                    button.click();
+                    closed += 1;
+                }
+            }
+            if (closed) { await nextFrame(); await nextFrame(); }
+            return closed;
+        };
+        if (args.what === 'close') {
+            const closed = await closeAll();
+            return { result: { closed: closed > 0, ...(closed ? {} : { note: 'Nothing of the Help was open.' }) } };
+        }
+        if (args.topic && args.what !== 'help') fail('invalid_arguments', '"topic" goes with what "help".');
+        if (args.chapter && args.what !== 'guide') fail('invalid_arguments', '"chapter" goes with what "guide".');
+        if (args.what === 'help') {
+            app.showHelp();
+            await nextFrame();
+            const section = HELP_TOPIC_SECTIONS[args.topic || 'overview'];
+            document.getElementById(`help-topic-${section}`)?.click();
+            await nextFrame();
+            const result = { shown: 'help', topic: args.topic || 'overview', title: text(`helpSec${section}Title`) };
+            const body = document.getElementById(`help-section-${section}`)?.querySelector('.help-section-content');
+            const words = (body?.innerText || body?.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+            const { text: shown, cut: wasCut } = capText(words, 8000);
+            result.text = shown;
+            if (wasCut) result.text_cut = true;
+            result.topics = Object.keys(HELP_TOPIC_SECTIONS);
+            return { result };
+        }
+        if (args.what === 'guide') {
+            if (!app._guideIsOffered?.()) fail('not_available', 'The animated guide is not offered here (not on the phone layout, nor in this build).');
+            let chapters = [];
+            try {
+                ({ GUIDE_CHAPTERS: chapters } = await import('../ui/guide-chapters.js'));
+            } catch (_) { chapters = []; }
+            const ids = chapters.map(chapter => chapter.id);
+            if (args.chapter && ids.length && !ids.includes(args.chapter)) {
+                fail('invalid_arguments', `No demo "${args.chapter}". Demos: ${ids.join(', ')}.`);
+            }
+            await closeAll();
+            app.openGuide(args.chapter);
+            await nextFrame();
+            return { result: { shown: 'guide', chapter: args.chapter || null, chapters: ids } };
+        }
+        if (args.what === 'formats') {
+            // A notice of its own, for the user to read: not one to hand back.
+            const sink = Modal.alertSink;
+            Modal.alertSink = null;
+            try { app.showSupportedFormats(); } finally { Modal.alertSink = sink; }
+            await nextFrame();
+            const box = document.querySelector('.modal-dialog-supported-formats');
+            const words = (box?.innerText || box?.textContent || '').trim();
+            const { text: shown } = capText(words, 4000);
+            return { result: { shown: 'formats', text: shown } };
+        }
+        // Feedback.
+        app.showFeedbackForm();
+        await nextFrame();
+        if (app.capabilities?.isDesktop) notes.push('The desktop app opened the form in the browser.');
+        return { result: { shown: 'feedback', ...(notes.length ? { note: notes.join(' ') } : {}) } };
     }
 
     async function compareAcrossFiles(args, { signal }) {
@@ -3252,6 +3420,15 @@ export function createCommandRunner(app, appHooks) {
             if (blocked) fail('not_available_in_mode', blocked);
             const base = args.file_name ? args.file_name.replace(/\.csv$/i, '') : pm()._defaultExportBaseName(plot, 'csv', null, charts.length);
             result = { format: 'csv', baseName: base, fileName: withExtension(base, 'csv'), timeLayout: args.csv_time_layout === 'per-trace' ? 'per-trace' : 'shared' };
+            // Where one file ends and the next begins, in one time column.
+            if (args.csv_boundary !== undefined || args.csv_source_column !== undefined) {
+                const plan = result.timeLayout !== 'per-trace' ? pm()._timeseriesConcatPlan?.(plot) : null;
+                if (!plan?.available) {
+                    fail('not_available', `"csv_boundary" and "csv_source_column" are for a time series over several files joined in one time column${plan?.reason ? `: ${plan.reason}` : ''}.`);
+                }
+                result.boundaryMode = args.csv_boundary || 'keep';
+                result.sourceColumn = !!args.csv_source_column;
+            }
             const fit2d = plot.mode === 'phase2d' && plot.phase2d?.fitEnabled;
             if (args.csv_table !== undefined) {
                 if (plot.mode !== 'curve-fit' && !fit2d) fail('not_available_in_mode', '"csv_table" is a curve fit\'s or a 2D fit\'s: other plots have one table.');
@@ -3327,6 +3504,8 @@ export function createCommandRunner(app, appHooks) {
     }
 
     async function saveView(args, { signal, client }) {
+        if (args.kind === 'file') return saveMadeFile(args, { signal, client });
+        if (args.file) fail('invalid_arguments', '"file" goes with kind "file".');
         if (!app.files?.size) fail('no_file_open', 'No file is open: there is no workspace to save.');
         const ext = args.kind === 'project' ? 'zip' : 'json';
         const fileName = withExtension(args.file_name ? args.file_name.replace(/\.(json|zip)$/i, '') : app._defaultSessionFileName(args.kind, ext).replace(new RegExp(`\\.${ext}$`), ''), ext);
@@ -3350,6 +3529,27 @@ export function createCommandRunner(app, appHooks) {
         }
         const saved = await app.saveViewSession({ fileName });
         return { result: { kind: 'view', saved: !!saved, file_name: fileName } };
+    }
+
+    async function saveMadeFile(args, { signal, client }) {
+        if (!args.file) fail('invalid_arguments', 'kind "file" needs "file": the file made in the app to save.');
+        const fileId = resolveFile(args.file);
+        const entry = app.files.get(fileId);
+        if (!app._isInMemoryFile?.(entry)) {
+            fail('invalid_arguments', `${args.file} is on disk already: only a file made in the app (it lives in this window alone) is saved this way.`);
+        }
+        const name = app._fileDisplayName?.(entry) || fileId;
+        const yes = await hooks.confirm({
+            command: 'save_view', client, signal,
+            title: text('aiConfirmSaveViewTitle'),
+            message: text('aiConfirmSaveFileBody', { client, name }),
+            confirmText: text('aiConfirmExportAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not save ${name}.`);
+        const saved = await app.saveInMemoryFile(fileId, { download: true, fileName: args.file_name || null });
+        if (!saved) return { result: { kind: 'file', file: args.file, saved: false, note: 'The copy was not written: the app said why.' } };
+        return { result: { kind: 'file', file: args.file, saved: true, file_name: entry.savedCopyName || null } };
     }
 
     async function openFile(args, { signal, client }) {
@@ -4012,16 +4212,24 @@ export function createCommandRunner(app, appHooks) {
                 fail('invalid_arguments', `A ${params.design.response} filter needs cutoff_high too.`);
             }
             if (params.init === 'level' && params.level === undefined) fail('invalid_arguments', 'init "level" needs "level", the value before the start.');
+            if (params.init === 'past' && !params.past) fail('invalid_arguments', 'init "past" needs "past": {x, y}, the samples before the start.');
+            if (params.past && params.init !== 'past') fail('invalid_arguments', '"past" goes with init "past".');
         }
         if (args.tool === 'removeOutliers' && params.method === 'bounds' && params.lower === undefined && params.upper === undefined) {
             fail('invalid_arguments', 'method "bounds" needs "lower", "upper" or both.');
         }
-        if (args.output_name && pm().files.get(fileId)?.data?.variables?.[args.output_name]) {
+        if (args.edit !== undefined) {
+            const made = app.dataToolVariablesByFile?.get(fileId);
+            if (!made?.has(args.edit)) {
+                fail('signal_not_found', `"${args.edit}" is not a signal a data tool made in file ${fileId}.`, { made: made ? [...made.keys()] : [] });
+            }
+        }
+        if (args.output_name && args.output_name !== args.edit && pm().files.get(fileId)?.data?.variables?.[args.output_name]) {
             fail('name_taken', `File ${fileId} already has a signal "${args.output_name}": give another output_name, or delete_variable first.`);
         }
         const run = await app._runDataToolFromFields({
-            fileId, tool: args.tool, sourceName: name, outputName: args.output_name || '',
-            fields: DATA_TOOL_FIELDS[args.tool](params),
+            fileId, tool: args.tool, sourceName: name, outputName: args.output_name || args.edit || '',
+            fields: DATA_TOOL_FIELDS[args.tool](params), edit: args.edit || '',
         });
         if (run.error) fail(run.error.code === 'invalid_arguments' || run.error.code === 'busy' ? run.error.code : 'tool_refused', run.error.message, { reason: run.error.code });
         const result = { file: fileId, ...run.result };
@@ -4186,6 +4394,8 @@ export function createCommandRunner(app, appHooks) {
         set_layout: setLayout,
         set_app_options: setAppOptions,
         set_tab: setTab,
+        copy_to_clipboard: copyToClipboard,
+        show_help: showHelp,
         clear_plot: clearPlot,
         remove_plot: removePlot,
         remove_signal: removeSignal,
