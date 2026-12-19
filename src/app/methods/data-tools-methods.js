@@ -1060,7 +1060,7 @@ proto._followInterarrivalSuggestedName = function() {
 // The name of the file a resample lands in. Built from the source file, not from
 // a variable, because the whole dataset moves onto the new grid.
 proto._suggestResampleFileName = function() {
-    const base = this.files.get(this.activeFileId)?.name || 'data';
+    const base = this.files.get(formFileId(this))?.name || 'data';
     const candidate = `${base} ${i18n.t('dataToolResampleFileSuffix')}`;
     const taken = name => [...this.files.values()].some(entry => entry?.name === name);
     if (!taken(candidate)) return candidate;
@@ -1145,6 +1145,67 @@ proto._runDataToolFromFields = async function({ fileId, tool, sourceName, output
             ...(Number.isFinite(result.count) ? { count: result.count } : {}),
             ...(text(result.warning) ? { warning: text(result.warning) } : {}),
             ...(text(result.note) ? { note: text(result.note) } : {}),
+        },
+    };
+};
+
+/**
+ * Runs a tool that makes a dataset (resample, xcorr, collapse) as the panel's
+ * Create does, with the fields a command gave (data-tool-form.js): the form
+ * is read by the panel's own _prepare…Commit, the dataset is computed and
+ * registered by its _finish…Commit with `command` — a new dataset, the user's
+ * draft and any dataset being edited left alone. The axis the tools measure
+ * over the whole file (a lazy file, or xcorr's step) is waited for first.
+ * `sourceName` '' means every variable (resample, collapse).
+ * Returns `{ result }` or `{ error: { code, message } }`.
+ */
+proto._runFileDataToolFromFields = async function({ fileId, tool, sourceName = '', outputName = '', fields = {}, signal = null }) {
+    if (!FILE_DATA_TOOLS.has(tool)) return { error: { code: 'invalid_arguments', message: `No tool "${tool}" that makes a dataset.` } };
+    if (this._dataToolBusy) return { error: { code: 'busy', message: i18n.t('dataToolWorking').replace('{tool}', this._dataToolLabel?.(this._getSelectedDataTool?.()) || '') } };
+    const data = this.plotManager.files.get(fileId)?.data;
+    if (!data) return { error: { code: 'invalid_arguments', message: `No file ${fileId}.` } };
+    const label = this._dataToolLabel?.(tool) || tool;
+    const shown = value => (typeof value === 'function' ? value() : value) || '';
+    const stopBusy = this._beginDataToolBusy({ message: () => i18n.t('dataToolWorking').replace('{tool}', label) });
+    let done;
+    try {
+        try {
+            if (this._isDataToolLazyData(data)) await this._lazyRealAxisSteps(data, { signal });
+            else if (tool === 'xcorr') await this._xcorrMeasureAxis(data);
+        } catch (err) {
+            if (signal?.aborted) return { error: { code: 'cancelled', message: 'The call was cancelled.' } };
+            return { error: { code: 'read_failed', message: err?.message || String(err) } };
+        }
+        if (signal?.aborted) return { error: { code: 'cancelled', message: 'The call was cancelled.' } };
+        const base = { ...fields, 'data-tool-select': tool, 'outlier-variable': sourceName || RESAMPLE_ALL_VARIABLES };
+        // The panel seeds the lag range with a quarter of the span (_seedXcorrDefaults).
+        if (tool === 'xcorr' && (base['xcorr-max-lag'] === undefined || base['xcorr-max-lag'] === null)) {
+            const axis = this._xcorrAxis(data);
+            if (axis?.ok && axis.length > 1) base['xcorr-max-lag'] = Number((((axis.length - 1) * axis.dt) / 4).toPrecision(3));
+        }
+        const name = String(outputName || withDataToolForm({ fileId, fields: base }, () => this._suggestDataToolOutputName(sourceName, tool))).trim();
+        const prepare = { resample: '_prepareResampleCommit', xcorr: '_prepareXcorrCommit', collapse: '_prepareCollapseCommit' }[tool];
+        const finish = { resample: '_finishResampleCommit', xcorr: '_finishXcorrCommit', collapse: '_finishCollapseCommit' }[tool];
+        const prepared = withDataToolForm({ fileId, fields: { ...base, 'outlier-output-name': name } }, () => this[prepare]());
+        if (prepared.error) return { error: { code: prepared.error.code || 'tool_failed', message: shown(prepared.error.message) } };
+        done = await this[finish](prepared, { command: true });
+    } finally {
+        stopBusy();
+    }
+    if (!done) {
+        return { error: { code: 'tool_failed', message: shown(this._dataToolMessage?.message) || label } };
+    }
+    return {
+        result: {
+            file: done.fileId,
+            name: done.name,
+            tool,
+            from: sourceName || null,
+            variables: done.variables || [],
+            ...(Number.isFinite(done.count) ? { count: done.count } : {}),
+            ...(Number.isFinite(done.collapsed) ? { collapsed: done.collapsed } : {}),
+            ...(done.peak ? { peak: done.peak } : {}),
+            ...(shown(this._dataToolMessage?.message) ? { note: shown(this._dataToolMessage.message) } : {}),
         },
     };
 };

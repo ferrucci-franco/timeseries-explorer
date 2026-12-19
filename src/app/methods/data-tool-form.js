@@ -23,9 +23,12 @@ export function formValue(id) {
     return typeof document !== 'undefined' ? document.getElementById(id)?.value : undefined;
 }
 
-/** Whether a checkbox of the data tool panel is ticked. */
+/** Whether a checkbox of the data tool panel is ticked (undefined: no such box). */
 export function formChecked(id) {
-    if (virtualForm) return virtualForm.fields[id] === true;
+    if (virtualForm) {
+        const value = virtualForm.fields[id];
+        return value === undefined || value === null ? undefined : value === true;
+    }
     return typeof document !== 'undefined' ? document.getElementById(id)?.checked : undefined;
 }
 

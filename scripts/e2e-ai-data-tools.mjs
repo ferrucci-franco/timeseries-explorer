@@ -25,19 +25,36 @@ import { createServer } from 'vite';
 const ROWS = 30000; // over 1 MB, so the lazy run opens it in memory-saving mode
 const DT = 0.01; // 100 Hz
 const SPIKES = new Set([1234, 5000, 12345, 17777]);
-const lines = ['t,line,one,noisy,gappy,square'];
+const LATE = 0.3; // s: "late" is "wave" this much later
+const lines = ['t,line,one,noisy,gappy,square,wave,late'];
 for (let i = 0; i < ROWS; i++) {
     const t = i * DT;
     const line = 2 * t + 1;
     const noisy = SPIKES.has(i) ? 100 : Math.sin(2 * Math.PI * 0.5 * t) + 0.3 * Math.sin(2 * Math.PI * 30 * t);
     const gappy = i % 500 >= 10 && i % 500 < 13 ? '' : (3 * t).toFixed(6);
     const square = Math.floor(t / 0.5) % 2;
-    lines.push([t.toFixed(2), line.toFixed(6), 1, noisy.toFixed(6), gappy, square].join(','));
+    const wave = Math.sin(2 * Math.PI * 0.37 * t) + 0.5 * Math.sin(2 * Math.PI * 1.13 * t);
+    const late = Math.sin(2 * Math.PI * 0.37 * (t - LATE)) + 0.5 * Math.sin(2 * Math.PI * 1.13 * (t - LATE));
+    lines.push([t.toFixed(2), line.toFixed(6), 1, noisy.toFixed(6), gappy, square, wave.toFixed(6), late.toFixed(6)].join(','));
 }
 const file = { name: 'ai-data-tools.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n') + '\n') };
+// Every instant twice (an event in a simulation result): v is the row number.
+const PAIRS = 40000;
+const repeatLines = ['t,v,w'];
+for (let i = 0; i < 2 * PAIRS; i++) repeatLines.push([(Math.floor(i / 2) * 0.01).toFixed(2), i, (i % 2) * 10].join(','));
+const repeats = { name: 'ai-repeats.csv', mimeType: 'text/csv', buffer: Buffer.from(repeatLines.join('\n') + '\n') };
 const CLIENT = 'Test Assistant';
 const close = (actual, expected, what, tol = 1e-6) => assert.ok(
     Math.abs(actual - expected) <= tol * Math.max(1, Math.abs(expected)), `${what}: ${actual} vs ${expected}`);
+
+async function answerConfirm(page, { yes, expect }) {
+    await page.waitForSelector('.modal-dialog-ai', { timeout: 20000 });
+    const message = await page.evaluate(() => document.querySelector('.modal-dialog-ai .modal-message')?.textContent || '');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('modal-btn-cancel'), null, { timeout: 5000 });
+    if (expect) assert.match(message, expect);
+    await page.click(`.modal-dialog-ai ${yes ? '.modal-btn-confirm' : '.modal-btn-cancel'}`);
+    await page.waitForFunction(() => !document.querySelector('.modal-dialog-ai'), null, { timeout: 5000 });
+}
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
 await server.listen();
@@ -68,10 +85,10 @@ async function openApp(mode) {
 async function scenario(mode) {
     const { page, errors, call } = await openApp(mode);
     const out = {};
-    const stats = async (name) => {
-        const answer = await call('describe_signal', { signal: { name }, stats: true });
+    const stats = async (name, file = undefined, key = name) => {
+        const answer = await call('describe_signal', { signal: { name, ...(file ? { file } : {}) }, stats: true });
         assert.ok(answer.ok, `${mode} ${name}: ${JSON.stringify(answer)}`);
-        out[name] = answer.result.stats;
+        out[key] = answer.result.stats;
         return answer.result.stats;
     };
     const run = async (args) => {
@@ -185,13 +202,118 @@ async function scenario(mode) {
     close(s.min, 1, 'd/dt of ∫1', 1e-4);
     close(s.max, 1, 'd/dt of ∫1', 1e-4);
 
-    // ─── the user's draft is where they left it ───────────────────────
+    // ─── create_formula ───────────────────────────────────────────────
+    let formula = await call('create_formula', { name: 'double', formula: '2 * line - one' });
+    assert.ok(formula.ok, JSON.stringify(formula));
+    assert.equal(formula.result.warning, undefined, 'it has an SQL form: every row');
+    s = await stats('double');
+    close(s.min, 1, 'double min');
+    close(s.max, 2 * (1 + 2 * (ROWS - 1) * DT) - 1, 'double max');
+    formula = await call('create_formula', { name: 'double', formula: 'line' });
+    assert.equal(formula.error?.code, 'name_taken');
+    formula = await call('create_formula', { name: 'broken', formula: 'line +' });
+    assert.equal(formula.error?.code, 'formula_error');
+    assert.ok(formula.error.message.length > 0);
+    if (mode === 'lazy') {
+        // A variable over the overview only (as a generated row index is): a
+        // formula over it has no SQL form, and the answer says so.
+        await page.evaluate(() => {
+            const data = [...window.app.plotManager.files.values()][0].data;
+            data.variables.overviewOnly = { ...data.variables.line, name: 'overviewOnly', derived: true, _duckdbCol: undefined };
+        });
+        formula = await call('create_formula', { name: 'onOverview', formula: 'overviewOnly + 1' });
+        assert.ok(formula.ok, JSON.stringify(formula));
+        assert.match(formula.result.warning || '', /overview only/, 'no silent sample');
+    }
+    // A formula built on a tool's output, to go with it.
+    formula = await call('create_formula', { name: 'rate2', formula: 'rate * 2' });
+    assert.ok(formula.ok, JSON.stringify(formula));
+
+    // ─── delete_variable: asks, and takes what is built on it ─────────
+    answer = await call('delete_variable', { signal: { name: 'line' } });
+    assert.equal(answer.error?.code, 'not_deletable', 'the file\'s own signal stays');
+    let pending = call('delete_variable', { signal: { name: 'area' } });
+    await answerConfirm(page, { yes: false, expect: /area/ });
+    assert.equal((await pending).error?.code, 'denied_by_user');
+    pending = call('delete_variable', { signal: { name: 'area' } });
+    await answerConfirm(page, { yes: true, expect: /rate/ });
+    answer = await pending;
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual([...answer.result.also_deleted].sort(), ['rate', 'rate2']);
+    const left = await page.evaluate(() => Object.keys([...window.app.plotManager.files.values()][0].data.variables));
+    for (const gone of ['area', 'rate', 'rate2']) assert.ok(!left.includes(gone), `${gone} deleted`);
+    assert.ok(left.includes('double'));
+    const drawn = await page.evaluate(() => [...window.app.plotManager.plots.values()].flatMap(p => (p.traces || []).map(t => t.varName)));
+    assert.ok(!drawn.includes('rate'), 'and off the plot');
+    for (const gone of ['area', 'rate']) delete out[gone];
+
+    // ─── resample: one signal on a coarser grid ───────────────────────
+    const mainFile = (await call('get_state', {})).result.files[0].id;
+    made = await run({ tool: 'resample', signal: { name: 'line' }, params: { step: 0.02, method: 'linear' }, output_name: 'line 50 Hz' });
+    assert.equal(made.source_file, mainFile);
+    assert.notEqual(made.file, mainFile, 'a dataset of its own');
+    assert.deepEqual(made.variables, ['line']);
+    assert.equal(made.count, Math.floor(((ROWS - 1) * DT) / 0.02) + 1, 'half the samples');
+    const coarse = made.file;
+    s = await stats('line', coarse, 'resampled line');
+    close(s.min, 1, 'resampled min');
+    close(s.max, 1 + 2 * Math.floor((ROWS - 1) / 2) * 0.02, 'resampled max');
+    assert.equal(s.total, made.count);
+    // Every variable, twice the rate, drawn.
+    made = await run({ tool: 'resample', file: mainFile, params: { gridMode: 'factor', factor: 2 }, plot: 'active' });
+    assert.ok(made.variables.includes('line') && made.variables.includes('late'), JSON.stringify(made.variables));
+    assert.equal(made.count, 2 * ROWS - 1);
+    assert.ok(made.plot, 'drawn');
+    s = await stats('one', made.file, 'one at 200 Hz');
+    assert.deepEqual([s.min, s.max, s.missing], [1, 1, 0]);
+    answer = await call('run_data_tool', { tool: 'resample', file: mainFile, params: { gridMode: 'step' } });
+    assert.equal(answer.error?.code, 'invalid_arguments', 'a step grid needs its step');
+    answer = await call('run_data_tool', { tool: 'resample', file: mainFile, params: { step: 1 }, output_name: 'line 50 Hz' });
+    assert.equal(answer.error?.code, 'name_taken', 'a dataset name already open');
+
+    // ─── xcorr: how late "late" is ────────────────────────────────────
+    made = await run({ tool: 'xcorr', signal: { file: mainFile, name: 'wave' }, params: { second: 'late', maxLag: 2 }, output_name: 'wave × late' });
+    assert.deepEqual(made.variables, ['r_xy']);
+    close(Math.abs(made.peak.lag), LATE, 'the peak sits at the delay', 1e-9);
+    assert.ok(made.peak.value > 0.99, `coeff peak ${made.peak.value}`);
+    assert.equal(made.count, 2 * Math.round(2 / DT) + 1, 'lags −2 s … 2 s');
+    s = await stats('r_xy', made.file, 'r_xy');
+    close(s.max, made.peak.value, 'the peak is the largest r');
+    // Left out: the autocorrelation, over a quarter of the span.
+    made = await run({ tool: 'xcorr', signal: { file: mainFile, name: 'wave' } });
+    assert.deepEqual(made.variables, ['r_xx']);
+    close(made.peak.lag, 0, 'an autocorrelation peaks at 0');
+    assert.equal(made.count, 2 * Math.round(Number((((ROWS - 1) * DT) / 4).toPrecision(3)) / DT) + 1);
+    answer = await call('run_data_tool', { tool: 'xcorr', signal: { file: mainFile, name: 'wave' }, params: { second: 'nope' } });
+    assert.equal(answer.error?.code, 'signal_not_found');
+
+    // ─── collapse: nothing to do here; a file of repeats ──────────────
+    answer = await call('run_data_tool', { tool: 'collapse', file: mainFile });
+    assert.equal(answer.error?.code, 'tool_refused');
+    assert.equal(answer.error.reason, 'dataToolCollapseNothing', JSON.stringify(answer));
+    // ─── the user's draft is where they left it (opening another
+    // file, next, makes it the active one: the panel starts afresh for it) ───────────────────────
     const after = await page.evaluate(() => ({
         tool: document.getElementById('data-tool-select').value,
         source: document.getElementById('outlier-variable').value,
         output: document.getElementById('outlier-output-name').value,
     }));
     assert.deepEqual(after, draft, 'the panel shows what the user left in it');
+
+    await page.setInputFiles('#file-input', [repeats]);
+    await page.waitForFunction(() => [...window.app.plotManager.files.values()].some(f => f.data?.variables?.w), null, { timeout: 120000 });
+    const repeatFile = (await call('get_state', {})).result.files.find(f => f.name === 'ai-repeats.csv').id;
+    assert.equal(await page.evaluate(id => !!window.app.plotManager.files.get(id).data._duckdb, repeatFile), mode === 'lazy');
+    made = await run({ tool: 'collapse', file: repeatFile, params: { aggregate: 'mean' } });
+    assert.equal(made.count, PAIRS);
+    assert.equal(made.collapsed, PAIRS);
+    s = await stats('v', made.file, 'collapsed v');
+    close(s.min, 0.5, 'the mean of rows 0 and 1');
+    close(s.max, 2 * PAIRS - 1.5, 'the mean of the last pair');
+    made = await run({ tool: 'collapse', signal: { file: repeatFile, name: 'w' }, params: { aggregate: 'last' }, output_name: 'w last' });
+    assert.deepEqual(made.variables, ['w']);
+    s = await stats('w', made.file, 'w last');
+    assert.deepEqual([s.min, s.max, s.total], [10, 10, PAIRS], 'the last of each pair');
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);
     await page.context().close();

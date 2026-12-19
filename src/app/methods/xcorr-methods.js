@@ -14,6 +14,7 @@
 // SciPy's, a peak at a positive lag meaning x runs behind y.
 
 import i18n from '../../i18n/index.js';
+import { formValue, formChecked, formFileId } from './data-tool-form.js';
 import { getComputePool, translateKernelError } from './data-tools-methods.js';
 import { runCrossCorrelation } from '../../compute/kernels/index.js';
 import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION, normalizeXcorrParams } from '../../compute/kernels/xcorr.js';
@@ -149,12 +150,12 @@ proto._xcorrMeasureAxis = async function(data) {
 
 proto._readXcorrForm = function() {
     const number = value => (value === '' || value === undefined || value === null ? NaN : Number(value));
-    const normalization = document.getElementById('xcorr-normalization')?.value;
+    const normalization = formValue('xcorr-normalization');
     return {
-        second: document.getElementById('xcorr-second')?.value || '',
-        maxLag: number(document.getElementById('xcorr-max-lag')?.value),
+        second: formValue('xcorr-second') || '',
+        maxLag: number(formValue('xcorr-max-lag')),
         normalization: XCORR_NORMALIZATIONS.has(normalization) ? normalization : XCORR_DEFAULT_NORMALIZATION,
-        removeMean: document.getElementById('xcorr-remove-mean')?.checked !== false,
+        removeMean: formChecked('xcorr-remove-mean') !== false,
     };
 };
 
@@ -180,7 +181,7 @@ function lagSamples(maxLag, axis) {
  * @returns {{ ok: boolean, code: string, text: string, x: string, y: string, axis: object, lags: number }}
  */
 proto._xcorrPlan = function(data) {
-    const x = document.getElementById('outlier-variable')?.value || '';
+    const x = formValue('outlier-variable') || '';
     const form = this._readXcorrForm();
     const y = form.second;
     const blank = { ok: false, code: '', text: '', x, y, axis: null, lags: 0 };
@@ -414,20 +415,31 @@ proto._buildXcorrData = function(sourceData, recipe, axis, result) {
 // ─── Committing ───────────────────────────────────────────────────────────
 
 proto.commitXcorrTool = async function(options = {}) {
-    const fileId = this.activeFileId;
-    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
-    if (!data || !outputName) {
-        this._setOutlierMessage(() => i18n.t('outlierLoadFileFirst'), 'error');
+    const prepared = this._prepareXcorrCommit();
+    if (prepared.error) {
+        this._setOutlierMessage(prepared.error.message, 'error');
         return null;
     }
+    return this._finishXcorrCommit(prepared, options);
+};
+
+/** The form, read synchronously (as _prepareResampleCommit): a run, or `{ error }`. */
+proto._prepareXcorrCommit = function() {
+    const fileId = formFileId(this);
+    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
+    const outputName = (formValue('outlier-output-name') || '').trim();
+    if (!data || !outputName) return { error: { code: 'outlierLoadFileFirst', message: () => i18n.t('outlierLoadFileFirst') } };
     const plan = this._xcorrPlan(data);
     if (!plan.ok) {
-        this._setOutlierMessage(plan.text || (() => i18n.t(plan.code || 'dataToolFixParameters')), 'error');
-        return null;
+        return { error: { code: plan.measuring ? 'dataToolLazyMeasuringAxis' : (plan.code || 'dataToolFixParameters'), message: plan.text || (() => i18n.t(plan.code || 'dataToolFixParameters')) } };
     }
     const config = this._getXcorrConfig();
     const recipe = { tool: 'xcorr', sourceFileId: fileId, sourceName: plan.x, params: config.params };
+    return { fileId, data, outputName, recipe, plan };
+};
+
+/** Computes and registers a prepared run (`command`: as _finishResampleCommit). */
+proto._finishXcorrCommit = async function({ fileId, data, outputName, recipe, plan }, options = {}) {
     let computed;
     try {
         computed = await this._computeXcorrDataset(fileId, data, recipe);
@@ -438,9 +450,9 @@ proto.commitXcorrTool = async function(options = {}) {
         return null;
     }
     const { data: built, result, axis } = computed;
-    const editing = this._datasetEditing;
+    const editing = options.command ? null : this._datasetEditing;
     const target = this._registerDerivedDataset(recipe, outputName, built, { fileId: editing?.fileId || null, deferRebuild: !!options.plot });
-    this._exitDerivedDatasetEditing?.();
+    if (!options.command) this._exitDerivedDatasetEditing?.();
     const rName = plan.x === plan.y ? 'r_xx' : 'r_xy';
     if (options.plot) this._plotDerivedDatasetVariable(target.fileId, rName);
 
@@ -456,9 +468,12 @@ proto.commitXcorrTool = async function(options = {}) {
         return [base, delay, memory].filter(Boolean).join(' ');
     }, 'ok');
 
-    this._clearDataToolDraft({ keepMessage: true });
+    if (!options.command) this._clearDataToolDraft({ keepMessage: true });
     this._syncDataTools();
-    return { fileId: target.fileId, name: outputName, tool: 'xcorr', count: result.lags.length };
+    return {
+        fileId: target.fileId, name: outputName, tool: 'xcorr', count: result.lags.length, variables: [rName],
+        peak: { value: result.peakValue, lag: result.peakLag * axis.dt, unit: built.metadata.xcorr.unit },
+    };
 };
 
 // The peak, read for the user: which signal runs behind which. A peak at a
@@ -503,7 +518,7 @@ proto._xcorrRecipeDescription = function(recipe) {
 };
 
 proto._suggestXcorrFileName = function(sourceName) {
-    const base = sourceName || this.files.get(this.activeFileId)?.name || 'data';
+    const base = sourceName || this.files.get(formFileId(this))?.name || 'data';
     const candidate = `${base} ${i18n.t('dataToolXcorrFileSuffix')}`;
     const taken = name => [...this.files.values()].some(entry => entry?.name === name);
     if (!taken(candidate)) return candidate;

@@ -66,6 +66,8 @@ export const PHASE2D_DISPLAY = ['lines', 'markers', 'lines+markers'];
 // The data tools that make a variable of the file, and their choices: those
 // of the panel (scripts/test-ai-catalog.mjs checks them against the app's).
 export const DATA_TOOLS = ['removeOutliers', 'interpolate', 'derivative', 'integrate', 'movingAverage', 'detrend', 'filter', 'interarrival'];
+// The tools that make a new dataset (a derived file), not a signal.
+export const DATASET_TOOLS = ['resample', 'xcorr', 'collapse'];
 export const DATA_TOOL_PARAMS = {
     removeOutliers: 'RemoveOutliersParams',
     interpolate: 'InterpolateParams',
@@ -75,6 +77,9 @@ export const DATA_TOOL_PARAMS = {
     detrend: 'DetrendParams',
     filter: 'FilterParams',
     interarrival: 'InterarrivalParams',
+    resample: 'ResampleParams',
+    xcorr: 'XcorrParams',
+    collapse: 'CollapseParams',
 };
 export const OUTLIER_METHOD = ['spike', 'bounds', 'iqr'];
 export const OUTLIER_REPLACEMENT = ['nan', 'interpolate'];
@@ -92,6 +97,11 @@ export const INTERARRIVAL_EDGE = ['rising', 'falling', 'both'];
 export const INTERARRIVAL_OUTPUT = ['interval', 'rate'];
 export const INTERARRIVAL_PLACEMENT = ['edge', 'hold'];
 export const INTERARRIVAL_RATE_UNIT = ['s', 'min', 'h'];
+export const RESAMPLE_GRID = ['step', 'factor', 'count', 'complete'];
+export const RESAMPLE_METHOD = ['linear', 'pchip', 'akima', 'nearest', 'previous', 'mean', 'median', 'min', 'max'];
+export const RESAMPLE_GAPS = ['leave', 'bridge'];
+export const XCORR_NORMALIZATION = ['none', 'biased', 'unbiased', 'coeff'];
+export const COLLAPSE_AGGREGATE = ['mean', 'max', 'min', 'first', 'last'];
 export const FIT_MODEL = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
 export const TREND_EXP_MODEL = ['none', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
 export const FIT_TIME_UNIT = ['s', 'min', 'h', 'd'];
@@ -231,6 +241,49 @@ const DEFS = {
             output: { enum: INTERARRIVAL_OUTPUT, default: 'interval' },
             placement: { enum: INTERARRIVAL_PLACEMENT, default: 'edge' },
             rateUnit: { enum: INTERARRIVAL_RATE_UNIT, default: 's' },
+        },
+    },
+    ResampleParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'A new file on a regular grid: a step (in the axis unit the file panel shows: seconds on a date-time',
+            'axis), a factor on the file\'s own rate (2: twice as many samples), a count of samples, or "complete"',
+            '(the file\'s own step, every missing instant added). Interpolated (linear, pchip, akima, nearest,',
+            'previous) or averaged over each new step (mean, median, min, max). gapPolicy "leave" keeps the',
+            'file\'s holes as holes; "bridge" fills across them.',
+        ].join(' '),
+        properties: {
+            gridMode: { enum: RESAMPLE_GRID, default: 'step' },
+            step: { type: 'number', exclusiveMinimum: 0 },
+            factor: { type: 'number', exclusiveMinimum: 0 },
+            count: { type: 'integer', minimum: 2 },
+            method: { enum: RESAMPLE_METHOD, default: 'linear' },
+            gapPolicy: { enum: RESAMPLE_GAPS, default: 'leave' },
+        },
+        allOf: [
+            { if: { properties: { gridMode: { const: 'factor' } }, required: ['gridMode'] }, then: { required: ['factor'] } },
+            { if: { properties: { gridMode: { const: 'count' } }, required: ['gridMode'] }, then: { required: ['count'] } },
+        ],
+    },
+    XcorrParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'The cross-correlation of "signal" with "second" (another signal of the same file; left out: the',
+            'signal itself, its autocorrelation), over lags up to maxLag (in the axis unit; left out: a quarter',
+            'of the span, the panel\'s default). A new file with the lag as its axis.',
+        ].join(' '),
+        properties: {
+            second: { type: 'string', minLength: 1 },
+            maxLag: { type: 'number', exclusiveMinimum: 0 },
+            normalization: { enum: XCORR_NORMALIZATION, default: 'coeff' },
+            removeMean: { type: 'boolean', default: true },
+        },
+    },
+    CollapseParams: {
+        type: 'object', additionalProperties: false,
+        description: 'Repeated timestamps made one row each: their values averaged, or the max, min, first or last.',
+        properties: {
+            aggregate: { enum: COLLAPSE_AGGREGATE, default: 'mean' },
         },
     },
     FileRef: {
@@ -887,34 +940,78 @@ export const COMMANDS = [
     },
     {
         name: 'run_data_tool',
-        title: 'Make a signal with a data tool',
+        title: 'Make a signal or a dataset with a data tool',
         description: [
-            'Runs one of the app\'s data tools on a signal, as its Data tools panel does, and adds the result',
-            'to the same file as a new signal (the source is not changed): remove outliers, fill holes',
-            '(interpolate), derivative, running integral, moving average, detrend, a digital filter, the time',
-            'between changes (interarrival). "params" are the tool\'s own (left out: the panel\'s defaults).',
-            'output_name names the new signal (left out: the panel\'s suggestion, such as "x filtered").',
-            '"plot" also draws it there. On a file in memory-saving mode the tool reads every row of the file.',
-            'Answers the name, and the warning or counts the panel shows. delete_variable takes it away.',
+            'Runs one of the app\'s data tools, as its Data tools panel does. Eight make a new signal in the same',
+            'file (the source is not changed): remove outliers, fill holes (interpolate), derivative, running',
+            'integral, moving average, detrend, a digital filter, the time between changes (interarrival). Three',
+            'make a new dataset, a file of its own: resample, xcorr (cross-correlation), collapse (repeated',
+            'timestamps); resample and collapse take "signal" for one variable or "file" for all of them.',
+            '"params" are the tool\'s own (left out: the panel\'s defaults). output_name names the new signal or',
+            'dataset (left out: the panel\'s suggestion). "plot" also draws it there. On a file in memory-saving',
+            'mode the tool reads every row of the file. Answers the name (and a dataset\'s file id and variables),',
+            'and the warning or counts the panel shows. delete_variable takes a signal away, close_file a dataset.',
         ].join(' '),
         inputSchema: objectSchema({
-            tool: { enum: DATA_TOOLS },
+            tool: { enum: [...DATA_TOOLS, ...DATASET_TOOLS] },
             signal: { $ref: '#/$defs/SignalRef' },
+            file: { $ref: '#/$defs/FileRef' },
             params: {
                 type: 'object',
-                description: 'The tool\'s settings: RemoveOutliersParams, InterpolateParams, DerivativeParams, IntegrateParams, MovingAverageParams, DetrendParams, FilterParams or InterarrivalParams.',
+                description: `The tool's settings: ${Object.values(DATA_TOOL_PARAMS).join(', ')}.`,
                 anyOf: Object.values(DATA_TOOL_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
             },
             output_name: { type: 'string', minLength: 1, maxLength: 120 },
             plot: { $ref: '#/$defs/PlotRef' },
-        }, ['tool', 'signal'], {
-            allOf: Object.entries(DATA_TOOL_PARAMS).map(([tool, def]) => ({
-                if: { properties: { tool: { const: tool } }, required: ['tool'] },
-                then: { properties: { params: { $ref: `#/$defs/${def}` } } },
-            })),
+        }, ['tool'], {
+            allOf: [
+                ...Object.entries(DATA_TOOL_PARAMS).map(([tool, def]) => ({
+                    if: { properties: { tool: { const: tool } }, required: ['tool'] },
+                    then: { properties: { params: { $ref: `#/$defs/${def}` } } },
+                })),
+                {
+                    if: { properties: { tool: { enum: ['resample', 'collapse'] } }, required: ['tool'] },
+                    then: { oneOf: [{ required: ['signal'] }, { required: ['file'] }] },
+                    else: { required: ['signal'], not: { required: ['file'] } },
+                },
+            ],
         }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'create_formula',
+        title: 'Make a signal with a formula',
+        description: [
+            'Adds a signal to a file computed by a formula over its other signals, as the sidebar\'s "New',
+            'variable" does: arithmetic, functions (sin, exp, abs, log, sqrt…), the time as t, other signals by',
+            'name (quote a name with spaces or symbols in backticks: `my signal`). It stays a formula: listed,',
+            'editable by the user, recomputed when the file reloads. rand() and randn() draw from "seed" (left',
+            'out: a new one, in the answer). On a file in memory-saving mode a formula with no SQL form covers',
+            'only the overview, and the answer says so. delete_variable takes it away.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            file: { $ref: '#/$defs/FileRef' },
+            name: { type: 'string', minLength: 1, maxLength: 120 },
+            formula: { type: 'string', minLength: 1, maxLength: 2000 },
+            seed: { type: 'integer', minimum: 0 },
+        }, ['name', 'formula']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'delete_variable',
+        title: 'Delete a variable made in the app',
+        description: [
+            'Deletes a signal made in the app (by a formula or a data tool): it leaves every plot, and the',
+            'signals built on it go too (the answer lists them). A file\'s own signals cannot be deleted.',
+            'The user is asked in the app first; the answer says if they said no.',
+        ].join(' '),
+        inputSchema: objectSchema({ signal: { $ref: '#/$defs/SignalRef' } }, ['signal']),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        confirm: 'always',
         privacy: 'structure',
     },
     {

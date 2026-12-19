@@ -4,8 +4,8 @@
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
 en un clic) y la 2c (plots, vista, opciones, tipos e imagen), la 2d (todos los
-análisis) y las dos primeras partes de la 2e (variables, estadísticas,
-transformaciones; herramientas de datos que hacen una variable).** El dueño revisó la propuesta y
+análisis) y la 2e (variables, estadísticas, transformaciones, herramientas de
+datos, fórmulas y borrar).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -783,7 +783,7 @@ verde, antes de que un comando la use **[propuesto]**:
 
 | Pieza | Hoy | Después |
 |---|---|---|
-| Herramientas de datos | `_commitDataToolNow` lee `#data-tool-select`, `#outlier-variable`, `#outlier-output-name` y el formulario | `_readDataToolForm()` → `{context, config}` y `_runDataTool(context, config)`; la GUI llama a las dos, el comando sólo a la segunda tras `_normalizeDataToolParams`. Igual para `commitResampleTool`/`commitXcorrTool`/`commitCollapseTool` → `_compute…Dataset`. **Hecho de otra forma en la 2e** (sección 15): los lectores del formulario pasan por `data-tool-form.js`, que responde los campos del comando mientras arma la configuración |
+| Herramientas de datos | `_commitDataToolNow` lee `#data-tool-select`, `#outlier-variable`, `#outlier-output-name` y el formulario | `_readDataToolForm()` → `{context, config}` y `_runDataTool(context, config)`; la GUI llama a las dos, el comando sólo a la segunda tras `_normalizeDataToolParams`. Igual para `commitResampleTool`/`commitXcorrTool`/`commitCollapseTool` → `_compute…Dataset`. **Hecho de otra forma en la 2e** (sección 15): los lectores del formulario pasan por `data-tool-form.js`, que responde los campos del comando mientras arma la configuración; remuestreo, xcorr y colapsar se parten en `_prepare…Commit` y `_finish…Commit` |
 | Cambio de modo | `_requestModeChange` muestra un aviso en el panel que no devuelve nada | devuelve una promesa (`true` si se cambió) y acepta `{ confirm }`; el aviso del panel es la confirmación por defecto |
 | Fin de un análisis | no existe | `whenAnalysisSettled(panelId, { signal })`: resuelve con `done`, `error` o `cancelled` cuando `_noteAnalysisStatus` anota un estado que no es `loading` y no quedan ranuras ni temporizadores (la misma condición del banco) |
 | Quitar una señal | `removeTrace` sólo en serie temporal | `removeSignal(panelId, ref)` que despacha por modo con la tabla de `COMPACT_ANALYSES` y `_removePhaseTraceFromLegend` |
@@ -1511,9 +1511,11 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     variables, una de texto, huecos): páginas y filtros, las cifras del Σ
     iguales a las calculadas aparte y bit a bit entre los dos modos, ganancia,
     recorte en fechas, desplazamiento, segundos transcurridos y vuelta atrás.
-- **La 2e, segunda parte** (`run_data_tool` con las herramientas que hacen
-  una variable: picos, derivada, integral, media móvil, relleno, detrend,
-  filtro, tiempos entre eventos):
+- **La 2e, segunda y tercera parte** (`run_data_tool` con todas las
+  herramientas del panel —las ocho que hacen una variable: picos, derivada,
+  integral, media móvil, relleno, detrend, filtro, tiempos entre eventos; y
+  las tres que hacen un conjunto de datos: remuestreo, correlación cruzada,
+  colapsar—, `create_formula` y `delete_variable`):
   - La refactorización de 8.1 se hizo de otra forma, más chica: el panel
     arma la configuración leyendo su formulario en decenas de lugares
     (`_getDataToolConfig`, el diseño del filtro, la medida del paso en lazy).
@@ -1538,16 +1540,44 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
     del filtro y el método de picos "manual" no se ofrecen. Un filtro lleva
     `design` (familia, respuesta, orden, cortes) o `manual` (coeficientes b y
     a), no los dos. `plot` dibuja la señal nueva, como `add_signal`.
+  - Las tres que hacen un conjunto de datos tenían el botón Crear en una sola
+    función que leía el formulario, calculaba y registraba. Ahora cada una
+    se parte en `_prepare…Commit()` (síncrona: lee el formulario por la
+    puerta y arma la receta, o devuelve el veredicto del panel) y
+    `_finish…Commit(preparado, opciones)` (calcula y registra). El botón llama
+    a las dos; `_runFileDataToolFromFields` llama a la primera dentro de la
+    puerta y a la segunda con `command`: un conjunto nuevo, sin tocar el
+    borrador del usuario ni el conjunto que esté editando. Antes espera la
+    medida del eje que esas herramientas leen de todo el archivo (en lazy, o
+    el paso de xcorr en memoria), que el panel muestra como "midiendo".
+    Remuestreo y colapsar toman `signal` (una variable) o `file` (todas);
+    xcorr toma `second` en `params` (sin él, la autocorrelación) y `maxLag`
+    (sin él, un cuarto del lapso, como siembra el panel). La respuesta da el
+    id del archivo nuevo, sus variables, las cuentas, y en xcorr el pico (valor
+    y retardo, en la unidad del eje).
+  - `create_formula` llama a `_createFormulaVariableFor`, lo mismo que usa el
+    ajuste de curvas para dejar su curva: una variable de fórmula común,
+    editable y guardada con la vista. En lazy, una fórmula sin forma SQL cubre
+    sólo el resumen: la respuesta lo dice en `warning` (regla 3 de
+    `CLAUDE.md`). `delete_variable` borra sólo lo que hizo la app (fórmula o
+    herramienta), pregunta siempre en la app nombrando lo que se va con ella
+    (lo construido encima: `_variableDependents`) y llama a
+    `_removeDerivedVariable`, que ahora acepta el archivo del comando.
   - Errores: `name_taken` (el nombre existe), `tool_refused` con el motivo
-    del panel (un filtro inestable, una ventana más larga que la señal),
-    `busy` si el panel ya está calculando.
+    del panel (un filtro inestable, una ventana más larga que la señal, nada
+    que colapsar), `busy` si el panel ya está calculando, `formula_error`,
+    `not_deletable`, `denied_by_user`.
   - Prueba: `e2e:ai-data-tools`, el mismo CSV en memoria y lazy: cada
     herramienta da lo que debe (la pendiente de una recta, la integral de una
     constante, un detrend lineal que deja cero, los picos fuera de un límite,
     los huecos rellenos, un pasabajos que quita 30 Hz, los semiperíodos de una
-    onda cuadrada), las cifras del Σ iguales bit a bit entre modos (el
-    detrend lineal al redondeo, como dice `docs/any-size-files.md`), los
-    rechazos, el dibujo, y el panel del usuario intacto.
+    onda cuadrada; un remuestreo a la mitad y al doble, el retardo de una
+    señal atrasada 0,3 s por su correlación cruzada, un archivo con instantes
+    repetidos colapsado por media y por último; una fórmula, el aviso de una
+    sin forma SQL en lazy, y un borrado con Sí y No que se lleva lo construido
+    encima), las cifras del Σ iguales bit a bit entre modos (el detrend lineal
+    al redondeo, como dice `docs/any-size-files.md`), los rechazos, el dibujo,
+    y el panel del usuario intacto.
 
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
 la prueba de la sección 16): el resto del

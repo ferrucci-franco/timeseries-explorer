@@ -359,7 +359,10 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `seriesStats`, or `_readLazyPanelStats` on a lazy file, for
   `describe_signal`'s `stats`; the file panel's `_updateFileTransform` for
   `set_file_transform`; `_runDataToolFromFields`, the Data tools panel's
-  Create with the command's settings, for `run_data_tool`). So a command on a lazy
+  Create with the command's settings, and `_runFileDataToolFromFields`, its
+  resample / xcorr / collapse split into `_prepare…Commit` and
+  `_finish…Commit`, for `run_data_tool`; `_createFormulaVariableFor` for
+  `create_formula`; `_removeDerivedVariable` for `delete_variable`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables` and

@@ -21,6 +21,7 @@
 //     until something asks for them.
 
 import i18n from '../../i18n/index.js';
+import { formValue, formFileId } from './data-tool-form.js';
 import { getComputePool, translateKernelError, RESAMPLE_ALL_VARIABLES } from './data-tools-methods.js';
 import { runResample, medianStep } from '../../compute/kernels/index.js';
 import {
@@ -82,8 +83,8 @@ proto._toggleResampleHelpPopover = function(show) {
 // ─── Reading the form ─────────────────────────────────────────────────────
 
 proto._getResampleConfig = function() {
-    const gridMode = document.getElementById('resample-grid-mode')?.value || 'step';
-    const method = document.getElementById('resample-method')?.value || 'linear';
+    const gridMode = formValue('resample-grid-mode') || 'step';
+    const method = formValue('resample-method') || 'linear';
     return {
         tool: 'resample',
         params: normalizeResampleParams({
@@ -93,10 +94,10 @@ proto._getResampleConfig = function() {
             // for a calendar axis) happens once, in _resampleGridParams, so the
             // form and the saved description never disagree about what "0.5"
             // meant.
-            step: Number(document.getElementById('resample-step')?.value),
-            factor: Number(document.getElementById('resample-factor')?.value),
-            count: Number(document.getElementById('resample-count')?.value),
-            gapPolicy: document.getElementById('resample-gap-policy')?.value,
+            step: Number(formValue('resample-step')),
+            factor: Number(formValue('resample-factor')),
+            count: Number(formValue('resample-count')),
+            gapPolicy: formValue('resample-gap-policy'),
         }),
     };
 };
@@ -460,25 +461,44 @@ proto._resamplePlan = function(data, time = this._resampleTimeContext(data)) {
 // ─── Committing ───────────────────────────────────────────────────────────
 
 proto.commitResampleTool = async function(options = {}) {
-    const fileId = this.activeFileId;
-    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
-    const selection = document.getElementById('outlier-variable')?.value || '';
-    if (!data || !outputName) {
-        this._setOutlierMessage(() => i18n.t('outlierLoadFileFirst'), 'error');
+    const prepared = this._prepareResampleCommit();
+    if (prepared.error) {
+        this._setOutlierMessage(prepared.error.message, 'error');
         return null;
     }
+    return this._finishResampleCommit(prepared, options);
+};
+
+/**
+ * What a resample run reads of the form, synchronously: the file, the name,
+ * the recipe — or `{ error: { code, message } }`, the panel's own verdict.
+ * A command reads it through withDataToolForm (data-tool-form.js).
+ */
+proto._prepareResampleCommit = function() {
+    const fileId = formFileId(this);
+    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
+    const outputName = (formValue('outlier-output-name') || '').trim();
+    const selection = formValue('outlier-variable') || '';
+    if (!data || !outputName) return { error: { code: 'outlierLoadFileFirst', message: () => i18n.t('outlierLoadFileFirst') } };
     const time = this._resampleTimeContext(data);
     const config = this._getResampleConfig();
     const plan = this._resamplePlan(data, time);
     if (!plan.ok) {
-        this._setOutlierMessage(plan.text, 'error');
-        return null;
+        const code = this._isDataToolLazyData(data) && !this._lazyDatasetAxisNow(data) ? 'dataToolLazyMeasuringAxis' : 'dataToolFixParameters';
+        return { error: { code, message: plan.text } };
     }
-
     // The recipe is what the dataset keeps: enough to compute it again from
     // the source, which is what editing, reloading and sessions all do.
     const recipe = { tool: 'resample', sourceFileId: fileId, sourceName: selection, params: config.params };
+    return { fileId, data, outputName, recipe };
+};
+
+/**
+ * Computes and registers the dataset a prepared run describes. `command`: an
+ * AI assistant's run, which makes a new dataset and leaves the panel's draft
+ * and any dataset being edited alone.
+ */
+proto._finishResampleCommit = async function({ fileId, data, outputName, recipe }, options = {}) {
     let computed;
     try {
         computed = await this._computeResampleDataset(fileId, data, recipe, outputName);
@@ -494,9 +514,9 @@ proto.commitResampleTool = async function(options = {}) {
     const { data: built, resampled, names } = computed;
     // Editing rewrites the dataset being edited, even under a new name; a fresh
     // run rewrites a dataset that already carries the name, or makes a new one.
-    const editing = this._datasetEditing;
+    const editing = options.command ? null : this._datasetEditing;
     const target = this._registerDerivedDataset(recipe, outputName, built, { fileId: editing?.fileId || null, deferRebuild: !!options.plot });
-    this._exitDerivedDatasetEditing?.();
+    if (!options.command) this._exitDerivedDatasetEditing?.();
     // "and plot" draws the resampled version of what the user was already
     // looking at, when there is one (alphabetically-first is a poor guess), and
     // draws it on the same panel: the axis is the same time, only sampled
@@ -555,9 +575,9 @@ proto.commitResampleTool = async function(options = {}) {
     // ever, through every file the user opened afterwards (#55).
     }, emptyTotal > 0 ? 'warn' : 'ok');
 
-    this._clearDataToolDraft({ keepMessage: true });
+    if (!options.command) this._clearDataToolDraft({ keepMessage: true });
     this._syncDataTools();
-    return { fileId: target.fileId, name: outputName, tool: 'resample', count: built.metadata.numTimesteps };
+    return { fileId: target.fileId, name: outputName, tool: 'resample', count: built.metadata.numTimesteps, variables: names };
 };
 
 /**
