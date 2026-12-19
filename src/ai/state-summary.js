@@ -334,6 +334,48 @@ export async function lazyTimeExtents(app, { signal = null } = {}) {
     return out;
 }
 
+const px = value => Math.round(Number(value) || 0);
+const boxOf = element => (element ? element.getBoundingClientRect() : null);
+
+/**
+ * How the window is laid out: the plots' sizes and the splits between them
+ * (each split's share of its first side), the sidebar, the top bar, the
+ * Python panel and the Assistant panel. What set_layout changes.
+ */
+export function layoutSummary(app) {
+    if (typeof document === 'undefined') return null;
+    const layout = app.layoutManager;
+    const area = document.getElementById('plots-area') || layout?.container || null;
+    const areaBox = boxOf(area);
+    const plots = panelIds(app).map((id) => {
+        // The plot's slot, as a drag sizes it and set_layout's "height_px" gives it.
+        const panel = panelElement(id);
+        const slot = panel?.parentElement?.classList.contains('layout-split-child') ? panel.parentElement : panel;
+        const box = boxOf(slot);
+        return { plot: id, width_px: px(box?.width), height_px: px(box?.height) };
+    });
+    const splits = (layout?.describeSplits?.() || []).map(split => ({
+        direction: split.direction === 'v' ? 'side_by_side' : 'stacked',
+        first_share: Number(split.ratio.toFixed(3)),
+        first: split.first.map(String),
+        second: split.second.map(String),
+    }));
+    const sidebar = document.getElementById('sidebar');
+    const topBar = document.querySelector('.top-bar');
+    const summary = {
+        window: { width_px: px(globalThis.innerWidth), height_px: px(globalThis.innerHeight) },
+        plots_area: { scrollable: !!layout?.scrollablePlotArea, width_px: px(areaBox?.width), height_px: px(areaBox?.height) },
+        plots,
+        splits,
+        sidebar: { visible: !!sidebar && !sidebar.classList.contains('hidden'), width_px: px(boxOf(sidebar)?.width) },
+        top_bar: { visible: !!topBar && !topBar.classList.contains('hidden') },
+        python_panel: app._pythonDockState?.() || { open: false },
+    };
+    const chat = app._aiChatGeometry?.();
+    if (chat) summary.assistant_panel = chat;
+    return summary;
+}
+
 export function buildStateSummary(app, { detail = 'brief', lazyExtents = null } = {}) {
     const pm = app.plotManager;
     const files = [];
@@ -362,6 +404,8 @@ export function buildStateSummary(app, { detail = 'brief', lazyExtents = null } 
         plots,
         python,
     };
+    // How the window is laid out, with the full detail (set_layout).
+    if (detail === 'full') body.layout = layoutSummary(app);
     if (!files.length) body.hint = 'No file is open: the user opens one in the app.';
     return { revision: fingerprint(body), ...body };
 }

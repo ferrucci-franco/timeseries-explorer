@@ -20,7 +20,7 @@ import {
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
-    activePanelId, analysisSummary, buildStateSummary, fileTimeSummary, lazyTimeExtents, panelElement, panelIds,
+    activePanelId, analysisSummary, buildStateSummary, fileTimeSummary, layoutSummary, lazyTimeExtents, panelElement, panelIds,
     plotKey, plotTimeFile, plotType, plotXRange, timeKindOf, variableRows,
 } from './state-summary.js';
 import { seriesStats } from '../utils/series-stats.js';
@@ -1088,12 +1088,109 @@ export function createCommandRunner(app, appHooks) {
         const { id } = resolvePlot(args.plot ?? 'active');
         const direction = args.direction || 'below';
         const before = panelIds(app);
-        layout.splitPanel(id, direction === 'right' ? 'v' : 'h');
+        // ▶ ◀ side by side, ▼ ▲ stacked; ◀ ▲ put the new plot first.
+        layout.splitPanel(id, direction === 'right' || direction === 'left' ? 'v' : 'h',
+            direction === 'left' || direction === 'above');
         await nextFrame();
         const created = panelIds(app).find(panelId => !before.includes(panelId));
         if (!created) fail('internal_error', 'The new plot could not be opened.');
         app._aiState.lastPanelId = created;
         return { result: { created: [created], next_to: id, direction, plots: panelIds(app) } };
+    }
+
+    // The window's layout, as dragging its edges and pressing its layout
+    // buttons sets it (set_layout). Each part goes through the code of its own
+    // control; what cannot apply is said in "notes", not failed.
+    async function setLayout(args, context) {
+        const layout = app.layoutManager;
+        if (!layout) fail('not_available_in_mode', 'The window has no plot layout here.');
+        const parts = ['reset', 'scrollable', 'plots', 'sidebar', 'top_bar', 'python_panel', 'assistant_panel'];
+        if (!parts.some(part => args[part] !== undefined)) {
+            fail('invalid_arguments', `Give at least one of: ${parts.join(', ')}.`);
+        }
+        const notes = [];
+        const done = [];
+        if (args.reset) {
+            const withSignals = panelIds(app).filter(id => signalsOf(pm().plots.get(plotKey(app, id))).length);
+            if (withSignals.length) {
+                const yes = await ask('set_layout', context,
+                    { title: 'aiConfirmResetLayoutTitle', body: 'aiConfirmResetLayoutBody', allow: 'aiConfirmResetLayoutAllow' },
+                    { plots: withSignals.length });
+                if (!yes) fail('denied_by_user', 'The user kept the layout as it is.');
+            }
+            layout.reset();
+            await nextFrame();
+            app._aiState.lastPanelId = panelIds(app)[0] || null;
+            done.push('reset');
+        }
+        // Every plot named is found before anything else changes.
+        const plotEntries = (args.plots || []).map(entry => ({ ...entry, id: resolvePlot(entry.plot).id }));
+        if (args.scrollable !== undefined && !!args.scrollable !== !!app.scrollablePlotArea) {
+            // Turned off when the plots would be squeezed, the app asks the
+            // user, as the switch of the Options does.
+            const ok = await app._setScrollablePlotArea(args.scrollable);
+            if (ok === false) notes.push('The user kept the plot area scrolling: the plots would be too small to fit the window.');
+            else done.push('scrollable');
+        }
+        if (args.sidebar) {
+            const sidebar = document.getElementById('sidebar');
+            if (!sidebar) notes.push('The window has no sidebar.');
+            else {
+                if (args.sidebar.visible !== undefined && args.sidebar.visible === sidebar.classList.contains('hidden')) app.toggleSidebar();
+                if (args.sidebar.width_px !== undefined) app.setSidebarWidth(args.sidebar.width_px);
+                done.push('sidebar');
+            }
+        }
+        if (args.top_bar?.visible !== undefined) {
+            const topBar = document.querySelector('.top-bar');
+            if (!topBar) notes.push('The window has no top bar.');
+            else {
+                if (args.top_bar.visible === topBar.classList.contains('hidden')) app.toggleTopBar();
+                done.push('top_bar');
+            }
+        }
+        if (args.python_panel) {
+            if (!app._pythonIsOffered?.()) fail('python_unavailable', 'Python is not offered in this window of the app.');
+            const { height_px: height, ...rest } = args.python_panel;
+            app._pythonSetDock({ ...rest, height });
+            done.push('python_panel');
+        }
+        for (const entry of plotEntries) {
+            const { id } = entry;
+            if (entry.width !== undefined && layout.setPanelShare(id, 'v', entry.width) === null) {
+                notes.push(`Plot ${id} has no plot beside it: it takes the whole width already.`);
+            }
+            if (entry.height !== undefined) {
+                if (layout.scrollablePlotArea) notes.push(`The plot area scrolls: give plot ${id} a "height_px" instead of a share.`);
+                else if (layout.setPanelShare(id, 'h', entry.height) === null) {
+                    notes.push(`Plot ${id} has no plot above or below it: it takes the whole height already.`);
+                }
+            }
+            if (entry.height_px !== undefined) {
+                if (layout.setPanelScrollHeight(id, entry.height_px) === null) {
+                    notes.push(`The plot area fits the window: give plot ${id} a "height" share, or "scrollable": true first.`);
+                }
+            }
+            done.push(id);
+        }
+        if (args.assistant_panel) {
+            if (!app._aiChatOffered?.()) notes.push('The Assistant panel is not offered in this window.');
+            else {
+                const { open, x_px: x, y_px: y, width_px: width, height_px: height } = args.assistant_panel;
+                app._aiChatSetGeometry({ open, x, y, width, height });
+                done.push('assistant_panel');
+            }
+        }
+        // The sidebar and the top bar slide (0.3 s): the sizes are read once
+        // they are where they go, and the plots redrawn to them.
+        if (done.includes('sidebar') || done.includes('top_bar')) await new Promise(resolve => setTimeout(resolve, 360));
+        await nextFrame();
+        await nextFrame();
+        pm().resizeAll?.();
+        await nextFrame();
+        const out = { changed: done, layout: layoutSummary(app) };
+        if (notes.length) out.notes = notes;
+        return { result: out };
     }
 
     async function clearPlot(args, context) {
@@ -1838,6 +1935,7 @@ export function createCommandRunner(app, appHooks) {
         create_formula: createFormula,
         delete_variable: deleteVariable,
         create_plot: createPlot,
+        set_layout: setLayout,
         clear_plot: clearPlot,
         remove_plot: removePlot,
         remove_signal: removeSignal,

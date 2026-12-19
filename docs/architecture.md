@@ -367,7 +367,13 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   for `get_cursors` / `set_cursors`; the export dialog's `_runExport` for
   `export`; `saveViewSession` / `saveProjectSession` for `save_view`;
   `loadExample`, or `_openLocalPaths` (the desktop Open dialog's path) for
-  `open_file`). So a command on a lazy
+  `open_file`; for `set_layout`, the layout's own setters — `setPanelShare`
+  (a split's ratio, as a drag of its handle), `setPanelScrollHeight` (a
+  plot's height in the scrollable area), `reset`, `_setScrollablePlotArea`,
+  `toggleSidebar` / `setSidebarWidth`, `toggleTopBar`, the Python panel's
+  `_pythonSetDock` and the Assistant panel's `_aiChatSetGeometry`; and
+  `state-summary.js`'s `layoutSummary` reads every size back, for
+  `get_state` with `detail: "full"`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables`,

@@ -619,6 +619,41 @@ export function installAiChatMethods(ViewerApp) {
             globalThis.addEventListener('resize', () => this._aiChatKeepInside());
         },
 
+        /** Where the panel is and how big, when it is open (get_state, set_layout). */
+        _aiChatGeometry() {
+            const root = this._aiChat?.root;
+            if (!root || root.hidden) return null;
+            const box = root.getBoundingClientRect();
+            return { open: true, x_px: Math.round(box.left), y_px: Math.round(box.top), width_px: Math.round(box.width), height_px: Math.round(box.height) };
+        },
+
+        /**
+         * The panel opened or closed, moved and sized as a drag of its title
+         * and of its corner would: kept within the window.
+         */
+        _aiChatSetGeometry({ open, x, y, width, height } = {}) {
+            if (open === false) {
+                this.closeAiChat();
+                return null;
+            }
+            if (open === true || x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
+                if (!this._aiChat?.root || this._aiChat.root.hidden) this.openAiChat();
+            }
+            const root = this._aiChat?.root;
+            if (!root || root.hidden) return null;
+            if (Number.isFinite(width)) root.style.width = `${Math.round(Math.max(280, Math.min(width, innerWidth)))}px`;
+            if (Number.isFinite(height)) root.style.height = `${Math.round(Math.max(240, Math.min(height, innerHeight)))}px`;
+            if (Number.isFinite(x) || Number.isFinite(y)) {
+                const box = root.getBoundingClientRect();
+                root.style.left = `${Math.round(Number.isFinite(x) ? x : box.left)}px`;
+                root.style.top = `${Math.round(Number.isFinite(y) ? y : box.top)}px`;
+                root.style.right = 'auto';
+                root.style.bottom = 'auto';
+            }
+            this._aiChatKeepInside();
+            return this._aiChatGeometry();
+        },
+
         /** The panel stays within the window, its title bar always reachable. */
         _aiChatKeepInside() {
             const root = this._aiChat?.root;

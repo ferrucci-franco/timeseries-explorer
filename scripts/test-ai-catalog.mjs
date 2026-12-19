@@ -74,7 +74,7 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'set_layout', 'clear_plot',
         'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
     ]);
     for (const command of COMMANDS) {
@@ -288,7 +288,9 @@ test('the plot commands', () => {
     ok('create_plot', {});
     ok('create_plot', { plot: 'active', direction: 'right' });
     ok('create_plot', { grid: { rows: 2, cols: 3 } });
-    bad('create_plot', { direction: 'left' });
+    ok('create_plot', { direction: 'left' });
+    ok('create_plot', { plot: { index: 1 }, direction: 'above' });
+    bad('create_plot', { direction: 'diagonal' });
     bad('create_plot', { grid: { rows: 5, cols: 1 } });
     bad('create_plot', { grid: { rows: 2 } });
     ok('remove_plot', { plot: { index: 2 } });
@@ -329,6 +331,28 @@ test('the plot commands', () => {
     assert.equal(commandByName('remove_plot').confirm, 'always');
     assert.equal(commandByName('clear_plot').confirm, 'always');
     assert.equal(commandByName('create_plot').confirm, 'if-needed');
+});
+
+test('set_layout', () => {
+    ok('set_layout', { reset: true });
+    ok('set_layout', { plots: [{ plot: 'active', width: 0.6, height: 0.3 }, { plot: { index: 2 }, height_px: 400 }] });
+    ok('set_layout', { scrollable: true, sidebar: { visible: false }, top_bar: { visible: true } });
+    ok('set_layout', { sidebar: { width_px: 350 } });
+    ok('set_layout', { python_panel: { open: true, height_px: 300, view: 'maximised', editor: false, layout: 'stacked', stack: [0.5, 0.5] } });
+    ok('set_layout', { python_panel: { columns: [0.5, 0.3, 0.2] } });
+    ok('set_layout', { assistant_panel: { open: true, x_px: 10, y_px: 20, width_px: 400, height_px: 500 } });
+    ok('set_layout', {}); // refused by the runner: nothing given
+    bad('set_layout', { plots: [{ plot: 'active', width: 0.95 }] });
+    bad('set_layout', { plots: [{ width: 0.5 }] });
+    bad('set_layout', { plots: [] });
+    bad('set_layout', { plots: [{ plot: 'active', height_px: 100 }] });
+    bad('set_layout', { sidebar: { width_px: 100 } });
+    bad('set_layout', { python_panel: { view: 'hidden' } });
+    bad('set_layout', { python_panel: { columns: [0.5, 0.5] } });
+    bad('set_layout', { assistant_panel: { width_px: 100 } });
+    bad('set_layout', { window: { width_px: 800 } });
+    assert.equal(commandByName('set_layout').confirm, 'if-needed');
+    assert.equal(commandByName('set_layout').privacy, 'structure');
 });
 
 test('run_python and close_file', () => {

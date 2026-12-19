@@ -3925,6 +3925,20 @@ proto._syncSidebarEdgeToggle = function() {
     syncEdgeToggle(this._sidebarEdgeToggle, document.getElementById('sidebar')?.classList.contains('hidden'));
 };
 
+/**
+ * The sidebar's width in px, within what a drag of its edge allows
+ * (200–600). Returns the width it got.
+ */
+proto.setSidebarWidth = function(width) {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return null;
+    const w = Math.round(Math.max(200, Math.min(600, Number(width))));
+    sidebar.style.width = `${w}px`;
+    this._updateSidebarResizeProxy?.();
+    setTimeout(() => this.plotManager.resizeAll(), 50);
+    return w;
+};
+
 proto.initSidebarResize = function() {
     const sidebar = document.getElementById('sidebar');
     const handle  = document.querySelector('.sidebar-resize-handle');
@@ -3969,6 +3983,7 @@ proto.initSidebarResize = function() {
 
     handle.addEventListener('pointerdown', startResize);
     proxy.addEventListener('pointerdown', startResize);
+    this._updateSidebarResizeProxy = updateProxy;
 
     document.addEventListener('pointermove', (e) => {
         if (!isResizing) return;
