@@ -1772,6 +1772,17 @@ interfaz todavía (la 3b):
   modelo un pedido que el primero rechaza; la respuesta dice qué modelo
   contestó y el costo se calcula con ese. Modelo por defecto:
   `claude-opus-5-5`.
+- **Conservar el trabajo del usuario.** En la primera prueba con un modelo
+  real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
+  reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar
+  de cero, y antes usó el id de un gráfico que el ejemplo ya había
+  reemplazado. Desde entonces las instrucciones (las del panel,
+  `CHAT_SYSTEM_PROMPT`, y las del servidor MCP) le piden mostrar lo nuevo en
+  un gráfico que está en pantalla o en uno abierto al lado (`create_plot`), y
+  vaciar, cerrar o reiniciar sólo cuando el usuario lo pide; las
+  descripciones de `set_layout` `reset` y de `create_plot` `grid` dicen lo
+  mismo. `open_file` contesta también los gráficos que quedan en pantalla,
+  con sus ids, como `get_state`.
 - **Precios.** Sólo los de Anthropic vienen con la app (su lista del 3 de
   noviembre de 2026). Los de OpenAI y Google no se pudieron verificar en sus
   páginas desde donde se hizo esto, y las fuentes secundarias no coinciden:
