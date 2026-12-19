@@ -451,7 +451,9 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants),
   its activity log (the last 200 calls, in the page's memory only: each opens
   on what came in, what the user was asked and exactly what went back) and
-  the top bar's "AI" button.
+  the server's state as a dot on the top bar's Assistant button
+  (`_aiTopbarServerState`; the button itself is the chat's,
+  `_aiChatSyncTopbar`).
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
   token) and the stdio bridge; see `desktop-security.md`.
@@ -491,8 +493,9 @@ uses the same runner:
   `../../electron/ai-keys.cjs` (`safeStorage`) and sends it; see
   `desktop-security.md`, "AI assistants (chat panel)".
 
-The panel itself is `src/app/methods/ai-chat-methods.js` (☰ ▸ Assistant):
-its settings (provider, model, key, prices, privacy level), the
+The panel itself is `src/app/methods/ai-chat-methods.js` (the ✦ button of
+the top bar, or ☰ ▸ Assistant; the sign is `src/ui/ai-icon.js`, the same on
+the web and the desktop app): its settings (provider, model, key, prices, privacy level), the
 conversation, a line per command call, the token and cost lines, Stop and
 Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
 its own, the same section the AI assistants dialog shows.

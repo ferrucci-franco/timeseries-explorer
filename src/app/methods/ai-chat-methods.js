@@ -20,6 +20,7 @@
 
 import i18n from '../../i18n/index.js';
 import { DEMO_MODE } from '../demo-mode.js';
+import { aiIcon } from '../../ui/ai-icon.js';
 import { toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import {
     AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById,
@@ -217,6 +218,33 @@ export function installAiChatMethods(ViewerApp) {
 
         // ─── The panel ────────────────────────────────────────────────────
 
+        /**
+         * The Assistant button of the top bar: there where the panel is
+         * offered, pressed while it is open. On the desktop it also carries
+         * the state of the server AI apps connect to (_aiTopbarServerState
+         * in ai-methods.js): a dot, and a line of its name.
+         */
+        _aiChatSyncTopbar() {
+            const button = document.getElementById('ai-chat-btn');
+            if (!button) return;
+            if (!button.dataset.wired) {
+                button.dataset.wired = '1';
+                button.addEventListener('click', () => this.toggleAiChat());
+            }
+            const glyph = button.querySelector('.icon');
+            if (glyph && !glyph.firstChild) glyph.append(aiIcon());
+            button.hidden = !this._aiChatOffered();
+            button.setAttribute('aria-pressed', String(!!this._aiChat?.root && !this._aiChat.root.hidden));
+            const server = this._aiTopbarServerState?.() || null;
+            button.classList.toggle('ai-server-on', !!server);
+            button.classList.toggle('ai-server-active', !!server?.active && !server.paused);
+            button.classList.toggle('ai-server-paused', !!server?.paused);
+            const name = i18n.t('extraAiChat');
+            const tip = i18n.t('extraAiChatTooltip');
+            button.title = server ? `${tip}\n${server.title}` : tip;
+            button.setAttribute('aria-label', server ? `${name} — ${server.title}` : name);
+        },
+
         toggleAiChat() {
             if (this._aiChat?.root.isConnected && !this._aiChat.root.hidden) this.closeAiChat();
             else this.openAiChat();
@@ -226,7 +254,7 @@ export function installAiChatMethods(ViewerApp) {
             const chat = this._aiChat;
             if (!chat) return;
             chat.root.hidden = true;
-            document.getElementById('ai-chat-btn')?.setAttribute('aria-pressed', 'false');
+            this._aiChatSyncTopbar();
         },
 
         openAiChat() {
@@ -237,7 +265,7 @@ export function installAiChatMethods(ViewerApp) {
             this._aiChatKeepInside();
             const settings = this._aiChatSettings();
             this._aiChatShow(settings.on ? 'chat' : 'setup');
-            document.getElementById('ai-chat-btn')?.setAttribute('aria-pressed', 'true');
+            this._aiChatSyncTopbar();
             setTimeout(() => (chat.view === 'chat' ? chat.input : chat.providerSelect).focus(), 50);
         },
 
@@ -266,7 +294,7 @@ export function installAiChatMethods(ViewerApp) {
             const logButton = headerButton('log', '📋', 'aiChatActivity');
             const settingsButton = headerButton('settings', '⚙', 'aiChatSettings');
             const closeButton = headerButton('close', '✕', 'aiChatClose');
-            header.append(title, modelLabel, tools);
+            header.append(aiIcon('ai-chat-title-icon'), title, modelLabel, tools);
 
             // Setup: what leaves, then the provider, model and key.
             const setup = element('div', 'ai-chat-setup');

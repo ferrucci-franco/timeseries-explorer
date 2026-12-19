@@ -1260,7 +1260,13 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   activar (desconectar = desactivar), nivel de privacidad, Pausa, token (copiar,
   nuevo), los fragmentos para Claude Desktop, Claude Code y clientes HTTP, y
   los últimos comandos. (El diálogo se rehízo después: ver más abajo
-  "El diálogo, rehecho" y "El diálogo, revisado".)
+  "El diálogo, rehecho" y "El diálogo, revisado". Más tarde el botón "AI" se
+  quitó: la barra superior lleva un solo botón de IA, el del Asistente, con el
+  signo ✦ —dos destellos, `src/ui/ai-icon.js`—, igual en la web y en el
+  escritorio; en el escritorio el estado del servidor es un punto sobre ese
+  botón: verde mientras corre, azul si un cliente llamó en los últimos diez
+  minutos, naranja en pausa. ☰ ▸ AI assistants lleva 🔌, para no confundirse
+  con el chat.)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene
