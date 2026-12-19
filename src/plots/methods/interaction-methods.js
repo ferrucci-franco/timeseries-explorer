@@ -4122,22 +4122,14 @@ proto._interpolateAt = function(times, values, x, mode = 'linear') {
     return y0 + (y1 - y0) * ((x - t0) / (t1 - t0));
 };
 
-proto._updateCursorBox = function(view) {
-    const { panelId, plot } = view;
-    const panelEl = plot.div?.closest('.layout-panel');
-    if (!panelEl) return;
-    const cursors = this._viewCursors(view);
-    if (!cursors.enabled) {
-        this._hideCursorViewBox(panelEl, view.id);
-        return;
-    }
-    const traceA = this._resolveCursorTrace(view, 'a');
-    const traceB = this._resolveCursorTrace(view, 'b');
-    if (!traceA && !traceB) {
-        this._showCursorBox(view, i18n.t('cursorsNoTrace'));
-        this.onCursorReadout?.(view, { empty: true, message: i18n.t('cursorsNoTrace') });
-        return;
-    }
+/**
+ * The numbers the cursor box shows for a view: where A and B are, what each
+ * reads on its trace, and Δx, Δy, the slope and 1/Δx (Δf, 1/Δf and each
+ * cursor's f and T in a spectrum) — no HTML. _updateCursorBox draws them;
+ * the AI assistant's get_cursors reads them (_cursorReadout).
+ */
+proto._cursorMeasurements = function(view, cursors, traceA, traceB) {
+    const { plot } = view;
     const aX = cursors.a;
     const bX = cursors.b;
     const measure = (trace, x) => {
@@ -4181,7 +4173,6 @@ proto._updateCursorBox = function(view) {
     const sameTrace = this._sameCursorTrace(traceA, traceB);
     const sameUnit  = a.yUnit === b.yUnit;
     const timeUnit  = a.timeUnit || b.timeUnit;
-    const unit = (u) => u ? ` ${this._escapeHTML(u)}` : '';
     const normalizedTimeUnit = String(timeUnit || '').trim().toLowerCase();
     const inverseTimeUnit = view.isSpectrum
         ? this._fftCursorPeriodUnit(plot)
@@ -4192,6 +4183,33 @@ proto._updateCursorBox = function(view) {
         : ['s', 'sec', 'secs', 'second', 'seconds'].includes(normalizedTimeUnit)
             ? 'Hz'
             : `1/${timeUnit}`;
+    return {
+        aX, bX, a, b, dx, dy, slope, inverseDx, spectrum, spectrumIsPeriod, spectrumFreqA, spectrumFreqB,
+        isDateTimeCursor, isDurationCursor, sameTrace, sameUnit, timeUnit, inverseTimeUnit,
+    };
+};
+
+proto._updateCursorBox = function(view) {
+    const { panelId, plot } = view;
+    const panelEl = plot.div?.closest('.layout-panel');
+    if (!panelEl) return;
+    const cursors = this._viewCursors(view);
+    if (!cursors.enabled) {
+        this._hideCursorViewBox(panelEl, view.id);
+        return;
+    }
+    const traceA = this._resolveCursorTrace(view, 'a');
+    const traceB = this._resolveCursorTrace(view, 'b');
+    if (!traceA && !traceB) {
+        this._showCursorBox(view, i18n.t('cursorsNoTrace'));
+        this.onCursorReadout?.(view, { empty: true, message: i18n.t('cursorsNoTrace') });
+        return;
+    }
+    const {
+        aX, bX, a, b, dx, dy, slope, inverseDx, spectrum, spectrumFreqA, spectrumFreqB,
+        isDateTimeCursor, isDurationCursor, sameTrace, sameUnit, timeUnit, inverseTimeUnit,
+    } = this._cursorMeasurements(view, cursors, traceA, traceB);
+    const unit = (u) => u ? ` ${this._escapeHTML(u)}` : '';
     const colorA = traceA?.color || '#ff9800';
     const colorB = traceB?.color || '#2196f3';
     const visibleTraces = plot.traces
@@ -4545,6 +4563,105 @@ proto._showCursorBox = function(view, html) {
 };
 
 // Which trace a cursor reads; it stays inside that trace's time span.
+// ─── Cursors for a command (the AI assistant's get_cursors / set_cursors) ──
+
+/** The view of a panel's cursors: 'time' (the main pane) or 'spectrum' (FFT). */
+proto._cursorViewFor = function(panelId, which = 'time') {
+    const plot = this.plots.get(panelId);
+    return this._cursorViews(panelId, plot).find(view => (which === 'spectrum') === !!view.isSpectrum) || null;
+};
+
+/**
+ * What the cursor box of a view says, as numbers: `{ enabled }`, or with the
+ * cursors on `{ enabled, a, b, dx, dy, slope, inverse_dx, … }`. The same
+ * measurements the box draws (_cursorMeasurements).
+ */
+proto._cursorReadout = function(panelId, which = 'time') {
+    const view = this._cursorViewFor(panelId, which);
+    if (!view) return null;
+    const cursors = this._viewCursors(view);
+    if (!cursors.enabled) return { enabled: false };
+    const traceA = this._resolveCursorTrace(view, 'a');
+    const traceB = this._resolveCursorTrace(view, 'b');
+    if (!traceA && !traceB) return { enabled: true, empty: true };
+    const m = this._cursorMeasurements(view, cursors, traceA, traceB);
+    const one = (trace, x, measured) => ({
+        file: trace?.fileId ?? null,
+        name: trace?.varName ?? null,
+        x,
+        y: measured.y,
+        y_unit: measured.yUnit || '',
+    });
+    const out = {
+        enabled: true,
+        view: view.isSpectrum ? 'spectrum' : 'time',
+        a: one(traceA, m.aX, m.a),
+        b: one(traceB, m.bX, m.b),
+        dy: m.dy,
+        same_unit: m.sameUnit,
+    };
+    if (view.isSpectrum) {
+        Object.assign(out, {
+            x_is_period: !!m.spectrumIsPeriod,
+            frequency_unit: this._fftCursorFrequencyUnit(view.plot),
+            period_unit: this._fftCursorPeriodUnit(view.plot),
+            a_frequency: m.spectrumFreqA, b_frequency: m.spectrumFreqB,
+            a_period: m.spectrum.periodA, b_period: m.spectrum.periodB,
+            delta_f: m.spectrum.deltaF, inverse_delta_f: m.spectrum.inverseDeltaF,
+        });
+    } else {
+        Object.assign(out, {
+            // On a date-time axis x is milliseconds; Δx, the slope and 1/Δx
+            // are per second, as the box shows them.
+            dx: m.isDateTimeCursor ? m.dx / 1000 : m.dx,
+            dx_unit: m.isDateTimeCursor || m.isDurationCursor ? 's' : (m.timeUnit || ''),
+            slope: m.slope,
+            inverse_dx: m.inverseDx,
+            inverse_dx_unit: m.inverseTimeUnit || '',
+        });
+    }
+    return out;
+};
+
+/**
+ * Turns a view's cursors on or off, places A and B (axis values, as the
+ * cursors keep them) and picks their traces, as the A|B button, a drag and
+ * the box's pickers do. Returns false where the plot has no cursors.
+ */
+proto._setCursorsFor = function(panelId, { which = 'time', enabled = true, a, b, traceA, traceB } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot?.div || !this._plotSupportsCursors(plot)) return false;
+    let view = this._cursorViewFor(panelId, which);
+    if (!view) return false;
+    if (!enabled) {
+        if (this._viewCursors(view).enabled) {
+            if (this._cursorViews(panelId, plot).length > 1) this._closeCursorView(panelId, plot, view);
+            else this._toggleCursors(panelId);
+        }
+        return true;
+    }
+    if (!this._viewCursors(view).enabled) {
+        if (!this._anyCursorEnabled(plot)) this._toggleCursors(panelId);
+        else {
+            this._viewCursors(view).enabled = true;
+            this._pickCursorTracesInView(view);
+            this._initializeCursorPositionsInView(view);
+            this._syncCursorDisplay(panelId, plot);
+            this._refreshActionBtns(panelId);
+        }
+        view = this._cursorViewFor(panelId, which);
+    }
+    const cursors = this._viewCursors(view);
+    if (traceA) cursors.traceA = { fileId: traceA.fileId, varName: traceA.varName };
+    if (traceB) cursors.traceB = { fileId: traceB.fileId, varName: traceB.varName };
+    if (Number.isFinite(a)) cursors.a = this._clampCursorX(view, 'a', a);
+    else if (traceA) cursors.a = this._clampCursorX(view, 'a', cursors.a);
+    if (Number.isFinite(b)) cursors.b = this._clampCursorX(view, 'b', b);
+    else if (traceB) cursors.b = this._clampCursorX(view, 'b', cursors.b);
+    this._syncCursorDisplay(panelId, plot);
+    return true;
+};
+
 proto._setCursorTrace = function(view, which, trace) {
     if (!trace || (which !== 'a' && which !== 'b')) return;
     const cursors = this._viewCursors(view);

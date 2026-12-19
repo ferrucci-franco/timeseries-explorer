@@ -2098,38 +2098,45 @@ proto._readLocalResultPath = async function(filePath, { signal = null } = {}) {
     const lastModified = Number(response.headers.get('x-omv-last-modified')) || Date.now();
     return new File([blob], name, { lastModified, type: response.headers.get('content-type') || 'application/octet-stream' });
 };
+// Opens files of this computer by path (the desktop): the Open dialog's
+// choice, or the AI assistant's open_file. Resolves to what loadFiles
+// loaded, or null when the copy was cancelled.
+proto._openLocalPaths = async function(paths) {
+    const picked = [];
+    // netCDF, GRIB and the CDS ZIP are copied whole from the local
+    // server before anything else (_readLocalResultPath), which on a
+    // large file is the longest wait of the open: the overlay goes up
+    // for it, and Cancel or Escape stops the copy where it is.
+    const copyToken = createLoadToken();
+    try {
+        for (const [index, localPath] of paths.entries()) {
+            if (copyToken.cancelled) return null;
+            if (this._isDesktopFetchedByPartsExtension(this._fileExtension(localPath))) {
+                this._showFileLoadingOverlay(paths.length, copyToken);
+                this._updateFileLoadingOverlay(index + 1, paths.length, String(localPath).split(/[\\/]/).filter(Boolean).pop() || '');
+                await this._waitForNextPaint();
+            }
+            const file = await this._readLocalResultPath(localPath, { signal: copyToken.signal });
+            picked.push({ file, fileHandle: null, localPath });
+        }
+    } catch (err) {
+        if (copyToken.cancelled) return null;
+        throw err;
+    } finally {
+        // Down before loadFiles: a sheet or variable picker it may
+        // open first would otherwise share Escape with this overlay.
+        this._hideFileLoadingOverlay();
+    }
+    return this.loadFiles(picked);
+};
+
 proto._openResultFilesFromUser = async function() {
     const desktopPicker = globalThis.omvDesktop?.selectFilePaths;
     if (this.capabilities?.isDesktop && typeof desktopPicker === 'function') {
         try {
             const paths = await desktopPicker({ title: 'Select result files' });
             if (!paths?.length) return;
-            const picked = [];
-            // netCDF, GRIB and the CDS ZIP are copied whole from the local
-            // server before anything else (_readLocalResultPath), which on a
-            // large file is the longest wait of the open: the overlay goes up
-            // for it, and Cancel or Escape stops the copy where it is.
-            const copyToken = createLoadToken();
-            try {
-                for (const [index, localPath] of paths.entries()) {
-                    if (copyToken.cancelled) return;
-                    if (this._isDesktopFetchedByPartsExtension(this._fileExtension(localPath))) {
-                        this._showFileLoadingOverlay(paths.length, copyToken);
-                        this._updateFileLoadingOverlay(index + 1, paths.length, String(localPath).split(/[\\/]/).filter(Boolean).pop() || '');
-                        await this._waitForNextPaint();
-                    }
-                    const file = await this._readLocalResultPath(localPath, { signal: copyToken.signal });
-                    picked.push({ file, fileHandle: null, localPath });
-                }
-            } catch (err) {
-                if (copyToken.cancelled) return;
-                throw err;
-            } finally {
-                // Down before loadFiles: a sheet or variable picker it may
-                // open first would otherwise share Escape with this overlay.
-                this._hideFileLoadingOverlay();
-            }
-            await this.loadFiles(picked);
+            await this._openLocalPaths(paths);
             return;
         } catch (err) {
             this._hideFileLoadingOverlay();

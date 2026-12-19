@@ -279,3 +279,57 @@
     list-style: none;
     margin-left: -1.2rem;
 }
+
+/* The activity log: a line per call; opened, what came in and what went back. */
+.ai-log-note {
+    margin: 0.1rem 0 0.3rem;
+    font-size: 0.78rem;
+    color: var(--ai-muted);
+}
+
+.ai-settings-log .ai-log-entry summary {
+    cursor: pointer;
+}
+
+.ai-log-body {
+    margin: 0.3rem 0 0.6rem;
+    color: var(--text-primary);
+}
+
+.ai-log-asked {
+    margin: 0 0 0.3rem;
+}
+
+.ai-log-label {
+    margin: 0.35rem 0 0.15rem;
+    font-size: 0.78rem;
+    color: var(--ai-muted);
+}
+
+.ai-log-json {
+    margin: 0;
+    padding: 0.4rem 0.55rem;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.35rem;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 14rem;
+    overflow: auto;
+}
+
+.ai-log-image {
+    display: block;
+    max-width: 100%;
+    max-height: 12rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.35rem;
+}
+
+.ai-log-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin: -0.4rem 0 0.8rem;
+}

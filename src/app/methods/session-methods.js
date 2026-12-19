@@ -11,7 +11,9 @@ const SESSION_VERSION = 1;
 export function installSessionMethods(TargetClass) {
     const proto = TargetClass.prototype;
 
-proto.saveViewSession = async function() {
+// `fileName`: a name of the caller's (the AI assistant's save_view); the
+// default otherwise. Returns the name saved under, or nothing.
+proto.saveViewSession = async function({ fileName = '' } = {}) {
     if (!this.files.size) {
         await Modal.alert(i18n.t('sessionNoFilesTitle'), i18n.t('sessionNoFilesBody'), { icon: 'JSON' });
         return;
@@ -19,10 +21,12 @@ proto.saveViewSession = async function() {
 
     const session = this._createSessionSnapshot({ includeData: false });
     const json = `${JSON.stringify(session, null, 2)}\n`;
-    this._downloadBlob(new Blob([json], { type: 'application/json' }), this._defaultSessionFileName('view', 'json'));
+    const name = fileName || this._defaultSessionFileName('view', 'json');
+    this._downloadBlob(new Blob([json], { type: 'application/json' }), name);
+    return name;
 };
 
-proto.saveProjectSession = async function() {
+proto.saveProjectSession = async function({ fileName = '' } = {}) {
     if (!this.files.size) {
         await Modal.alert(i18n.t('sessionNoFilesTitle'), i18n.t('sessionNoFilesBody'), { icon: 'ZIP' });
         return false;
@@ -56,7 +60,7 @@ proto.saveProjectSession = async function() {
             className: 'modal-dialog-session-missing',
             confirmText: i18n.t('extraSaveViewJson'),
         });
-        if (saveView) await this.saveViewSession();
+        if (saveView) await this.saveViewSession({ fileName: fileName ? fileName.replace(/\.zip$/i, '.json') : '' });
         return false;
     }
 
@@ -93,7 +97,7 @@ proto.saveProjectSession = async function() {
     }
 
     const zipped = zipSync(zipEntries, { level: 6 });
-    this._downloadBlob(new Blob([zipped], { type: 'application/zip' }), this._defaultSessionFileName('project', 'zip'));
+    this._downloadBlob(new Blob([zipped], { type: 'application/zip' }), fileName || this._defaultSessionFileName('project', 'zip'));
     return true;
 };
 

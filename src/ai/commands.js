@@ -26,6 +26,7 @@ import {
 import { seriesStats } from '../utils/series-stats.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
 import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
+import { EXAMPLES } from '../app/constants.js';
 
 const MAX_FIGURES = 4;
 const DESCRIPTION_CHARS = 300;
@@ -111,6 +112,8 @@ const DATA_TOOL_FIELDS = {
 // What set_file_transform's time_display names, as the file panel's Format.
 const TIME_DISPLAYS = new Set(['calendar', 'elapsedDateTime', 'elapsedSeconds']);
 const DATASET_TOOL_SET = new Set(['resample', 'xcorr', 'collapse']);
+// A reading, to the digits the cursor box can tell apart.
+const round = (value, digits = 10) => (Number.isFinite(value) ? Number(value.toPrecision(digits)) : null);
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
 const MAX_PYTHON_VARIABLES = 50;
 const ADD_SIGNAL_MODES = new Set(['timeseries', 'dashboard']);
@@ -190,15 +193,29 @@ function closeNames(name, names) {
 
 /**
  * @param {object} app the OpenModelicaViewer
- * @param {object} hooks what the app around the commands provides
+ * @param {object} appHooks what the app around the commands provides (below as hooks.*)
  * @param {() => string} hooks.privacyLevel
  * @param {() => boolean} [hooks.isPaused]
  * @param {(request: { command: string, client: string, title: string, message: string,
  *   confirmText: string, signal?: AbortSignal }) => Promise<boolean>} hooks.confirm
- * @param {(entry: object) => void} [hooks.onActivity]
+ * @param {(entry: { command: string, client: string, ms: number, ok: boolean, code: string,
+ *   args: object, asked: { title: string, answer: 'yes'|'no' }[], answer: object }) => void} [hooks.onActivity]
+ *   each call once answered: what came in, what the user was asked, what went back
  * @param {(key: string, values?: object) => string} [hooks.text] the user's language
  */
-export function createCommandRunner(app, hooks) {
+export function createCommandRunner(app, appHooks) {
+    // Each question a call asks the user goes to the activity log with the
+    // answer. Only a queued call asks (the unqueued ones read), and the queued
+    // ones run one at a time: the questions of the call running.
+    let questions = null;
+    const hooks = {
+        ...appHooks,
+        confirm: appHooks.confirm && (async (request) => {
+            const yes = await appHooks.confirm(request);
+            questions?.push({ title: request.title, answer: yes ? 'yes' : 'no' });
+            return yes;
+        }),
+    };
     const text = hooks.text || ((key) => key);
     const pm = () => app.plotManager;
     // run_python asks once per connection: the connections that said yes.
@@ -1269,6 +1286,188 @@ export function createCommandRunner(app, hooks) {
         return { result: { plot: id, undone: true, x_range: plotXRange(app, pm().plots.get(key)) } };
     }
 
+    // ─── Files on this computer: export, save, open ──────────────────
+
+    const withExtension = (name, ext) => (new RegExp(`\\.${ext}$`, 'i').test(name) ? name : `${name}.${ext}`);
+
+    async function exportPlot(args, { signal, client }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const charts = pm()._exportableCharts(plot);
+        let result;
+        if (args.format === 'csv') {
+            const blocked = pm()._csvExportBlockedReason(plot);
+            if (!(plot.traces || []).length && !(plot.phaseTraces || []).length) fail('plot_empty', `Plot ${id} shows no signal.`);
+            if (blocked) fail('not_available_in_mode', blocked);
+            const base = args.file_name ? args.file_name.replace(/\.csv$/i, '') : pm()._defaultExportBaseName(plot, 'csv', null, charts.length);
+            result = { format: 'csv', baseName: base, fileName: withExtension(base, 'csv'), timeLayout: args.csv_time_layout === 'per-trace' ? 'per-trace' : 'shared' };
+        } else {
+            if (!charts.length) fail('plot_empty', `Plot ${id} has nothing drawn yet.`);
+            const chart = args.chart
+                ? charts.find(entry => entry.id === args.chart)
+                : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
+            if (!chart) fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
+            const base = args.file_name ? args.file_name.replace(new RegExp(`\\.${args.format}$`, 'i'), '') : pm()._defaultExportBaseName(plot, args.format, chart, charts.length);
+            result = {
+                format: args.format,
+                chartId: chart.id,
+                scale: args.scale ?? 2,
+                theme: !args.theme || args.theme === 'current' ? '' : args.theme,
+                fileName: withExtension(base, args.format),
+            };
+        }
+        const yes = await hooks.confirm({
+            command: 'export', client, signal,
+            title: text('aiConfirmExportTitle'),
+            message: text('aiConfirmExportBody', { client, plot: id, name: result.fileName, format: args.format.toUpperCase() }),
+            confirmText: text('aiConfirmExportAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not save ${result.fileName}.`);
+        pm()._exportDelivery = 'download';
+        try {
+            await pm()._runExport(key, pm().plots.get(key), charts, result);
+        } finally {
+            pm()._exportDelivery = null;
+        }
+        return {
+            result: {
+                plot: id, format: args.format, file_name: result.fileName,
+                ...(result.chartId ? { chart: result.chartId } : {}),
+                note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
+            },
+        };
+    }
+
+    async function saveView(args, { signal, client }) {
+        if (!app.files?.size) fail('no_file_open', 'No file is open: there is no workspace to save.');
+        const ext = args.kind === 'project' ? 'zip' : 'json';
+        const fileName = withExtension(args.file_name ? args.file_name.replace(/\.(json|zip)$/i, '') : app._defaultSessionFileName(args.kind, ext).replace(new RegExp(`\\.${ext}$`), ''), ext);
+        const yes = await hooks.confirm({
+            command: 'save_view', client, signal,
+            title: text('aiConfirmSaveViewTitle'),
+            message: text('aiConfirmSaveViewBody', {
+                client, name: fileName,
+                kind: text(args.kind === 'project' ? 'aiConfirmSaveViewKindProject' : 'aiConfirmSaveViewKindView'),
+            }),
+            confirmText: text('aiConfirmExportAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not save ${fileName}.`);
+        if (args.kind === 'project') {
+            const saved = await app.saveProjectSession({ fileName });
+            if (!saved) {
+                return { result: { kind: 'project', saved: false, note: 'The project was not written (a file in memory-saving mode, or a file that could not be read): the app said why, and may have offered a view instead.' } };
+            }
+            return { result: { kind: 'project', saved: true, file_name: fileName } };
+        }
+        const saved = await app.saveViewSession({ fileName });
+        return { result: { kind: 'view', saved: !!saved, file_name: fileName } };
+    }
+
+    async function openFile(args, { signal, client }) {
+        const before = new Set(pm().files.keys());
+        if (args.example) {
+            const example = EXAMPLES.find(entry => entry.id === args.example);
+            if (!example) fail('invalid_arguments', `No example "${args.example}". Examples: ${EXAMPLES.map(entry => entry.id).join(', ')}.`);
+            await app.loadExample(args.example);
+        } else {
+            if (!app.capabilities?.isDesktop || typeof app._openLocalPaths !== 'function') {
+                fail('not_available_web', 'Opening a file by its path needs the desktop app: in the browser the user opens it.');
+            }
+            if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(args.path)) fail('invalid_arguments', 'Give the full path of the file.');
+            const yes = await hooks.confirm({
+                command: 'open_file', client, signal,
+                title: text('aiConfirmOpenTitle'),
+                message: text('aiConfirmOpenBody', { client, path: args.path }),
+                confirmText: text('aiConfirmOpenAllow'),
+            });
+            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+            if (!yes) fail('denied_by_user', `The user did not open ${args.path}.`);
+            try {
+                await app._openLocalPaths([args.path]);
+            } catch (err) {
+                fail('open_failed', err?.message || String(err), { path: args.path });
+            }
+        }
+        const opened = [...pm().files.keys()].filter(fileId => !before.has(fileId));
+        if (!opened.length) fail('open_failed', 'Nothing was opened: the app said why, or the user cancelled it.');
+        const state = await getState({ detail: 'brief' }, { signal });
+        return { result: { opened, files: state.result.files.filter(f => opened.includes(f.id)) } };
+    }
+
+    // ─── Cursors ───────────────────────────────────────────────────────
+
+    function cursorsOut(id, key, plot, viewName) {
+        const readout = pm()._cursorReadout(key, viewName);
+        if (!readout) fail('not_available_in_mode', `Plot ${id} (${plot.mode}) has no ${viewName === 'spectrum' ? 'spectrum ' : ''}cursors.`);
+        if (!readout.enabled || readout.empty) {
+            return { plot: id, view: viewName, enabled: !!readout.enabled, ...(readout.empty ? { note: 'No signal drawn for the cursors to read.' } : {}) };
+        }
+        const kind = viewName === 'spectrum' ? 'number' : (plotTimeFile(app, plot) ? timeKindOf(app, plotTimeFile(app, plot)) : 'seconds');
+        const x = value => (kind === 'number' ? round(value) : axisValueOut(value, kind));
+        const cursor = c => ({ signal: c.name ? { file: c.file, name: c.name } : null, x: x(c.x), y: round(c.y), ...(c.y_unit ? { y_unit: c.y_unit } : {}) });
+        const out = { plot: id, view: viewName, enabled: true, a: cursor(readout.a), b: cursor(readout.b), dy: round(readout.dy) };
+        for (const keyName of ['dx', 'dx_unit', 'slope', 'inverse_dx', 'inverse_dx_unit', 'x_is_period', 'frequency_unit', 'period_unit',
+            'a_frequency', 'b_frequency', 'a_period', 'b_period', 'delta_f', 'inverse_delta_f']) {
+            if (readout[keyName] === undefined) continue;
+            out[keyName] = typeof readout[keyName] === 'number' ? round(readout[keyName]) : readout[keyName];
+        }
+        // On a file in memory-saving mode the box reads the curve as drawn at
+        // this zoom (rows thinned to the screen when zoomed out): said, not hidden.
+        const lazy = [readout.a, readout.b].some(c => c.file && pm().files.get(c.file)?.data?._duckdb);
+        if (lazy && viewName === 'time') {
+            out.values_from = 'drawn';
+            out.note = 'On a file in memory-saving mode the cursors read the curve as drawn at this zoom: zoomed out, its rows are thinned to the screen. Zoom in around the cursors (set_x_range) to read every row, or use describe_signal / an analysis for exact figures.';
+        }
+        return out;
+    }
+
+    function getCursors(args) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        return { result: cursorsOut(id, key, plot, args.view || 'time') };
+    }
+
+    async function setCursors(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const viewName = args.view || 'time';
+        if (!pm()._cursorViewFor(key, viewName)) {
+            fail('not_available_in_mode', `Plot ${id} (${plot.mode}) has no ${viewName === 'spectrum' ? 'spectrum ' : ''}cursors.`);
+        }
+        const kind = viewName === 'spectrum' ? 'number' : (plotTimeFile(app, plot) ? timeKindOf(app, plotTimeFile(app, plot)) : 'seconds');
+        const position = (value, which) => {
+            if (value === undefined) return undefined;
+            if (kind === 'number') {
+                if (typeof value !== 'number') fail('invalid_arguments', `${which}: a spectrum's cursors take a number.`);
+                return value;
+            }
+            const parsed = axisValueIn(value, kind);
+            if (parsed.error) fail('invalid_arguments', `${which}: ${parsed.error}`);
+            return parsed.value;
+        };
+        const traceOf = (ref, which) => {
+            if (!ref) return undefined;
+            const { fileId, name } = resolveSignal(ref);
+            const drawn = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name
+                && t.visible !== false && t.visible !== 'legendonly');
+            if (!drawn) fail('signal_not_in_plot', `${which}: "${name}" (${fileId}) is not drawn in plot ${id}: add_signal first.`);
+            return drawn;
+        };
+        const enabled = args.enabled !== false;
+        const done = pm()._setCursorsFor(key, {
+            which: viewName,
+            enabled,
+            a: position(args.a, 'a'),
+            b: position(args.b, 'b'),
+            traceA: traceOf(args.trace_a, 'trace_a'),
+            traceB: traceOf(args.trace_b, 'trace_b'),
+        });
+        if (!done) fail('not_available_in_mode', `Plot ${id} (${plot.mode}) has no cursors.`);
+        await nextFrame();
+        await viewSettled(signal);
+        app._aiState.lastPanelId = id;
+        return { result: cursorsOut(id, key, pm().plots.get(key), viewName) };
+    }
+
     // ─── Files and their variables ─────────────────────────────────────
 
     // A filter as list_variables reads it: a glob (* and ?) when it has one,
@@ -1631,6 +1830,11 @@ export function createCommandRunner(app, hooks) {
         run_python: runPython,
         plot_python_variable: plotPythonVariable,
         close_file: closeFile,
+        get_cursors: getCursors,
+        export: exportPlot,
+        save_view: saveView,
+        open_file: openFile,
+        set_cursors: setCursors,
         create_formula: createFormula,
         delete_variable: deleteVariable,
         create_plot: createPlot,
@@ -1652,7 +1856,7 @@ export function createCommandRunner(app, hooks) {
 
     // Read-only, or there to stop what another call waits on: these run at
     // once, not behind the call that changes the app.
-    const UNQUEUED = new Set(['get_state', 'get_analysis_result', 'cancel_analysis', 'list_variables', 'describe_signal']);
+    const UNQUEUED = new Set(['get_state', 'get_analysis_result', 'cancel_analysis', 'list_variables', 'describe_signal', 'get_cursors']);
 
     // ─── One call ──────────────────────────────────────────────────────
 
@@ -1680,7 +1884,10 @@ export function createCommandRunner(app, hooks) {
     function call(name, args, context = {}) {
         const ctx = { signal: context.signal || null, client: context.client || 'AI assistant', connection: context.connection || 'default' };
         const started = Date.now();
+        const asked = [];
+        const queued = !UNQUEUED.has(name);
         const work = async () => {
+            if (queued) questions = asked;
             try {
                 const { result, images } = await execute(name, args, ctx);
                 return images?.length ? { ok: true, result, images } : { ok: true, result };
@@ -1690,14 +1897,18 @@ export function createCommandRunner(app, hooks) {
                 }
                 console.error(`[ai] ${name} failed:`, error);
                 return { ok: false, error: { code: 'internal_error', message: String(error?.message || error) } };
+            } finally {
+                if (questions === asked) questions = null;
             }
         };
-        const run = UNQUEUED.has(name) ? work() : (queue = queue.then(work, work));
+        const run = queued ? (queue = queue.then(work, work)) : work();
         return run.then((answer) => {
             try {
+                // The log shows what came in and, exactly, what went back.
                 hooks.onActivity?.({
                     command: name, client: ctx.client, ms: Date.now() - started,
                     ok: answer.ok, code: answer.ok ? '' : answer.error.code,
+                    args: args ?? {}, asked, answer,
                 });
             } catch (_) { /* the log's own problem */ }
             return answer;

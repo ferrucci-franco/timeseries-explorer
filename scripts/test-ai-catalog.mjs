@@ -36,6 +36,8 @@ import { INTEGRAL_GROUPINGS, INTEGRAL_MISSING_POLICIES } from '../src/compute/ke
 import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../src/utils/integral-presentation.js';
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
+import { AI_CLIENTS, AI_SERVER_NAME, clientSnippet } from '../src/ai/clients.js';
+import translations from '../src/i18n/translations.js';
 import {
     spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, correlationSummary, axisValueIn, axisValueOut, capText, fingerprint,
 } from '../src/ai/result-summary.js';
@@ -72,8 +74,8 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'close_file',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -454,6 +456,73 @@ test('create_formula and delete_variable', () => {
     assert.equal(commandByName('delete_variable').confirm, 'always', 'a deletion asks the user');
     assert.equal(commandByName('delete_variable').annotations.destructiveHint, true);
     assert.equal(commandByName('create_formula').confirm, 'never');
+});
+
+test('get_cursors and set_cursors', () => {
+    ok('get_cursors', { plot: 'active' });
+    ok('get_cursors', { plot: 'p_1', view: 'spectrum' });
+    bad('get_cursors', {});
+    bad('get_cursors', { plot: 'active', view: 'phase' });
+    ok('set_cursors', { plot: 'active', a: 1.5, b: '2024-01-01T00:00:10Z', trace_a: { name: 'x' } });
+    ok('set_cursors', { plot: 'active', enabled: false });
+    bad('set_cursors', { plot: 'active', a: true });
+    bad('set_cursors', { plot: 'active', trace_a: 'x' });
+    assert.equal(commandByName('get_cursors').privacy, 'results', 'a reading is a result');
+    assert.equal(commandByName('set_cursors').privacy, 'results');
+});
+
+test('export, save_view and open_file', () => {
+    ok('export', { plot: 'active', format: 'png' });
+    ok('export', { plot: 'p_1', format: 'csv', file_name: 'run 3.csv', csv_time_layout: 'per-trace' });
+    ok('export', { plot: 'active', format: 'svg', chart: 'fft', scale: 3, theme: 'light-transparent' });
+    bad('export', { plot: 'active' });
+    bad('export', { plot: 'active', format: 'pdf' });
+    bad('export', { plot: 'active', format: 'png', scale: 8 });
+    bad('export', { plot: 'active', format: 'png', file_name: '../up.png' });
+    ok('save_view', { kind: 'view' });
+    ok('save_view', { kind: 'project', file_name: 'lab' });
+    bad('save_view', {});
+    bad('save_view', { kind: 'zip' });
+    ok('open_file', { example: 'pendulum' });
+    ok('open_file', { path: '/home/me/data.csv' });
+    bad('open_file', {});
+    bad('open_file', { example: 'pendulum', path: '/x.csv' });
+    for (const name of ['export', 'save_view']) {
+        assert.equal(commandByName(name).confirm, 'always', `${name} writes a file: the user is asked`);
+        assert.equal(commandByName(name).privacy, 'structure', `${name} sends nothing to the model`);
+    }
+    assert.equal(commandByName('open_file').confirm, 'if-needed');
+});
+
+test('the clients set up by hand: a snippet in their own format, and where it goes', () => {
+    const bridge = {
+        command: 'C:\\Program Files\\TSE\\Time Series Explorer.exe',
+        args: ['C:\\Program Files\\TSE\\resources\\app.asar.unpacked\\electron\\mcp-stdio-bridge.cjs', '--endpoint', 'C:\\Users\\ana\\AppData\\Roaming\\TSE\\mcp.json'],
+        env: { ELECTRON_RUN_AS_NODE: '1' },
+    };
+    const entry = { command: bridge.command, args: bridge.args, env: bridge.env };
+    assert.deepEqual(JSON.parse(clientSnippet('mcpServers', bridge)), { mcpServers: { [AI_SERVER_NAME]: entry } });
+    assert.deepEqual(JSON.parse(clientSnippet('vscode', bridge)), { servers: { [AI_SERVER_NAME]: { type: 'stdio', ...entry } } });
+    assert.deepEqual(JSON.parse(clientSnippet('zed', bridge)), { context_servers: { [AI_SERVER_NAME]: entry } });
+    // TOML: the table, the strings with their backslashes escaped, the env table.
+    const toml = clientSnippet('codex', bridge).split('\n');
+    assert.equal(toml[0], '[mcp_servers.time-series-explorer]');
+    assert.equal(toml[1], 'command = "C:\\\\Program Files\\\\TSE\\\\Time Series Explorer.exe"');
+    const args = JSON.parse(toml[2].replace(/^args = /, ''));
+    assert.deepEqual(args, bridge.args, 'a TOML array of basic strings reads as the JSON array');
+    assert.deepEqual(toml.slice(4), ['[mcp_servers.time-series-explorer.env]', 'ELECTRON_RUN_AS_NODE = "1"']);
+    assert.equal(clientSnippet('mcpServers', null), '', 'no bridge known: nothing to paste');
+    // Each such client has a format and a line in every language saying where it goes.
+    const snippetClients = AI_CLIENTS.filter(client => client.how === 'snippet');
+    assert.ok(snippetClients.length >= 4);
+    for (const client of snippetClients) {
+        assert.ok(clientSnippet(client.format, bridge), `${client.id}: a format the builder knows`);
+        for (const lang of ['en', 'fr', 'es', 'it', 'zh']) {
+            const text = translations[lang][`aiManual_${client.id.replace(/-/g, '_')}`];
+            assert.ok(text && text.length > 40, `${lang}: where ${client.id}'s snippet goes`);
+        }
+    }
+    assert.ok(AI_CLIENTS.every(client => ['button', 'snippet', 'manual', 'soon'].includes(client.how)));
 });
 
 test('validator: types, numbers and messages', () => {
