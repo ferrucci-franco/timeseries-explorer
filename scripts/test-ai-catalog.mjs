@@ -36,6 +36,8 @@ import { INTEGRAL_GROUPINGS, INTEGRAL_MISSING_POLICIES } from '../src/compute/ke
 import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../src/utils/integral-presentation.js';
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
+import { AI_CLIENTS, AI_SERVER_NAME, clientSnippet } from '../src/ai/clients.js';
+import translations from '../src/i18n/translations.js';
 import {
     spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, correlationSummary, axisValueIn, axisValueOut, capText, fingerprint,
 } from '../src/ai/result-summary.js';
@@ -490,6 +492,37 @@ test('export, save_view and open_file', () => {
         assert.equal(commandByName(name).privacy, 'structure', `${name} sends nothing to the model`);
     }
     assert.equal(commandByName('open_file').confirm, 'if-needed');
+});
+
+test('the clients set up by hand: a snippet in their own format, and where it goes', () => {
+    const bridge = {
+        command: 'C:\\Program Files\\TSE\\Time Series Explorer.exe',
+        args: ['C:\\Program Files\\TSE\\resources\\app.asar.unpacked\\electron\\mcp-stdio-bridge.cjs', '--endpoint', 'C:\\Users\\ana\\AppData\\Roaming\\TSE\\mcp.json'],
+        env: { ELECTRON_RUN_AS_NODE: '1' },
+    };
+    const entry = { command: bridge.command, args: bridge.args, env: bridge.env };
+    assert.deepEqual(JSON.parse(clientSnippet('mcpServers', bridge)), { mcpServers: { [AI_SERVER_NAME]: entry } });
+    assert.deepEqual(JSON.parse(clientSnippet('vscode', bridge)), { servers: { [AI_SERVER_NAME]: { type: 'stdio', ...entry } } });
+    assert.deepEqual(JSON.parse(clientSnippet('zed', bridge)), { context_servers: { [AI_SERVER_NAME]: entry } });
+    // TOML: the table, the strings with their backslashes escaped, the env table.
+    const toml = clientSnippet('codex', bridge).split('\n');
+    assert.equal(toml[0], '[mcp_servers.time-series-explorer]');
+    assert.equal(toml[1], 'command = "C:\\\\Program Files\\\\TSE\\\\Time Series Explorer.exe"');
+    const args = JSON.parse(toml[2].replace(/^args = /, ''));
+    assert.deepEqual(args, bridge.args, 'a TOML array of basic strings reads as the JSON array');
+    assert.deepEqual(toml.slice(4), ['[mcp_servers.time-series-explorer.env]', 'ELECTRON_RUN_AS_NODE = "1"']);
+    assert.equal(clientSnippet('mcpServers', null), '', 'no bridge known: nothing to paste');
+    // Each such client has a format and a line in every language saying where it goes.
+    const snippetClients = AI_CLIENTS.filter(client => client.how === 'snippet');
+    assert.ok(snippetClients.length >= 4);
+    for (const client of snippetClients) {
+        assert.ok(clientSnippet(client.format, bridge), `${client.id}: a format the builder knows`);
+        for (const lang of ['en', 'fr', 'es', 'it', 'zh']) {
+            const text = translations[lang][`aiManual_${client.id.replace(/-/g, '_')}`];
+            assert.ok(text && text.length > 40, `${lang}: where ${client.id}'s snippet goes`);
+        }
+    }
+    assert.ok(AI_CLIENTS.every(client => ['button', 'snippet', 'manual', 'soon'].includes(client.how)));
 });
 
 test('validator: types, numbers and messages', () => {

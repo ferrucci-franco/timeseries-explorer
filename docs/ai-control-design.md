@@ -5,8 +5,10 @@ replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
 diciembre, "Conectar una aplicación" de la 2b (Claude Code y Claude Desktop
 en un clic) y la 2c (plots, vista, opciones, tipos e imagen), la 2d (todos los
 análisis), la 2e (variables, estadísticas, transformaciones, herramientas de
-datos, fórmulas y borrar) y la 2f (cursores, exportar, guardar, abrir, el
-registro de actividad completo y el tema de Ayuda).** El dueño revisó la propuesta y
+datos, fórmulas y borrar), la 2f (cursores, exportar, guardar, abrir, el
+registro de actividad completo y el tema de Ayuda) y, de la 2b, los fragmentos
+para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
+Studio.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1639,10 +1641,28 @@ ella el catálogo de la sección 6.2 está completo.
   `capture_plot`, la respuesta igual a la que volvió, la pregunta con su Sí o
   su No, una línea abierta que sigue abierta, Copiar y Borrar.
 
+**La 2b, segunda parte: los fragmentos de las demás aplicaciones.** En
+"Conectar una aplicación de IA", Codex CLI, Gemini CLI, Cursor, VS Code
+(GitHub Copilot), Windsurf, Zed, Cline y LM Studio dejan de estar "en camino"
+y pasan al grupo "Configurar a mano" con un tipo nuevo, `how: 'snippet'`
+(`src/ai/clients.js`): el panel muestra, abierto, el objeto de configuración
+en el formato de cada una (`clientSnippet`: `mcpServers` en JSON para Gemini,
+Cursor, Windsurf, Cline y LM Studio; `servers` con `type: "stdio"` para VS
+Code; `context_servers` para Zed; una tabla `[mcp_servers.…]` en TOML para
+Codex), con el mismo puente stdio que Claude Desktop, y una línea que dice en
+qué archivo va (o qué comando lo abre) y que, si ya tiene ese objeto, la
+entrada va adentro. No hay botón: escribir en la configuración de cada una
+pediría conocer y probar cada archivo como se hizo con Claude Desktop; un
+fragmento para pegar no toca nada. Goose sigue "en camino" (su
+configuración es interactiva). Prueba: `test:ai-catalog` arma cada formato y
+lo lee de vuelta; `e2e:ai-commands` elige Codex, VS Code y Cursor en el
+diálogo.
+
 **Lo que falta para la etapa 2** (el plan por PR está en la sección 13, tras
-la prueba de la sección 16): el resto de la 2b, un plugin (el servidor y una
-skill que enseña a usar la app, con el puente como paquete npm) y fragmentos
-para Codex, Gemini CLI, Cursor y VS Code.
+la prueba de la sección 16): el plugin de la 2b (el servidor y una skill que
+enseña a usar la app), que pide publicar el puente como paquete npm de
+versión fija, o llevarlo dentro del plugin: una decisión del dueño, porque
+publicar en npm es con su cuenta.
 
 ---
 

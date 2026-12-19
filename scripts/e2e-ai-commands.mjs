@@ -153,8 +153,9 @@ async function checkConnectClients(page) {
     await page.waitForSelector('.ai-connect-state.connected', { timeout: 5000 });
     assert.equal(await page.inputValue('#ai-client'), 'claude-desktop');
     const options = await page.$$eval('#ai-client option', list => list.map(o => ({ id: o.value, text: o.textContent, disabled: o.disabled })));
-    assert.deepEqual(options.filter(o => !o.disabled).map(o => o.id), ['claude-code', 'claude-desktop', 'http']);
-    assert.ok(options.filter(o => o.disabled).length >= 5, 'the apps still to come are listed, greyed out');
+    assert.deepEqual(options.filter(o => !o.disabled).map(o => o.id),
+        ['claude-code', 'claude-desktop', 'codex', 'gemini-cli', 'cursor', 'vscode', 'windsurf', 'zed', 'cline', 'lm-studio', 'http']);
+    assert.ok(options.filter(o => o.disabled).length >= 1, 'the apps still to come are listed, greyed out');
     assert.match(options.find(o => o.id === 'claude-desktop').text, /✓/);
     assert.ok(await shown('#ai-disconnect') && !(await shown('#ai-connect')));
     // Connected: the line under the state says the next step, not what a button does.
@@ -198,6 +199,22 @@ async function checkConnectClients(page) {
     await page.waitForSelector('.ai-connect-state.not-installed', { timeout: 5000 });
     assert.ok(await page.isDisabled('#ai-connect'), 'not installed: nothing to connect');
     assert.match(await text('#ai-connect-hint'), /Claude Code/, 'not installed: what to do');
+
+    // Set up by hand: the snippet in the app's own format, open, with where it
+    // goes; no state, no button.
+    await page.selectOption('#ai-client', 'codex');
+    assert.equal(await page.$eval('#ai-connect-manual', d => d.open), true);
+    assert.ok(!(await shown('#ai-connect')) && !(await shown('#ai-connect-state')) && !(await shown('.ai-settings-token')));
+    assert.match(await text('.ai-connect-manual-label'), /config\.toml/);
+    assert.match(await text('#ai-connect-manual-text'), /^\[mcp_servers\.time-series-explorer\]\ncommand = "C:\\\\App\\\\app\.exe"/);
+    assert.match(await text('#ai-connect-hint'), /Codex CLI is set up by hand/);
+    await page.selectOption('#ai-client', 'vscode');
+    const vscode = JSON.parse(await text('#ai-connect-manual-text'));
+    assert.deepEqual(vscode.servers['time-series-explorer'].args, ['C:\\App\\bridge.cjs', '--endpoint', 'C:\\Data\\mcp.json']);
+    assert.equal(vscode.servers['time-series-explorer'].type, 'stdio');
+    await page.selectOption('#ai-client', 'cursor');
+    assert.ok(JSON.parse(await text('#ai-connect-manual-text')).mcpServers['time-series-explorer']);
+    assert.match(await text('.ai-connect-manual-label'), /\.cursor/);
 
     // Over HTTP: the address and the token, no button.
     await page.selectOption('#ai-client', 'http');

@@ -384,8 +384,10 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
   token) and the stdio bridge; see `desktop-security.md`.
 - `clients.js` — the AI apps the dialog's "Connect an app" list offers, in
-  order: those connected in a click, the manual one (HTTP), and the ones
-  still to come (listed greyed out).
+  order: those connected in a click, those set up by hand with a snippet
+  (`clientSnippet` writes the stdio bridge's entry in each app's own format:
+  `mcpServers`, VS Code's `servers`, Zed's `context_servers`, Codex's TOML),
+  the one over HTTP, and the ones still to come (listed greyed out).
 - `../../electron/ai-clients.cjs` — the apps connected in a click, and the
   IPC behind the dialog's buttons (`omv:ai-clients`,
   `omv:ai-client-connect`, `omv:ai-client-disconnect`):

@@ -13,7 +13,7 @@ import Modal from '../../ui/modal.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { createCommandRunner } from '../../ai/commands.js';
 import { CONFIRM_TIMEOUT_MS, DEFAULT_PRIVACY_LEVEL, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
-import { AI_CLIENTS, DEFAULT_AI_CLIENT, aiClientById, aiClientOffered } from '../../ai/clients.js';
+import { AI_CLIENTS, DEFAULT_AI_CLIENT, aiClientById, aiClientOffered, clientSnippet } from '../../ai/clients.js';
 
 const PRIVACY_KEY = 'omv-ai-privacy';
 const CLIENT_KEY = 'omv-ai-client';
@@ -356,17 +356,22 @@ export function installAiMethods(ViewerApp) {
             pickRow.append(element('span', 'ai-settings-label', i18n.t('aiConnectApp')));
             const picker = element('select');
             picker.id = 'ai-client';
-            const groupKeys = { button: 'aiConnectGroupButton', manual: 'aiConnectGroupManual', soon: 'aiConnectGroupSoon' };
-            for (const [how, key] of Object.entries(groupKeys)) {
+            // Set up by hand: a snippet to paste, or the address over HTTP.
+            const groups = [
+                ['aiConnectGroupButton', ['button']],
+                ['aiConnectGroupManual', ['snippet', 'manual']],
+                ['aiConnectGroupSoon', ['soon']],
+            ];
+            for (const [key, kinds] of groups) {
                 const group = element('optgroup');
                 group.label = i18n.t(key);
-                for (const client of AI_CLIENTS.filter(entry => entry.how === how)) {
+                for (const client of AI_CLIENTS.filter(entry => kinds.includes(entry.how))) {
                     const option = element('option', '', clientName(client));
                     option.value = client.id;
-                    option.disabled = how === 'soon';
+                    option.disabled = client.how === 'soon';
                     group.append(option);
                 }
-                picker.append(group);
+                if (group.childElementCount) picker.append(group);
             }
             pickRow.append(picker);
 
@@ -512,6 +517,18 @@ export function installAiMethods(ViewerApp) {
                     hint.textContent = i18n.t('aiHttpHint');
                     urlCode.pre.textContent = status.url || '';
                     tokenValue.textContent = status.token ? `${status.token.slice(0, 6)}…` : '';
+                    return;
+                }
+                if (client.how === 'snippet') {
+                    // Pasted by the user: no state to read, no button.
+                    state.hidden = true;
+                    actions.hidden = true;
+                    result.hidden = true;
+                    hint.hidden = false;
+                    hint.textContent = `${fill('aiConnectHintSnippet', { app: clientName(client) })} ${i18n.t('aiConnectTry')}`;
+                    manualLabel.textContent = i18n.t(`aiManual_${id.replace(/-/g, '_')}`);
+                    manualCode.pre.textContent = clientSnippet(client.format, status.bridge);
+                    manual.open = true;
                     return;
                 }
                 const snippets = aiSetupSnippets(status);
