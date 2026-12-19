@@ -1,4 +1,5 @@
 import i18n from '../../i18n/index.js';
+import { formChecked, formFileId, formRadio, formValue, withDataToolForm } from './data-tool-form.js';
 import { renameFormulaReference, variableNameProblem } from './derived-methods.js';
 import { emphasize, emphasizeList, emphasizedToPlain, setEmphasizedText } from '../../ui/emphasis.js';
 import WorkerPool, { canUseWorkers, spawnWorker } from '../../core/worker-pool.js';
@@ -522,7 +523,7 @@ proto._syncDataTools = function() {
     }
     // Zero phase builds its own edges out of the reflection padding, so an
     // initial-condition choice there would be a control over nothing.
-    const zeroPhase = document.getElementById('filter-mode')?.value === 'zeroPhase';
+    const zeroPhase = formValue('filter-mode') === 'zeroPhase';
     for (const id of ['filter-init', 'filter-init-level', 'filter-init-x', 'filter-init-y']) {
         document.getElementById(id)?.toggleAttribute('disabled', filterOff || zeroPhase);
     }
@@ -563,7 +564,7 @@ proto._dataToolCommitBlocker = function({ hasSource, hasValidConfig, editing, fi
     const tool = this._getSelectedDataTool();
     if (this._isFileDataTool(tool)) {
         if (!hasSource) return 'outlierNoVariables';
-        const name = (document.getElementById('outlier-output-name')?.value || '').trim();
+        const name = (formValue('outlier-output-name') || '').trim();
         if (!name) return 'dataToolResampleFileNameRequired';
         // A grid that does not resolve to a usable Δt and sample count is the one
         // way this tool can be misconfigured, and the summary already says which.
@@ -591,9 +592,9 @@ proto._dataToolCommitBlocker = function({ hasSource, hasValidConfig, editing, fi
             && !this._outlierManualOps?.length) return 'outlierManualEmpty';
         return 'dataToolFixParameters';
     }
-    const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
+    const outputName = (formValue('outlier-output-name') || '').trim();
     if (!outputName) return 'dataToolOutputNameRequired';
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     if (outputName === sourceName) return 'outlierOutputSameAsSource';
     // A name already in use is only free when it is the row being edited.
     const taken = !!data?.variables?.[outputName] && outputName !== editing?.name;
@@ -695,7 +696,7 @@ proto._syncMovingAverageControls = function() {
     const slider = document.getElementById('moving-average-window-slider');
     const value = document.getElementById('moving-average-window-value');
     if (!input || !slider) return;
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     const source = this.activeFileId
         ? this.plotManager.files.get(this.activeFileId)?.data?.variables?.[sourceName]
         : null;
@@ -722,7 +723,7 @@ proto._syncMovingAverageControls = function() {
 // the read-out always shows the real value, so a typed 5000 reads 5000 with the
 // slider parked at its maximum.
 proto._syncInterpolateControls = function() {
-    const method = document.getElementById('interpolate-method')?.value || 'linear';
+    const method = formValue('interpolate-method') || 'linear';
     // The window belongs to one method only; showing it under the others would
     // offer a setting that changes nothing.
     document.getElementById('interpolate-window-wrap')?.classList.toggle('collapsed', method !== 'smooth');
@@ -752,11 +753,11 @@ proto._syncInterpolateControls = function() {
 // Order belongs to the polynomial fit and the window to the moving-average
 // baseline; each is shown only under the method that reads it.
 proto._syncDetrendControls = function() {
-    const method = document.getElementById('detrend-method')?.value || 'linear';
+    const method = formValue('detrend-method') || 'linear';
     document.getElementById('detrend-order-wrap')?.classList.toggle('collapsed', method !== 'polynomial');
     document.getElementById('detrend-window-wrap')?.classList.toggle('collapsed', method !== 'movingAverage');
 
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     const data = this.activeFileId ? this.plotManager.files.get(this.activeFileId)?.data : null;
     const length = this._dataToolSeriesLength(data, data?.variables?.[sourceName]);
     const max = Number.isFinite(length) && length >= 3 ? length : Infinity;
@@ -800,7 +801,7 @@ proto._interpolateRuns = function(variable) {
 proto._interpolateStatus = function() {
     const fileId = this.activeFileId;
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     const variable = sourceName ? data?.variables?.[sourceName] : null;
     if (!variable) return { text: '', tone: 'idle', filled: 0 };
 
@@ -1014,7 +1015,7 @@ proto._suggestDataToolOutputName = function(sourceName, tool = this._getSelected
 // "dt_up", "dt_down" or "dt_edges" for an interval, "rate_…" for a rate:
 // what the output is, and over which edges.
 proto._interarrivalNameSuffix = function(edge = null, output = null) {
-    const read = id => (typeof document !== 'undefined' ? document.getElementById(id)?.value : '') || '';
+    const read = id => (typeof document !== 'undefined' ? formValue(id) : '') || '';
     const pickedEdge = edge || read('interarrival-edge') || 'both';
     const pickedOutput = output || read('interarrival-output') || 'interval';
     const prefix = pickedOutput === 'rate' ? 'rate' : 'dt';
@@ -1025,7 +1026,7 @@ proto._interarrivalNameSuffix = function(edge = null, output = null) {
 // counts seconds: on any other it says what the rate is per, and is off.
 proto._syncInterarrivalControls = function(data, enabled) {
     if (typeof document === 'undefined') return;
-    const rate = document.getElementById('interarrival-output')?.value === 'rate';
+    const rate = formValue('interarrival-output') === 'rate';
     document.getElementById('interarrival-rate-unit-wrap')?.classList.toggle('collapsed', !rate);
     const unitSelect = document.getElementById('interarrival-rate-unit');
     const seconds = !!data && this._interarrivalAxisInSeconds(data);
@@ -1045,7 +1046,7 @@ proto._syncInterarrivalControls = function(data, enabled) {
 proto._followInterarrivalSuggestedName = function() {
     if (this._dataToolEditing || this._getSelectedDataTool() !== 'interarrival') return;
     const output = document.getElementById('outlier-output-name');
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     if (!output || !sourceName) return;
     const current = output.value.trim();
     const suggested = ['rising', 'falling', 'both'].flatMap(edge => ['interval', 'rate']
@@ -1059,7 +1060,7 @@ proto._followInterarrivalSuggestedName = function() {
 // The name of the file a resample lands in. Built from the source file, not from
 // a variable, because the whole dataset moves onto the new grid.
 proto._suggestResampleFileName = function() {
-    const base = this.files.get(this.activeFileId)?.name || 'data';
+    const base = this.files.get(formFileId(this))?.name || 'data';
     const candidate = `${base} ${i18n.t('dataToolResampleFileSuffix')}`;
     const taken = name => [...this.files.values()].some(entry => entry?.name === name);
     if (!taken(candidate)) return candidate;
@@ -1087,6 +1088,126 @@ proto.commitDataTool = async function(options = {}) {
     } finally {
         stopBusy();
     }
+};
+
+/**
+ * A tool run by a command (run_data_tool, src/ai/commands.js): the panel's own
+ * context, configuration and Create, built from `fields` — the ids of the
+ * panel's fields and their values — instead of what is typed in the panel,
+ * which is left as the user has it. A field left out takes the panel's
+ * default. Creates a variable only (the tools that make a file are not run
+ * here). Resolves to { result } — the variable made, its tool, and the
+ * panel's warning and counts — or { error: { code, message } }, the message
+ * the panel would show.
+ */
+proto._runDataToolFromFields = async function({ fileId, tool, sourceName, outputName = '', fields = {} }) {
+    if (!DATA_TOOLS.has(tool)) return { error: { code: 'invalid_arguments', message: `No tool "${tool}" that makes a variable.` } };
+    if (this._dataToolBusy) return { error: { code: 'busy', message: i18n.t('dataToolWorking').replace('{tool}', this._dataToolLabel?.(this._getSelectedDataTool?.()) || '') } };
+    const base = { ...fields, 'data-tool-select': tool, 'outlier-variable': sourceName };
+    const name = String(outputName || withDataToolForm({ fileId, fields: base }, () => this._suggestDataToolOutputName(sourceName, tool))).trim();
+    const form = { fileId, fields: { ...base, 'outlier-output-name': name } };
+    const build = () => withDataToolForm(form, () => {
+        const context = this._getOutlierContext({ quiet: true });
+        if (!context) return { error: { code: 'not_available', message: i18n.t('dataToolLazyDisabled') } };
+        try {
+            return { context, config: this._getDataToolConfig(context.tool, context) };
+        } catch (err) {
+            return { error: { code: err?.code || 'invalid_arguments', message: err?.message || String(err) } };
+        }
+    });
+    let built = build();
+    // A filter designed in hertz on a lazy file needs the file's step, which is
+    // measured over every row once: waited for here, as the panel waits.
+    if (built.error?.code === 'dataToolFilterDesignMeasuring' && this._lazyAxisStepRuns?.size) {
+        await Promise.allSettled([...this._lazyAxisStepRuns.values()]);
+        built = build();
+    }
+    if (built.error) return built;
+    const label = this._dataToolLabel?.(tool) || tool;
+    const stopBusy = this._beginDataToolBusy({ message: () => i18n.t('dataToolWorking').replace('{tool}', label) });
+    let result;
+    try {
+        result = await this._createDataToolVariable(built.context, built.config);
+    } finally {
+        stopBusy();
+    }
+    if (!result) {
+        const shown = this._dataToolMessage?.message;
+        return { error: { code: 'tool_failed', message: (typeof shown === 'function' ? shown() : shown) || i18n.t('dataToolWorking').replace('{tool}', label) } };
+    }
+    this._syncDataTools?.();
+    const text = value => (typeof value === 'function' ? value() : value) || '';
+    return {
+        result: {
+            name: built.context.outputName,
+            tool,
+            from: sourceName,
+            ...(Number.isFinite(result.count) ? { count: result.count } : {}),
+            ...(text(result.warning) ? { warning: text(result.warning) } : {}),
+            ...(text(result.note) ? { note: text(result.note) } : {}),
+        },
+    };
+};
+
+/**
+ * Runs a tool that makes a dataset (resample, xcorr, collapse) as the panel's
+ * Create does, with the fields a command gave (data-tool-form.js): the form
+ * is read by the panel's own _prepare…Commit, the dataset is computed and
+ * registered by its _finish…Commit with `command` — a new dataset, the user's
+ * draft and any dataset being edited left alone. The axis the tools measure
+ * over the whole file (a lazy file, or xcorr's step) is waited for first.
+ * `sourceName` '' means every variable (resample, collapse).
+ * Returns `{ result }` or `{ error: { code, message } }`.
+ */
+proto._runFileDataToolFromFields = async function({ fileId, tool, sourceName = '', outputName = '', fields = {}, signal = null }) {
+    if (!FILE_DATA_TOOLS.has(tool)) return { error: { code: 'invalid_arguments', message: `No tool "${tool}" that makes a dataset.` } };
+    if (this._dataToolBusy) return { error: { code: 'busy', message: i18n.t('dataToolWorking').replace('{tool}', this._dataToolLabel?.(this._getSelectedDataTool?.()) || '') } };
+    const data = this.plotManager.files.get(fileId)?.data;
+    if (!data) return { error: { code: 'invalid_arguments', message: `No file ${fileId}.` } };
+    const label = this._dataToolLabel?.(tool) || tool;
+    const shown = value => (typeof value === 'function' ? value() : value) || '';
+    const stopBusy = this._beginDataToolBusy({ message: () => i18n.t('dataToolWorking').replace('{tool}', label) });
+    let done;
+    try {
+        try {
+            if (this._isDataToolLazyData(data)) await this._lazyRealAxisSteps(data, { signal });
+            else if (tool === 'xcorr') await this._xcorrMeasureAxis(data);
+        } catch (err) {
+            if (signal?.aborted) return { error: { code: 'cancelled', message: 'The call was cancelled.' } };
+            return { error: { code: 'read_failed', message: err?.message || String(err) } };
+        }
+        if (signal?.aborted) return { error: { code: 'cancelled', message: 'The call was cancelled.' } };
+        const base = { ...fields, 'data-tool-select': tool, 'outlier-variable': sourceName || RESAMPLE_ALL_VARIABLES };
+        // The panel seeds the lag range with a quarter of the span (_seedXcorrDefaults).
+        if (tool === 'xcorr' && (base['xcorr-max-lag'] === undefined || base['xcorr-max-lag'] === null)) {
+            const axis = this._xcorrAxis(data);
+            if (axis?.ok && axis.length > 1) base['xcorr-max-lag'] = Number((((axis.length - 1) * axis.dt) / 4).toPrecision(3));
+        }
+        const name = String(outputName || withDataToolForm({ fileId, fields: base }, () => this._suggestDataToolOutputName(sourceName, tool))).trim();
+        const prepare = { resample: '_prepareResampleCommit', xcorr: '_prepareXcorrCommit', collapse: '_prepareCollapseCommit' }[tool];
+        const finish = { resample: '_finishResampleCommit', xcorr: '_finishXcorrCommit', collapse: '_finishCollapseCommit' }[tool];
+        const prepared = withDataToolForm({ fileId, fields: { ...base, 'outlier-output-name': name } }, () => this[prepare]());
+        if (prepared.error) return { error: { code: prepared.error.code || 'tool_failed', message: shown(prepared.error.message) } };
+        done = await this[finish](prepared, { command: true });
+    } finally {
+        stopBusy();
+    }
+    if (!done) {
+        return { error: { code: 'tool_failed', message: shown(this._dataToolMessage?.message) || label } };
+    }
+    return {
+        result: {
+            file: done.fileId,
+            name: done.name,
+            tool,
+            from: sourceName || null,
+            variables: done.variables || [],
+            ...(Number.isFinite(done.count) ? { count: done.count } : {}),
+            ...(Number.isFinite(done.collapsed) ? { collapsed: done.collapsed } : {}),
+            ...(done.peak ? { peak: done.peak } : {}),
+            ...(shown(this._dataToolMessage?.message) ? { note: shown(this._dataToolMessage.message) } : {}),
+        },
+    };
 };
 
 /**
@@ -1791,7 +1912,7 @@ proto._writeDataToolForm = function(definition, name) {
 proto._toggleDataToolRename = function() {
     if (!this._dataToolEditing) return;
     if (!this._dataToolRenameUnlocked) {
-        this._dataToolRenamePrevious = document.getElementById('outlier-output-name')?.value || '';
+        this._dataToolRenamePrevious = formValue('outlier-output-name') || '';
         this._dataToolRenameUnlocked = true;
         this._syncDataTools();
         const input = document.getElementById('outlier-output-name');
@@ -1823,8 +1944,8 @@ proto._cancelDataToolRename = function() {
 // usable. Shown under the input rather than only disabling a button, so the
 // reason is visible where the mistake was made.
 proto._dataToolNameHint = function() {
-    const name = (document.getElementById('outlier-output-name')?.value || '').trim();
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const name = (formValue('outlier-output-name') || '').trim();
+    const sourceName = formValue('outlier-variable') || '';
     const data = this.activeFileId ? this.plotManager.files.get(this.activeFileId)?.data : null;
     if (this._isFileDataTool(this._getSelectedDataTool())) {
         if (!name) return 'dataToolNameEmpty';
@@ -2181,7 +2302,7 @@ proto._handleDataToolTableClick = function(event) {
 // "Create and plot": prefer a panel that already shows the source variable, so
 // the new curve lands next to what it was made from.
 proto._plotDataToolVariable = function(fileId, name) {
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     let panelId = null;
     for (const [id, plot] of this.plotManager.plots) {
         if (plot.mode !== 'timeseries') continue;
@@ -2937,11 +3058,11 @@ proto._interpolateOutliers = function(values, outlierIndexes) {
 };
 
 proto._getOutlierContext = function(options = {}) {
-    const fileId = this.activeFileId;
+    const fileId = formFileId(this);
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
     const tool = this._getSelectedDataTool();
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
-    const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
+    const sourceName = formValue('outlier-variable') || '';
+    const outputName = (formValue('outlier-output-name') || '').trim();
     const sourceVariable = data?.variables?.[sourceName];
     const lazy = this._isDataToolLazyData(data);
     if (!tool || !fileId || !data || !sourceVariable) {
@@ -2964,15 +3085,16 @@ proto._getOutlierConfig = function() {
 };
 
 proto._getDataToolConfig = function(tool = this._getSelectedDataTool(), context = null) {
-    const data = context?.data || (this.activeFileId ? this.plotManager.files.get(this.activeFileId)?.data : null);
+    const fileId = formFileId(this);
+    const data = context?.data || (fileId ? this.plotManager.files.get(fileId)?.data : null);
     if (tool === 'derivative') {
-        const method = document.getElementById('derivative-method')?.value || 'centered';
+        const method = formValue('derivative-method') || 'centered';
         return { tool, params: { method: DERIVATIVE_METHODS.has(method) ? method : 'centered' } };
     }
     if (tool === 'integrate') {
-        const method = document.getElementById('integral-method')?.value || 'trapezoidal';
-        const gapPolicy = document.getElementById('integral-gap-policy')?.value || 'zero';
-        const initial = Number(document.getElementById('integral-initial')?.value);
+        const method = formValue('integral-method') || 'trapezoidal';
+        const gapPolicy = formValue('integral-gap-policy') || 'zero';
+        const initial = Number(formValue('integral-initial'));
         return {
             tool,
             params: {
@@ -2984,34 +3106,34 @@ proto._getDataToolConfig = function(tool = this._getSelectedDataTool(), context 
     }
     if (tool === 'movingAverage') {
         const sourceVariable = context?.sourceVariable
-            || data?.variables?.[document.getElementById('outlier-variable')?.value || ''];
+            || data?.variables?.[formValue('outlier-variable') || ''];
         const max = this._dataToolSeriesLength(data, sourceVariable) || 201;
-        return { tool, params: { window: this._normalizeMovingAverageWindow(document.getElementById('moving-average-window')?.value, max) } };
+        return { tool, params: { window: this._normalizeMovingAverageWindow(formValue('moving-average-window'), max) } };
     }
     if (tool === 'interpolate') {
         return {
             tool,
             params: normalizeInterpolateParams({
-                method: document.getElementById('interpolate-method')?.value,
-                maxGap: document.getElementById('interpolate-max-gap')?.value,
-                edges: document.getElementById('interpolate-edges')?.value,
-                window: document.getElementById('interpolate-window')?.value,
+                method: formValue('interpolate-method'),
+                maxGap: formValue('interpolate-max-gap'),
+                edges: formValue('interpolate-edges'),
+                window: formValue('interpolate-window'),
             }),
         };
     }
     if (tool === 'detrend') {
-        const method = document.getElementById('detrend-method')?.value;
+        const method = formValue('detrend-method');
         return {
             tool,
             params: normalizeDetrendParams({
                 method: DETREND_METHODS.has(method) ? method : 'linear',
-                order: document.getElementById('detrend-order')?.value,
-                window: document.getElementById('detrend-window')?.value,
+                order: formValue('detrend-order'),
+                window: formValue('detrend-window'),
             }),
         };
     }
     if (tool === 'interarrival') {
-        const raw = document.getElementById('interarrival-deadband')?.value;
+        const raw = formValue('interarrival-deadband');
         const deadband = raw === '' || raw === undefined || raw === null ? 0 : Number(raw);
         // A negative or unreadable band is a typo, not "no band": refusing it
         // says so, where clamping it to 0 would time every change silently.
@@ -3019,14 +3141,14 @@ proto._getDataToolConfig = function(tool = this._getSelectedDataTool(), context 
         return {
             tool,
             params: normalizeInterarrivalParams({
-                edge: document.getElementById('interarrival-edge')?.value,
+                edge: formValue('interarrival-edge'),
                 deadband,
-                output: document.getElementById('interarrival-output')?.value,
-                placement: document.getElementById('interarrival-placement')?.value,
+                output: formValue('interarrival-output'),
+                placement: formValue('interarrival-placement'),
                 // Per minute or per hour only means something when the axis
                 // counts seconds; on any other axis the rate is per its unit.
                 rateUnit: this._interarrivalAxisInSeconds(data)
-                    ? document.getElementById('interarrival-rate-unit')?.value
+                    ? formValue('interarrival-rate-unit')
                     : 's',
             }),
         };
@@ -3055,7 +3177,7 @@ proto._tryReadDataToolConfig = function() {
 };
 
 proto._getSelectedDataTool = function() {
-    const value = document.getElementById('data-tool-select')?.value;
+    const value = formValue('data-tool-select');
     return DATA_TOOLS.has(value) || FILE_DATA_TOOLS.has(value) ? value : '';
 };
 
@@ -3075,7 +3197,7 @@ proto._isDataToolAvailableForData = function(tool, data) {
 };
 
 proto._getOutlierDetectorMethod = function() {
-    const value = document.getElementById('outlier-method')?.value;
+    const value = formValue('outlier-method');
     return OUTLIER_METHODS.has(value) ? value : 'spike';
 };
 
@@ -3099,28 +3221,28 @@ proto._getOutlierParams = function(method) {
 };
 
 proto._optionalNumberFromInput = function(id) {
-    const raw = document.getElementById(id)?.value;
+    const raw = formValue(id);
     if (raw === '' || raw === null || raw === undefined) return null;
     const value = Number(raw);
     return Number.isFinite(value) ? value : null;
 };
 
 proto._getOutlierIqrFactor = function() {
-    return this._positiveNumber(document.getElementById('outlier-iqr-factor')?.value, 1.5);
+    return this._positiveNumber(formValue('outlier-iqr-factor'), 1.5);
 };
 
 proto._getOutlierSensitivity = function() {
-    const value = Number(document.getElementById('outlier-spike-sensitivity')?.value);
+    const value = Number(formValue('outlier-spike-sensitivity'));
     if (!Number.isFinite(value)) return 6;
     return kernelShared.normalizeSensitivity(value);
 };
 
 proto._getOutlierReplacementMethod = function() {
-    const value = document.querySelector('input[name="outlier-replacement"]:checked')?.value;
+    const value = formRadio('outlier-replacement');
     return OUTLIER_REPLACEMENTS.has(value) ? value : 'nan';
 };
 
-proto._uniqueDataToolVariableName = function(baseName, fileId = this.activeFileId) {
+proto._uniqueDataToolVariableName = function(baseName, fileId = formFileId(this)) {
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
     const base = String(baseName || 'tool').trim() || 'tool';
     if (!data?.variables?.[base]) return base;
@@ -3774,7 +3896,7 @@ proto._previewEditedVariable = function(context, editing, result) {
     this._setDataToolDrawFlags(variable, result.variable);
     const restyled = this._dataToolTraceLook(variable) !== lookBefore;
 
-    const dependents = document.getElementById('data-tool-live-chain')?.checked === false
+    const dependents = formChecked('data-tool-live-chain') === false
         ? []
         : this._reapplyDataToolDependents(fileId, data, editing.name);
 
@@ -3913,7 +4035,7 @@ proto._dataToolTraceLook = function(variable) {
 
 proto._interpolatePreviewShowsAddedOnly = function(context) {
     return context?.tool === 'interpolate'
-        && document.getElementById('interpolate-show-added')?.checked === true;
+        && formChecked('interpolate-show-added') === true;
 };
 
 // The filled samples on their own: NaN wherever the source already had a value,

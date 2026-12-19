@@ -29,8 +29,88 @@ import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 
 const MAX_FIGURES = 4;
 const DESCRIPTION_CHARS = 300;
+// run_data_tool's params as the Data tools panel's fields (their ids): the
+// panel's own code reads them (_runDataToolFromFields). A field left out takes
+// the panel's default, as its input in index.html has it.
+const listText = values => values.join(', ');
+const DATA_TOOL_FIELDS = {
+    removeOutliers: p => ({
+        'outlier-method': p.method ?? 'spike',
+        'outlier-spike-sensitivity': p.sensitivity ?? 6,
+        'outlier-lower-bound': p.lower,
+        'outlier-upper-bound': p.upper,
+        'outlier-iqr-factor': p.factor ?? 1.5,
+        'outlier-replacement': p.replacement ?? 'nan',
+    }),
+    interpolate: p => ({
+        'interpolate-method': p.method ?? 'linear',
+        'interpolate-max-gap': p.maxGap ?? 0,
+        'interpolate-edges': p.edges ?? 'leave',
+        'interpolate-window': p.window ?? 21,
+    }),
+    derivative: p => ({ 'derivative-method': p.method ?? 'centered' }),
+    integrate: p => ({
+        'integral-method': p.method ?? 'trapezoidal',
+        'integral-gap-policy': p.gapPolicy ?? 'zero',
+        'integral-initial': p.initial ?? 0,
+    }),
+    movingAverage: p => ({ 'moving-average-window': p.window ?? 21 }),
+    detrend: p => ({
+        'detrend-method': p.method ?? 'linear',
+        'detrend-order': p.order ?? 2,
+        'detrend-window': p.window ?? 101,
+    }),
+    filter: (p) => {
+        const fields = {
+            'filter-mode': p.mode ?? 'forward',
+            'filter-causality': 'causal',
+            'filter-init': p.init ?? 'steady',
+            'filter-restart-gap': 0,
+        };
+        if (p.level !== undefined) fields['filter-init-level'] = String(p.level);
+        if (p.manual) {
+            Object.assign(fields, { 'filter-source': 'manual', 'filter-b': listText(p.manual.b), 'filter-a': listText(p.manual.a) });
+        } else {
+            const d = p.design;
+            Object.assign(fields, {
+                'filter-source': 'design',
+                'filter-design-family': d.family,
+                'filter-design-response': d.response,
+                'filter-design-order': d.order ?? 4,
+                'filter-design-cutoff': d.cutoff,
+                'filter-design-cutoff-high': d.cutoff_high,
+                'filter-design-ripple': d.ripple_db ?? 1,
+                'filter-design-attenuation': d.attenuation_db ?? 40,
+            });
+        }
+        return fields;
+    },
+    resample: p => ({
+        'resample-grid-mode': p.gridMode ?? 'step',
+        'resample-method': p.method ?? 'linear',
+        'resample-step': p.step,
+        'resample-factor': p.factor ?? 1,
+        'resample-count': p.count,
+        'resample-gap-policy': p.gapPolicy ?? 'leave',
+    }),
+    xcorr: (p, sourceName) => ({
+        'xcorr-second': p.second ?? sourceName,
+        'xcorr-max-lag': p.maxLag,
+        'xcorr-normalization': p.normalization ?? 'coeff',
+        'xcorr-remove-mean': p.removeMean ?? true,
+    }),
+    collapse: p => ({ 'collapse-aggregate': p.aggregate ?? 'mean' }),
+    interarrival: p => ({
+        'interarrival-edge': p.edge ?? 'both',
+        'interarrival-deadband': p.deadband ?? 0,
+        'interarrival-output': p.output ?? 'interval',
+        'interarrival-placement': p.placement ?? 'edge',
+        'interarrival-rate-unit': p.rateUnit ?? 's',
+    }),
+};
 // What set_file_transform's time_display names, as the file panel's Format.
 const TIME_DISPLAYS = new Set(['calendar', 'elapsedDateTime', 'elapsedSeconds']);
+const DATASET_TOOL_SET = new Set(['resample', 'xcorr', 'collapse']);
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
 const MAX_PYTHON_VARIABLES = 50;
 const ADD_SIGNAL_MODES = new Set(['timeseries', 'dashboard']);
@@ -1391,6 +1471,128 @@ export function createCommandRunner(app, hooks) {
         };
     }
 
+    // ─── Data tools ───────────────────────────────────────────────────
+
+    async function runDataTool(args, context) {
+        if (DATASET_TOOL_SET.has(args.tool)) return runDatasetTool(args, context);
+        const { fileId, name, variable } = resolveSignal(args.signal);
+        const params = args.params || {};
+        if (variable.dataType === 'string') fail('not_plottable', `"${name}" holds text: no data tool runs on it.`);
+        if (args.tool === 'filter') {
+            if (!!params.design === !!params.manual) fail('invalid_arguments', 'A filter takes "design" or "manual", one of them.');
+            if (params.design && ['bandpass', 'bandstop'].includes(params.design.response) && params.design.cutoff_high === undefined) {
+                fail('invalid_arguments', `A ${params.design.response} filter needs cutoff_high too.`);
+            }
+            if (params.init === 'level' && params.level === undefined) fail('invalid_arguments', 'init "level" needs "level", the value before the start.');
+        }
+        if (args.tool === 'removeOutliers' && params.method === 'bounds' && params.lower === undefined && params.upper === undefined) {
+            fail('invalid_arguments', 'method "bounds" needs "lower", "upper" or both.');
+        }
+        if (args.output_name && pm().files.get(fileId)?.data?.variables?.[args.output_name]) {
+            fail('name_taken', `File ${fileId} already has a signal "${args.output_name}": give another output_name, or delete_variable first.`);
+        }
+        const run = await app._runDataToolFromFields({
+            fileId, tool: args.tool, sourceName: name, outputName: args.output_name || '',
+            fields: DATA_TOOL_FIELDS[args.tool](params),
+        });
+        if (run.error) fail(run.error.code === 'invalid_arguments' || run.error.code === 'busy' ? run.error.code : 'tool_refused', run.error.message, { reason: run.error.code });
+        const result = { file: fileId, ...run.result };
+        if (args.plot !== undefined) {
+            const drawn = await addSignal({ plot: args.plot, signals: [{ file: fileId, name: run.result.name }] }, context);
+            result.plot = drawn.result.plot;
+        }
+        return { result };
+    }
+
+    // resample, xcorr, collapse: a new dataset (a derived file), made by the
+    // panel's own prepare / finish (_runFileDataToolFromFields).
+    async function runDatasetTool(args, context) {
+        const params = args.params || {};
+        let fileId;
+        let sourceName = '';
+        if (args.signal) {
+            const resolved = resolveSignal(args.signal);
+            ({ fileId } = resolved);
+            sourceName = resolved.name;
+            if (resolved.variable.dataType === 'string') fail('not_plottable', `"${sourceName}" holds text: no data tool runs on it.`);
+        } else {
+            fileId = resolveFile(args.file);
+        }
+        if (args.tool === 'xcorr' && params.second !== undefined) {
+            const second = pm().files.get(fileId)?.data?.variables?.[params.second];
+            if (!second || second.kind === 'abscissa') fail('signal_not_found', `File ${fileId} has no signal "${params.second}" (params.second).`);
+        }
+        if (args.tool === 'resample' && (params.gridMode ?? 'step') === 'step' && params.step === undefined) {
+            fail('invalid_arguments', 'gridMode "step" needs "step", in the axis unit the file panel shows (seconds on a date-time axis).');
+        }
+        if (args.output_name && [...(app.files?.values?.() || [])].some(entry => entry?.name === args.output_name)) {
+            fail('name_taken', `A file named "${args.output_name}" is open: give another output_name.`);
+        }
+        const run = await app._runFileDataToolFromFields({
+            fileId, tool: args.tool, sourceName, outputName: args.output_name || '',
+            fields: DATA_TOOL_FIELDS[args.tool](params, sourceName), signal: context?.signal || null,
+        });
+        if (run.error) {
+            if (run.error.code === 'cancelled') fail('cancelled_by_client', 'The call was cancelled.');
+            fail(['invalid_arguments', 'busy', 'read_failed'].includes(run.error.code) ? run.error.code : 'tool_refused', run.error.message, { reason: run.error.code });
+        }
+        const result = { source_file: fileId, ...run.result };
+        if (args.plot !== undefined && run.result.variables.length) {
+            const drawn = await addSignal({ plot: args.plot, signals: [{ file: run.result.file, name: run.result.variables[0] }] }, context);
+            result.plot = drawn.result.plot;
+        }
+        return { result };
+    }
+
+    // ─── Formulas, and deleting what the app made ─────────────────────
+
+    function createFormula(args) {
+        const fileId = resolveFile(args.file);
+        const data = pm().files.get(fileId)?.data;
+        if (data?.variables?.[args.name]) {
+            fail('name_taken', `File ${fileId} already has a signal "${args.name}": give another name, or delete_variable first.`);
+        }
+        let made;
+        try {
+            made = app._createFormulaVariableFor(fileId, args.name, args.formula, { seed: args.seed });
+        } catch (err) {
+            fail('formula_error', err?.message || String(err), { formula: args.formula });
+        }
+        const entry = app.derivedByFile?.get(fileId)?.get(made.name);
+        const result = {
+            file: fileId,
+            name: made.name,
+            formula: args.formula,
+            ...(entry?.seed !== undefined ? { seed: entry.seed } : {}),
+        };
+        if (made.lazyOverviewOnly) {
+            result.warning = 'This formula has no SQL form, so on this file in memory-saving mode it is computed over the overview only, not every row: its curve does not gain detail when zoomed, and its statistics are those of the overview.';
+        }
+        return { result };
+    }
+
+    async function deleteVariable(args, { signal, client }) {
+        const { fileId, name } = resolveSignal(args.signal);
+        const data = pm().files.get(fileId)?.data;
+        const madeHere = !!(app.derivedByFile?.get(fileId)?.has(name) || app.dataToolVariablesByFile?.get(fileId)?.has(name));
+        if (!madeHere) fail('not_deletable', `"${name}" is one of ${fileId}'s own signals: only signals made in the app (a formula, a data tool) can be deleted.`);
+        const dependents = app._variableDependents?.(fileId, data, name) || [];
+        const fileName = app._fileDisplayName?.(app.files?.get(fileId)) || fileId;
+        let message = text('aiConfirmDeleteVarBody', { client, name, file: fileName });
+        if (dependents.length) message += `\n${text('aiConfirmDeleteVarDependents', { names: dependents.join(', ') })}`;
+        const yes = await hooks.confirm({
+            command: 'delete_variable', client, signal,
+            title: text('aiConfirmDeleteVarTitle'),
+            message,
+            confirmText: text('aiConfirmDeleteVarAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not delete "${name}".`);
+        if (!pm().files.get(fileId)?.data?.variables?.[name]) return { result: { deleted: name, file: fileId, note: 'It was already gone.' } };
+        await app._removeDerivedVariable(name, { fileId, confirmed: true });
+        return { result: { deleted: name, file: fileId, also_deleted: dependents } };
+    }
+
     async function closeFile(args, { signal, client }) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
@@ -1429,6 +1631,8 @@ export function createCommandRunner(app, hooks) {
         run_python: runPython,
         plot_python_variable: plotPythonVariable,
         close_file: closeFile,
+        create_formula: createFormula,
+        delete_variable: deleteVariable,
         create_plot: createPlot,
         clear_plot: clearPlot,
         remove_plot: removePlot,
@@ -1443,6 +1647,7 @@ export function createCommandRunner(app, hooks) {
         list_variables: listVariables,
         describe_signal: describeSignal,
         set_file_transform: setFileTransform,
+        run_data_tool: runDataTool,
     };
 
     // Read-only, or there to stop what another call waits on: these run at

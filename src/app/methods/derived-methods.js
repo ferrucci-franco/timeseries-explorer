@@ -656,7 +656,8 @@ proto._reapplyDerivedVariable = function(fileId, data, name, entry) {
 // and whatever was built on it — formulas reading it, Data Tools outputs
 // sourced from it — since none of those can be recomputed without it.
 proto._removeDerivedVariable = async function(name, options = {}) {
-    const fileId = this.activeFileId;
+    // `fileId`: a command's file (delete_variable), asked and answered there.
+    const fileId = options.fileId ?? this.activeFileId;
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
     if (!fileId || !data) return false;
     const dependents = this._variableDependents(fileId, data, name);

@@ -12,7 +12,20 @@ import {
     commandByName, inputSchemaOf, validationSchemaOf, toolList, PLOT_TYPE_KEYS,
     ANALYSES, ANALYSIS_PARAMS, PROFILE_PERIOD, PROFILE_RENDER_MODE, INTEGRAL_METHOD, INTEGRAL_MISSING,
     INTEGRAL_GROUP_BY, INTEGRAL_SCALE, FIT_MODEL, TREND_EXP_MODEL, FIT_TIME_UNIT, FIT_MAX_ITEMS, PHASE2D_DISPLAY,
+    DATA_TOOLS, DATA_TOOL_PARAMS, OUTLIER_REPLACEMENT, DERIVATIVE_METHOD, RUNNING_INTEGRAL_METHOD, INTEGRAL_GAP_POLICY,
+    INTERPOLATE_METHOD, INTERPOLATE_EDGES, DETREND_METHOD, FILTER_FAMILY, FILTER_RESPONSE, FILTER_MODE, FILTER_INIT,
+    INTERARRIVAL_EDGE, INTERARRIVAL_OUTPUT, INTERARRIVAL_PLACEMENT, INTERARRIVAL_RATE_UNIT,
+    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE,
 } from '../src/ai/command-catalog.js';
+import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES } from '../src/compute/kernels/regrid.js';
+import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION } from '../src/compute/kernels/xcorr.js';
+import { COLLAPSE_AGGREGATES, COLLAPSE_DEFAULT_AGGREGATE } from '../src/compute/kernels/collapse-repeats.js';
+import * as kernelShared from '../src/compute/kernels/shared.js';
+import { INTERPOLATE_METHODS, INTERPOLATE_EDGE_POLICIES } from '../src/compute/kernels/interpolate.js';
+import { DETREND_METHODS } from '../src/compute/kernels/detrend.js';
+import { FILTER_MODES, FILTER_INIT_MODES } from '../src/compute/kernels/iir.js';
+import { FILTER_DESIGN_FAMILIES, FILTER_DESIGN_RESPONSES } from '../src/compute/kernels/filter-design.js';
+import { INTERARRIVAL_EDGES, INTERARRIVAL_OUTPUTS, INTERARRIVAL_PLACEMENTS, INTERARRIVAL_RATE_UNITS } from '../src/compute/kernels/interarrival.js';
 import { FIT_MODELS } from '../src/utils/fit-models.js';
 import { PHASE2D_DISPLAY_MODES, PHASE2D_FIT_MODELS, MARKER_SIZE_MIN, MARKER_SIZE_MAX, MARKER_OPACITY_MIN, MARKER_OPACITY_MAX } from '../src/plots/phase2d-state.js';
 import { EXP_FAMILY_MODELS } from '../src/utils/exp-fit.js';
@@ -60,7 +73,7 @@ const bad = (name, args, pattern) => {
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
         'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'close_file',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -369,6 +382,78 @@ test('the file commands: variables a page at a time, a signal, a transform', () 
     assert.equal(commandByName('describe_signal').privacy, 'structure', 'stats ask for "results" in the call');
     assert.ok(commandByName('list_variables').annotations.readOnlyHint);
     assert.ok(!commandByName('set_file_transform').annotations.destructiveHint);
+});
+
+test('the data tools\' choices are the app\'s', () => {
+    const same = (catalog, app, what) => assert.deepEqual([...catalog].sort(), [...app].sort(), what);
+    same(DERIVATIVE_METHOD, kernelShared.DERIVATIVE_METHODS, 'derivative');
+    same(RUNNING_INTEGRAL_METHOD, kernelShared.CUMULATIVE_INTEGRAL_METHODS, 'running integral');
+    same(INTEGRAL_GAP_POLICY, kernelShared.INTEGRAL_GAP_POLICIES, 'integral holes');
+    same(INTERPOLATE_METHOD, INTERPOLATE_METHODS, 'interpolate');
+    same(INTERPOLATE_EDGES, INTERPOLATE_EDGE_POLICIES, 'interpolate edges');
+    same(DETREND_METHOD, DETREND_METHODS, 'detrend');
+    same(FILTER_FAMILY, FILTER_DESIGN_FAMILIES, 'filter families');
+    same(FILTER_RESPONSE, FILTER_DESIGN_RESPONSES, 'filter responses');
+    same(FILTER_MODE, FILTER_MODES, 'filter modes');
+    // "past" (past samples of x and y) is the panel's only: not offered.
+    same(FILTER_INIT, [...FILTER_INIT_MODES].filter(m => m !== 'past'), 'filter start');
+    same(INTERARRIVAL_EDGE, INTERARRIVAL_EDGES, 'interarrival edges');
+    same(INTERARRIVAL_OUTPUT, INTERARRIVAL_OUTPUTS, 'interarrival output');
+    same(INTERARRIVAL_PLACEMENT, INTERARRIVAL_PLACEMENTS, 'interarrival placement');
+    same(INTERARRIVAL_RATE_UNIT, Object.keys(INTERARRIVAL_RATE_UNITS), 'interarrival rate units');
+    assert.deepEqual(OUTLIER_REPLACEMENT, ['nan', 'interpolate']);
+    same(RESAMPLE_GRID, RESAMPLE_GRID_MODES, 'resample grids');
+    same(RESAMPLE_METHOD, RESAMPLE_METHODS, 'resample methods');
+    same(RESAMPLE_GAPS, RESAMPLE_GAP_POLICIES, 'resample holes');
+    same(XCORR_NORMALIZATION, XCORR_NORMALIZATIONS, 'xcorr normalization');
+    same(COLLAPSE_AGGREGATE, COLLAPSE_AGGREGATES, 'collapse');
+    assert.equal(SCHEMA_DEFS.XcorrParams.properties.normalization.default, XCORR_DEFAULT_NORMALIZATION);
+    assert.equal(SCHEMA_DEFS.CollapseParams.properties.aggregate.default, COLLAPSE_DEFAULT_AGGREGATE);
+    assert.deepEqual(Object.keys(DATA_TOOL_PARAMS), [...DATA_TOOLS, ...DATASET_TOOLS]);
+    for (const def of Object.values(DATA_TOOL_PARAMS)) assert.ok(SCHEMA_DEFS[def], def);
+});
+
+test('run_data_tool: a tool, its own params and no other', () => {
+    ok('run_data_tool', { tool: 'derivative', signal: { name: 'x' } });
+    ok('run_data_tool', { tool: 'movingAverage', signal: { file: 'f1', name: 'x' }, params: { window: 5 }, output_name: 'x smooth', plot: 'active' });
+    ok('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 5 }, mode: 'zeroPhase' } });
+    ok('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { manual: { b: [0.5, 0.5], a: [1] }, init: 'level', level: 2 } });
+    ok('run_data_tool', { tool: 'removeOutliers', signal: { name: 'x' }, params: { method: 'bounds', upper: 5, replacement: 'interpolate' } });
+    ok('run_data_tool', { tool: 'resample', signal: { name: 'x' }, params: { step: 0.5, method: 'mean' } });
+    ok('run_data_tool', { tool: 'resample', file: 'f1', params: { gridMode: 'factor', factor: 2 } });
+    ok('run_data_tool', { tool: 'collapse', file: 'f1', params: { aggregate: 'last' } });
+    ok('run_data_tool', { tool: 'xcorr', signal: { name: 'x' }, params: { second: 'y', maxLag: 2, removeMean: false } });
+    bad('run_data_tool', { tool: 'resample', signal: { name: 'x' }, file: 'f1' });
+    bad('run_data_tool', { tool: 'collapse' });
+    bad('run_data_tool', { tool: 'xcorr', file: 'f1' });
+    bad('run_data_tool', { tool: 'derivative', file: 'f1' });
+    bad('run_data_tool', { tool: 'resample', file: 'f1', params: { gridMode: 'factor' } }, /factor/);
+    bad('run_data_tool', { tool: 'resample', file: 'f1', params: { aggregate: 'mean' } });
+    bad('run_data_tool', { tool: 'movingAverage', signal: { name: 'x' }, params: { step: 2 } });
+    bad('run_data_tool', { tool: 'smooth', signal: { name: 'x' } });
+    bad('run_data_tool', { tool: 'derivative' });
+    bad('run_data_tool', { tool: 'derivative', signal: { name: 'x' }, params: { window: 5 } }, /window/);
+    bad('run_data_tool', { tool: 'movingAverage', signal: { name: 'x' }, params: { window: 1 } });
+    bad('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { design: { family: 'elliptic', response: 'lowpass', cutoff: 5 } } });
+    bad('run_data_tool', { tool: 'filter', signal: { name: 'x' }, params: { init: 'past' } });
+    bad('run_data_tool', { tool: 'removeOutliers', signal: { name: 'x' }, params: { method: 'manual' } });
+    bad('run_data_tool', { tool: 'derivative', signal: { name: 'x' }, output_name: '' });
+    const published = inputSchemaOf(commandByName('run_data_tool'));
+    assert.equal(published.allOf, undefined, 'no allOf at the top of what a client reads');
+    assert.ok(published.properties.params.anyOf.length === DATA_TOOLS.length + DATASET_TOOLS.length, 'the params of every tool are shown');
+});
+
+test('create_formula and delete_variable', () => {
+    ok('create_formula', { name: 'p', formula: 'v * i' });
+    ok('create_formula', { file: 'f1', name: 'noise', formula: 'randn()', seed: 7 });
+    bad('create_formula', { name: 'p' });
+    bad('create_formula', { name: '', formula: 'v' });
+    bad('create_formula', { name: 'p', formula: 'v', seed: -1 });
+    ok('delete_variable', { signal: { name: 'p' } });
+    bad('delete_variable', { file: 'f1' });
+    assert.equal(commandByName('delete_variable').confirm, 'always', 'a deletion asks the user');
+    assert.equal(commandByName('delete_variable').annotations.destructiveHint, true);
+    assert.equal(commandByName('create_formula').confirm, 'never');
 });
 
 test('validator: types, numbers and messages', () => {

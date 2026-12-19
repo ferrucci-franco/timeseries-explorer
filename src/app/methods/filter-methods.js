@@ -9,6 +9,7 @@
 // through this panel that runs an unstable recursion over a user's data.
 
 import i18n from '../../i18n/index.js';
+import { formChecked, formFileId, formRadio, formValue } from './data-tool-form.js';
 import { designFilter, inspectFilter, inspectSos } from '../../compute/kernels/index.js';
 import {
     FILTER_DENSE_ORDER,
@@ -144,9 +145,9 @@ proto._toggleFilterCausalityHelpPopover = function(show) {
  * filter runs at D = 0 whatever they say.
  */
 proto._filterAnchors = function() {
-    const number = id => Number(document.getElementById(id)?.value);
-    const causal = (document.getElementById('filter-causality')?.value || 'causal') !== 'nonCausal';
-    const zeroPhase = document.getElementById('filter-mode')?.value === 'zeroPhase';
+    const number = id => Number(formValue(id));
+    const causal = (formValue('filter-causality') || 'causal') !== 'nonCausal';
+    const zeroPhase = formValue('filter-mode') === 'zeroPhase';
     // An anchor says where the reader wrote each side of an equation they typed
     // themselves. A design writes it for them — the coefficient boxes are even
     // read-only there — so there is nothing to anchor, and Forward and back
@@ -319,11 +320,11 @@ proto._positionFilterHelpPopover = function(popover, button) {
 // Where the coefficients come from. A markup without the selector (the tests'
 // minimal document) is the typed-coefficients tool as it always was.
 proto._filterSource = function() {
-    return document.getElementById('filter-source')?.value === 'design' ? 'design' : 'manual';
+    return formValue('filter-source') === 'design' ? 'design' : 'manual';
 };
 
 proto._readFilterDesign = function() {
-    const read = id => document.getElementById(id)?.value;
+    const read = id => formValue(id);
     // An empty box is a cut-off not yet typed, which is a different complaint
     // from a zero — and Number('') is 0.
     const number = value => (value === '' || value === undefined || value === null ? NaN : Number(value));
@@ -356,9 +357,9 @@ proto._readFilterDesign = function() {
  */
 proto._filterDesignRate = function() {
     const blank = { ok: false, code: '', sampleRate: NaN, unit: '', kind: '', medianDt: NaN, gapCount: 0, totalMissing: 0 };
-    const fileId = this.activeFileId;
+    const fileId = formFileId(this);
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     const variable = sourceName ? data?.variables?.[sourceName] : null;
     if (!variable) return { ...blank, code: 'dataToolFilterDesignNoSource' };
     const time = this._resampleTimeContext?.(data);
@@ -416,8 +417,8 @@ proto._filterDesignRate = function() {
 };
 
 proto._readFilterCoefficients = function() {
-    const b = parseCoefficients(document.getElementById('filter-b')?.value ?? '1');
-    const a = parseCoefficients(document.getElementById('filter-a')?.value ?? '1');
+    const b = parseCoefficients(formValue('filter-b') ?? '1');
+    const a = parseCoefficients(formValue('filter-a') ?? '1');
     return { b, a };
 };
 
@@ -559,7 +560,7 @@ proto._filterDesignPlan = function() {
  * @returns {{ mode, state: number[], code: string, text: string, levelText, pastText }}
  */
 proto._readManualFilterState = function(order) {
-    const mode = document.getElementById('filter-init')?.value;
+    const mode = formValue('filter-init');
     const resolved = FILTER_INIT_MODES.has(mode) ? mode : 'steady';
     const blank = { mode: resolved, state: [], code: '', text: '', levelText: '', pastText: '' };
     if (!filterInitStateLength(resolved, order)) return blank;
@@ -572,7 +573,7 @@ proto._readManualFilterState = function(order) {
         .replace(/\{given\}/g, String(given));
 
     const read = (id) => {
-        const parsed = parseCoefficients(document.getElementById(id)?.value ?? '');
+        const parsed = parseCoefficients(formValue(id) ?? '');
         return parsed;
     };
 
@@ -622,7 +623,7 @@ proto._getFilterConfig = function() {
         error.code = plan.code;
         throw error;
     }
-    const mode = document.getElementById('filter-mode')?.value;
+    const mode = formValue('filter-mode');
     const anchors = this._filterAnchors();
     const params = {
         source: plan.source === 'design' ? 'design' : 'manual',
@@ -640,7 +641,7 @@ proto._getFilterConfig = function() {
         advanceB: anchors.advanceB,
         init: plan.manual.mode,
         initState: [...plan.manual.state],
-        restartGap: normalizeFilterRestartGap(document.getElementById('filter-restart-gap')?.value),
+        restartGap: normalizeFilterRestartGap(formValue('filter-restart-gap')),
     };
     if (plan.source === 'design') {
         // The sections are what runs; the specification (with the sample rate
@@ -691,8 +692,8 @@ proto._syncFilterControls = function() {
 
     // The placeholders track the coefficients, so each box always names exactly
     // the values it wants for the filter currently in the fields above.
-    const b = parseCoefficients(document.getElementById('filter-b')?.value ?? '1');
-    const a = parseCoefficients(document.getElementById('filter-a')?.value ?? '1');
+    const b = parseCoefficients(formValue('filter-b') ?? '1');
+    const a = parseCoefficients(formValue('filter-a') ?? '1');
     const order = b.values && a.values
         ? Math.max(1, Math.max(b.values.length, a.values.length)) - 1
         : 0;
@@ -715,7 +716,7 @@ proto._syncFilterControls = function() {
     // Causality. All of it follows the coefficients as they are typed rather
     // than waiting for the plan, which settles on blur: an equation that lags a
     // keystroke behind the box above it is worse than no equation.
-    const zeroPhase = document.getElementById('filter-mode')?.value === 'zeroPhase';
+    const zeroPhase = formValue('filter-mode') === 'zeroPhase';
     const anchors = this._filterAnchors();
     // Hidden where it would decide nothing: a zero-phase run passes the signal
     // both ways whatever the anchors say, and a designed filter has no typed
@@ -792,8 +793,8 @@ proto._syncFilterControls = function() {
 // the sample rate line beneath them.
 proto._syncFilterDesignControls = function(design, selected) {
     document.getElementById('filter-design-wrap')?.classList.toggle('collapsed', !design);
-    const family = document.getElementById('filter-design-family')?.value || 'butterworth';
-    const response = document.getElementById('filter-design-response')?.value || 'lowpass';
+    const family = formValue('filter-design-family') || 'butterworth';
+    const response = formValue('filter-design-response') || 'lowpass';
     const band = response === 'bandpass' || response === 'bandstop';
     document.getElementById('filter-design-cutoff-high-wrap')?.classList.toggle('collapsed', !band);
     document.getElementById('filter-design-ripple-wrap')?.classList.toggle('collapsed', family !== 'chebyshev1');
@@ -851,7 +852,7 @@ proto._syncFilterDesignControls = function(design, selected) {
 proto._filterAxisNote = function() {
     const fileId = this.activeFileId;
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const sourceName = document.getElementById('outlier-variable')?.value || '';
+    const sourceName = formValue('outlier-variable') || '';
     const variable = sourceName ? data?.variables?.[sourceName] : null;
     if (!variable) return '';
     const time = this._resampleTimeContext?.(data);

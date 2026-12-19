@@ -30,6 +30,12 @@ Owns top-level app orchestration and browser-facing workflows.
   - derived-variable parser, evaluator, autocomplete
 - `methods/tree-methods.js`
   - variable-tree rendering and selection behavior
+- `methods/data-tool-form.js`
+  - the one door through which the Data tools panel reads its form
+    (`formValue`, `formChecked`, `formRadio`, `formFileId`): the DOM, or,
+    inside `withDataToolForm` (synchronous only), the fields a command gave —
+    so `run_data_tool` builds its configuration with the panel's own code
+    without touching what the user is typing
 - `methods/generated-dataset-methods.js`, `methods/create-data-methods.js`
   - a dataset made in the app (Create data): a file entry with a recipe — its
     time axis — whose signals are formula variables; and the page that makes
@@ -352,7 +358,11 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `_cancelAnalysisComputation` for `cancel_analysis`; the panel Σ's
   `seriesStats`, or `_readLazyPanelStats` on a lazy file, for
   `describe_signal`'s `stats`; the file panel's `_updateFileTransform` for
-  `set_file_transform`). So a command on a lazy
+  `set_file_transform`; `_runDataToolFromFields`, the Data tools panel's
+  Create with the command's settings, and `_runFileDataToolFromFields`, its
+  resample / xcorr / collapse split into `_prepare…Commit` and
+  `_finish…Commit`, for `run_data_tool`; `_createFormulaVariableFor` for
+  `create_formula`; `_removeDerivedVariable` for `delete_variable`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables` and

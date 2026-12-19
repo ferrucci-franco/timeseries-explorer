@@ -63,6 +63,45 @@ export const INTEGRAL_GROUP_BY = ['none', 'day', 'week', 'month', 'year'];
 export const INTEGRAL_SCALE = ['auto', '1', 'k', 'M', 'G', 'T', 'm', 'u'];
 
 export const PHASE2D_DISPLAY = ['lines', 'markers', 'lines+markers'];
+// The data tools that make a variable of the file, and their choices: those
+// of the panel (scripts/test-ai-catalog.mjs checks them against the app's).
+export const DATA_TOOLS = ['removeOutliers', 'interpolate', 'derivative', 'integrate', 'movingAverage', 'detrend', 'filter', 'interarrival'];
+// The tools that make a new dataset (a derived file), not a signal.
+export const DATASET_TOOLS = ['resample', 'xcorr', 'collapse'];
+export const DATA_TOOL_PARAMS = {
+    removeOutliers: 'RemoveOutliersParams',
+    interpolate: 'InterpolateParams',
+    derivative: 'DerivativeParams',
+    integrate: 'IntegrateParams',
+    movingAverage: 'MovingAverageParams',
+    detrend: 'DetrendParams',
+    filter: 'FilterParams',
+    interarrival: 'InterarrivalParams',
+    resample: 'ResampleParams',
+    xcorr: 'XcorrParams',
+    collapse: 'CollapseParams',
+};
+export const OUTLIER_METHOD = ['spike', 'bounds', 'iqr'];
+export const OUTLIER_REPLACEMENT = ['nan', 'interpolate'];
+export const DERIVATIVE_METHOD = ['centered', 'forward', 'backward', 'difference'];
+export const RUNNING_INTEGRAL_METHOD = ['trapezoidal', 'rectangular', 'sum'];
+export const INTEGRAL_GAP_POLICY = ['zero', 'interpolate', 'propagate'];
+export const INTERPOLATE_METHOD = ['linear', 'nearest', 'previous', 'next', 'pchip', 'akima', 'smooth'];
+export const INTERPOLATE_EDGES = ['leave', 'hold'];
+export const DETREND_METHOD = ['mean', 'linear', 'polynomial', 'movingAverage', 'firstSample'];
+export const FILTER_FAMILY = ['butterworth', 'chebyshev1', 'chebyshev2', 'bessel'];
+export const FILTER_RESPONSE = ['lowpass', 'highpass', 'bandpass', 'bandstop'];
+export const FILTER_MODE = ['forward', 'zeroPhase'];
+export const FILTER_INIT = ['steady', 'zero', 'level'];
+export const INTERARRIVAL_EDGE = ['rising', 'falling', 'both'];
+export const INTERARRIVAL_OUTPUT = ['interval', 'rate'];
+export const INTERARRIVAL_PLACEMENT = ['edge', 'hold'];
+export const INTERARRIVAL_RATE_UNIT = ['s', 'min', 'h'];
+export const RESAMPLE_GRID = ['step', 'factor', 'count', 'complete'];
+export const RESAMPLE_METHOD = ['linear', 'pchip', 'akima', 'nearest', 'previous', 'mean', 'median', 'min', 'max'];
+export const RESAMPLE_GAPS = ['leave', 'bridge'];
+export const XCORR_NORMALIZATION = ['none', 'biased', 'unbiased', 'coeff'];
+export const COLLAPSE_AGGREGATE = ['mean', 'max', 'min', 'first', 'last'];
 export const FIT_MODEL = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
 export const TREND_EXP_MODEL = ['none', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
 export const FIT_TIME_UNIT = ['s', 'min', 'h', 'd'];
@@ -91,6 +130,162 @@ export const PLOT_TYPE_KEYS = ['timeseries', 'dashboard', 'phase2d', 'phase2dt',
 export const CAPTURE_CHARTS = ['plot', 'time', 'scatter', 'spectrum', 'histogram', 'heatmap', 'profile', 'bars', 'pie', 'correlation', 'residuals'];
 
 const DEFS = {
+    RemoveOutliersParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Outliers removed. method "spike": a sample far from its neighbours (sensitivity 1–20, lower finds more);',
+            '"bounds": outside [lower, upper] (one side may be left out; in the signal\'s units); "iqr": beyond',
+            'factor × the interquartile range from the quartiles. replacement: NaN (a hole), or interpolated.',
+        ].join(' '),
+        properties: {
+            method: { enum: OUTLIER_METHOD, default: 'spike' },
+            sensitivity: { type: 'integer', minimum: 1, maximum: 20, default: 6 },
+            lower: { type: 'number' },
+            upper: { type: 'number' },
+            factor: { type: 'number', exclusiveMinimum: 0, default: 1.5 },
+            replacement: { enum: OUTLIER_REPLACEMENT, default: 'nan' },
+        },
+    },
+    InterpolateParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'Holes (NaN) filled. maxGap: the longest hole filled, in samples (0 or less: any); edges: a hole at',
+            'the start or end left, or held at the nearest value; window: the neighbourhood of "smooth" (odd, 3–1001).',
+        ].join(' '),
+        properties: {
+            method: { enum: INTERPOLATE_METHOD, default: 'linear' },
+            maxGap: { type: 'number', default: 0 },
+            edges: { enum: INTERPOLATE_EDGES, default: 'leave' },
+            window: { type: 'integer', minimum: 3, maximum: 1001, default: 21 },
+        },
+    },
+    DerivativeParams: {
+        type: 'object', additionalProperties: false,
+        description: 'The derivative over the x axis (per second on a time axis); "difference" is y[n] − y[n−1], without time.',
+        properties: { method: { enum: DERIVATIVE_METHOD, default: 'centered' } },
+    },
+    IntegrateParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'The running integral over the x axis ("sum": Σy, without time). gapPolicy: a hole counts as zero, is',
+            'bridged by a line, or makes the rest NaN. initial: the value it starts from.',
+        ].join(' '),
+        properties: {
+            method: { enum: RUNNING_INTEGRAL_METHOD, default: 'trapezoidal' },
+            gapPolicy: { enum: INTEGRAL_GAP_POLICY, default: 'zero' },
+            initial: { type: 'number', default: 0 },
+        },
+    },
+    MovingAverageParams: {
+        type: 'object', additionalProperties: false,
+        description: 'A centred moving average over window samples.',
+        properties: { window: { type: 'integer', minimum: 2, default: 21 } },
+    },
+    DetrendParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'The trend taken off: the mean, a line, a polynomial of order 2–8, a moving average of window samples',
+            '(odd, ≥ 3), or the first sample.',
+        ].join(' '),
+        properties: {
+            method: { enum: DETREND_METHOD, default: 'linear' },
+            order: { type: 'integer', minimum: 2, maximum: 8, default: 2 },
+            window: { type: 'integer', minimum: 3, default: 101 },
+        },
+    },
+    FilterParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'A digital filter. "design": a classic filter designed for the signal\'s sample rate (needs a regular',
+            'axis): cutoff in hertz on a time axis (cycles per sample on an index axis), cutoff_high for a band;',
+            'ripple_db for Chebyshev I, attenuation_db for Chebyshev II; order 1–12. Or "manual": the',
+            'coefficients b and a of the difference equation (a[0] first). mode: forward (causal) or zeroPhase',
+            '(forward and back, no delay). init: the state it starts from (steady: no start-up transient; zero;',
+            'level: as if the signal had been "level" before it). An unstable filter is refused, with why.',
+        ].join(' '),
+        properties: {
+            design: {
+                type: 'object', additionalProperties: false, required: ['family', 'response', 'cutoff'],
+                properties: {
+                    family: { enum: FILTER_FAMILY },
+                    response: { enum: FILTER_RESPONSE },
+                    order: { type: 'integer', minimum: 1, maximum: 12, default: 4 },
+                    cutoff: { type: 'number', exclusiveMinimum: 0 },
+                    cutoff_high: { type: 'number', exclusiveMinimum: 0 },
+                    ripple_db: { type: 'number', minimum: 0.01, maximum: 30, default: 1 },
+                    attenuation_db: { type: 'number', minimum: 1, maximum: 150, default: 40 },
+                },
+            },
+            manual: {
+                type: 'object', additionalProperties: false, required: ['b', 'a'],
+                properties: {
+                    b: { type: 'array', minItems: 1, maxItems: 64, items: { type: 'number' } },
+                    a: { type: 'array', minItems: 1, maxItems: 64, items: { type: 'number' } },
+                },
+            },
+            mode: { enum: FILTER_MODE, default: 'forward' },
+            init: { enum: FILTER_INIT, default: 'steady' },
+            level: { type: 'number' },
+        },
+    },
+    InterarrivalParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'The time between changes of a signal (a counter, a switch): at its rising, falling or both edges,',
+            'changes smaller than deadband ignored; output the interval, or the rate (per rateUnit on a time',
+            'axis); placed at each edge only, or held until the next.',
+        ].join(' '),
+        properties: {
+            edge: { enum: INTERARRIVAL_EDGE, default: 'both' },
+            deadband: { type: 'number', minimum: 0, default: 0 },
+            output: { enum: INTERARRIVAL_OUTPUT, default: 'interval' },
+            placement: { enum: INTERARRIVAL_PLACEMENT, default: 'edge' },
+            rateUnit: { enum: INTERARRIVAL_RATE_UNIT, default: 's' },
+        },
+    },
+    ResampleParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'A new file on a regular grid: a step (in the axis unit the file panel shows: seconds on a date-time',
+            'axis), a factor on the file\'s own rate (2: twice as many samples), a count of samples, or "complete"',
+            '(the file\'s own step, every missing instant added). Interpolated (linear, pchip, akima, nearest,',
+            'previous) or averaged over each new step (mean, median, min, max). gapPolicy "leave" keeps the',
+            'file\'s holes as holes; "bridge" fills across them.',
+        ].join(' '),
+        properties: {
+            gridMode: { enum: RESAMPLE_GRID, default: 'step' },
+            step: { type: 'number', exclusiveMinimum: 0 },
+            factor: { type: 'number', exclusiveMinimum: 0 },
+            count: { type: 'integer', minimum: 2 },
+            method: { enum: RESAMPLE_METHOD, default: 'linear' },
+            gapPolicy: { enum: RESAMPLE_GAPS, default: 'leave' },
+        },
+        allOf: [
+            { if: { properties: { gridMode: { const: 'factor' } }, required: ['gridMode'] }, then: { required: ['factor'] } },
+            { if: { properties: { gridMode: { const: 'count' } }, required: ['gridMode'] }, then: { required: ['count'] } },
+        ],
+    },
+    XcorrParams: {
+        type: 'object', additionalProperties: false,
+        description: [
+            'The cross-correlation of "signal" with "second" (another signal of the same file; left out: the',
+            'signal itself, its autocorrelation), over lags up to maxLag (in the axis unit; left out: a quarter',
+            'of the span, the panel\'s default). A new file with the lag as its axis.',
+        ].join(' '),
+        properties: {
+            second: { type: 'string', minLength: 1 },
+            maxLag: { type: 'number', exclusiveMinimum: 0 },
+            normalization: { enum: XCORR_NORMALIZATION, default: 'coeff' },
+            removeMean: { type: 'boolean', default: true },
+        },
+    },
+    CollapseParams: {
+        type: 'object', additionalProperties: false,
+        description: 'Repeated timestamps made one row each: their values averaged, or the max, min, first or last.',
+        properties: {
+            aggregate: { enum: COLLAPSE_AGGREGATE, default: 'mean' },
+        },
+    },
     FileRef: {
         type: 'string', pattern: '^f[0-9]+$',
         description: 'A file id from get_state, such as "f1".',
@@ -741,6 +936,82 @@ export const COMMANDS = [
         }, ['plot', 'name']),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'run_data_tool',
+        title: 'Make a signal or a dataset with a data tool',
+        description: [
+            'Runs one of the app\'s data tools, as its Data tools panel does. Eight make a new signal in the same',
+            'file (the source is not changed): remove outliers, fill holes (interpolate), derivative, running',
+            'integral, moving average, detrend, a digital filter, the time between changes (interarrival). Three',
+            'make a new dataset, a file of its own: resample, xcorr (cross-correlation), collapse (repeated',
+            'timestamps); resample and collapse take "signal" for one variable or "file" for all of them.',
+            '"params" are the tool\'s own (left out: the panel\'s defaults). output_name names the new signal or',
+            'dataset (left out: the panel\'s suggestion). "plot" also draws it there. On a file in memory-saving',
+            'mode the tool reads every row of the file. Answers the name (and a dataset\'s file id and variables),',
+            'and the warning or counts the panel shows. delete_variable takes a signal away, close_file a dataset.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            tool: { enum: [...DATA_TOOLS, ...DATASET_TOOLS] },
+            signal: { $ref: '#/$defs/SignalRef' },
+            file: { $ref: '#/$defs/FileRef' },
+            params: {
+                type: 'object',
+                description: `The tool's settings: ${Object.values(DATA_TOOL_PARAMS).join(', ')}.`,
+                anyOf: Object.values(DATA_TOOL_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
+            },
+            output_name: { type: 'string', minLength: 1, maxLength: 120 },
+            plot: { $ref: '#/$defs/PlotRef' },
+        }, ['tool'], {
+            allOf: [
+                ...Object.entries(DATA_TOOL_PARAMS).map(([tool, def]) => ({
+                    if: { properties: { tool: { const: tool } }, required: ['tool'] },
+                    then: { properties: { params: { $ref: `#/$defs/${def}` } } },
+                })),
+                {
+                    if: { properties: { tool: { enum: ['resample', 'collapse'] } }, required: ['tool'] },
+                    then: { oneOf: [{ required: ['signal'] }, { required: ['file'] }] },
+                    else: { required: ['signal'], not: { required: ['file'] } },
+                },
+            ],
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'create_formula',
+        title: 'Make a signal with a formula',
+        description: [
+            'Adds a signal to a file computed by a formula over its other signals, as the sidebar\'s "New',
+            'variable" does: arithmetic, functions (sin, exp, abs, log, sqrt…), the time as t, other signals by',
+            'name (quote a name with spaces or symbols in backticks: `my signal`). It stays a formula: listed,',
+            'editable by the user, recomputed when the file reloads. rand() and randn() draw from "seed" (left',
+            'out: a new one, in the answer). On a file in memory-saving mode a formula with no SQL form covers',
+            'only the overview, and the answer says so. delete_variable takes it away.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            file: { $ref: '#/$defs/FileRef' },
+            name: { type: 'string', minLength: 1, maxLength: 120 },
+            formula: { type: 'string', minLength: 1, maxLength: 2000 },
+            seed: { type: 'integer', minimum: 0 },
+        }, ['name', 'formula']),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'never',
+        privacy: 'structure',
+    },
+    {
+        name: 'delete_variable',
+        title: 'Delete a variable made in the app',
+        description: [
+            'Deletes a signal made in the app (by a formula or a data tool): it leaves every plot, and the',
+            'signals built on it go too (the answer lists them). A file\'s own signals cannot be deleted.',
+            'The user is asked in the app first; the answer says if they said no.',
+        ].join(' '),
+        inputSchema: objectSchema({ signal: { $ref: '#/$defs/SignalRef' } }, ['signal']),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        confirm: 'always',
         privacy: 'structure',
     },
     {
