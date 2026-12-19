@@ -24,6 +24,8 @@
 
 const GROUPS = [
     [
+        ['e2e:ai-file-variables', 30],
+        ['e2e:ai-extras', 45],
         ['e2e:feedback-send', 16],
         ['e2e:cursor-timezone', 26],
         ['e2e:lazy-sample-markers', 20],
@@ -92,6 +94,8 @@ const GROUPS = [
         ['e2e:ai-layout', 20],
         ['e2e:ai-options', 20],
         ['e2e:ai-plot-view', 25],
+        ['e2e:ai-dashboard-anim', 20],
+        ['e2e:ai-analysis-view', 25],
         ['e2e:formula-drag-name', 6],
         ['e2e:help-popover-scroll', 8],
         ['e2e:language-preference', 12],

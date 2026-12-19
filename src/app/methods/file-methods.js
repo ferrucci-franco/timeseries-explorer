@@ -3439,10 +3439,12 @@ const CONVERTIBLE_EXTENSIONS = Object.freeze([
     ...SPREADSHEET_EXTENSIONS,
 ]);
 
-proto.convertFileToParquet = async function() {
-    let file = null;
+// `given`: a file already in hand (an AI assistant's, by its path); without
+// it the user picks one.
+proto.convertFileToParquet = async function(given = null) {
+    let file = given;
     try {
-        file = await this._pickFileToConvert();
+        if (!file) file = await this._pickFileToConvert();
     } catch (err) {
         if (err?.name === 'AbortError') return;
         console.error('Could not pick a file to convert:', err);

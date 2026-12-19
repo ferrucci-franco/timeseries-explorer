@@ -231,6 +231,7 @@ export function installPlotExportMethods(TargetClass) {
                 timeLayout: result.timeLayout,
                 boundaryMode: result.boundaryMode,
                 sourceColumn: result.sourceColumn,
+                table: result.table,
             });
             return;
         }

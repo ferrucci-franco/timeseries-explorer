@@ -14,6 +14,8 @@ import {
     PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
+import Modal from '../ui/modal.js';
+import { variableNameProblem } from '../app/methods/derived-methods.js';
 import {
     axisValueIn, axisValueOut, capText, correlationSummary, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
     tableSummary, temporalProfileSummary,
@@ -27,6 +29,10 @@ import { seriesStats } from '../utils/series-stats.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
 import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 import { EXAMPLES } from '../app/constants.js';
+import { axisLength, normalizeAxis } from '../generator/axis.js';
+import { datasetValues, generatedLimits } from '../generator/limits.js';
+import { blockSignals, scenario as scenarioById, scenarioValues } from '../generator/energy/scenarios.js';
+import { newNoiseSeed } from '../expr/noise.js';
 
 const MAX_FIGURES = 4;
 const DESCRIPTION_CHARS = 300;
@@ -292,6 +298,7 @@ export function createCommandRunner(app, appHooks) {
             fail('not_available_in_mode', `Plot ${id} is "${type}": "pairs" go on a 2D, 2D+t or 3D plot (set_plot_type). Give "signals".`);
         }
         const signals = args.signals.map(resolveSignal);
+        if (plot.mode === 'state-anim') return addStateVariables(id, key, plot, signals);
         if (!ADD_SIGNAL_MODES.has(type)) {
             fail('not_available_in_mode', `add_signal works on a time-series plot, a dashboard or a plot of pairs; plot ${id} is "${type}".`);
         }
@@ -381,6 +388,613 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, added, already_there: already.map(out), skipped, pairs: shown.map(out) };
         if (notes.length) result.note = notes.join(' ');
         return { result };
+    }
+
+    // A state animation's state variables: dropped together, as the user
+    // drops a selection of them (they replace the ones it had).
+    async function addStateVariables(id, key, plot, signals) {
+        const dim = plot.stateAnimDim || 2;
+        if (signals.length !== dim) {
+            fail('invalid_arguments', `Plot ${id} animates ${dim} state variables: give ${dim} signals (x₁, x₂${dim === 3 ? ', x₃' : ''}), in order.`);
+        }
+        if (signals.some(signal => signal.fileId !== signals[0].fileId)) {
+            fail('invalid_arguments', 'The state variables come from one file (the samples are matched by time).');
+        }
+        for (const signal of signals) {
+            if (signal.variable.dataType === 'string' || signal.variable.plottable === false || signal.variable.kind === 'parameter') {
+                fail('not_plottable', `"${signal.name}" of ${signal.fileId} is not a signal of numbers: it cannot be a state variable.`);
+            }
+        }
+        const names = signals.map(signal => signal.name);
+        await pm()._handleVariableDrop(key, names, panelElement(id), { fileId: signals[0].fileId });
+        await waitFor(() => !!pm().plots.get(key)?.div, { timeoutMs: 8000 });
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: animationOut(id, pm().plots.get(key)) };
+    }
+
+    // ─── A state animation ─────────────────────────────────────────────
+
+    const ANIM_SHOW = {
+        full_trajectory: ['showFullTrace', '.sa-chk-full'],
+        trace: ['showTrace', '.sa-chk-trace'],
+        arrow_x: ['showArrowX', '.sa-chk-arrow'],
+        arrow_dx: ['showArrowDx', '.sa-chk-dx'],
+        normalize_dx: ['normalizeDx', '.sa-chk-norm'],
+        zoom_on_x: ['dynamicZoom', '.sa-chk-dzoom'],
+    };
+
+    function animationTimes(plot) {
+        const slots = plot?.stateSlots;
+        if (!slots?.fileId || !slots.x?.length) return null;
+        return pm()._getTransformedTimeDataForVariable(slots.fileId, slots.x[0]);
+    }
+
+    function animationOut(id, plot) {
+        const slots = plot.stateSlots || { x: [], dx: [] };
+        const dim = plot.stateAnimDim || 2;
+        const out = { plot: id, dimensions: dim };
+        if (!plot.div || (slots.x || []).length < dim) {
+            out.state = (slots.x || []).map(name => ({ file: slots.fileId, name }));
+            out.note = `Give it its ${dim} state variables with add_signal.`;
+            return out;
+        }
+        const kind = timeKindOf(app, slots.fileId);
+        const times = animationTimes(plot);
+        const frame = plot.animFrame || 0;
+        out.state = slots.x.slice(0, dim).map((name, i) => ({ file: slots.fileId, name, derivative: slots.dx?.[i] || null }));
+        out.playing = !!plot.animPlaying;
+        out.speed = plot.animSpeed || 1;
+        out.frame = frame;
+        out.frames = times?.length || 0;
+        if (times?.length) out.time = axisValueOut(Number(times[Math.min(frame, times.length - 1)]), kind);
+        const cfg = plot.stateConfig || {};
+        out.show = Object.fromEntries(Object.entries(ANIM_SHOW)
+            .filter(([name]) => !(dim === 3 && name === 'zoom_on_x'))
+            .map(([name, [flag]]) => [name, !!cfg[flag]]));
+        const missing = out.state.filter(v => !v.derivative).map(v => v.name);
+        if (missing.length) out.note = `No derivative found for ${missing.join(', ')}: dx/dt is not drawn for it.`;
+        return out;
+    }
+
+    // The frame shown: its time and the state (and dx/dt) there.
+    function animationReading(id, plot) {
+        const out = animationOut(id, plot);
+        if (!plot.div) return out;
+        const slots = plot.stateSlots;
+        const frame = out.frame;
+        const at = name => {
+            if (!name) return null;
+            const values = pm()._getTransformedVariableData(slots.fileId, name);
+            return values?.length ? round(Number(values[Math.min(frame, values.length - 1)])) : null;
+        };
+        out.values = out.state.map(v => ({ name: v.name, value: at(v.name), ...(v.derivative ? { derivative: at(v.derivative) } : {}) }));
+        return out;
+    }
+
+    async function setAnimation(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'state-anim') fail('not_available_in_mode', `Plot ${id} is "${plotType(app, plot).type}", not a state animation (set_plot_type state-anim-2 or state-anim-3).`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: play, time, speed or show.');
+        if (!plot.div) fail('plot_empty', `Plot ${id} has no state variables yet: add_signal gives them.`);
+        if (args.play && args.time !== undefined) fail('invalid_arguments', '"time" pauses on a frame: leave "play" out, or play from there in a second call.');
+        const dim = plot.stateAnimDim || 2;
+        if (dim === 3 && args.show?.zoom_on_x !== undefined) fail('not_available_in_mode', '"zoom_on_x" is a 2D animation\'s.');
+        const panel = panelElement(id);
+        const control = selector => panel?.querySelector(`.state-anim-controls ${selector}`);
+        if (args.speed !== undefined) {
+            const select = control('.sa-speed');
+            if (select) {
+                select.value = String(args.speed);
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            } else plot.animSpeed = args.speed;
+        }
+        for (const [name, value] of Object.entries(args.show || {})) {
+            const box = control(ANIM_SHOW[name][1]);
+            if (!box || box.checked === value) continue;
+            box.checked = value;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+            await nextFrame();
+        }
+        if (args.time !== undefined) {
+            const parsed = axisValueIn(args.time, timeKindOf(app, plot.stateSlots.fileId));
+            if (parsed.error) fail('invalid_arguments', `time: ${parsed.error}`);
+            const times = animationTimes(plot) || [];
+            const frame = Math.min(Math.max(0, pm()._lowerBound(times, parsed.value)), Math.max(0, times.length - 1));
+            // The scrubber's own input: it pauses, then draws that frame.
+            const scrubber = control('.sa-scrubber');
+            if (scrubber) {
+                scrubber.value = String(frame);
+                scrubber.dispatchEvent(new Event('input', { bubbles: true }));
+            } else {
+                pm()._stopAnim(plot);
+                pm()._stateAnimUpdateFrame(plot, frame);
+            }
+        }
+        if (args.play !== undefined && !!plot.animPlaying !== args.play) {
+            pm()._stateAnimTogglePlay(key);
+        }
+        await nextFrame();
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: animationOut(id, pm().plots.get(key)) };
+    }
+
+    // ─── The audio strip ───────────────────────────────────────────────
+
+    // What the strip shows, read as it shows it. A plot's audio is its
+    // selected signal over the plot's range (the whole record or the visible
+    // window in a time series, the analysis' selection otherwise).
+    function audioOut(id, plot) {
+        const state = pm()._ensureAudioState(plot);
+        const out = { plot: id, open: !!state.open };
+        const sources = pm()._audioSources(plot);
+        out.sources = sources.map(source => ({
+            file: source.fileId,
+            name: source.varName,
+            playable: !!source.status.ok,
+            ...(source.status.ok ? (Number.isFinite(source.status.sampleRate) ? { sample_rate: round(source.status.sampleRate, 8) } : {})
+                : { reason: pm()._audioReasonText(source.status) }),
+        }));
+        if (!pm()._audioPanelPlayable(plot)) {
+            out.playable = false;
+            out.reason = pm()._audioButtonTitle(plot);
+            return out;
+        }
+        out.playable = true;
+        const selected = pm()._audioSelectedSource(plot);
+        out.signal = selected ? { file: selected.fileId, name: selected.varName } : null;
+        out.playing = pm()._audioPanelIsPlaying(plot);
+        if (state.loading) {
+            out.loading = { rows: state.loading.rows || 0, ...(Number.isFinite(state.loading.expected) ? { of: state.loading.expected } : {}) };
+        }
+        if (pm()._audioHeldBack(plot)) out.held_back = true;
+        out.loop = !!state.loop;
+        if (plot.mode === 'timeseries') out.window = pm()._audioWindowMode(plot);
+        out.remove_dc = !!state.removeDC;
+        out.volume = Math.round((Number(state.volume) || 0) * 100);
+        out.muted = !!state.muted;
+        if (selected?.status?.ok) {
+            pm()._audioSettleIdleRange(plot);
+            const range = pm()._audioRange(plot, selected);
+            if (range) {
+                const start = Number.isFinite(state.buffer?.startTime) ? state.buffer.startTime : range[0];
+                const duration = state.buffer?.duration || Math.max(0, range[1] - range[0]);
+                out.range = [round(range[0]), round(range[1])];
+                out.duration = round(duration, 8);
+                out.time = round(start + pm()._audioPosition(plot), 10);
+            }
+        }
+        const note = panelElement(id)?.querySelector('.audio-strip-note')?.textContent?.trim();
+        if (note) out.note = note;
+        return out;
+    }
+
+    async function setAudio(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) return { result: audioOut(id, plot) };
+        const listening = given.filter(name => name !== 'open');
+        if (args.open === false && listening.length) {
+            fail('invalid_arguments', `"open": false closes the strip: leave out ${listening.map(name => `"${name}"`).join(', ')}.`);
+        }
+        if (args.action === 'stop' && args.time !== undefined) fail('invalid_arguments', '"stop" goes back to the start: leave "time" out, or pause there.');
+        if (args.window !== undefined && plot.mode !== 'timeseries') {
+            fail('not_available_in_mode', 'All | Visible window is a time series\'; in an analysis its own selection is what sounds (set_analysis range).');
+        }
+        const state = pm()._ensureAudioState(plot);
+        const button = () => panelElement(id)?.querySelector('.panel-audio-btn');
+        if (args.open === false) {
+            if (state.open) pm()._toggleAudioStrip(key);
+            await nextFrame();
+            return { result: audioOut(id, plot) };
+        }
+        if (!pm()._audioPanelPlayable(plot)) fail('not_available', pm()._audioButtonTitle(plot), { audio: audioOut(id, plot) });
+        // The 🔊 button: anything asked of the strip opens it, as the user
+        // would before reaching its controls.
+        if (!state.open) {
+            if (button()) button().click();
+            else pm()._toggleAudioStrip(key);
+            await nextFrame();
+        }
+        const strip = () => panelElement(id)?.querySelector('.audio-strip');
+        const control = selector => strip()?.querySelector(selector);
+        if (args.signal !== undefined) {
+            const { fileId, name } = resolveSignal(args.signal);
+            const source = pm()._audioSources(plot).find(entry => entry.fileId === fileId && entry.varName === name);
+            if (!source) fail('signal_not_in_plot', `"${name}" is not drawn in plot ${id}.`, { sources: audioOut(id, plot).sources });
+            if (!source.status.ok) fail('not_available', `"${name}" cannot be played: ${pm()._audioReasonText(source.status)}`);
+            const select = control('.audio-source');
+            if (select.value !== source.key) {
+                select.value = source.key;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+        if (args.remove_dc !== undefined && !!state.removeDC !== args.remove_dc) {
+            const box = control('.audio-dc-input');
+            box.checked = args.remove_dc;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (args.window !== undefined) control(`.audio-window-btn[data-window="${args.window}"]`).click();
+        if (args.loop !== undefined && !!state.loop !== args.loop) control('.audio-loop').click();
+        if (args.volume !== undefined) {
+            // The slider's own input, which also unmutes, as moving it does.
+            const slider = control('.audio-volume');
+            slider.value = String(args.volume);
+            slider.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (args.muted !== undefined && !!state.muted !== args.muted) control('.audio-mute').click();
+        if (args.time !== undefined) pm()._audioSeekToDataTime(key, args.time);
+        const playing = () => pm()._audioPanelIsPlaying(plot) || !!state.loading?.startsTake;
+        if (args.action === 'play' && !playing()) control('.audio-play').click();
+        else if (args.action === 'pause' && playing()) control('.audio-play').click();
+        else if (args.action === 'stop') control('.audio-stop').click();
+        // A file in memory-saving mode reads the range before it sounds: wait
+        // for it, up to a point, and say how far it got otherwise.
+        const until = Date.now() + 30000;
+        while (state.loading?.startsTake && Date.now() < until) {
+            if (signal?.aborted) {
+                pm()._audioCancelLoad(key, { quiet: true });
+                fail('cancelled_by_client', 'The call was cancelled; the read of the range was stopped.');
+            }
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: audioOut(id, plot) };
+    }
+
+    // ─── A dashboard ───────────────────────────────────────────────────
+
+    function dashboardItemsOut(plot) {
+        let card = 0;
+        let separator = 0;
+        return pm()._dashboardItems(plot).map(item => {
+            if (item.type === 'separator') {
+                return { separator: ++separator, title: item.sep.title, background: item.sep.bg || 'none' };
+            }
+            const settings = pm()._dashboardCard(item.trace);
+            return {
+                card: ++card,
+                signal: { file: item.trace.fileId, name: item.trace.varName },
+                title: settings.title,
+                ...(settings.description ? { description: settings.description } : {}),
+                background: settings.bg || 'none',
+                decimals: settings.decimals,
+                span: settings.span,
+            };
+        });
+    }
+
+    function dashboardOut(id, plot) {
+        const state = pm()._ensureDashboardState(plot);
+        const fileId = plot.traces?.[0]?.fileId;
+        const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
+        const out = { plot: id, size: state.size, follow: !!state.follow };
+        if (!state.follow && Number.isFinite(state.time)) out.time = axisValueOut(state.time, kind);
+        out.items = dashboardItemsOut(plot);
+        return out;
+    }
+
+    function dashboardReadings(id, plot) {
+        const state = pm()._ensureDashboardState(plot);
+        const time = state.follow || state.time === null ? null : state.time;
+        const cards = (plot.traces || []).map((trace, index) => {
+            const reading = pm()._dashboardReading(trace, time);
+            const kind = timeKindOf(app, trace.fileId);
+            const value = reading.value;
+            return {
+                card: index + 1,
+                signal: { file: trace.fileId, name: trace.varName },
+                value: typeof value === 'number' ? round(value) : (value ?? null),
+                unit: pm()._varUnit?.(trace.varName, trace.fileId) || '',
+                ...(Number.isFinite(reading.time) ? { time: axisValueOut(reading.time, kind) } : {}),
+            };
+        });
+        return { plot: id, analysis: 'dashboard', follow: !!state.follow, cards };
+    }
+
+    async function setDashboard(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'dashboard') fail('not_available_in_mode', `Plot ${id} is "${plotType(app, plot).type}", not a dashboard (set_plot_type dashboard).`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to change: size, follow, time, cards or separators.');
+        if (args.follow && args.time !== undefined) fail('invalid_arguments', '"time" shows one instant: it cannot follow the last value too.');
+        if (!(plot.traces || []).length && (args.cards || args.time !== undefined)) fail('plot_empty', `Plot ${id} has no cards: add_signal adds them.`);
+        const cardOf = ref => {
+            const { fileId, name } = resolveSignal(ref);
+            const trace = plot.traces.find(t => t.fileId === fileId && t.varName === name);
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} has no card for "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
+            return trace;
+        };
+        // Everything is checked before anything changes.
+        const cardEdits = (args.cards || []).map(edit => ({ edit, trace: cardOf(edit.signal) }));
+        const separatorCount = pm()._ensureDashboardState(plot).separators.length;
+        for (const sep of args.separators || []) {
+            if (sep.action !== 'add' && !(sep.separator >= 1 && sep.separator <= separatorCount)) {
+                fail('invalid_arguments', `separators: ${sep.action} needs "separator", a number from 1 to ${separatorCount} (there are ${separatorCount}).`);
+            }
+            if (sep.before) cardOf(sep.before);
+        }
+        let time;
+        if (args.time !== undefined) {
+            const parsed = axisValueIn(args.time, timeKindOf(app, plot.traces[0].fileId));
+            if (parsed.error) fail('invalid_arguments', `time: ${parsed.error}`);
+            time = parsed.value;
+        }
+        if (args.size) pm()._setDashboardSize(key, args.size);
+        if (args.follow !== undefined) {
+            if (args.follow) pm()._setDashboardFollow(key, true);
+            else if (time === undefined) {
+                // Stops on the instant it shows now.
+                const now = pm()._dashboardRange(plot);
+                if (now) pm()._setDashboardTime(key, now[1]);
+            }
+        }
+        if (time !== undefined) pm()._setDashboardTime(key, time);
+        const background = value => (value === 'none' ? '' : value.toLowerCase());
+        let rendered = false;
+        for (const { edit, trace } of cardEdits) {
+            const settings = pm()._dashboardCard(trace);
+            if (edit.title !== undefined) settings.title = edit.title;
+            if (edit.description !== undefined) settings.description = edit.description;
+            if (edit.background !== undefined) settings.bg = background(edit.background);
+            if (edit.decimals !== undefined) settings.decimals = String(edit.decimals);
+            if (edit.span !== undefined) settings.span = edit.span;
+            pm()._dashboardCard(trace);
+            rendered = true;
+        }
+        if (rendered) pm()._renderDashboardCards(key);
+        const separatorsInOrder = () => pm()._dashboardItems(plot).filter(item => item.type === 'separator').map(item => item.sep);
+        const targets = (args.separators || []).map(sep => (sep.action === 'add' ? null : separatorsInOrder()[sep.separator - 1]));
+        (args.separators || []).forEach((sep, index) => {
+            if (sep.action === 'add') {
+                const items = pm()._dashboardItems(plot);
+                const before = sep.before ? cardOf(sep.before) : null;
+                const gap = before ? items.findIndex(item => item.trace === before) : items.length;
+                pm()._addDashboardSeparator(key, gap, { title: sep.title || '', bg: sep.background ? background(sep.background) : '' });
+            } else if (sep.action === 'remove') {
+                pm()._removeDashboardSeparator(key, targets[index].id);
+            } else {
+                if (sep.title !== undefined) targets[index].title = sep.title;
+                if (sep.background !== undefined) targets[index].bg = background(sep.background);
+                pm()._renderDashboardCards(key);
+            }
+        });
+        for (const { edit, trace } of cardEdits) {
+            if (edit.position === undefined) continue;
+            const items = pm()._dashboardItems(plot);
+            const from = items.findIndex(item => item.trace === trace);
+            const to = Math.min(edit.position, items.length) - 1;
+            if (to === from) continue;
+            pm()._moveDashboardItem(key, from, to > from ? to + 1 : to);
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: dashboardOut(id, pm().plots.get(key)) };
+    }
+
+    // ─── An analysis' panes (its bar, its splitter, its drawer) ─────────
+
+    // Per analysis: its state, the bar's layout setter and toggles, Reset,
+    // the legend's show/hide/only, and the "Update" of a live file.
+    const ANALYSIS_VIEW = {
+        fft: { state: '_ensureFftState', layout: '_setFftLayout', timeSeries: '_toggleFftTimeSeries', options: '_toggleFftOptions', reset: '_resetFftView', legend: '_setFftLegendSelection' },
+        histogram: { state: '_ensureHistogramState', layout: '_setHistogramLayout', timeSeries: '_toggleHistogramTimeSeries', options: '_toggleHistogramOptions', reset: '_resetHistogramView', legend: '_setHistogramLegendSelection' },
+        heatmap: { state: '_ensureCalendarHeatmapState', layout: '_setCalendarHeatmapLayout', timeSeries: '_toggleCalendarHeatmapTimeSeries', options: '_toggleCalendarHeatmapOptions', reset: '_resetCalendarHeatmapView', legend: '_setCalendarHeatmapLegendSelection', update: '_refreshDirtyCalendarHeatmap' },
+        'temporal-profile': { state: '_ensureTemporalProfileState', layout: '_setTemporalProfileLayout', timeSeries: '_toggleTemporalProfileTimeSeries', options: '_toggleTemporalProfileOptions', reset: '_resetTemporalProfileView', legend: '_setTemporalProfileLegendSelection' },
+        integral: { state: '_ensureIntegralState', layout: '_setIntegralLayout', timeSeries: '_toggleIntegralTimeSeries', options: '_toggleIntegralOptions', reset: '_resetIntegralView', legend: '_setIntegralLegendSelection' },
+        'curve-fit': { state: '_ensureCurveFitState', layout: '_setCurveFitLayout', options: '_toggleCurveFitOptions', reset: '_resetCurveFitView', legend: '_setCurveFitLegendSelection' },
+        trend: { state: '_ensureTrendState', layout: '_setTrendLayout', options: '_toggleTrendOptions', reset: '_resetTrendView', legend: '_setTrendLegendSelection' },
+        correlation: { state: '_ensureCorrelationState', layout: '_setCorrelationLayout', timeSeries: '_toggleCorrelationTimeSeries', options: '_toggleCorrelationOptions', reset: '_resetCorrelationView', legend: '_setCorrelationLegendSelection', update: '_refreshDirtyCorrelation' },
+        'phase2d-fit': { state: '_ensurePhase2dState', layout: '_setPhase2dFitLayout', timeSeries: '_togglePhase2dFitTimeSeries', options: '_togglePhase2dOptions', reset: '_resetPhase2dFitView', update: '_refreshDirtyPhase2dFit' },
+    };
+
+    // The analysis' own pane (the 2D fit's is its time pane), and the
+    // chart it is drawn in.
+    function analysisPaneDiv(plot, analysis) {
+        if (analysis === 'phase2d-fit') return plot.phase2dFitTimeDiv || null;
+        const name = compactAnalysisFor(plot)?.pane?.div;
+        return name ? plot[name] || null : null;
+    }
+
+    function analysisViewOut(id, key, plot, analysis) {
+        const spec = ANALYSIS_VIEW[analysis];
+        const state = pm()[spec.state](plot);
+        const view = {
+            layout: state.layout === 'horizontal' ? 'side_by_side' : 'stacked',
+            options_panel: state.optionsVisible !== false,
+        };
+        if (spec.timeSeries) view.time_series = !state.timeSeriesHidden;
+        if (Number.isFinite(state.split)) view.split = round(state.split, 3);
+        if (analysis === 'curve-fit') {
+            view.residuals = !state.residualsHidden;
+            view.active = (state.activeFit ?? 0) + 1;
+        }
+        if (analysis === 'trend') {
+            view.table = !state.tableHidden;
+            view.active = state.activeSegment === -1 ? 0 : (state.activeSegment ?? 0) + 1;
+            if (Number.isFinite(state.bandSigma)) view.band_sigma = state.bandSigma;
+        }
+        if (analysis === 'phase2d-fit') view.active = (state.activePairIndex ?? 0) + 1;
+        if (analysis === 'integral' && plot._integralPieVisible) view.pie_split = round(state.pieSplit, 3);
+        if (analysis === 'fft') {
+            const range = (lo, hi) => (Number.isFinite(state[lo]) && Number.isFinite(state[hi]) ? { min: round(state[lo]), max: round(state[hi]) } : 'auto');
+            view.fft = { log_frequency: !!state.freqLog, period_unit: state.periodUnit || 'seconds', frequency_range: range('fMin', 'fMax'), amplitude_range: range('yMin', 'yMax') };
+        }
+        const div = analysisPaneDiv(plot, analysis);
+        if (div?._fullLayout) {
+            for (const axis of ['x', 'y']) {
+                const range = pm()._plotAxisRange({ div }, axis);
+                if (range) view[`pane_${axis}_range`] = { min: round(range[0]), max: round(range[1]) };
+            }
+        }
+        return { plot: id, analysis, view, ...analysisSummary(app, id, plot) };
+    }
+
+    async function setAnalysisView(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { analysis } = plotType(app, plot);
+        const spec = ANALYSIS_VIEW[analysis];
+        if (!spec) fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to change (the answer of get_analysis_result says how the panes are now).');
+        const only = (name, ...analyses) => {
+            if (args[name] !== undefined && !analyses.includes(analysis)) fail('not_available_in_mode', `"${name}" is ${analyses.join(' or ')}'s; plot ${id} shows ${analysis}.`);
+        };
+        only('residuals', 'curve-fit');
+        only('table', 'trend');
+        only('zoom_active', 'trend');
+        only('band_sigma', 'trend');
+        only('swap_pair', 'correlation');
+        only('fft', 'fft');
+        only('pie_split', 'integral');
+        only('active', 'curve-fit', 'trend', 'phase2d-fit');
+        if (args.time_series !== undefined && !spec.timeSeries) fail('not_available_in_mode', `${analysis} has no time pane to fold: "residuals" or "table" folds its second pane.`);
+        if (args.update && !spec.update) fail('not_available_in_mode', `${analysis} recomputes by itself when a live file grows: it has no Update.`);
+        const state = () => pm()[spec.state](pm().plots.get(key));
+        if (args.active !== undefined) {
+            const count = analysis === 'curve-fit' ? (state().fits || []).length
+                : analysis === 'trend' ? (state().segments || []).length
+                    : (pm().plots.get(key).phaseTraces || []).length;
+            if (args.active === 0 && analysis !== 'trend') fail('invalid_arguments', '"active" 0 (none) is a trend\'s: give a number from 1.');
+            if (args.active > count) fail('invalid_arguments', `"active": there are ${count}.`);
+        }
+        if (args.swap_pair !== undefined && args.swap_pair > (plot.phaseTraces || []).length) {
+            fail('invalid_arguments', `"swap_pair": plot ${id} has ${(plot.phaseTraces || []).length} pair(s).`);
+        }
+        for (const name of ['pane_x_range', 'pane_y_range']) {
+            if (args[name] && !(args[name].min < args[name].max)) fail('invalid_arguments', `${name}: "min" must be below "max".`);
+        }
+        const notes = [];
+        const settle = () => settlePlot(key, signal);
+        if (args.layout) {
+            const layout = args.layout === 'side_by_side' ? 'horizontal' : 'vertical';
+            if (state().layout !== layout) { pm()[spec.layout](key, layout); await settle(); }
+        }
+        if (args.time_series !== undefined && !state().timeSeriesHidden !== args.time_series) {
+            pm()[spec.timeSeries](key); await settle();
+        }
+        if (args.options_panel !== undefined && (state().optionsVisible !== false) !== args.options_panel) {
+            pm()[spec.options](key); await settle();
+        }
+        if (args.residuals !== undefined && !state().residualsHidden !== args.residuals) {
+            pm()._toggleCurveFitResiduals(key); await settle();
+        }
+        if (args.table !== undefined && !state().tableHidden !== args.table) {
+            pm()._toggleTrendTable(key); await settle();
+        }
+        if (args.split !== undefined) {
+            if (pm()._setAnalysisSplit(key, args.split) === null) notes.push('No split to set while one pane is folded.');
+            await settle();
+        }
+        if (args.pie_split !== undefined) {
+            if (pm()._setIntegralPieSplit(key, args.pie_split) === null) notes.push('The pie is not shown (set_analysis showPie): its share is kept for when it is.');
+            await settle();
+        }
+        if (args.active !== undefined) {
+            if (analysis === 'curve-fit') pm()._setCurveFitActive(key, args.active - 1);
+            else if (analysis === 'trend') pm()._setTrendActive(key, args.active === 0 ? -1 : args.active - 1);
+            else {
+                state().activePairIndex = args.active - 1;
+                pm()._renderPhase2dFitDrawer(key, pm().plots.get(key), { results: pm().plots.get(key)._phase2dFits || [] });
+            }
+            await settle();
+        }
+        if (args.reset) {
+            pm()[spec.reset](key);
+            await settle();
+        }
+        if (args.update) {
+            pm()[spec.update](key);
+            await settle();
+        }
+        if (args.swap_pair !== undefined) {
+            pm()._invertCorrelationPair(key, args.swap_pair - 1);
+            await settle();
+        }
+        if (args.fft) {
+            const fft = args.fft;
+            const now = pm().plots.get(key);
+            const fs = state();
+            if (fft.log_frequency !== undefined && !!fs.freqLog !== fft.log_frequency) {
+                await pm()._toggleFftFrequencyLog(key);
+                await settle();
+            }
+            if (fft.period_unit !== undefined) {
+                if (fs.xAxisMode !== 'period') notes.push('"period_unit" applies when the spectrum reads periods (set_analysis xAxisMode "period").');
+                fs.periodUnit = fft.period_unit;
+                pm()._applyFftPeriodUnit(now);
+                pm()._syncFftOptionsPanel(now);
+            }
+            let limits = false;
+            for (const [name, lo, hi] of [['frequency_range', 'fMin', 'fMax'], ['amplitude_range', 'yMin', 'yMax']]) {
+                const value = fft[name];
+                if (value === undefined) continue;
+                if (value !== 'auto' && !(value.min < value.max)) fail('invalid_arguments', `fft.${name}: "min" must be below "max".`);
+                fs[lo] = value === 'auto' ? null : value.min;
+                fs[hi] = value === 'auto' ? null : value.max;
+                limits = true;
+            }
+            if (limits) {
+                await pm()._applyFftAxisLimits(now);
+                pm()._syncFftOptionsPanel(now);
+                await settle();
+            }
+        }
+        if (args.zoom_active) {
+            if (state().activeSegment === -1) notes.push('No segment is active: give "active" first.');
+            else await pm()._zoomTrendSegment(key);
+            await settle();
+        }
+        if (args.band_sigma !== undefined) {
+            state().bandSigma = args.band_sigma;
+            pm()._seedTrendBandFromResult(key);
+            await settle();
+        }
+        if (args.fit_pane) {
+            const now = pm().plots.get(key);
+            const div = analysisPaneDiv(now, analysis);
+            if (!div?._fullLayout) notes.push('The analysis pane is not drawn.');
+            else if (!pm()._analysisFitPlan?.(now)?.toolbarOwnsMain) {
+                // One pane left: the toolbar's buttons are the pane's.
+                await pm()._runWithEagerDetailLoading(key, () => (args.fit_pane === 'all' ? pm()._autoScalePlot(key, now) : pm()._autoScalePlotAxis(key, now, args.fit_pane)));
+            } else {
+                await pm()._runWithEagerDetailLoading(key, () => pm()._fitAnalysisPane(key, now, args.fit_pane));
+            }
+            await settle();
+        }
+        for (const [name, axis] of [['pane_x_range', 'x'], ['pane_y_range', 'y']]) {
+            if (!args[name]) continue;
+            const div = analysisPaneDiv(pm().plots.get(key), analysis);
+            const done = div ? await pm()._setPlotAxisRange(key, axis, [args[name].min, args[name].max], { div }) : 'no_axis';
+            if (done === 'log_needs_positive') notes.push(`${name}: that axis is logarithmic, so both ends must be above 0.`);
+            else if (done === 'category') notes.push(`${name}: that axis is of categories.`);
+            else if (done !== true) notes.push(`${name}: the analysis pane is not drawn.`);
+            await settle();
+        }
+        app._aiState.lastPanelId = id;
+        const result = analysisViewOut(id, key, pm().plots.get(key), analysis);
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
+    async function saveFitAsSignal(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'curve-fit') fail('not_available_in_mode', `Plot ${id} shows no curve fit: set_analysis "curve-fit" first.`);
+        if (pm()._analysisBusy(plot)) await pm().whenAnalysisSettled(key, { signal, timeoutMs: DEFAULT_WAIT_S * 1000 });
+        const saved = pm()._saveCurveFitSignal(key, args.kind || 'fit');
+        if (!saved) {
+            const message = pm().plots.get(key)?._curveFitSignalMessage?.text;
+            fail('not_available', message || 'The active fit has no result to save: get_analysis_result says why.');
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        const fileId = plot.traces?.[0]?.fileId;
+        const entry = pm()._curveFitActiveEntry?.(plot);
+        const r = (plot._curveFitResults || []).find(c => c.entry === entry);
+        return { result: { plot: id, created: { file: r?.trace?.fileId || fileId, name: saved.name }, formula: saved.formula } };
     }
 
     // The code each analysis' options panel and range section call.
@@ -615,6 +1229,8 @@ export function createCommandRunner(app, appHooks) {
     async function getAnalysisResult(args, { signal }) {
         const { id, key, plot } = resolvePlot(args.plot);
         const { analysis } = plotType(app, plot);
+        if (plot.mode === 'dashboard') return { result: dashboardReadings(id, plot) };
+        if (plot.mode === 'state-anim') return { result: animationReading(id, plot) };
         if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         // Nothing computing: the result on screen, at once.
@@ -771,6 +1387,20 @@ export function createCommandRunner(app, appHooks) {
         return out;
     }
 
+    // Python for this connection: the user says yes once.
+    async function allowPython(command, { client, connection, signal }) {
+        if (pythonAllowed.has(connection)) return;
+        const yes = await hooks.confirm({
+            command, client, signal,
+            title: text('aiConfirmPythonTitle'),
+            message: text('aiConfirmPythonBody', { client }),
+            confirmText: text('aiConfirmPythonAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', 'The user did not allow Python for this session.');
+        pythonAllowed.add(connection);
+    }
+
     async function runPython(args, { signal, client, connection }) {
         if (!app._pythonIsOffered?.()) {
             fail('python_unavailable', 'Python is not offered in this window of the app.');
@@ -793,17 +1423,7 @@ export function createCommandRunner(app, appHooks) {
                 });
             }
         }
-        if (!pythonAllowed.has(connection)) {
-            const yes = await hooks.confirm({
-                command: 'run_python', client, signal,
-                title: text('aiConfirmPythonTitle'),
-                message: text('aiConfirmPythonBody', { client }),
-                confirmText: text('aiConfirmPythonAllow'),
-            });
-            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
-            if (!yes) fail('denied_by_user', 'The user did not allow Python for this session.');
-            pythonAllowed.add(connection);
-        }
+        await allowPython('run_python', { client, connection, signal });
         app.openPythonPanel?.();
         const engine = app._pythonEngine();
         app._pythonAppend?.('ran', `${text('aiPythonRanBy', { client })}\n`, { force: true });
@@ -815,6 +1435,23 @@ export function createCommandRunner(app, appHooks) {
         // other code is typed in the console, where the user sees it.
         const script = args.script !== undefined ? await putScript(args.script, args.code, { client, signal }) : null;
         if (!script) app._pythonAppend?.('echo', args.code, { force: true });
+        return collectRun(engine, (tap) => (script
+            ? app._pythonRunTab(script.tab, { tap, answer: true })
+            : app._pythonRunCode(args.code, { filename: '<assistant>', tap, answer: true })), {
+            timeoutS: args.timeout_s ?? PYTHON_DEFAULT_TIMEOUT_S,
+            figures: args.figures,
+            signal,
+            head: {
+                ...(loaded ? { loaded } : {}),
+                ...(script ? { script: scriptOut(args.script, script) } : {}),
+            },
+        });
+    }
+
+    // Runs Python through `run(tap)` and answers what it wrote, how it ended,
+    // the variables and the figures; stopped past `timeoutS` or when the
+    // call is cancelled.
+    async function collectRun(engine, run, { timeoutS, figures: figureMode, signal, head = {} }) {
         let out = '';
         let err = '';
         const figures = [];
@@ -825,7 +1462,7 @@ export function createCommandRunner(app, appHooks) {
             if (chunk.stream === 'stdout' || chunk.stream === 'value') out += chunk.text;
             else if (chunk.stream === 'stderr') err += chunk.text;
             else if (chunk.stream === 'figure') {
-                if (args.figures === 'none') return;
+                if (figureMode === 'none') return;
                 if (figures.length < MAX_FIGURES && chunk.png?.length <= MAX_FIGURE_BYTES) {
                     figures.push(chunk.png);
                 } else figuresLeft += 1;
@@ -834,7 +1471,6 @@ export function createCommandRunner(app, appHooks) {
             if (out.length > 2 * PYTHON_OUTPUT_CHARS) out = out.slice(0, 2 * PYTHON_OUTPUT_CHARS);
             if (err.length > 2 * PYTHON_OUTPUT_CHARS) err = err.slice(-2 * PYTHON_OUTPUT_CHARS);
         };
-        const timeoutS = args.timeout_s ?? PYTHON_DEFAULT_TIMEOUT_S;
         let stoppedBy = null;
         const stop = (why) => {
             if (stoppedBy) return;
@@ -846,9 +1482,7 @@ export function createCommandRunner(app, appHooks) {
         signal?.addEventListener?.('abort', onAbort, { once: true });
         let answer;
         try {
-            answer = script
-                ? await app._pythonRunTab(script.tab, { tap, answer: true })
-                : await app._pythonRunCode(args.code, { filename: '<assistant>', tap, answer: true });
+            answer = await run(tap);
         } finally {
             clearTimeout(timer);
             signal?.removeEventListener?.('abort', onAbort);
@@ -864,8 +1498,7 @@ export function createCommandRunner(app, appHooks) {
         const stdout = capText(out, PYTHON_OUTPUT_CHARS);
         const stderr = capText(err, Math.max(2000, PYTHON_OUTPUT_CHARS - stdout.text.length));
         const result = {
-            ...(loaded ? { loaded } : {}),
-            ...(script ? { script: scriptOut(args.script, script) } : {}),
+            ...head,
             ok: !!answer?.ok,
             stdout: stdout.text,
             stderr: stderr.text,
@@ -877,6 +1510,209 @@ export function createCommandRunner(app, appHooks) {
         result.figures = figures.length;
         if (figuresLeft) result.figures_not_sent = figuresLeft;
         return { result, images: figures.map(png => ({ mimeType: 'image/png', data: base64(png) })) };
+    }
+
+    // ─── create_dataset ───────────────────────────────────────────────
+
+    // A dataset made in the app, as the Create data page makes it: a time
+    // axis and signals written as formulas of t (seconds since its start),
+    // and the energy scenarios. The same path as its Create.
+    async function createDataset(args, { signal }) {
+        const given = args.axis;
+        if (!args.signals?.length && !args.scenarios?.length) fail('invalid_arguments', 'Give "signals", "scenarios" or both.');
+        if ((given.step_s === undefined) === (given.rate_hz === undefined)) fail('invalid_arguments', 'The axis takes "step_s" or "rate_hz", one of them.');
+        const calendar = given.kind === 'calendar';
+        if (given.start_date !== undefined && !calendar) fail('invalid_arguments', '"start_date" is a calendar axis\': other kinds start at "start" seconds.');
+        if (given.start !== undefined && calendar) fail('invalid_arguments', 'A calendar axis starts at "start_date" (ISO 8601).');
+        let start = given.start;
+        if (calendar && given.start_date !== undefined) {
+            start = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(given.start_date) ? given.start_date : `${given.start_date}Z`);
+            if (!Number.isFinite(start)) fail('invalid_arguments', `start_date: "${given.start_date}" is not a date (ISO 8601, e.g. 2025-01-01T00:00).`);
+        }
+        const axis = normalizeAxis({
+            kind: given.kind, ...(start !== undefined ? { start } : {}), duration: given.duration_s,
+            ...(given.step_s !== undefined ? { step: given.step_s } : { rate: given.rate_hz }),
+        });
+        const blocks = (args.scenarios || []).map(entry => {
+            const item = scenarioById(entry.id);
+            const params = item.params || [];
+            for (const [key, value] of Object.entries(entry.values || {})) {
+                const param = params.find(p => p.id === key);
+                const describe = () => params.map(p => (p.type === 'choice'
+                    ? { id: p.id, choices: p.choices.map(c => c.value), default: p.default }
+                    : { id: p.id, min: p.min, max: p.max, ...(p.unit ? { unit: p.unit } : {}), ...(p.rule ? {} : { default: p.default }) }));
+                if (!param) fail('invalid_arguments', `The ${entry.id} scenario has no "${key}".`, { params: describe() });
+                if (param.type === 'choice' ? !param.choices.some(c => c.value === value) : !(typeof value === 'number' && value >= param.min && value <= param.max)) {
+                    fail('invalid_arguments', `${entry.id}.${key}: ${param.type === 'choice' ? `one of ${param.choices.map(c => c.value).join(', ')}` : `a number from ${param.min} to ${param.max}`}.`, { params: describe() });
+                }
+            }
+            return { id: entry.id, values: scenarioValues(item, entry.values || {}), seed: newNoiseSeed() };
+        });
+        const scenarioNames = blocks.flatMap((block, index) => blockSignals(blocks, index).map(s => s.name));
+        const signals = (args.signals || []).map(entry => ({
+            name: entry.name.trim(),
+            formula: entry.formula.trim(),
+            ...(Number.isInteger(entry.noise_seed) ? { seed: entry.noise_seed } : {}),
+        }));
+        const names = [...scenarioNames, ...signals.map(s => s.name)];
+        for (const entry of signals) {
+            const problem = variableNameProblem(entry.name);
+            if (problem) fail('invalid_arguments', `"${entry.name}" cannot name a signal: ${problem}.`);
+        }
+        const twice = names.find((name, index) => names.indexOf(name) !== index);
+        if (twice) fail('name_taken', `Two signals would be called "${twice}".`, { names });
+        const points = axisLength(axis);
+        const limits = generatedLimits(!!app._compactIsActive?.());
+        if (datasetValues(points, names.length) > limits.max) {
+            fail('too_large', `${points} points × ${names.length} signals is more than the ${limits.max} values a dataset made in the app may hold: a longer step, a shorter duration or fewer signals.`);
+        }
+        const recipe = { family: 'signals', axis, ...(blocks.length ? { scenarios: blocks } : {}) };
+        let fileId;
+        try {
+            fileId = await app._createSharedDataset({ recipe, signals, ...(args.name ? { name: args.name } : {}) }, { signal });
+        } catch (err) {
+            if (err?.name === 'AbortError' || signal?.aborted) fail('cancelled_by_client', 'The call was cancelled; nothing was made.');
+            fail('formula_error', `The dataset was not made: ${err?.message || err}`);
+        }
+        await nextFrame();
+        await nextFrame();
+        const out = {
+            file: fileId,
+            name: app.files.get(fileId)?.name,
+            points,
+            axis: { kind: axis.kind, ...(axis.step ? { step_s: axis.step } : { rate_hz: axis.rate }), duration_s: axis.duration, ...(calendar ? { start_date: new Date(axis.start).toISOString() } : { start: axis.start }) },
+            signals: names,
+            plotted: (pm().plots ? [...pm().plots.values()] : []).filter(plot => (plot.traces || []).some(trace => trace.fileId === fileId)).length,
+        };
+        if (datasetValues(points, names.length) > limits.warn) out.note = `A large dataset (${datasetValues(points, names.length)} values): the app may be slow.`;
+        return { result: out };
+    }
+
+    // ─── python_panel ─────────────────────────────────────────────────
+
+    function pythonPanelOut(extra = {}) {
+        const engine = app._python || null;
+        const out = {
+            open: !!app._pythonPanel?.open,
+            state: engine?.state || 'off',
+            ...(Number.isFinite(app._pythonPanel?.textSize) ? { text_size_px: app._pythonPanel.textSize } : {}),
+            tabs: app._pythonTabs().map(tab => ({
+                name: tab.name,
+                ...(tab.active ? { active: true } : {}),
+                ...(tab.dirty ? { unsaved: true } : {}),
+                characters: tab.length,
+            })),
+        };
+        const stale = app._pythonPanel?.staleNotice;
+        if (stale && !stale.hidden) out.stale = stale.textContent.trim() || true;
+        return { ...out, ...extra };
+    }
+
+    async function pythonPanel(args, { signal, client, connection }) {
+        if (!app._pythonIsOffered?.()) fail('python_unavailable', 'Python is not offered in this window of the app.');
+        const action = args.action || 'list';
+        if (args.code !== undefined && action !== 'write') fail('invalid_arguments', '"code" is for "write".');
+        if (action === 'write' && args.code === undefined) fail('invalid_arguments', '"write" needs "code".');
+        if (args.tab !== undefined && ['list', 'stop', 'restart', 'clear_console', 'clear_variables', 'refresh_plots', 'reload_and_run'].includes(action)) {
+            fail('invalid_arguments', `"${action}" is the panel's, not a tab's: leave "tab" out.`);
+        }
+        if (action === 'list' && args.text_size === undefined) return { result: pythonPanelOut() };
+        // What reads or runs the user's code needs Python allowed, as run_python does.
+        if (['read', 'write', 'run'].includes(action)) await allowPython('python_panel', { client, connection, signal });
+        app.openPythonPanel?.();
+        await nextFrame();
+        const findTab = () => {
+            if (args.tab === undefined) return app._pythonTabs().find(tab => tab.active) || null;
+            const tab = app._pythonTabs().find(entry => entry.name === args.tab);
+            if (!tab) fail('tab_not_found', `The Python editor has no tab "${args.tab}".`, { tabs: app._pythonTabs().map(entry => entry.name) });
+            return tab;
+        };
+        const extra = {};
+        if (args.text_size !== undefined) {
+            app._pythonStepTextSize(args.text_size === 'larger' ? 1 : args.text_size === 'smaller' ? -1 : 0);
+        }
+        const ask = async (key, allowKey, name = '') => {
+            const yes = await hooks.confirm({
+                command: 'python_panel', client, signal,
+                title: text(`${key}Title`, { name }),
+                message: text(`${key}Body`, { client, name }),
+                confirmText: text(allowKey),
+            });
+            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+            if (!yes) fail('denied_by_user', 'The user said no: nothing was changed.');
+        };
+        switch (action) {
+            case 'list': break;
+            case 'show': app._pythonActivateTab(findTab().id, { focus: false }); break;
+            case 'new_tab': {
+                if (args.tab !== undefined && !/^[^/\\:]+\.py$/.test(args.tab)) fail('invalid_arguments', 'A tab\'s name ends in ".py" and has no "/", "\\" or ":".');
+                const id = app._pythonOpenTab({ ...(args.tab ? { name: args.tab } : {}), activate: true, focus: false });
+                extra.tab = app._pythonTabs().find(tab => tab.id === id)?.name;
+                break;
+            }
+            case 'close_tab': {
+                // A tab with unsaved changes: the app asks the user, as its × does.
+                const tab = findTab();
+                if (!tab) fail('tab_not_found', 'No tab is open.');
+                if (!await app._pythonCloseTab(tab.id)) fail('denied_by_user', `The user kept ${tab.name}: it has changes that are not saved.`);
+                break;
+            }
+            case 'read': {
+                const tab = findTab();
+                const code = app._pythonTabText(tab.id) || '';
+                const capped = capText(code, PYTHON_OUTPUT_CHARS);
+                extra.read = { tab: tab.name, code: capped.text, ...(capped.cut ? { cut: true } : {}) };
+                break;
+            }
+            case 'write': {
+                // The user's text replaced: they say yes, every time; Ctrl+Z
+                // in the editor undoes it.
+                const tab = findTab();
+                if (app._pythonTabText(tab.id) !== args.code) {
+                    await ask('aiConfirmPyWrite', 'aiConfirmScriptReplace', tab.name);
+                    app._pythonReplaceTabText(tab.id, args.code);
+                }
+                extra.tab = tab.name;
+                break;
+            }
+            case 'run': {
+                const tab = findTab();
+                if (!(app._pythonTabText(tab.id) || '').trim()) fail('invalid_arguments', `${tab.name} is empty: nothing to run.`);
+                const ran = await collectRun(app._pythonEngine(), (tap) => app._pythonRunTab(tab.id, { tap, answer: true }), {
+                    timeoutS: args.timeout_s ?? PYTHON_DEFAULT_TIMEOUT_S, figures: args.figures, signal, head: { ran: tab.name },
+                });
+                return { result: { ...ran.result, panel: pythonPanelOut() }, images: ran.images };
+            }
+            case 'stop': app._pythonStop(); break;
+            case 'restart':
+                await ask('aiConfirmPyRestart', 'aiConfirmPyRestartAllow');
+                app._pythonRestart();
+                break;
+            case 'clear_console': app._pythonClearConsole({ focus: false }); break;
+            case 'clear_variables':
+                if ((app._python?.state || 'off') !== 'ready') fail('not_available', 'Python is not running, or it is busy: there are no variables to clear now.');
+                await ask('aiConfirmPyClear', 'aiConfirmPyClearAllow');
+                await app._pythonClearVariables();
+                break;
+            case 'refresh_plots': {
+                const outcome = await app._pythonRefreshPlots();
+                extra.refreshed = outcome?.refreshed ?? 0;
+                break;
+            }
+            case 'reload_and_run': await app._pythonReloadAndRun(); break;
+            case 'save': {
+                // As its Save button: the script is downloaded under its name.
+                const tab = findTab();
+                if (!tab.active) app._pythonActivateTab(tab.id, { focus: false });
+                app._pythonSaveScript();
+                extra.saved = tab.name;
+                break;
+            }
+            default: fail('invalid_arguments', `Unknown action "${action}".`);
+        }
+        await nextFrame();
+        if (app._python) Object.assign(extra, pythonVariables(app._python));
+        return { result: pythonPanelOut(extra) };
     }
 
     // ─── plot_python_variable ─────────────────────────────────────────
@@ -1289,6 +2125,32 @@ export function createCommandRunner(app, appHooks) {
             await settle();
             changed.push('display');
         }
+        if (args.variable_list) {
+            // The buttons above the variable list, pressed as the user does.
+            const list = args.variable_list;
+            const click = async (id, on, now, name) => {
+                if (on === undefined) return;
+                const button = document.getElementById(id);
+                if (!button) { notes.push(`"variable_list.${name}" is not offered in this window.`); return; }
+                if (now !== on) { button.click(); await nextFrame(); }
+                changed.push(`variable_list.${name}`);
+            };
+            await click('toggle-descriptions', list.descriptions, !!app.showDescriptions, 'descriptions');
+            await click('toggle-point-counts', list.point_counts, !!app.showPointCounts, 'point_counts');
+            await click('toggle-numeric-only', list.numeric_only, !!app.numericVariablesOnly, 'numeric_only');
+            await click('toggle-sort', list.alphabetical, !!app.sortAlphabetical, 'alphabetical');
+            if (list.filter !== undefined) {
+                const input = document.getElementById('variable-filter');
+                if (!input) notes.push('"variable_list.filter" is not offered in this window.');
+                else {
+                    input.value = list.filter;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    changed.push('variable_list.filter');
+                }
+            }
+            if (list.expand === 'all') { app.expandAllTree(); changed.push('variable_list.expand'); }
+            if (list.expand === 'none') { app.collapseAllTree(); changed.push('variable_list.expand'); }
+        }
         if (args.fullscreen !== undefined) {
             const screen = app._appFullscreen;
             if (!screen?.available) notes.push('Full screen is not offered in this window.');
@@ -1430,7 +2292,7 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, type: target.key, previous, changed: true, signals: signalsOf(pm().plots.get(key)) };
         if (clears) result.removed = shown;
         if (target.mode === 'state-anim') {
-            result.note = 'add_signal does not fill this type of plot yet: the user drags its signals onto it.';
+            result.note = `add_signal gives it its ${dim === 3 ? 'three' : 'two'} state variables ("signals"), and set_animation plays it.`;
         } else if (!TIME_TRACE_MODES.has(target.mode)) {
             result.note = `add_signal fills it with "pairs" ({x, y${target.mode === 'phase3d' ? ', z' : ''}}).`;
         }
@@ -1439,16 +2301,33 @@ export function createCommandRunner(app, appHooks) {
 
     async function removeSignal(args) {
         const { id, key, plot } = resolvePlot(args.plot);
+        if (PAIR_PLOT_MODES.has(plot.mode)) {
+            if (!args.pair) fail('invalid_arguments', `Plot ${id} shows pairs: give "pair", its number in the legend from 1.`);
+            const pair = (plot.phaseTraces || [])[args.pair - 1];
+            if (!pair) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`, { signals: plotSignals(app, plot) });
+            if (plot.mode === 'correlation') pm()._removeCorrelationPair(key, args.pair - 1);
+            else await pm()._removePhaseTraceFromLegend(key, plot, pair);
+            await waitFor(() => !(pm().plots.get(key)?.phaseTraces || []).includes(pair));
+            await nextFrame();
+            app._aiState.lastPanelId = id;
+            const out = { file: pair.fileId, x: pair.x, y: pair.y, ...(pair.z ? { z: pair.z } : {}) };
+            return { result: { plot: id, removed: out, signals: plotSignals(app, pm().plots.get(key)) } };
+        }
+        if (!args.signal) fail('invalid_arguments', 'Name the signal to take off ("signal").');
         const { fileId, name } = resolveSignal(args.signal);
         const trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
         if (!trace) {
             fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
         }
-        const entry = compactAnalysisFor(plot);
-        if (!entry?.removeTrace || !plot.div) {
-            fail('not_available_in_mode', `remove_signal works on a time series and the analyses that list signals; plot ${id} is "${plot.mode}".`);
+        if (plot.mode === 'dashboard') {
+            pm()._removeDashboardCard(key, plot.traces.indexOf(trace));
+        } else {
+            const entry = compactAnalysisFor(plot);
+            if (!entry?.removeTrace || !plot.div) {
+                fail('not_available_in_mode', `remove_signal works on a time series, a dashboard, a plot of pairs and the analyses that list signals; plot ${id} is "${plotType(app, plot).type}".`);
+            }
+            await entry.removeTrace({ pm: pm(), panelId: key, plot }, trace);
         }
-        await entry.removeTrace({ pm: pm(), panelId: key, plot }, trace);
         await waitFor(() => !(pm().plots.get(key)?.traces || []).includes(trace));
         app._aiState.lastPanelId = id;
         return { result: { plot: id, removed: { file: fileId, name }, signals: signalsOf(pm().plots.get(key)) } };
@@ -1592,6 +2471,8 @@ export function createCommandRunner(app, appHooks) {
         if (args.visible !== undefined && args.only !== undefined) fail('invalid_arguments', '"visible" and "only" cannot both be given.');
         const isTime = plot.mode === 'timeseries';
         const isPair = ['phase2d', 'phase2dt', 'phase3d'].includes(plot.mode);
+        const legend = ANALYSIS_VIEW[plot.mode]?.legend;
+        if (legend) return setAnalysisTrace(args, { id, key, plot, legend, signal });
         if (!isTime && !isPair) {
             fail('not_available_in_mode', `set_trace works on a time series and on a 2D, 2D+t or 3D plot; plot ${id} is "${plotType(app, plot).type}".`);
         }
@@ -1643,6 +2524,30 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, signals: plotSignals(app, current(), { detail: 'full' }) };
         if (notes.length) result.note = notes.join(' ');
         return { result };
+    }
+
+    // An analysis' legend: show, hide, only this one (the rest of a signal's
+    // style is the time series' own).
+    async function setAnalysisTrace(args, { id, key, plot, legend, signal }) {
+        const extra = ['color', 'axis', 'line', 'move'].filter(name => args[name] !== undefined);
+        if (extra.length) fail('not_available_in_mode', `${extra.join(', ')}: a time series' (set_analysis "none" first); an analysis' legend shows, hides or isolates a signal.`);
+        if (args.visible === undefined && args.only === undefined) fail('invalid_arguments', 'Give "visible" or "only".');
+        let trace;
+        if (plot.mode === 'correlation') {
+            if (!args.pair) fail('invalid_arguments', `Plot ${id} shows pairs: give "pair", its number from 1.`);
+            trace = (plot.phaseTraces || [])[args.pair - 1];
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`);
+        } else {
+            if (!args.signal) fail('invalid_arguments', `Name the signal ("signal").`);
+            const { fileId, name } = resolveSignal(args.signal);
+            trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
+        }
+        const action = args.only ? 'only' : (args.visible === false || args.only === false ? 'hide' : 'show');
+        await pm()[legend](key, plot, trace, action);
+        await settlePlot(key, signal);
+        app._aiState.lastPanelId = id;
+        return { result: { plot: id, signals: plotSignals(app, pm().plots.get(key)) } };
     }
 
     // ─── Framing a plot ────────────────────────────────────────────────
@@ -1820,6 +2725,41 @@ export function createCommandRunner(app, appHooks) {
             if (blocked) fail('not_available_in_mode', blocked);
             const base = args.file_name ? args.file_name.replace(/\.csv$/i, '') : pm()._defaultExportBaseName(plot, 'csv', null, charts.length);
             result = { format: 'csv', baseName: base, fileName: withExtension(base, 'csv'), timeLayout: args.csv_time_layout === 'per-trace' ? 'per-trace' : 'shared' };
+            const fit2d = plot.mode === 'phase2d' && plot.phase2d?.fitEnabled;
+            if (args.csv_table !== undefined) {
+                if (plot.mode !== 'curve-fit' && !fit2d) fail('not_available_in_mode', '"csv_table" is a curve fit\'s or a 2D fit\'s: other plots have one table.');
+                if (args.csv_table === 'displayed' && !fit2d) fail('invalid_arguments', '"displayed" is a 2D fit\'s table: a curve fit has summary and curve.');
+            }
+            if (plot.mode === 'curve-fit' || fit2d) result.table = args.csv_table || 'summary';
+            if (fit2d && pm()._ensurePhase2dState(plot).dirty) {
+                fail('not_available', 'The 2D fit is out of date (the file grew): set_analysis_view "update" first, then export.');
+            }
+        } else if (args.format === 'wav') {
+            const plan = pm()._wavExportPlan(plot);
+            if (plan.blockedReason) fail('not_available_in_mode', plan.blockedReason);
+            const wav = args.wav || {};
+            const stereo = wav.channels === 'stereo';
+            const keyOf = (ref, fallback) => {
+                if (!ref) return fallback;
+                const { fileId, name } = resolveSignal(ref);
+                const playable = pm()._audioSources(plot).filter(entry => entry.status.ok);
+                const source = playable.find(entry => entry.fileId === fileId && entry.varName === name);
+                if (!source) fail('signal_not_in_plot', `"${name}" is not a signal the audio strip can play in plot ${id}.`, { playable: playable.map(entry => ({ file: entry.fileId, name: entry.varName })) });
+                return source.key;
+            };
+            if (!stereo && (wav.left || wav.right)) fail('invalid_arguments', '"left" and "right" are for stereo ("channels": "stereo").');
+            if (stereo && wav.signal) fail('invalid_arguments', 'Stereo takes "left" and "right", not "signal".');
+            const choice = {
+                channels: stereo ? 'stereo' : 'mono',
+                source: keyOf(wav.signal, plan.source),
+                left: keyOf(wav.left, plan.left),
+                right: keyOf(wav.right, plan.right),
+                encoding: wav.encoding === 'float32' ? 'float32' : 'pcm16',
+            };
+            const estimate = pm()._wavEstimate(plot, choice);
+            if (estimate.blockedReason) fail('not_available', estimate.blockedReason);
+            const base = args.file_name ? args.file_name.replace(/\.wav$/i, '') : pm()._wavBaseName(plot, choice);
+            result = { format: 'wav', wav: choice, fileName: withExtension(base, 'wav') };
         } else {
             if (!charts.length) fail('plot_empty', `Plot ${id} has nothing drawn yet.`);
             const chart = args.chart
@@ -1853,6 +2793,7 @@ export function createCommandRunner(app, appHooks) {
             result: {
                 plot: id, format: args.format, file_name: result.fileName,
                 ...(result.chartId ? { chart: result.chartId } : {}),
+                ...(result.table ? { csv_table: result.table } : {}),
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
             },
         };
@@ -1886,6 +2827,7 @@ export function createCommandRunner(app, appHooks) {
 
     async function openFile(args, { signal, client }) {
         const before = new Set(pm().files.keys());
+        if (args.workspace && args.example) fail('invalid_arguments', '"workspace" opens a saved view or project by its path, not an example.');
         if (args.example) {
             const example = EXAMPLES.find(entry => entry.id === args.example);
             if (!example) fail('invalid_arguments', `No example "${args.example}". Examples: ${EXAMPLES.map(entry => entry.id).join(', ')}.`);
@@ -1895,14 +2837,28 @@ export function createCommandRunner(app, appHooks) {
                 fail('not_available_web', 'Opening a file by its path needs the desktop app: in the browser the user opens it.');
             }
             if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(args.path)) fail('invalid_arguments', 'Give the full path of the file.');
+            if (args.workspace && !/\.(json|zip)$/i.test(args.path)) fail('invalid_arguments', 'A saved workspace is a view (.json) or a project (.zip).');
             const yes = await hooks.confirm({
                 command: 'open_file', client, signal,
                 title: text('aiConfirmOpenTitle'),
-                message: text('aiConfirmOpenBody', { client, path: args.path }),
+                message: text(args.workspace ? 'aiConfirmOpenWorkspaceBody' : 'aiConfirmOpenBody', { client, path: args.path }),
                 confirmText: text('aiConfirmOpenAllow'),
             });
             if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
             if (!yes) fail('denied_by_user', `The user did not open ${args.path}.`);
+            if (args.workspace) {
+                // The menu's Open view / project, with the file named here.
+                let loaded;
+                try {
+                    const file = await app._readLocalResultPath(args.path, {});
+                    loaded = await app.loadSessionOrProjectFile(file);
+                } catch (err) {
+                    fail('open_failed', err?.message || String(err), { path: args.path });
+                }
+                if (!loaded) fail('open_failed', 'The workspace was not opened: the app said why, or the user backed out.');
+                const state = await getState({ detail: 'brief' }, { signal });
+                return { result: { workspace: args.path, files: state.result.files, plots: state.result.plots } };
+            }
             try {
                 await app._openLocalPaths([args.path]);
             } catch (err) {
@@ -2123,16 +3079,45 @@ export function createCommandRunner(app, appHooks) {
             crop_start: bound(t.cropStart),
             crop_end: bound(t.cropEnd),
         };
-        if (pm()._getTimeVar?.(fileId)?.timeKind === 'datetime') {
-            out.time_display = t.timeDisplayMode || pm()._getTimeVar(fileId).timeDisplayMode || 'calendar';
+        const timeVar = pm()._getTimeVar?.(fileId);
+        const indexAxis = timeVar?.timeKind === 'index' || t.timeDisplayMode === 'index';
+        if (timeVar && timeVar.timeKind !== 'index') out.time_source = t.timeDisplayMode === 'index' ? 'row_index' : 'file';
+        if (timeVar?.timeKind === 'datetime' && t.timeDisplayMode !== 'index') {
+            out.time_display = t.timeDisplayMode || timeVar.timeDisplayMode || 'calendar';
+            if (out.time_display === 'calendar') out.clock = (t.calendarTimeFormat || timeVar.calendarTimeFormat) === 'ampm' ? 'ampm' : '24h';
+        }
+        if (timeVar && timeVar.timeKind !== 'datetime' && !indexAxis) {
+            out.numeric_display = t.numericTimeDisplay === 'duration' || t.numericTimeDisplay === 'calendar' ? t.numericTimeDisplay : 'seconds';
+            if (out.numeric_display === 'calendar') out.origin = t.timeStepOriginDate || null;
+        }
+        if (indexAxis) {
+            const step = t.timeStepMode || timeVar?.timeStepMode || 'index';
+            out.index_step = step;
+            if (step === 'custom') out.custom_step = t.customTimeStep || '';
+            if (step !== 'index') {
+                out.show_as = { calendar: 'calendar', 'elapsed-seconds': 'seconds' }[t.timeStepOriginMode] || 'duration';
+                if (out.show_as === 'calendar') out.origin = t.timeStepOriginDate || null;
+            }
         }
         return out;
+    }
+
+    // A date-time typed for the panel's origin field: YYYY-MM-DDTHH:MM[:SS].
+    function originValue(value) {
+        const match = String(value).trim().replace(' ', 'T').match(/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+        const [year, month, day, hour, minute, second] = match ? match.slice(1).map(v => Number(v || 0)) : [];
+        const d = match ? new Date(Date.UTC(year, month - 1, day, hour, minute, second)) : null;
+        if (!d || d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day
+            || d.getUTCHours() !== hour || d.getUTCMinutes() !== minute || d.getUTCSeconds() !== second) {
+            fail('invalid_arguments', `origin: "${value}" is not a date-time YYYY-MM-DDTHH:MM:SS.`);
+        }
+        return d.toISOString().slice(0, 19);
     }
 
     async function setFileTransform(args, { signal } = {}) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
-        const keys = ['reset', 'time_display', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
+        const keys = ['reset', 'time_source', 'time_display', 'clock', 'numeric_display', 'index_step', 'custom_step', 'show_as', 'origin', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
         if (!keys.some(key => args[key] !== undefined)) fail('invalid_arguments', `Give at least one of ${keys.join(', ')}.`);
         if (!entry) fail('file_not_found', `No file "${fileId}".`);
         const timeVar = pm()._getTimeVar?.(fileId);
@@ -2148,6 +3133,35 @@ export function createCommandRunner(app, appHooks) {
             const before = entry.transform;
             app._updateFileTransform(fileId, { cropStart: null, cropEnd: null, timeShift: 0, yOffset: 0, gain: 1 }, { rerender: true });
             rejected(before);
+        }
+        // The panel's Source: the file's own time, or a row index made for it
+        // (both clear crop and shift).
+        const timeKindNow = timeVar?.timeKind;
+        const update = (patch, options = {}) => {
+            const before = app.files.get(fileId).transform;
+            app._updateFileTransform(fileId, patch, { rerender: true, ...options });
+            rejected(before);
+        };
+        // Settings of the other source, given with a change of source: refused
+        // before anything changes.
+        const otherSource = args.time_source === 'row_index' ? ['time_display', 'clock', 'numeric_display']
+            : args.time_source === 'file' ? ['index_step', 'custom_step', 'show_as'] : [];
+        const clash = otherSource.filter(name => args[name] !== undefined);
+        if (clash.length) fail('invalid_arguments', `${clash.join(', ')}: not with time_source "${args.time_source}" (they set the other source's axis).`);
+        if (args.time_source !== undefined) {
+            if (timeKindNow === 'index' || !timeVar) fail('not_available', `The time axis of ${fileId} is a row index already: it has no other source.`);
+            const isIndex = app._normalizeFileTransform(app.files.get(fileId).transform).timeDisplayMode === 'index';
+            if (args.time_source === 'row_index' && !isIndex) {
+                update({ timeDisplayMode: 'index', ...(timeKindNow === 'datetime' ? { calendarTimeFormat: null } : {}), cropStart: null, cropEnd: null, timeShift: 0 }, { autoscaleX: false });
+            } else if (args.time_source === 'file' && isIndex) {
+                update(timeKindNow === 'datetime'
+                    ? { timeDisplayMode: 'calendar', calendarTimeFormat: '24h', timeStepMode: null, customTimeStep: '', timeStepOriginMode: null, cropStart: null, cropEnd: null, timeShift: 0 }
+                    : { timeDisplayMode: null, timeStepMode: null, customTimeStep: '', timeStepOriginMode: null, cropStart: null, cropEnd: null, timeShift: 0 }, { autoscaleX: false });
+            }
+        }
+        const indexAxisNow = () => timeKindNow === 'index' || app._normalizeFileTransform(app.files.get(fileId).transform).timeDisplayMode === 'index';
+        if ((args.time_display !== undefined || args.clock !== undefined) && indexAxisNow()) {
+            fail('not_available', `${fileId} shows a row index: time_display and clock are for its own date-time axis (time_source "file").`);
         }
         // The format of a date-time axis, as the panel's Format select: from
         // a calendar to an elapsed axis (or back) it clears crop and shift.
@@ -2171,6 +3185,56 @@ export function createCommandRunner(app, appHooks) {
                 app._updateFileTransform(fileId, patch, { rerender: true });
                 rejected(before);
             }
+        }
+        // 24 h or AM/PM on a calendar axis.
+        if (args.clock !== undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            if (timeKindNow !== 'datetime' || (current.timeDisplayMode || timeVar.timeDisplayMode || 'calendar') !== 'calendar') {
+                fail('not_available', '"clock" is for a calendar date-time axis.');
+            }
+            if ((current.calendarTimeFormat || '24h') !== args.clock) update({ calendarTimeFormat: args.clock });
+        }
+        // A numeric time axis: seconds, a duration, or a calendar from an origin.
+        if (args.numeric_display !== undefined) {
+            if (timeKindNow === 'datetime' || timeKindNow === 'index' || indexAxisNow()) {
+                fail('not_available', '"numeric_display" is for a time axis of seconds (time_source "file").');
+            }
+            const patch = { numericTimeDisplay: args.numeric_display === 'seconds' ? null : args.numeric_display };
+            if (args.numeric_display === 'calendar') {
+                patch.timeStepOriginDate = args.origin !== undefined ? originValue(args.origin)
+                    : (app._normalizeFileTransform(app.files.get(fileId).transform).timeStepOriginDate || '2026-01-01T00:00:00');
+            }
+            update(patch);
+        }
+        // A row-index axis: the step, a step of one's own, and how it shows.
+        const indexArgs = ['index_step', 'custom_step', 'show_as'].filter(name => args[name] !== undefined);
+        if (indexArgs.length && !indexAxisNow()) {
+            fail('not_available', `${indexArgs.join(', ')}: for a row-index axis (time_source "row_index").`);
+        }
+        if (args.custom_step !== undefined && args.index_step !== undefined && args.index_step !== 'custom') {
+            fail('invalid_arguments', '"custom_step" goes with index_step "custom".');
+        }
+        if (args.index_step !== undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            update({ timeStepMode: args.index_step, timeStepOriginMode: args.index_step === 'index' ? null : current.timeStepOriginMode }, { autoscaleX: false });
+        }
+        if (args.custom_step !== undefined) {
+            const step = app._normalizeFileTransform(app.files.get(fileId).transform).timeStepMode || timeVar?.timeStepMode;
+            if (step !== 'custom') fail('invalid_arguments', '"custom_step" needs index_step "custom".');
+            update({ customTimeStep: `${args.custom_step.value} ${args.custom_step.unit}` }, { autoscaleX: false });
+        }
+        if (args.show_as !== undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            if ((current.timeStepMode || timeVar?.timeStepMode || 'index') === 'index') fail('not_available', '"show_as" needs a step of time (index_step other than "index").');
+            const patch = { timeStepOriginMode: { duration: 'elapsed', seconds: 'elapsed-seconds', calendar: 'calendar' }[args.show_as], cropStart: null, cropEnd: null, timeShift: 0 };
+            if (args.show_as === 'calendar') patch.timeStepOriginDate = args.origin !== undefined ? originValue(args.origin) : (current.timeStepOriginDate || '2026-01-01T00:00:00');
+            update(patch, { autoscaleX: false });
+        } else if (args.origin !== undefined && args.numeric_display === undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            const calendarIndex = indexAxisNow() && current.timeStepOriginMode === 'calendar';
+            const calendarNumeric = !indexAxisNow() && current.numericTimeDisplay === 'calendar';
+            if (!calendarIndex && !calendarNumeric) fail('not_available', '"origin" is the start of an axis shown as a calendar (show_as or numeric_display "calendar").');
+            update({ timeStepOriginDate: originValue(args.origin), cropStart: null, cropEnd: null }, { autoscaleX: false });
         }
 
         // Crop, shift, offset and gain: the panel's fields, in the axis the
@@ -2206,6 +3270,206 @@ export function createCommandRunner(app, appHooks) {
                 note: 'crop_start and crop_end are on the file\'s own x axis, before time_shift is added. Plots and analyses of this file follow the change.',
             },
         };
+    }
+
+    // ─── A file: active, reload, sheets, gaps, live update ──────────────
+
+    async function setFile(args, { signal } = {}) {
+        const fileId = resolveFile(args.file);
+        const entry = app.files?.get(fileId);
+        if (!entry) fail('file_not_found', `No file "${fileId}".`);
+        const given = Object.keys(args).filter(name => name !== 'file');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: active, reload_mode, reload, sheet, gaps, time_axis_signal or live.');
+        if (args.as_new_version !== undefined && !args.reload) fail('invalid_arguments', '"as_new_version" goes with "reload": true.');
+        const out = { file: fileId };
+        if (args.active || args.reload) {
+            if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+            out.active = true;
+        }
+        if (args.reload_mode !== undefined) {
+            app._setReloadAsNewVersionMode(args.reload_mode === 'new_version');
+            out.reload_mode = app.reloadAsNewVersionMode ? 'new_version' : 'replace';
+        }
+        if (args.reload) {
+            const before = new Set(app.files.keys());
+            const asNew = args.as_new_version ?? !!app.reloadAsNewVersionMode;
+            if (asNew) await app.reloadActiveFileAsNewVersion();
+            else await app.reloadActiveFile();
+            const added = [...app.files.keys()].filter(id => !before.has(id));
+            out.reloaded = { as_new_version: asNew, ...(added.length ? { new_files: added } : {}), rows: app.plotManager.files.get(fileId)?.data ? fileRows(fileId) : undefined };
+        }
+        if (args.sheet !== undefined) {
+            const names = entry.excel?.sheetNames;
+            if (!names) fail('not_available', `${fileId} is not a sheet of an Excel workbook.`);
+            if (!names.includes(args.sheet)) fail('invalid_arguments', `The workbook has no sheet "${args.sheet}".`, { sheets: names });
+            const opened = await app.openExcelSheet(fileId, args.sheet);
+            if (!opened?.fileId) fail('not_available', `The sheet "${args.sheet}" did not open.`);
+            out.sheet = { name: args.sheet, file: opened.fileId };
+        }
+        if (args.gaps) {
+            const patch = {};
+            if (args.gaps.dt !== undefined) patch.dt = args.gaps.dt > 0 ? args.gaps.dt : null;
+            if (args.gaps.factor !== undefined) patch.factor = args.gaps.factor;
+            pm()._setGapSettings(fileId, patch);
+            const gaps = pm()._gapSettings(fileId);
+            out.gaps = { dt: gaps.dt ?? 'from the file', factor: gaps.factor };
+        }
+        if (args.time_axis_signal) {
+            const data = pm().files.get(fileId)?.data;
+            const name = data ? await app._materializeTimeAxisVariable(fileId, data, args.time_axis_signal) : null;
+            if (!name) fail('not_available', 'The signal was not made (the file has no time axis, or the user backed out).');
+            out.time_axis_signal = { kind: args.time_axis_signal, name };
+        }
+        if (args.live) {
+            const live = args.live;
+            const state = app._ensureLiveUpdateState(fileId);
+            if (live.on === true && !state.enabled) {
+                if (!app.capabilities?.canUseLiveUpdate) fail('not_available', 'Live update is of the desktop app: the browser cannot read a file again.');
+                if (!app._isLiveUpdateCandidate(entry)) fail('not_available', 'Live update reads a CSV or text file.');
+                if (live.path) state.localPath = live.path;
+                await app._startLiveUpdate(fileId);
+                if (!app._ensureLiveUpdateState(fileId).enabled) fail('not_available', 'Live update did not start: app_notices says why, or give "path", the file\'s full path.');
+            } else if (live.on === false && state.enabled) {
+                app.toggleLiveUpdate(fileId);
+            }
+            if (live.interval_s !== undefined) app._setLiveUpdateInterval(fileId, live.interval_s);
+            if (live.window_s !== undefined && live.x !== undefined && live.x !== 'sliding') {
+                fail('invalid_arguments', '"window_s" is the width of the sliding window: x "sliding".');
+            }
+            const views = { x: live.x, windowSeconds: live.window_s, y: live.y, phase: live.phase };
+            if (Object.values(views).some(v => v !== undefined)) app._setLiveViewPolicies(views);
+            const now = app._ensureLiveUpdateState(fileId);
+            const policies = app._liveViewPoliciesState();
+            out.live = {
+                on: !!now.enabled,
+                interval_s: now.intervalSec,
+                x: policies.x, ...(policies.windowSeconds ? { window_s: policies.windowSeconds } : {}),
+                y: policies.y, phase: policies.phase,
+            };
+            app._updateLiveUpdateTopBar?.();
+        }
+        return { result: out };
+    }
+
+    function fileRows(fileId) {
+        const data = pm().files.get(fileId)?.data;
+        return data?._duckdb?.rowCount ?? pm()._getTimeVar?.(fileId)?.data?.length ?? undefined;
+    }
+
+    // The tree's "transpose" of a MATLAB matrix the signal is a column of.
+    async function transposeMatrix(fileId, name, variable) {
+        const path = variable?.matlab?.path;
+        if (!path) fail('not_available', `"${name}" is not a column of a MATLAB matrix.`);
+        if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+        const find = (node) => {
+            if (!node || typeof node !== 'object') return null;
+            if (node._matlabMatrix?.path === path) return node;
+            for (const child of Object.values(node._children || {})) {
+                const hit = find(child);
+                if (hit) return hit;
+            }
+            return null;
+        };
+        const node = find(app._currentTree || pm().files.get(fileId)?.data?.tree);
+        if (!node) fail('not_available', `The matrix of "${name}" cannot be transposed.`);
+        const done = await app._transposeMatlabMatrixNode(node);
+        if (!done) fail('not_available', `The matrix of "${name}" cannot be transposed (its columns are not independent).`);
+        await nextFrame();
+        const columns = Object.entries(pm().files.get(fileId)?.data?.variables || {})
+            .filter(([, v]) => v?.matlab?.path === path && v.kind === 'variable').map(([n]) => n);
+        return { result: { file: fileId, matrix: path, columns: columns.slice(0, 50), column_count: columns.length } };
+    }
+
+    async function convertToParquet(args, { signal, client }) {
+        if (!app.capabilities?.isDesktop || typeof app._readLocalResultPath !== 'function') {
+            fail('not_available_web', 'Converting a file by its path needs the desktop app: in the browser the user picks it (Convert to Parquet in the menu).');
+        }
+        if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(args.path)) fail('invalid_arguments', 'Give the full path of the file.');
+        const yes = await hooks.confirm({
+            command: 'convert_to_parquet', client, signal,
+            title: text('aiConfirmConvertTitle'),
+            message: text('aiConfirmConvertBody', { client, path: args.path }),
+            confirmText: text('aiConfirmConvertAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not convert ${args.path}.`);
+        const before = new Set(pm().files.keys());
+        try {
+            const file = await app._readLocalResultPath(args.path, { signal });
+            await app.convertFileToParquet(file);
+        } catch (err) {
+            fail('convert_failed', err?.message || String(err), { path: args.path });
+        }
+        const opened = [...pm().files.keys()].filter(fileId => !before.has(fileId));
+        return { result: { path: args.path, ...(opened.length ? { opened } : {}), note: 'Where the .parquet file went is what the app (or the user, in its dialog) chose; app_notices says what it reported.' } };
+    }
+
+    // ─── A signal: unit, sign, name, formula ────────────────────────────
+
+    async function setVariable(args) {
+        const { fileId, name, variable } = resolveSignal(args.signal);
+        const changes = ['unit', 'invert_sign', 'rename', 'formula', 'transpose'].filter(key => args[key] !== undefined);
+        if (!changes.length) fail('invalid_arguments', 'Give what to change: unit, invert_sign, rename, formula or transpose.');
+        if (args.transpose) {
+            if (changes.length > 1) fail('invalid_arguments', '"transpose" renames every column of the matrix: give it alone.');
+            return transposeMatrix(fileId, name, variable);
+        }
+        let current = name;
+        const data = () => pm().files.get(fileId)?.data;
+        const formulaEntry = app.derivedByFile?.get(fileId)?.get(name);
+        const toolMade = app.dataToolVariablesByFile?.get(fileId)?.has(name);
+        if (args.formula !== undefined && !formulaEntry?.formula) {
+            fail('not_available', `"${name}" is not a formula signal: only a formula's formula can be edited.`);
+        }
+        if (args.rename !== undefined && !formulaEntry && !toolMade) {
+            fail('not_renamable', `"${name}" is one of ${fileId}'s own signals: only signals made in the app (a formula, a data tool) are renamed.`);
+        }
+        if (args.rename !== undefined && args.rename !== name) {
+            const problem = variableNameProblem(args.rename);
+            if (problem) fail('invalid_arguments', `rename: ${text(problem)}`);
+            if (data()?.variables?.[args.rename]) fail('name_taken', `${fileId} already has a signal "${args.rename}".`);
+        }
+        if (args.invert_sign !== undefined && (variable.kind === 'abscissa' || variable.dataType === 'string')) {
+            fail('not_available', `"${name}" is ${variable.dataType === 'string' ? 'text' : 'the time axis'}: it has no sign to invert.`);
+        }
+        if (args.formula !== undefined || (args.rename !== undefined && formulaEntry)) {
+            // The ✎ edit of the formula editor, on the active file, as a user does.
+            if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+            app._editDerivedVariable(name);
+            document.getElementById('derived-name').value = args.rename ?? name;
+            document.getElementById('derived-formula').value = args.formula ?? formulaEntry.formula;
+            app.createDerivedVariable();
+            const message = document.getElementById('derived-message');
+            if (message?.classList.contains('error')) {
+                const why = message.textContent;
+                app._toggleDerivedForm(false);
+                fail('formula_error', why, { formula: args.formula });
+            }
+            current = args.rename ?? name;
+        } else if (args.rename !== undefined && args.rename !== name) {
+            app._renameVariable(fileId, data(), name, args.rename);
+            app._renderFilteredTree?.();
+            app._syncDataTools?.();
+            current = args.rename;
+        }
+        if (args.unit !== undefined) {
+            pm().setVariableUnit(fileId, current, args.unit);
+            app._renderFilteredTree?.();
+        }
+        if (args.invert_sign !== undefined) {
+            pm().setVariableSignInverted(fileId, current, args.invert_sign);
+            app._renderFilteredTree?.();
+        }
+        await nextFrame();
+        const result = {
+            file: fileId,
+            name: current,
+            unit: pm()._variableUnit(fileId, current) || '',
+            inverted: pm().isVariableSignInverted(fileId, current),
+        };
+        const formula = app.derivedByFile?.get(fileId)?.get(current)?.formula;
+        if (formula) result.formula = formula;
+        return { result };
     }
 
     // ─── Data tools ───────────────────────────────────────────────────
@@ -2362,6 +3626,13 @@ export function createCommandRunner(app, appHooks) {
     }
 
     const RUN = {
+        set_analysis_view: setAnalysisView,
+        save_fit_as_signal: saveFitAsSignal,
+        set_animation: setAnimation,
+        set_audio: setAudio,
+        python_panel: pythonPanel,
+        create_dataset: createDataset,
+        set_dashboard: setDashboard,
         set_trace: setTrace,
         set_view: setView,
         compare_across_files: compareAcrossFiles,
@@ -2377,6 +3648,9 @@ export function createCommandRunner(app, appHooks) {
         open_file: openFile,
         set_cursors: setCursors,
         create_formula: createFormula,
+        set_file: setFile,
+        convert_to_parquet: convertToParquet,
+        set_variable: setVariable,
         delete_variable: deleteVariable,
         create_plot: createPlot,
         set_layout: setLayout,
@@ -2432,17 +3706,24 @@ export function createCommandRunner(app, appHooks) {
         const queued = !UNQUEUED.has(name);
         const work = async () => {
             if (queued) questions = asked;
+            // The app's notices during the command (a reload's outcome, a
+            // failure) come back in the answer, not in a dialog to close.
+            const notices = [];
+            const sink = (notice) => notices.push(notice);
+            if (queued) Modal.alertSink = sink;
+            const withNotices = (body) => (notices.length && body && typeof body === 'object' ? { ...body, app_notices: notices } : body);
             try {
                 const { result, images } = await execute(name, args, ctx);
-                return images?.length ? { ok: true, result, images } : { ok: true, result };
+                return images?.length ? { ok: true, result: withNotices(result), images } : { ok: true, result: withNotices(result) };
             } catch (error) {
                 if (error instanceof CommandError) {
-                    return { ok: false, error: { code: error.code, message: error.message, ...error.details } };
+                    return { ok: false, error: withNotices({ code: error.code, message: error.message, ...error.details }) };
                 }
                 console.error(`[ai] ${name} failed:`, error);
-                return { ok: false, error: { code: 'internal_error', message: String(error?.message || error) } };
+                return { ok: false, error: withNotices({ code: 'internal_error', message: String(error?.message || error) }) };
             } finally {
                 if (questions === asked) questions = null;
+                if (Modal.alertSink === sink) Modal.alertSink = null;
             }
         };
         const run = queued ? (queue = queue.then(work, work)) : work();

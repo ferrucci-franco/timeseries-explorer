@@ -255,6 +255,8 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
     const range = plotXRange(app, plot);
     if (range) summary.x_range = range;
     if (analysis !== 'none') summary.analysis_state = analysisSummary(app, panelId, plot);
+    // The audio strip, when it is open (set_audio reads the rest).
+    if (plot?.audio?.open) summary.audio = { open: true, playing: !!pm._audioPanelIsPlaying?.(plot) };
     if (detail === 'full' && plot) {
         const options = plotOptionsSummary(app, plot);
         if (options) summary.options = options;
@@ -452,6 +454,13 @@ export function appOptionsSummary(app) {
         mouse_wheel_zoom: !!app.mouseWheelZoom,
         slider_wheel: !!app.sliderWheel,
         legend: { position: pm.legendPosition || 'overlay', corner: CORNER_NAMES[pm.legendOverlayCorner] || null, units: !!pm.legendUnits },
+        variable_list: {
+            descriptions: !!app.showDescriptions,
+            point_counts: !!app.showPointCounts,
+            numeric_only: !!app.numericVariablesOnly,
+            alphabetical: !!app.sortAlphabetical,
+            filter: typeof document !== 'undefined' ? (document.getElementById('variable-filter')?.value || '') : '',
+        },
         display: {
             time_points: POINTS(d.timeDetail),
             trajectory_points: POINTS(d.trajectoryDetail),

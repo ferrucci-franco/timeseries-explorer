@@ -74,8 +74,8 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'set_animation', 'set_audio', 'set_dashboard', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'create_dataset', 'python_panel', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'convert_to_parquet', 'set_file', 'set_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -330,6 +330,35 @@ test('the plot commands', () => {
     bad('set_view', { plot: 'active', camera: 'back' });
     bad('set_view', { plot: 'active', rotate: { axis: 'z', quarter_turns: 9 } });
     ok('compare_across_files', { plot: 'active' });
+    ok('set_animation', { plot: 'active', play: true, speed: 0.25, show: { trace: false, zoom_on_x: true } });
+    ok('set_animation', { plot: 'active', time: 1.5 });
+    bad('set_animation', { plot: 'active', speed: 3 });
+    bad('set_animation', { plot: 'active', show: { arrows: true } });
+    ok('set_audio', { plot: 'active' });
+    ok('set_audio', { plot: 'active', action: 'play', signal: { name: 'a' }, time: 1.5, loop: true, window: 'visible', remove_dc: false, volume: 40, muted: false });
+    bad('set_audio', { plot: 'active', action: 'rewind' });
+    bad('set_audio', { plot: 'active', volume: 101 });
+    bad('set_audio', { plot: 'active', window: 'selection' });
+    ok('set_dashboard', { plot: 'active', size: 'l', follow: false, time: '2024-01-01T00:00:00Z' });
+    ok('set_dashboard', { plot: 'active', cards: [{ signal: { name: 'u' }, title: 'U', background: 'none', decimals: 'auto', span: 2, position: 1 }] });
+    ok('set_dashboard', { plot: 'active', cards: [{ signal: { name: 'u' }, decimals: 3, background: '#AABBCC' }] });
+    ok('set_dashboard', { plot: 'active', separators: [{ action: 'add', title: 'A', before: { name: 'u' } }, { action: 'remove', separator: 1 }] });
+    bad('set_dashboard', { plot: 'active', size: 'xl' });
+    bad('set_dashboard', { plot: 'active', cards: [{ title: 'no signal' }] });
+    bad('set_dashboard', { plot: 'active', cards: [{ signal: { name: 'u' }, decimals: 9 }] });
+    bad('set_dashboard', { plot: 'active', separators: [{ action: 'move' }] });
+    ok('remove_signal', { plot: 'active', pair: 2 });
+    ok('set_analysis_view', { plot: 'active', layout: 'side_by_side', time_series: false, options_panel: true, split: 0.5 });
+    ok('set_analysis_view', { plot: 'active', fft: { log_frequency: true, period_unit: 'calendar', frequency_range: { min: 1, max: 10 }, amplitude_range: 'auto' } });
+    ok('set_analysis_view', { plot: 'active', active: 0, zoom_active: true, band_sigma: 2.5, table: false });
+    ok('set_analysis_view', { plot: 'active', fit_pane: 'all', pane_x_range: { min: 0, max: 1 }, swap_pair: 1, reset: true, update: true });
+    bad('set_analysis_view', { plot: 'active', split: 0.95 });
+    bad('set_analysis_view', { plot: 'active', layout: 'grid' });
+    bad('set_analysis_view', { plot: 'active', fft: { frequency_range: 'all' } });
+    bad('set_analysis_view', { plot: 'active', active: 13 });
+    ok('save_fit_as_signal', { plot: 'active' });
+    ok('save_fit_as_signal', { plot: 'active', kind: 'residual' });
+    bad('save_fit_as_signal', { plot: 'active', kind: 'curve' });
     bad('compare_across_files', {});
     ok('set_cursors', { plot: 'active', jump: { cursor: 'a', to: 'max' }, secant: true });
     ok('set_cursors', { plot: 'active', jump: { cursor: 'b', to: 'zero', direction: 'prev' } });
@@ -425,6 +454,17 @@ test('run_python and close_file', () => {
     // plot_python_variable: a plot or "new", a variable, its X axis.
     ok('plot_python_variable', { plot: 'new', name: 'spec', x: 'f' });
     ok('plot_python_variable', { plot: 'active', name: 'sig', column: 'Etot', axis: 'y2' });
+    ok('python_panel', {});
+    ok('create_dataset', { axis: { kind: 'seconds', duration_s: 10, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(2*pi*5*t)' }] });
+    ok('create_dataset', { name: 'Energy', axis: { kind: 'calendar', duration_s: 86400 * 7, step_s: 600, start_date: '2025-01-01T00:00' }, scenarios: [{ id: 'solar', values: { latitude: 40 } }] });
+    bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
+    bad('create_dataset', { axis: { kind: 'hours', duration_s: 10, rate_hz: 1 }, signals: [{ name: 'x', formula: 't' }] });
+    bad('create_dataset', { axis: { kind: 'seconds', duration_s: 0, rate_hz: 1 }, signals: [{ name: 'x', formula: 't' }] });
+    ok('python_panel', { action: 'run', tab: 'analysis.py', timeout_s: 30 });
+    ok('python_panel', { action: 'write', tab: 'a.py', code: 'x = 1' });
+    ok('python_panel', { text_size: 'larger' });
+    bad('python_panel', { action: 'format' });
+    bad('python_panel', { text_size: 'huge' });
     ok('plot_python_variable', { plot: { index: 2 }, name: 'x', x: 'tsim', x_seconds: true });
     bad('plot_python_variable', { plot: 'new' });
     bad('plot_python_variable', { plot: 'old', name: 'x' });
@@ -449,6 +489,29 @@ test('the file commands: variables a page at a time, a signal, a transform', () 
     ok('set_file_transform', { file: 'f1', gain: 2, y_offset: -1 });
     ok('set_file_transform', { file: 'f1', crop_start: 1.5, crop_end: '2024-01-02T00:00:00Z', time_shift: -3600 });
     ok('set_file_transform', { file: 'f1', reset: true, time_display: 'elapsedSeconds' });
+    ok('set_file_transform', { file: 'f1', time_source: 'row_index', index_step: 'custom', custom_step: { value: 0.5, unit: 'ms' }, show_as: 'calendar', origin: '2024-03-01T08:00:00' });
+    ok('set_file_transform', { file: 'f1', clock: 'ampm', numeric_display: 'duration', origin: '2024-3-1 8:00' });
+    bad('set_file_transform', { file: 'f1', origin: 'yesterday' });
+    bad('set_file_transform', { file: 'f1', custom_step: { value: 0, unit: 's' } });
+    bad('set_file_transform', { file: 'f1', index_step: 'week' });
+    ok('open_file', { path: '/home/me/run.json', workspace: true });
+    ok('convert_to_parquet', { path: 'D:/logs/big.csv' });
+    bad('convert_to_parquet', {});
+    ok('set_variable', { signal: { name: 'M_1' }, transpose: true });
+    bad('set_variable', { signal: { name: 'M_1' }, transpose: false });
+    ok('set_app_options', { variable_list: { descriptions: true, point_counts: false, numeric_only: true, alphabetical: true, filter: 'temp*', expand: 'all' } });
+    bad('set_app_options', { variable_list: { expand: 'some' } });
+    ok('set_file', { file: 'f1', active: true, reload: true, as_new_version: true, reload_mode: 'replace' });
+    ok('set_file', { file: 'f1', sheet: 'Sheet2', gaps: { dt: 0, factor: 3 }, time_axis_signal: 'delta' });
+    ok('set_file', { file: 'f1', live: { on: true, path: 'C:/data/log.csv', interval_s: 2, x: 'sliding', window_s: 60, y: 'keep', phase: 'autoscale' } });
+    bad('set_file', { file: 'f1', active: false });
+    bad('set_file', { file: 'f1', gaps: { factor: 1 } });
+    bad('set_file', { file: 'f1', live: { interval_s: 0 } });
+    bad('set_file', { active: true });
+    ok('set_variable', { signal: { file: 'f1', name: 'v' }, unit: 'mV', invert_sign: true });
+    ok('set_variable', { signal: { name: 'v2' }, rename: 'v3', formula: 'v * 2' });
+    bad('set_variable', { signal: { name: 'v' }, unit: 'x'.repeat(40) });
+    bad('set_variable', { unit: 'V' });
     bad('set_file_transform', { gain: 2 });
     bad('set_file_transform', { file: 'f1', time_display: 'index' });
     bad('set_file_transform', { file: 'f1', gain: '2' });
@@ -547,6 +610,10 @@ test('export, save_view and open_file', () => {
     ok('export', { plot: 'active', format: 'png' });
     ok('export', { plot: 'p_1', format: 'csv', file_name: 'run 3.csv', csv_time_layout: 'per-trace' });
     ok('export', { plot: 'active', format: 'svg', chart: 'fft', scale: 3, theme: 'light-transparent' });
+    ok('export', { plot: 'active', format: 'csv', csv_table: 'displayed' });
+    ok('export', { plot: 'active', format: 'wav', wav: { channels: 'stereo', left: { name: 'l' }, right: { name: 'r' }, encoding: 'float32' } });
+    bad('export', { plot: 'active', format: 'wav', wav: { channels: 'quad' } });
+    bad('export', { plot: 'active', format: 'csv', csv_table: 'everything' });
     bad('export', { plot: 'active' });
     bad('export', { plot: 'active', format: 'pdf' });
     bad('export', { plot: 'active', format: 'png', scale: 8 });

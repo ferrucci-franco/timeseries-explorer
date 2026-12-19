@@ -12,7 +12,9 @@ Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
 Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
-layout y los tamaños), 5b (opciones y pestañas) y 5c (señales y vista) hechas.** El dueño revisó la propuesta y
+layout y los tamaños), 5b (opciones y pestañas), 5c (señales y vista), 5d (la vista de
+cada análisis, con el tablero y la animación de 5f), 5e (archivos y variables) y la
+primera parte de 5f (audio, panel de Python, crear un dataset) hechas.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -297,9 +299,12 @@ Definiciones comunes:
 | `get_cursors` | Lectura de los cursores A/B (valores, Δx, Δy) | RO | no | results | lectura separada de `_updateCursorBox` |
 | `capture_plot` | PNG de un plot o de una de sus vistas | RO | no | python* | `_exportPlotImage` a memoria |
 | **Archivos** |||||
-| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo | — | si la ruta no se abrió antes | structure | `_readLocalResultPath` → `loadFiles`; `loadExample` |
+| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo; con `workspace`, una vista o un proyecto guardados | — | si la ruta no se abrió antes | structure | `_readLocalResultPath` → `loadFiles`; `loadExample`; `loadSessionOrProjectFile` |
 | `close_file` | Cierra un archivo (y lo que depende de él) | D | **siempre** | structure | `removeFile` |
-| `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo | idem | no | structure | `_updateFileTransform` |
+| `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo; el origen del eje (el tiempo del archivo o un índice de filas), 24 h o AM/PM, segundos como duración o calendario desde un origen, el paso de un índice (de la lista o propio) y cómo se muestra | idem | no | structure | `_updateFileTransform` con los parches de cada control del panel |
+| `set_file` | Archivo activo, el modo de Recargar, recargar (o como versión nueva), otra hoja del libro Excel, Δt y factor de los huecos, el índice o el Δt del eje de tiempo como señal, la actualización en vivo (escritorio) y lo que hacen los plots mientras llegan filas | — | no | structure | `setActiveFile`, `_setReloadAsNewVersionMode`, `reloadActiveFile` / `reloadActiveFileAsNewVersion`, `openExcelSheet`, `_setGapSettings`, `_materializeTimeAxisVariable`, `_startLiveUpdate`, `_setLiveUpdateInterval`, `_setLiveViewPolicies` |
+| `set_variable` | Unidad, invertir el signo, renombrar (una señal hecha en la app), la fórmula de una señal de fórmula, transponer una matriz de MATLAB | idem | no | structure | `setVariableUnit`, `setVariableSignInverted`, `_renameVariable`, el ✎ del editor de fórmulas (`_editDerivedVariable` + `createDerivedVariable`), `_transposeMatlabMatrixNode` |
+| `convert_to_parquet` | Convierte un CSV, texto u hoja de cálculo por su ruta (escritorio) | — | **siempre** (escribe en disco) | structure | `convertFileToParquet` con el archivo dado |
 | **Plots** |||||
 | `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
 | `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
@@ -315,11 +320,17 @@ Definiciones comunes:
 | `set_trace` | Una señal de un plot, como su menú en la leyenda: ocultar/mostrar, sólo esta, color, eje y/y2, escalones, lugar en la leyenda; un par por su número | — | no | structure | `_setTimeseriesLegendSelection`, `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTimeseriesTraceToAxis`, `_setTimeseriesTraceLineShape`, `_moveTraceStyle` |
 | `set_view` | Encuadre: autoescala (⛶), Ajustar X / Ajustar Y, rango y e y2 de una serie, rangos x e y de un 2D, cámara y giros de un 3D | idem | no | structure | `_autoScalePlot`, `_autoScalePlotAxis`, `_setPlotAxisRange`, `_setCamera`, `_animateRotation` |
 | `compare_across_files` | Las mismas señales de los otros archivos abiertos (⧉) | idem | no | structure | `_compareAcrossFiles` |
+| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay` |
+| `set_audio` | La franja de audio (🔊): abrirla o cerrarla, reproducir, pausar, detener, la señal, un instante, bucle, quitar la media, volumen, silencio, Todo o Ventana visible; responde lo que la franja muestra (señales que suenan o por qué no, rango, instante, notas) | — | no | structure | `_toggleAudioStrip` y los controles de `.audio-strip` (los mismos eventos que un clic), `_audioSeekToDataTime`, `_audioCancelLoad` |
+| `set_dashboard` | Un tablero: tamaño de las tarjetas, seguir el último valor o un instante, título, descripción, fondo, decimales, ancho y lugar de una tarjeta, separadores (agregar, editar, quitar) | — | no | structure | `_setDashboardSize`, `_setDashboardFollow`, `_setDashboardTime`, `_renderDashboardCards`, `_addDashboardSeparator`, `_removeDashboardSeparator`, `_moveDashboardItem` |
 | `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
 | **Análisis** |||||
 | `set_analysis` | Pone (o cambia) un análisis con parámetros y rango; `none` lo apaga | idem | no | results | `_requestModeChange`, `_ensure…State`, `_schedule…Recompute` |
+| `set_analysis_view` | La vista de un análisis: apilado o lado a lado, plegar la serie, el panel de opciones, los residuos o la tabla, el divisor, el ajuste o segmento activo, Reset, Actualizar, encuadrar su panel y sus rangos, invertir un par, zoom al segmento y la banda de una tendencia, el eje log, la unidad de período y los límites de la FFT, la parte de las barras junto a la torta de una integral | — | no | structure | `_setIntegralPieSplit`, el `_set…Layout`, `_toggle…TimeSeries`, `_toggle…Options`, `_reset…View` de cada análisis, `_setAnalysisSplit`, `_fitAnalysisPane`, `_setPlotAxisRange`, `_invertCorrelationPair`, `_zoomTrendSegment`, `_seedTrendBandFromResult`, `_applyFftAxisLimits` |
+| `save_fit_as_signal` | Guarda el ajuste activo de un ajuste de curvas, o su residuo, como señal nueva | — | no | structure | `_saveCurveFitSignal` |
 | `cancel_analysis` | Lo mismo que el botón Cancelar de la píldora | idem | no | structure | `_cancelAnalysisComputation` |
 | **Herramientas de datos** |||||
+| `create_dataset` | Un dataset hecho en la app, como la página Crear datos: eje (segundos, duración o calendario; paso o frecuencia; duración; inicio), señales por fórmula de t y los escenarios de energía (solar, hogar, ciudad, viento) con sus valores | — | no | structure | `_createSharedDataset` (el mismo camino que Crear y que un enlace compartido: el worker para uno grande) |
 | `run_data_tool` | Aplica una herramienta; crea una variable o un dataset | — | no | structure | `_normalizeDataToolParams` → `_createDataToolVariable` / `_compute…Dataset` |
 | `create_formula` | Crea una variable con una fórmula | — | no | structure | `_createFormulaVariableFor` |
 | `delete_variable` | Borra una variable derivada o de herramienta | D | **siempre** | structure | `_deleteDataToolVariable`, `_removeDerivedVariable` |
@@ -330,6 +341,7 @@ Definiciones comunes:
 | `save_view` | Guarda la vista (JSON) o el proyecto (ZIP) | — | **siempre** | structure | `saveViewSession`, `saveProjectSession` |
 | **Python** |||||
 | `run_python` | Carga señales (`load`, como el botón Signals…) y ejecuta código: en la consola para explorar, o como script en una pestaña propia del asistente (`script`) | — | 1.ª vez en la conexión; reemplazar una pestaña del asistente que el usuario editó | python | `_pythonLoadFile`; `_pythonRunCode` en la consola; `_pythonOpenTab` + `_pythonRunTab` para el script |
+| `python_panel` | Los botones y las pestañas del panel: listar, mostrar, nueva, cerrar (la app pregunta si hay cambios sin guardar), leer, escribir una pestaña (pregunta siempre; Ctrl+Z lo deshace), Run, Stop, Restart y borrar variables (preguntan), limpiar la consola, refrescar los plots de Python, recargar y correr, guardar (.py), tamaño del texto | — | escribir una pestaña, Restart, borrar variables; la 1.ª vez en la conexión para leer, escribir o correr | python | `_pythonTabs`, `_pythonActivateTab`, `_pythonOpenTab`, `_pythonCloseTab`, `_pythonReplaceTabText`, `_pythonRunTab`, `_pythonStop`, `_pythonRestart`, `_pythonClearConsole`, `_pythonClearVariables`, `_pythonRefreshPlots`, `_pythonReloadAndRun`, `_pythonSaveScript`, `_pythonStepTextSize` |
 | `plot_python_variable` | Dibuja una variable de Python en un plot de la app, como arrastrarla del panel; `plot: "new"` abre un panel al lado del activo | — | no | structure | `_pythonPlotVariable` con el eje dado (8.1) |
 
 RO = `readOnlyHint`; D = `destructiveHint`; idem = `idempotentHint`.
@@ -1899,6 +1911,119 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   par, las opciones por tipo y las rechazadas, `apply_to_all` en dos plots,
   los rangos, Ajustar Y y la autoescala, saltos de cursor y secante, comparar
   con un segundo archivo, y la cámara y un giro en 3D.
+
+**La etapa 5d: la vista de cada análisis (y, de 5f, el tablero y la animación).**
+
+- `set_analysis_view`: lo que hacen la barra de un análisis, su divisor y su
+  cajón. `layout` (apilado o lado a lado), `time_series` (plegar la serie de
+  tiempo), `options_panel`, `residuals` (ajuste de curvas), `table`
+  (tendencia), `split` (la parte del análisis, de 0,2 al máximo que permite
+  el divisor de ese análisis: `_setAnalysisSplit`, nuevo en
+  `analysis-fit-methods.js`), `active` (el ajuste, segmento o par del cajón;
+  0 = ninguno en una tendencia), `reset`, `update` (el Actualizar de un
+  archivo en vivo), `fit_pane` y `pane_x_range`/`pane_y_range` (el panel del
+  análisis; `_setPlotAxisRange` acepta ahora otro div), `swap_pair`
+  (correlación), `zoom_active` y `band_sigma` (tendencia) y, en una FFT,
+  `fft`: eje de frecuencia log, la unidad de período y los límites de
+  frecuencia y amplitud (o `auto`). Un ajuste que no es del análisis se
+  rechaza diciendo de cuál es. La respuesta dice cómo quedó todo.
+- `set_trace` sobre un análisis: su leyenda (mostrar, ocultar, sólo esta;
+  un par de la correlación por su número). El color y lo demás son de la
+  serie de tiempo.
+- `remove_signal` quita un par por su número (`pair`) de un 2D o una
+  correlación, y una tarjeta de un tablero.
+- `save_fit_as_signal`: el botón que guarda el ajuste activo (o su residuo)
+  como una señal con fórmula; responde su nombre y su fórmula.
+- `export` sin otra pregunta que la suya: `csv_table` elige la tabla del CSV
+  de un ajuste de curvas o del ajuste 2D (resumen, curva, puntos mostrados),
+  que el botón pregunta en un diálogo; `wav` escribe el sonido de una señal
+  que la franja de audio puede tocar (mono o estéreo, PCM 16 o float 32, el
+  rango que toca la franja). Un ajuste 2D desactualizado se rechaza: primero
+  `update`.
+- `set_animation` y `set_dashboard` (de 5f): reproducir, la velocidad, un
+  instante y las casillas de la barra de una animación; tamaño, instante,
+  tarjetas y separadores de un tablero. `add_signal` da a una animación sus
+  2 o 3 variables de estado; `get_analysis_result` lee los valores de las
+  tarjetas y el estado de la animación en su cuadro.
+- Prueba: `e2e:ai-analysis-view` (FFT, ajuste de curvas, tendencia,
+  correlación, CSV por tabla, WAV mono y estéreo) y `e2e:ai-dashboard-anim`.
+
+**La etapa 5e: archivos y variables.**
+
+- `set_file_transform` suma lo que faltaba del panel de transformación:
+  `time_source` (el tiempo del archivo o un índice de filas; cambiarlo borra
+  recorte y desplazamiento, como el panel), `clock` (24 h o AM/PM en un
+  calendario), `numeric_display` (un eje de segundos como segundos, duración
+  o calendario desde `origin`), `index_step` (el paso de un índice: la lista
+  del panel o `custom` con `custom_step`) y `show_as` (duración, segundos o
+  calendario desde `origin`). Un ajuste del otro origen junto con un cambio
+  de origen se rechaza antes de cambiar nada.
+- `set_file`: archivo activo; el modo del botón Recargar; recargar (o como
+  versión nueva); otra hoja del libro Excel; Δt y factor de las marcas de
+  huecos; el índice o el Δt del eje de tiempo como señal; y la actualización
+  en vivo (sólo escritorio: encenderla, su ruta si la app no la sabe, el
+  intervalo) con lo que hacen los plots mientras llegan filas (x, ventana
+  deslizante, y, 2D).
+- `set_variable`: unidad, signo invertido, renombrar una señal hecha en la
+  app (las de un archivo guardan su nombre), editar la fórmula de una señal
+  de fórmula (por el mismo ✎ del editor, así lo construido sobre ella se
+  recalcula) y transponer una matriz de MATLAB.
+- `set_app_options` suma `variable_list`: los botones sobre la lista de
+  variables (descripciones, conteos de puntos, sólo numéricas, orden
+  alfabético, el filtro, expandir o plegar todo).
+- `open_file` con `workspace` abre una vista (.json) o un proyecto (.zip)
+  guardados, por su ruta (escritorio; la pregunta dice que reemplaza lo que
+  hay en pantalla). `convert_to_parquet` convierte un archivo por su ruta
+  (escritorio; pregunta siempre, porque escribe en disco).
+- **Los avisos de la app vuelven en la respuesta.** Mientras corre un
+  comando, un `Modal.alert` (un aviso con un único botón: "no hay filas
+  nuevas", "falló la lectura") no abre un diálogo que espera un clic: su
+  título y su texto van en `app_notices` de la respuesta, y el asistente se
+  los dice al usuario. Quien maneja la app por voz no queda frente a un
+  cuadro que no puede cerrar. Las preguntas (`Modal.confirm`,
+  `Modal.choice`) se siguen mostrando: son del usuario, y el asistente nunca
+  las contesta.
+- Prueba: `e2e:ai-file-variables` (unidad, signo y fórmula en memoria y en
+  lazy con los mismos números; cada control del eje de tiempo; `set_file`;
+  `variable_list`; un aviso capturado y otro, fuera de un comando, mostrado).
+
+**La etapa 5f, primera parte: audio, el panel de Python y crear un dataset.**
+
+- `set_audio`: la franja de audio de un plot, por sus propios controles
+  (el mismo `change`, `input` o clic que el usuario): la abre cualquier
+  pedido, y `open: false` la cierra; `action` play, pause o stop; `signal`;
+  `time` (un instante en los segundos de la señal); `loop`; `remove_dc`;
+  `volume` (que quita el silencio, como el deslizador); `muted`; y en una
+  serie de tiempo `window` (todo o la ventana visible). En un archivo en
+  modo ahorro de memoria, play espera a que el rango se lea del archivo
+  (todas sus muestras). La respuesta dice qué señales suenan o por qué no, el
+  rango, el instante y la nota de la franja. En el escritorio (Electron) el
+  sonido arranca sin un clic; en el navegador, la página ya tuvo uno (el de
+  Enviar en el chat).
+- `python_panel`: lo que hacen los botones y las pestañas del panel, sobre
+  los scripts del usuario (`run_python` corre código nuevo). Escribir en una
+  pestaña pregunta cada vez (y Ctrl+Z lo deshace); Restart y borrar
+  variables preguntan; cerrar una pestaña con cambios sin guardar pregunta
+  como su ×. Leer, escribir o correr piden antes el permiso de Python de la
+  conexión, como `run_python`. `run` responde lo mismo que `run_python` (la
+  parte común es `collectRun`).
+- `create_dataset`: la página Crear datos sin la página: el eje (segundos,
+  duración o calendario; paso o frecuencia; duración; inicio), señales por
+  fórmula de t (una puede leer las de arriba) y los escenarios de energía
+  con sus valores (uno equivocado se responde con la lista). Va por
+  `_createSharedDataset`, el mismo camino que Crear y que un enlace
+  compartido: el worker para un dataset grande, cancelable. Un nombre
+  repetido, una fórmula mala o un dataset más grande que el límite de la
+  página se rechazan antes de hacer nada.
+- `set_analysis_view` suma `pie_split`: la parte de las barras de una
+  integral junto a su torta (`_setIntegralPieSplit`, que usa también el
+  divisor).
+- `get_state` dice de cada plot si su franja de audio está abierta y si
+  suena.
+- Prueba: `e2e:ai-extras` (audio en memoria y en lazy con el buffer de todas
+  las muestras de la ventana, una señal que no puede sonar, dos datasets y
+  los rechazos, la torta, y el panel de Python con sus preguntas).
+- Falta de 5f: el mapa de un archivo de grilla (NetCDF, GRIB).
 
 ---
 

@@ -386,8 +386,35 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `_setPlotAxisRange` (an axis' range in its own units, as a drag of it),
   `_setCamera` and `_animateRotation`; for `set_plot_options` on a pair
   plot, the View menu's display, marker, 1:1, log and projection setters;
-  `_compareAcrossFiles` for `compare_across_files`). So a command on a lazy
+  `_compareAcrossFiles` for `compare_across_files`; for
+  `set_analysis_view`, each analysis' own bar and drawer setters
+  (`_set…Layout`, `_toggle…TimeSeries`, `_toggle…Options`, `_reset…View`,
+  `_setCurveFitActive`, `_setTrendActive`, `_zoomTrendSegment`,
+  `_invertCorrelationPair`, the FFT's `_applyFftAxisLimits`), the splitter's
+  `_setAnalysisSplit` (`analysis-fit-methods.js`) and `_fitAnalysisPane`;
+  `_saveCurveFitSignal` for `save_fit_as_signal`; the state animation's bar
+  controls for `set_animation`; the dashboard's `_setDashboard…`,
+  `_addDashboardSeparator` and `_moveDashboardItem` for `set_dashboard`; the
+  export dialog's WAV path (`_exportWav`) and the fit CSV's table, given
+  instead of asked, for `export`; for `set_file`, `setActiveFile`, the
+  Reload button's `reloadActiveFile` / `reloadActiveFileAsNewVersion`,
+  `openExcelSheet`, `_setGapSettings`, `_materializeTimeAxisVariable` and the
+  live menu's `_setLiveUpdateInterval` / `_setLiveViewPolicies`; for
+  `set_variable`, `setVariableUnit`, `setVariableSignInverted`,
+  `_renameVariable`, the formula editor's ✎ edit and
+  `_transposeMatlabMatrixNode`; for `set_audio`, the audio strip's own
+  controls (the same events a click sends) and `_audioSeekToDataTime`; for
+  `python_panel`, the Python panel's tab and toolbar methods
+  (`_pythonActivateTab`, `_pythonOpenTab`, `_pythonCloseTab`,
+  `_pythonReplaceTabText`, `_pythonRunTab`, `_pythonStop`, `_pythonRestart`,
+  `_pythonClearConsole`, `_pythonClearVariables`, `_pythonRefreshPlots`,
+  `_pythonReloadAndRun`, `_pythonSaveScript`, `_pythonStepTextSize`); for
+  `create_dataset`, `_createSharedDataset`, the path Create and a shared
+  link take; the integral's `_setIntegralPieSplit`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
+  While a command that changes the app runs, `Modal.alertSink` takes the
+  app's notices (`Modal.alert`): they go back in the answer's `app_notices`
+  instead of a dialog that waits for a click; questions are still shown.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables`,
   `describe_signal` and `get_cursors` do not wait behind it. Each call, once

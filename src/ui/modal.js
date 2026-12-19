@@ -15,6 +15,9 @@ function markTextIcon(icon) {
 }
 
 const Modal = {
+    /** Set by the AI command runner while a command runs: see alert(). */
+    alertSink: null,
+
     /**
      * Show a confirmation dialog
      * @param {string} message - The message to display
@@ -414,6 +417,20 @@ const Modal = {
      * with ESC or an overlay click reports the box as the user left it.
      */
     alert(title, body, options = {}) {
+        // While an AI assistant's command runs (src/ai/commands.js), a notice
+        // it causes goes back in the command's answer instead of a dialog
+        // that waits for a click: a user who drives the app by voice could
+        // not close it. Questions (confirm, choice) are always shown.
+        if (typeof Modal.alertSink === 'function') {
+            let text = String(body ?? '');
+            if (options.html) {
+                const holder = document.createElement('div');
+                holder.innerHTML = text;
+                text = holder.textContent || '';
+            }
+            Modal.alertSink({ title: String(title || ''), text: [text, options.highlightText].filter(Boolean).join('\n').trim() });
+            return Promise.resolve(options.checkboxLabel ? { checked: false } : undefined);
+        }
         return new Promise((resolve) => {
             const previousActive = document.activeElement;
             const overlay = document.createElement('div');

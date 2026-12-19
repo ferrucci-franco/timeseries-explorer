@@ -1799,7 +1799,8 @@ export function installPlotCurveFitMethods(TargetClass) {
     // ── CSV export ────────────────────────────────────────────────
     proto._exportCurveFitCsv = async function(panelId, plot = this.plots.get(panelId), options = {}) {
         if (!plot || plot.mode !== 'curve-fit') return;
-        const choice = await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
+        // options.table (an AI assistant's export) names the table: no question.
+        const choice = ['summary', 'curve'].includes(options.table) ? options.table : await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
             title: i18n.t('phase2dFitCsvChooseTitle'),
             icon: false,
             choices: [
