@@ -869,6 +869,23 @@ proto._installIntegralSplitterHandlers = function(panelId, plot) {
     void panelId;
 };
 
+/**
+ * The share of the result area the bars take beside the pie (0.2–0.85), as
+ * dragging the splitter between them sets it. Returns the share kept, or null
+ * when the pie is not shown and there is no split.
+ */
+proto._setIntegralPieSplit = function(panelId, fraction) {
+    const plot = this.plots.get(panelId);
+    if (!plot?.integralContainer || !Number.isFinite(fraction)) return null;
+    const state = this._ensureIntegralState(plot);
+    state.pieSplit = Math.max(0.2, Math.min(0.85, fraction));
+    plot.integralContainer.style.setProperty('--integral-pie-split', `${Math.round(state.pieSplit * 1000) / 10}%`);
+    if (!plot._integralPieVisible) return null;
+    Plotly.Plots.resize(plot.integralDiv);
+    if (plot.integralPieDiv) Plotly.Plots.resize(plot.integralPieDiv);
+    return state.pieSplit;
+};
+
 // The bars|pie splitter. Same mechanic as the one above it, on the PERPENDICULAR
 // axis: with rows outside the split runs left-right, with columns outside it
 // runs top-bottom, so neither pane is ever squeezed into a sliver.
@@ -886,10 +903,7 @@ proto._installIntegralPieSplitterHandlers = function(panelId, plot) {
         const fraction = state.layout === 'vertical'
             ? (event.clientX - rect.left) / rect.width
             : (event.clientY - rect.top) / rect.height;
-        state.pieSplit = Math.max(0.2, Math.min(0.85, fraction));
-        plot.integralContainer.style.setProperty('--integral-pie-split', `${Math.round(state.pieSplit * 1000) / 10}%`);
-        Plotly.Plots.resize(plot.integralDiv);
-        if (plot.integralPieDiv) Plotly.Plots.resize(plot.integralPieDiv);
+        this._setIntegralPieSplit(panelId, fraction);
     };
     splitter.addEventListener('mousedown', event => { dragging = true; event.preventDefault(); document.body.classList.add('fft-split-dragging'); });
     const onMove = event => { if (dragging) apply(event); };

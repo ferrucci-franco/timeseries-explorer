@@ -74,8 +74,8 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'set_animation', 'set_dashboard', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'convert_to_parquet', 'set_file', 'set_variable', 'close_file',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'set_animation', 'set_audio', 'set_dashboard', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'create_dataset', 'python_panel', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'convert_to_parquet', 'set_file', 'set_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -334,6 +334,11 @@ test('the plot commands', () => {
     ok('set_animation', { plot: 'active', time: 1.5 });
     bad('set_animation', { plot: 'active', speed: 3 });
     bad('set_animation', { plot: 'active', show: { arrows: true } });
+    ok('set_audio', { plot: 'active' });
+    ok('set_audio', { plot: 'active', action: 'play', signal: { name: 'a' }, time: 1.5, loop: true, window: 'visible', remove_dc: false, volume: 40, muted: false });
+    bad('set_audio', { plot: 'active', action: 'rewind' });
+    bad('set_audio', { plot: 'active', volume: 101 });
+    bad('set_audio', { plot: 'active', window: 'selection' });
     ok('set_dashboard', { plot: 'active', size: 'l', follow: false, time: '2024-01-01T00:00:00Z' });
     ok('set_dashboard', { plot: 'active', cards: [{ signal: { name: 'u' }, title: 'U', background: 'none', decimals: 'auto', span: 2, position: 1 }] });
     ok('set_dashboard', { plot: 'active', cards: [{ signal: { name: 'u' }, decimals: 3, background: '#AABBCC' }] });
@@ -449,6 +454,17 @@ test('run_python and close_file', () => {
     // plot_python_variable: a plot or "new", a variable, its X axis.
     ok('plot_python_variable', { plot: 'new', name: 'spec', x: 'f' });
     ok('plot_python_variable', { plot: 'active', name: 'sig', column: 'Etot', axis: 'y2' });
+    ok('python_panel', {});
+    ok('create_dataset', { axis: { kind: 'seconds', duration_s: 10, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(2*pi*5*t)' }] });
+    ok('create_dataset', { name: 'Energy', axis: { kind: 'calendar', duration_s: 86400 * 7, step_s: 600, start_date: '2025-01-01T00:00' }, scenarios: [{ id: 'solar', values: { latitude: 40 } }] });
+    bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
+    bad('create_dataset', { axis: { kind: 'hours', duration_s: 10, rate_hz: 1 }, signals: [{ name: 'x', formula: 't' }] });
+    bad('create_dataset', { axis: { kind: 'seconds', duration_s: 0, rate_hz: 1 }, signals: [{ name: 'x', formula: 't' }] });
+    ok('python_panel', { action: 'run', tab: 'analysis.py', timeout_s: 30 });
+    ok('python_panel', { action: 'write', tab: 'a.py', code: 'x = 1' });
+    ok('python_panel', { text_size: 'larger' });
+    bad('python_panel', { action: 'format' });
+    bad('python_panel', { text_size: 'huge' });
     ok('plot_python_variable', { plot: { index: 2 }, name: 'x', x: 'tsim', x_seconds: true });
     bad('plot_python_variable', { plot: 'new' });
     bad('plot_python_variable', { plot: 'old', name: 'x' });

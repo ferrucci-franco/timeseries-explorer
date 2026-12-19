@@ -25,6 +25,7 @@
 const GROUPS = [
     [
         ['e2e:ai-file-variables', 30],
+        ['e2e:ai-extras', 45],
         ['e2e:feedback-send', 16],
         ['e2e:cursor-timezone', 26],
         ['e2e:lazy-sample-markers', 20],

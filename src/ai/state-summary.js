@@ -255,6 +255,8 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
     const range = plotXRange(app, plot);
     if (range) summary.x_range = range;
     if (analysis !== 'none') summary.analysis_state = analysisSummary(app, panelId, plot);
+    // The audio strip, when it is open (set_audio reads the rest).
+    if (plot?.audio?.open) summary.audio = { open: true, playing: !!pm._audioPanelIsPlaying?.(plot) };
     if (detail === 'full' && plot) {
         const options = plotOptionsSummary(app, plot);
         if (options) summary.options = options;

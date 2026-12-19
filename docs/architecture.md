@@ -402,7 +402,15 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   live menu's `_setLiveUpdateInterval` / `_setLiveViewPolicies`; for
   `set_variable`, `setVariableUnit`, `setVariableSignInverted`,
   `_renameVariable`, the formula editor's ✎ edit and
-  `_transposeMatlabMatrixNode`). So a command on a lazy
+  `_transposeMatlabMatrixNode`; for `set_audio`, the audio strip's own
+  controls (the same events a click sends) and `_audioSeekToDataTime`; for
+  `python_panel`, the Python panel's tab and toolbar methods
+  (`_pythonActivateTab`, `_pythonOpenTab`, `_pythonCloseTab`,
+  `_pythonReplaceTabText`, `_pythonRunTab`, `_pythonStop`, `_pythonRestart`,
+  `_pythonClearConsole`, `_pythonClearVariables`, `_pythonRefreshPlots`,
+  `_pythonReloadAndRun`, `_pythonSaveScript`, `_pythonStepTextSize`); for
+  `create_dataset`, `_createSharedDataset`, the path Create and a shared
+  link take; the integral's `_setIntegralPieSplit`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   While a command that changes the app runs, `Modal.alertSink` takes the
   app's notices (`Modal.alert`): they go back in the answer's `app_notices`

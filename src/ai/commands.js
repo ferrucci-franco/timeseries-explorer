@@ -29,6 +29,10 @@ import { seriesStats } from '../utils/series-stats.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
 import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 import { EXAMPLES } from '../app/constants.js';
+import { axisLength, normalizeAxis } from '../generator/axis.js';
+import { datasetValues, generatedLimits } from '../generator/limits.js';
+import { blockSignals, scenario as scenarioById, scenarioValues } from '../generator/energy/scenarios.js';
+import { newNoiseSeed } from '../expr/noise.js';
 
 const MAX_FIGURES = 4;
 const DESCRIPTION_CHARS = 300;
@@ -517,6 +521,130 @@ export function createCommandRunner(app, appHooks) {
         return { result: animationOut(id, pm().plots.get(key)) };
     }
 
+    // ─── The audio strip ───────────────────────────────────────────────
+
+    // What the strip shows, read as it shows it. A plot's audio is its
+    // selected signal over the plot's range (the whole record or the visible
+    // window in a time series, the analysis' selection otherwise).
+    function audioOut(id, plot) {
+        const state = pm()._ensureAudioState(plot);
+        const out = { plot: id, open: !!state.open };
+        const sources = pm()._audioSources(plot);
+        out.sources = sources.map(source => ({
+            file: source.fileId,
+            name: source.varName,
+            playable: !!source.status.ok,
+            ...(source.status.ok ? (Number.isFinite(source.status.sampleRate) ? { sample_rate: round(source.status.sampleRate, 8) } : {})
+                : { reason: pm()._audioReasonText(source.status) }),
+        }));
+        if (!pm()._audioPanelPlayable(plot)) {
+            out.playable = false;
+            out.reason = pm()._audioButtonTitle(plot);
+            return out;
+        }
+        out.playable = true;
+        const selected = pm()._audioSelectedSource(plot);
+        out.signal = selected ? { file: selected.fileId, name: selected.varName } : null;
+        out.playing = pm()._audioPanelIsPlaying(plot);
+        if (state.loading) {
+            out.loading = { rows: state.loading.rows || 0, ...(Number.isFinite(state.loading.expected) ? { of: state.loading.expected } : {}) };
+        }
+        if (pm()._audioHeldBack(plot)) out.held_back = true;
+        out.loop = !!state.loop;
+        if (plot.mode === 'timeseries') out.window = pm()._audioWindowMode(plot);
+        out.remove_dc = !!state.removeDC;
+        out.volume = Math.round((Number(state.volume) || 0) * 100);
+        out.muted = !!state.muted;
+        if (selected?.status?.ok) {
+            pm()._audioSettleIdleRange(plot);
+            const range = pm()._audioRange(plot, selected);
+            if (range) {
+                const start = Number.isFinite(state.buffer?.startTime) ? state.buffer.startTime : range[0];
+                const duration = state.buffer?.duration || Math.max(0, range[1] - range[0]);
+                out.range = [round(range[0]), round(range[1])];
+                out.duration = round(duration, 8);
+                out.time = round(start + pm()._audioPosition(plot), 10);
+            }
+        }
+        const note = panelElement(id)?.querySelector('.audio-strip-note')?.textContent?.trim();
+        if (note) out.note = note;
+        return out;
+    }
+
+    async function setAudio(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) return { result: audioOut(id, plot) };
+        const listening = given.filter(name => name !== 'open');
+        if (args.open === false && listening.length) {
+            fail('invalid_arguments', `"open": false closes the strip: leave out ${listening.map(name => `"${name}"`).join(', ')}.`);
+        }
+        if (args.action === 'stop' && args.time !== undefined) fail('invalid_arguments', '"stop" goes back to the start: leave "time" out, or pause there.');
+        if (args.window !== undefined && plot.mode !== 'timeseries') {
+            fail('not_available_in_mode', 'All | Visible window is a time series\'; in an analysis its own selection is what sounds (set_analysis range).');
+        }
+        const state = pm()._ensureAudioState(plot);
+        const button = () => panelElement(id)?.querySelector('.panel-audio-btn');
+        if (args.open === false) {
+            if (state.open) pm()._toggleAudioStrip(key);
+            await nextFrame();
+            return { result: audioOut(id, plot) };
+        }
+        if (!pm()._audioPanelPlayable(plot)) fail('not_available', pm()._audioButtonTitle(plot), { audio: audioOut(id, plot) });
+        // The 🔊 button: anything asked of the strip opens it, as the user
+        // would before reaching its controls.
+        if (!state.open) {
+            if (button()) button().click();
+            else pm()._toggleAudioStrip(key);
+            await nextFrame();
+        }
+        const strip = () => panelElement(id)?.querySelector('.audio-strip');
+        const control = selector => strip()?.querySelector(selector);
+        if (args.signal !== undefined) {
+            const { fileId, name } = resolveSignal(args.signal);
+            const source = pm()._audioSources(plot).find(entry => entry.fileId === fileId && entry.varName === name);
+            if (!source) fail('signal_not_in_plot', `"${name}" is not drawn in plot ${id}.`, { sources: audioOut(id, plot).sources });
+            if (!source.status.ok) fail('not_available', `"${name}" cannot be played: ${pm()._audioReasonText(source.status)}`);
+            const select = control('.audio-source');
+            if (select.value !== source.key) {
+                select.value = source.key;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+        if (args.remove_dc !== undefined && !!state.removeDC !== args.remove_dc) {
+            const box = control('.audio-dc-input');
+            box.checked = args.remove_dc;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (args.window !== undefined) control(`.audio-window-btn[data-window="${args.window}"]`).click();
+        if (args.loop !== undefined && !!state.loop !== args.loop) control('.audio-loop').click();
+        if (args.volume !== undefined) {
+            // The slider's own input, which also unmutes, as moving it does.
+            const slider = control('.audio-volume');
+            slider.value = String(args.volume);
+            slider.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (args.muted !== undefined && !!state.muted !== args.muted) control('.audio-mute').click();
+        if (args.time !== undefined) pm()._audioSeekToDataTime(key, args.time);
+        const playing = () => pm()._audioPanelIsPlaying(plot) || !!state.loading?.startsTake;
+        if (args.action === 'play' && !playing()) control('.audio-play').click();
+        else if (args.action === 'pause' && playing()) control('.audio-play').click();
+        else if (args.action === 'stop') control('.audio-stop').click();
+        // A file in memory-saving mode reads the range before it sounds: wait
+        // for it, up to a point, and say how far it got otherwise.
+        const until = Date.now() + 30000;
+        while (state.loading?.startsTake && Date.now() < until) {
+            if (signal?.aborted) {
+                pm()._audioCancelLoad(key, { quiet: true });
+                fail('cancelled_by_client', 'The call was cancelled; the read of the range was stopped.');
+            }
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: audioOut(id, plot) };
+    }
+
     // ─── A dashboard ───────────────────────────────────────────────────
 
     function dashboardItemsOut(plot) {
@@ -690,6 +818,7 @@ export function createCommandRunner(app, appHooks) {
             if (Number.isFinite(state.bandSigma)) view.band_sigma = state.bandSigma;
         }
         if (analysis === 'phase2d-fit') view.active = (state.activePairIndex ?? 0) + 1;
+        if (analysis === 'integral' && plot._integralPieVisible) view.pie_split = round(state.pieSplit, 3);
         if (analysis === 'fft') {
             const range = (lo, hi) => (Number.isFinite(state[lo]) && Number.isFinite(state[hi]) ? { min: round(state[lo]), max: round(state[hi]) } : 'auto');
             view.fft = { log_frequency: !!state.freqLog, period_unit: state.periodUnit || 'seconds', frequency_range: range('fMin', 'fMax'), amplitude_range: range('yMin', 'yMax') };
@@ -720,6 +849,7 @@ export function createCommandRunner(app, appHooks) {
         only('band_sigma', 'trend');
         only('swap_pair', 'correlation');
         only('fft', 'fft');
+        only('pie_split', 'integral');
         only('active', 'curve-fit', 'trend', 'phase2d-fit');
         if (args.time_series !== undefined && !spec.timeSeries) fail('not_available_in_mode', `${analysis} has no time pane to fold: "residuals" or "table" folds its second pane.`);
         if (args.update && !spec.update) fail('not_available_in_mode', `${analysis} recomputes by itself when a live file grows: it has no Update.`);
@@ -757,6 +887,10 @@ export function createCommandRunner(app, appHooks) {
         }
         if (args.split !== undefined) {
             if (pm()._setAnalysisSplit(key, args.split) === null) notes.push('No split to set while one pane is folded.');
+            await settle();
+        }
+        if (args.pie_split !== undefined) {
+            if (pm()._setIntegralPieSplit(key, args.pie_split) === null) notes.push('The pie is not shown (set_analysis showPie): its share is kept for when it is.');
             await settle();
         }
         if (args.active !== undefined) {
@@ -1253,6 +1387,20 @@ export function createCommandRunner(app, appHooks) {
         return out;
     }
 
+    // Python for this connection: the user says yes once.
+    async function allowPython(command, { client, connection, signal }) {
+        if (pythonAllowed.has(connection)) return;
+        const yes = await hooks.confirm({
+            command, client, signal,
+            title: text('aiConfirmPythonTitle'),
+            message: text('aiConfirmPythonBody', { client }),
+            confirmText: text('aiConfirmPythonAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', 'The user did not allow Python for this session.');
+        pythonAllowed.add(connection);
+    }
+
     async function runPython(args, { signal, client, connection }) {
         if (!app._pythonIsOffered?.()) {
             fail('python_unavailable', 'Python is not offered in this window of the app.');
@@ -1275,17 +1423,7 @@ export function createCommandRunner(app, appHooks) {
                 });
             }
         }
-        if (!pythonAllowed.has(connection)) {
-            const yes = await hooks.confirm({
-                command: 'run_python', client, signal,
-                title: text('aiConfirmPythonTitle'),
-                message: text('aiConfirmPythonBody', { client }),
-                confirmText: text('aiConfirmPythonAllow'),
-            });
-            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
-            if (!yes) fail('denied_by_user', 'The user did not allow Python for this session.');
-            pythonAllowed.add(connection);
-        }
+        await allowPython('run_python', { client, connection, signal });
         app.openPythonPanel?.();
         const engine = app._pythonEngine();
         app._pythonAppend?.('ran', `${text('aiPythonRanBy', { client })}\n`, { force: true });
@@ -1297,6 +1435,23 @@ export function createCommandRunner(app, appHooks) {
         // other code is typed in the console, where the user sees it.
         const script = args.script !== undefined ? await putScript(args.script, args.code, { client, signal }) : null;
         if (!script) app._pythonAppend?.('echo', args.code, { force: true });
+        return collectRun(engine, (tap) => (script
+            ? app._pythonRunTab(script.tab, { tap, answer: true })
+            : app._pythonRunCode(args.code, { filename: '<assistant>', tap, answer: true })), {
+            timeoutS: args.timeout_s ?? PYTHON_DEFAULT_TIMEOUT_S,
+            figures: args.figures,
+            signal,
+            head: {
+                ...(loaded ? { loaded } : {}),
+                ...(script ? { script: scriptOut(args.script, script) } : {}),
+            },
+        });
+    }
+
+    // Runs Python through `run(tap)` and answers what it wrote, how it ended,
+    // the variables and the figures; stopped past `timeoutS` or when the
+    // call is cancelled.
+    async function collectRun(engine, run, { timeoutS, figures: figureMode, signal, head = {} }) {
         let out = '';
         let err = '';
         const figures = [];
@@ -1307,7 +1462,7 @@ export function createCommandRunner(app, appHooks) {
             if (chunk.stream === 'stdout' || chunk.stream === 'value') out += chunk.text;
             else if (chunk.stream === 'stderr') err += chunk.text;
             else if (chunk.stream === 'figure') {
-                if (args.figures === 'none') return;
+                if (figureMode === 'none') return;
                 if (figures.length < MAX_FIGURES && chunk.png?.length <= MAX_FIGURE_BYTES) {
                     figures.push(chunk.png);
                 } else figuresLeft += 1;
@@ -1316,7 +1471,6 @@ export function createCommandRunner(app, appHooks) {
             if (out.length > 2 * PYTHON_OUTPUT_CHARS) out = out.slice(0, 2 * PYTHON_OUTPUT_CHARS);
             if (err.length > 2 * PYTHON_OUTPUT_CHARS) err = err.slice(-2 * PYTHON_OUTPUT_CHARS);
         };
-        const timeoutS = args.timeout_s ?? PYTHON_DEFAULT_TIMEOUT_S;
         let stoppedBy = null;
         const stop = (why) => {
             if (stoppedBy) return;
@@ -1328,9 +1482,7 @@ export function createCommandRunner(app, appHooks) {
         signal?.addEventListener?.('abort', onAbort, { once: true });
         let answer;
         try {
-            answer = script
-                ? await app._pythonRunTab(script.tab, { tap, answer: true })
-                : await app._pythonRunCode(args.code, { filename: '<assistant>', tap, answer: true });
+            answer = await run(tap);
         } finally {
             clearTimeout(timer);
             signal?.removeEventListener?.('abort', onAbort);
@@ -1346,8 +1498,7 @@ export function createCommandRunner(app, appHooks) {
         const stdout = capText(out, PYTHON_OUTPUT_CHARS);
         const stderr = capText(err, Math.max(2000, PYTHON_OUTPUT_CHARS - stdout.text.length));
         const result = {
-            ...(loaded ? { loaded } : {}),
-            ...(script ? { script: scriptOut(args.script, script) } : {}),
+            ...head,
             ok: !!answer?.ok,
             stdout: stdout.text,
             stderr: stderr.text,
@@ -1359,6 +1510,209 @@ export function createCommandRunner(app, appHooks) {
         result.figures = figures.length;
         if (figuresLeft) result.figures_not_sent = figuresLeft;
         return { result, images: figures.map(png => ({ mimeType: 'image/png', data: base64(png) })) };
+    }
+
+    // ─── create_dataset ───────────────────────────────────────────────
+
+    // A dataset made in the app, as the Create data page makes it: a time
+    // axis and signals written as formulas of t (seconds since its start),
+    // and the energy scenarios. The same path as its Create.
+    async function createDataset(args, { signal }) {
+        const given = args.axis;
+        if (!args.signals?.length && !args.scenarios?.length) fail('invalid_arguments', 'Give "signals", "scenarios" or both.');
+        if ((given.step_s === undefined) === (given.rate_hz === undefined)) fail('invalid_arguments', 'The axis takes "step_s" or "rate_hz", one of them.');
+        const calendar = given.kind === 'calendar';
+        if (given.start_date !== undefined && !calendar) fail('invalid_arguments', '"start_date" is a calendar axis\': other kinds start at "start" seconds.');
+        if (given.start !== undefined && calendar) fail('invalid_arguments', 'A calendar axis starts at "start_date" (ISO 8601).');
+        let start = given.start;
+        if (calendar && given.start_date !== undefined) {
+            start = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(given.start_date) ? given.start_date : `${given.start_date}Z`);
+            if (!Number.isFinite(start)) fail('invalid_arguments', `start_date: "${given.start_date}" is not a date (ISO 8601, e.g. 2025-01-01T00:00).`);
+        }
+        const axis = normalizeAxis({
+            kind: given.kind, ...(start !== undefined ? { start } : {}), duration: given.duration_s,
+            ...(given.step_s !== undefined ? { step: given.step_s } : { rate: given.rate_hz }),
+        });
+        const blocks = (args.scenarios || []).map(entry => {
+            const item = scenarioById(entry.id);
+            const params = item.params || [];
+            for (const [key, value] of Object.entries(entry.values || {})) {
+                const param = params.find(p => p.id === key);
+                const describe = () => params.map(p => (p.type === 'choice'
+                    ? { id: p.id, choices: p.choices.map(c => c.value), default: p.default }
+                    : { id: p.id, min: p.min, max: p.max, ...(p.unit ? { unit: p.unit } : {}), ...(p.rule ? {} : { default: p.default }) }));
+                if (!param) fail('invalid_arguments', `The ${entry.id} scenario has no "${key}".`, { params: describe() });
+                if (param.type === 'choice' ? !param.choices.some(c => c.value === value) : !(typeof value === 'number' && value >= param.min && value <= param.max)) {
+                    fail('invalid_arguments', `${entry.id}.${key}: ${param.type === 'choice' ? `one of ${param.choices.map(c => c.value).join(', ')}` : `a number from ${param.min} to ${param.max}`}.`, { params: describe() });
+                }
+            }
+            return { id: entry.id, values: scenarioValues(item, entry.values || {}), seed: newNoiseSeed() };
+        });
+        const scenarioNames = blocks.flatMap((block, index) => blockSignals(blocks, index).map(s => s.name));
+        const signals = (args.signals || []).map(entry => ({
+            name: entry.name.trim(),
+            formula: entry.formula.trim(),
+            ...(Number.isInteger(entry.noise_seed) ? { seed: entry.noise_seed } : {}),
+        }));
+        const names = [...scenarioNames, ...signals.map(s => s.name)];
+        for (const entry of signals) {
+            const problem = variableNameProblem(entry.name);
+            if (problem) fail('invalid_arguments', `"${entry.name}" cannot name a signal: ${problem}.`);
+        }
+        const twice = names.find((name, index) => names.indexOf(name) !== index);
+        if (twice) fail('name_taken', `Two signals would be called "${twice}".`, { names });
+        const points = axisLength(axis);
+        const limits = generatedLimits(!!app._compactIsActive?.());
+        if (datasetValues(points, names.length) > limits.max) {
+            fail('too_large', `${points} points × ${names.length} signals is more than the ${limits.max} values a dataset made in the app may hold: a longer step, a shorter duration or fewer signals.`);
+        }
+        const recipe = { family: 'signals', axis, ...(blocks.length ? { scenarios: blocks } : {}) };
+        let fileId;
+        try {
+            fileId = await app._createSharedDataset({ recipe, signals, ...(args.name ? { name: args.name } : {}) }, { signal });
+        } catch (err) {
+            if (err?.name === 'AbortError' || signal?.aborted) fail('cancelled_by_client', 'The call was cancelled; nothing was made.');
+            fail('formula_error', `The dataset was not made: ${err?.message || err}`);
+        }
+        await nextFrame();
+        await nextFrame();
+        const out = {
+            file: fileId,
+            name: app.files.get(fileId)?.name,
+            points,
+            axis: { kind: axis.kind, ...(axis.step ? { step_s: axis.step } : { rate_hz: axis.rate }), duration_s: axis.duration, ...(calendar ? { start_date: new Date(axis.start).toISOString() } : { start: axis.start }) },
+            signals: names,
+            plotted: (pm().plots ? [...pm().plots.values()] : []).filter(plot => (plot.traces || []).some(trace => trace.fileId === fileId)).length,
+        };
+        if (datasetValues(points, names.length) > limits.warn) out.note = `A large dataset (${datasetValues(points, names.length)} values): the app may be slow.`;
+        return { result: out };
+    }
+
+    // ─── python_panel ─────────────────────────────────────────────────
+
+    function pythonPanelOut(extra = {}) {
+        const engine = app._python || null;
+        const out = {
+            open: !!app._pythonPanel?.open,
+            state: engine?.state || 'off',
+            ...(Number.isFinite(app._pythonPanel?.textSize) ? { text_size_px: app._pythonPanel.textSize } : {}),
+            tabs: app._pythonTabs().map(tab => ({
+                name: tab.name,
+                ...(tab.active ? { active: true } : {}),
+                ...(tab.dirty ? { unsaved: true } : {}),
+                characters: tab.length,
+            })),
+        };
+        const stale = app._pythonPanel?.staleNotice;
+        if (stale && !stale.hidden) out.stale = stale.textContent.trim() || true;
+        return { ...out, ...extra };
+    }
+
+    async function pythonPanel(args, { signal, client, connection }) {
+        if (!app._pythonIsOffered?.()) fail('python_unavailable', 'Python is not offered in this window of the app.');
+        const action = args.action || 'list';
+        if (args.code !== undefined && action !== 'write') fail('invalid_arguments', '"code" is for "write".');
+        if (action === 'write' && args.code === undefined) fail('invalid_arguments', '"write" needs "code".');
+        if (args.tab !== undefined && ['list', 'stop', 'restart', 'clear_console', 'clear_variables', 'refresh_plots', 'reload_and_run'].includes(action)) {
+            fail('invalid_arguments', `"${action}" is the panel's, not a tab's: leave "tab" out.`);
+        }
+        if (action === 'list' && args.text_size === undefined) return { result: pythonPanelOut() };
+        // What reads or runs the user's code needs Python allowed, as run_python does.
+        if (['read', 'write', 'run'].includes(action)) await allowPython('python_panel', { client, connection, signal });
+        app.openPythonPanel?.();
+        await nextFrame();
+        const findTab = () => {
+            if (args.tab === undefined) return app._pythonTabs().find(tab => tab.active) || null;
+            const tab = app._pythonTabs().find(entry => entry.name === args.tab);
+            if (!tab) fail('tab_not_found', `The Python editor has no tab "${args.tab}".`, { tabs: app._pythonTabs().map(entry => entry.name) });
+            return tab;
+        };
+        const extra = {};
+        if (args.text_size !== undefined) {
+            app._pythonStepTextSize(args.text_size === 'larger' ? 1 : args.text_size === 'smaller' ? -1 : 0);
+        }
+        const ask = async (key, allowKey, name = '') => {
+            const yes = await hooks.confirm({
+                command: 'python_panel', client, signal,
+                title: text(`${key}Title`, { name }),
+                message: text(`${key}Body`, { client, name }),
+                confirmText: text(allowKey),
+            });
+            if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+            if (!yes) fail('denied_by_user', 'The user said no: nothing was changed.');
+        };
+        switch (action) {
+            case 'list': break;
+            case 'show': app._pythonActivateTab(findTab().id, { focus: false }); break;
+            case 'new_tab': {
+                if (args.tab !== undefined && !/^[^/\\:]+\.py$/.test(args.tab)) fail('invalid_arguments', 'A tab\'s name ends in ".py" and has no "/", "\\" or ":".');
+                const id = app._pythonOpenTab({ ...(args.tab ? { name: args.tab } : {}), activate: true, focus: false });
+                extra.tab = app._pythonTabs().find(tab => tab.id === id)?.name;
+                break;
+            }
+            case 'close_tab': {
+                // A tab with unsaved changes: the app asks the user, as its × does.
+                const tab = findTab();
+                if (!tab) fail('tab_not_found', 'No tab is open.');
+                if (!await app._pythonCloseTab(tab.id)) fail('denied_by_user', `The user kept ${tab.name}: it has changes that are not saved.`);
+                break;
+            }
+            case 'read': {
+                const tab = findTab();
+                const code = app._pythonTabText(tab.id) || '';
+                const capped = capText(code, PYTHON_OUTPUT_CHARS);
+                extra.read = { tab: tab.name, code: capped.text, ...(capped.cut ? { cut: true } : {}) };
+                break;
+            }
+            case 'write': {
+                // The user's text replaced: they say yes, every time; Ctrl+Z
+                // in the editor undoes it.
+                const tab = findTab();
+                if (app._pythonTabText(tab.id) !== args.code) {
+                    await ask('aiConfirmPyWrite', 'aiConfirmScriptReplace', tab.name);
+                    app._pythonReplaceTabText(tab.id, args.code);
+                }
+                extra.tab = tab.name;
+                break;
+            }
+            case 'run': {
+                const tab = findTab();
+                if (!(app._pythonTabText(tab.id) || '').trim()) fail('invalid_arguments', `${tab.name} is empty: nothing to run.`);
+                const ran = await collectRun(app._pythonEngine(), (tap) => app._pythonRunTab(tab.id, { tap, answer: true }), {
+                    timeoutS: args.timeout_s ?? PYTHON_DEFAULT_TIMEOUT_S, figures: args.figures, signal, head: { ran: tab.name },
+                });
+                return { result: { ...ran.result, panel: pythonPanelOut() }, images: ran.images };
+            }
+            case 'stop': app._pythonStop(); break;
+            case 'restart':
+                await ask('aiConfirmPyRestart', 'aiConfirmPyRestartAllow');
+                app._pythonRestart();
+                break;
+            case 'clear_console': app._pythonClearConsole({ focus: false }); break;
+            case 'clear_variables':
+                if ((app._python?.state || 'off') !== 'ready') fail('not_available', 'Python is not running, or it is busy: there are no variables to clear now.');
+                await ask('aiConfirmPyClear', 'aiConfirmPyClearAllow');
+                await app._pythonClearVariables();
+                break;
+            case 'refresh_plots': {
+                const outcome = await app._pythonRefreshPlots();
+                extra.refreshed = outcome?.refreshed ?? 0;
+                break;
+            }
+            case 'reload_and_run': await app._pythonReloadAndRun(); break;
+            case 'save': {
+                // As its Save button: the script is downloaded under its name.
+                const tab = findTab();
+                if (!tab.active) app._pythonActivateTab(tab.id, { focus: false });
+                app._pythonSaveScript();
+                extra.saved = tab.name;
+                break;
+            }
+            default: fail('invalid_arguments', `Unknown action "${action}".`);
+        }
+        await nextFrame();
+        if (app._python) Object.assign(extra, pythonVariables(app._python));
+        return { result: pythonPanelOut(extra) };
     }
 
     // ─── plot_python_variable ─────────────────────────────────────────
@@ -3275,6 +3629,9 @@ export function createCommandRunner(app, appHooks) {
         set_analysis_view: setAnalysisView,
         save_fit_as_signal: saveFitAsSignal,
         set_animation: setAnimation,
+        set_audio: setAudio,
+        python_panel: pythonPanel,
+        create_dataset: createDataset,
         set_dashboard: setDashboard,
         set_trace: setTrace,
         set_view: setView,
