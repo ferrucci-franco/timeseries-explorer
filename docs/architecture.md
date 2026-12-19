@@ -262,6 +262,14 @@ panel does and what is next.
 - `../workers/python-worker.js` — the worker around it. It imports Pyodide's
   loader at run time from `pyodide/`: Pyodide is not in the app's bundle, and
   a page that never uses Python downloads none of it
+- `python-network-lock.js` — Python without the internet, on the web: the
+  worker starts from a `blob:` URL in a hidden `srcdoc` frame whose
+  Content-Security-Policy lets it reach only the app and the package indexes
+  of `pip install`; its bootstrap wraps the network calls so a refusal says
+  why, checks that the browser applies the policy, and talks to the page
+  through a `MessageChannel`. `python-worker-url.js` gives it the worker
+  script's URL. The user's box in the note on Python opens it
+  (`docs/python-scripting-engine.md`, section 9 bis)
 - `python-engine.js` — the page's side: `run()`, `stop()` (terminates the
   worker, the only way to stop Python mid-computation; the variables go with
   it), `complete()`, `load()`, `variables`, the states, and a code for each way there

@@ -515,6 +515,9 @@ export function buildStateSummary(app, { detail = 'brief', lazyExtents = null } 
         state: engine?.state || 'off',
         panel_open: !!app._pythonPanel?.open,
         variables: engine?.variables?.length || 0,
+        // Whether Python may connect to the internet: only the user's box
+        // allows it (src/python/python-network-lock.js); never the desktop app.
+        internet: !app.capabilities?.isDesktop && !!app._pythonInternetAllowed?.(),
     };
     const loaded = pythonLoaded(app, engine);
     if (loaded.length) python.loaded = loaded;
