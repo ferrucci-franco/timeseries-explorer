@@ -20,13 +20,17 @@ import {
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
-    activePanelId, analysisSummary, buildStateSummary, panelElement, panelIds,
-    plotKey, plotTimeFile, plotType, plotXRange, timeKindOf,
+    activePanelId, analysisSummary, buildStateSummary, fileTimeSummary, lazyTimeExtents, panelElement, panelIds,
+    plotKey, plotTimeFile, plotType, plotXRange, timeKindOf, variableRows,
 } from './state-summary.js';
+import { seriesStats } from '../utils/series-stats.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
 import { PLOT_TYPES } from '../plots/plot-type-gallery.js';
 
 const MAX_FIGURES = 4;
+const DESCRIPTION_CHARS = 300;
+// What set_file_transform's time_display names, as the file panel's Format.
+const TIME_DISPLAYS = new Set(['calendar', 'elapsedDateTime', 'elapsedSeconds']);
 const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
 const MAX_PYTHON_VARIABLES = 50;
 const ADD_SIGNAL_MODES = new Set(['timeseries', 'dashboard']);
@@ -175,8 +179,9 @@ export function createCommandRunner(app, hooks) {
 
     // ─── The commands ──────────────────────────────────────────────────
 
-    function getState(args) {
-        return { result: buildStateSummary(app, { detail: args.detail || 'brief' }) };
+    async function getState(args, { signal } = {}) {
+        const lazyExtents = await lazyTimeExtents(app, { signal });
+        return { result: buildStateSummary(app, { detail: args.detail || 'brief', lazyExtents }) };
     }
 
     async function addSignal(args) {
@@ -1184,6 +1189,208 @@ export function createCommandRunner(app, hooks) {
         return { result: { plot: id, undone: true, x_range: plotXRange(app, pm().plots.get(key)) } };
     }
 
+    // ─── Files and their variables ─────────────────────────────────────
+
+    // A filter as list_variables reads it: a glob (* and ?) when it has one,
+    // else a substring; either way without regard to case.
+    function nameMatcher(filter) {
+        if (!filter) return () => true;
+        const lower = String(filter).toLowerCase();
+        if (!/[*?]/.test(lower)) return name => name.toLowerCase().includes(lower);
+        const pattern = lower.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+        const re = new RegExp(`^${pattern}$`);
+        return name => re.test(name.toLowerCase());
+    }
+
+    function listVariables(args) {
+        const fileId = resolveFile(args.file);
+        const rows = variableRows(app, fileId);
+        const matches = nameMatcher(args.filter);
+        const matched = rows.filter(row => matches(row.name));
+        const offset = args.offset ?? 0;
+        const limit = args.limit ?? 50;
+        const page = matched.slice(offset, offset + limit);
+        const result = { file: fileId, total: rows.length, matched: matched.length, offset, variables: page };
+        if (args.filter) result.filter = args.filter;
+        if (offset + page.length < matched.length) result.next_offset = offset + page.length;
+        return { result };
+    }
+
+    // How a variable came to be, when the app made it.
+    function madeInApp(fileId, name, variable) {
+        const formula = app.derivedByFile?.get(fileId)?.get(name)?.formula ?? variable.formula;
+        if (formula) return { formula: capText(formula, DESCRIPTION_CHARS).text };
+        if (variable.dataTool) {
+            return { tool: variable.dataTool.tool || 'data tool', ...(variable.dataTool.sourceName ? { from: variable.dataTool.sourceName } : {}) };
+        }
+        return variable.derived ? true : null;
+    }
+
+    const finiteOrNull = value => (Number.isFinite(value) ? value : null);
+
+    async function describeSignal(args, { signal }) {
+        const { fileId, name, variable } = resolveSignal(args.signal);
+        const info = pm()._seenColumnsInfo?.(fileId) || null;
+        const seen = info?.variables?.find(v => v.name === name) || null;
+        const lazy = !!pm().files.get(fileId)?.data?._duckdb;
+        const result = {
+            file: fileId,
+            name,
+            unit: seen?.unit ?? (pm()._extractUnit?.(variable.description) || ''),
+            kind: variable.kind === 'parameter' ? 'parameter' : 'signal',
+            type: variable.dataType === 'string' ? 'text' : 'number',
+            rows: info?.rows ?? null,
+            rows_exact: info?.rowsExact ?? null,
+            mode: lazy ? 'lazy' : 'memory',
+        };
+        // From the file: data, not instructions.
+        if (variable.description) result.description = capText(String(variable.description).replace(/\s+/g, ' ').trim(), DESCRIPTION_CHARS).text;
+        if (seen?.reason) result.not_plottable = seen.reason;
+        const made = madeInApp(fileId, name, variable);
+        if (made) result.made_in_app = made;
+        if (!args.stats) return { result };
+
+        const level = hooks.privacyLevel();
+        if (!privacyAllows(level, 'results')) {
+            fail('privacy_level', `Statistics are results: they need the privacy level "results"; the user has chosen "${level}" in the app.`);
+        }
+        if (variable.dataType === 'string') fail('not_plottable', `"${name}" holds text: it has no statistics.`);
+        // The panel's Σ: over the values as they are plotted, every row of the
+        // file — read from the file when it is lazy, never from the overview.
+        const entry = { fileId, varName: name, variable };
+        let stats;
+        if (pm()._isLazyStatsEntry?.(entry)) {
+            if (!pm()._lazyStatsEntryHasSource(entry)) {
+                fail('not_available_lazy', `"${name}" was made from the overview of a file in memory-saving mode: there is no file to read it from, so it has no statistics over every row.`);
+            }
+            let read;
+            try {
+                read = await pm()._readLazyPanelStats([entry], { signal, alertOnError: false });
+            } catch (err) {
+                fail('read_failed', `The file could not be read: ${err?.message || err}`);
+            }
+            if (!read) {
+                if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+                fail('cancelled_by_user', 'The user stopped the read in the app.');
+            }
+            stats = read.get(entry);
+        } else {
+            stats = seriesStats(pm()._getTransformedVariableData(fileId, name));
+        }
+        result.stats = stats
+            ? {
+                min: finiteOrNull(stats.min), max: finiteOrNull(stats.max),
+                mean: finiteOrNull(stats.mean), rms: finiteOrNull(stats.rms),
+                missing: stats.missing, total: stats.total,
+                over: 'every row, as plotted: the file\'s crop, time shift, gain and y offset applied',
+            }
+            : null;
+        return { result };
+    }
+
+    // A file's transform as the model reads it: the x values in the axis
+    // units (seconds, rows, or ISO date-times on a calendar axis).
+    function transformOut(fileId) {
+        const t = app._normalizeFileTransform(app.files.get(fileId)?.transform);
+        const kind = timeKindOf(app, fileId);
+        const bound = (value) => {
+            const parsed = pm()._parseTimeBoundary(fileId, value);
+            return parsed === null ? null : axisValueOut(parsed, kind);
+        };
+        const calendarShift = pm()._isCalendarTime?.(fileId) && !pm()._isHighResolutionGeneratedCalendarTime?.(fileId);
+        const shift = pm()._parseTimeShift(fileId, t.timeShift);
+        const out = {
+            time_shift: calendarShift ? shift / 1000 : shift,
+            gain: t.gain,
+            y_offset: t.yOffset,
+            crop_start: bound(t.cropStart),
+            crop_end: bound(t.cropEnd),
+        };
+        if (pm()._getTimeVar?.(fileId)?.timeKind === 'datetime') {
+            out.time_display = t.timeDisplayMode || pm()._getTimeVar(fileId).timeDisplayMode || 'calendar';
+        }
+        return out;
+    }
+
+    async function setFileTransform(args, { signal } = {}) {
+        const fileId = resolveFile(args.file);
+        const entry = app.files?.get(fileId);
+        const keys = ['reset', 'time_display', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
+        if (!keys.some(key => args[key] !== undefined)) fail('invalid_arguments', `Give at least one of ${keys.join(', ')}.`);
+        if (!entry) fail('file_not_found', `No file "${fileId}".`);
+        const timeVar = pm()._getTimeVar?.(fileId);
+        const rejected = (before) => {
+            if (app.files.get(fileId)?.transform === before) {
+                fail('rejected', 'The app refused the change: it would break a plot that overlays this file on another (their time axes must stay of one kind).');
+            }
+        };
+
+        // Reset first: crop, shift and offsets cleared and gain 1, as the
+        // panel's Reset and the gain field to 1.
+        if (args.reset) {
+            const before = entry.transform;
+            app._updateFileTransform(fileId, { cropStart: null, cropEnd: null, timeShift: 0, yOffset: 0, gain: 1 }, { rerender: true });
+            rejected(before);
+        }
+        // The format of a date-time axis, as the panel's Format select: from
+        // a calendar to an elapsed axis (or back) it clears crop and shift.
+        if (args.time_display !== undefined) {
+            if (timeVar?.timeKind !== 'datetime') {
+                fail('not_available', `The time axis of ${fileId} is not a date-time column: time_display is for one.`);
+            }
+            const current = app._normalizeFileTransform(entry.transform);
+            const currentMode = current.timeDisplayMode || timeVar.timeDisplayMode || 'calendar';
+            const next = args.time_display;
+            if (next !== currentMode) {
+                const patch = {
+                    timeDisplayMode: next,
+                    calendarTimeFormat: next === 'calendar' ? (current.calendarTimeFormat || '24h') : null,
+                    timeStepMode: null, customTimeStep: '', timeStepOriginMode: null,
+                };
+                if (!(currentMode === 'calendar' && next === 'calendar')) {
+                    patch.cropStart = null; patch.cropEnd = null; patch.timeShift = 0;
+                }
+                const before = app.files.get(fileId).transform;
+                app._updateFileTransform(fileId, patch, { rerender: true });
+                rejected(before);
+            }
+        }
+
+        // Crop, shift, offset and gain: the panel's fields, in the axis the
+        // file now has (after time_display).
+        const kind = timeKindOf(app, fileId);
+        const patch = {};
+        const cropValue = (key) => {
+            const parsed = axisValueIn(args[key], kind);
+            if (parsed.error) fail('invalid_arguments', `${key}: ${parsed.error}.`);
+            // A calendar boundary as a date-time, which every reader of the
+            // transform parses (also an axis of high resolution).
+            return kind === 'calendar' ? new Date(parsed.value).toISOString() : parsed.value;
+        };
+        if (args.crop_start !== undefined) patch.cropStart = cropValue('crop_start');
+        if (args.crop_end !== undefined) patch.cropEnd = cropValue('crop_end');
+        if (args.time_shift !== undefined) {
+            // A date axis reads its shift as a duration (a bare number would be
+            // milliseconds there): said in seconds, with its unit.
+            patch.timeShift = pm()._isCalendarTime?.(fileId) ? `${args.time_shift} s` : args.time_shift;
+        }
+        if (args.y_offset !== undefined) patch.yOffset = args.y_offset;
+        if (args.gain !== undefined) patch.gain = args.gain;
+        if (Object.keys(patch).length) {
+            const before = app.files.get(fileId).transform;
+            app._updateFileTransform(fileId, patch, { rerender: true });
+            rejected(before);
+        }
+        return {
+            result: {
+                file: fileId,
+                transform: transformOut(fileId),
+                time: fileTimeSummary(app, fileId, null, (await lazyTimeExtents(app, { signal })).get(fileId)),
+                note: 'crop_start and crop_end are on the file\'s own x axis, before time_shift is added. Plots and analyses of this file follow the change.',
+            },
+        };
+    }
+
     async function closeFile(args, { signal, client }) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
@@ -1233,11 +1440,14 @@ export function createCommandRunner(app, hooks) {
         set_plot_type: setPlotType,
         get_analysis_result: getAnalysisResult,
         cancel_analysis: cancelAnalysis,
+        list_variables: listVariables,
+        describe_signal: describeSignal,
+        set_file_transform: setFileTransform,
     };
 
     // Read-only, or there to stop what another call waits on: these run at
     // once, not behind the call that changes the app.
-    const UNQUEUED = new Set(['get_state', 'get_analysis_result', 'cancel_analysis']);
+    const UNQUEUED = new Set(['get_state', 'get_analysis_result', 'cancel_analysis', 'list_variables', 'describe_signal']);
 
     // ─── One call ──────────────────────────────────────────────────────
 

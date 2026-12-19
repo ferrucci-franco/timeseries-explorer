@@ -59,7 +59,7 @@ const bad = (name, args, pattern) => {
 
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
-        'get_state', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
+        'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_plot_type', 'create_plot', 'clear_plot',
         'remove_plot', 'set_analysis', 'get_analysis_result', 'cancel_analysis', 'run_python', 'plot_python_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
@@ -346,6 +346,29 @@ test('run_python and close_file', () => {
     ok('close_file', { file: 'f3' });
     bad('close_file', {});
     bad('close_file', { file: 'f3', force: true });
+});
+
+test('the file commands: variables a page at a time, a signal, a transform', () => {
+    ok('list_variables', { file: 'f1' });
+    ok('list_variables', { file: 'f1', filter: 'pendulum.*', offset: 20, limit: 200 });
+    bad('list_variables', {});
+    bad('list_variables', { file: 'f1', limit: 0 });
+    bad('list_variables', { file: 'f1', limit: 201 });
+    bad('list_variables', { file: 'f1', offset: -1 });
+    ok('describe_signal', { signal: { name: 'phi' } });
+    ok('describe_signal', { signal: { file: 'f2', name: 'phi' }, stats: true });
+    bad('describe_signal', { signal: 'phi' });
+    bad('describe_signal', { signal: { name: 'phi' }, range: { full: true } });
+    ok('set_file_transform', { file: 'f1', gain: 2, y_offset: -1 });
+    ok('set_file_transform', { file: 'f1', crop_start: 1.5, crop_end: '2024-01-02T00:00:00Z', time_shift: -3600 });
+    ok('set_file_transform', { file: 'f1', reset: true, time_display: 'elapsedSeconds' });
+    bad('set_file_transform', { gain: 2 });
+    bad('set_file_transform', { file: 'f1', time_display: 'index' });
+    bad('set_file_transform', { file: 'f1', gain: '2' });
+    bad('set_file_transform', { file: 'f1', crop_start: 'yesterday' });
+    assert.equal(commandByName('describe_signal').privacy, 'structure', 'stats ask for "results" in the call');
+    assert.ok(commandByName('list_variables').annotations.readOnlyHint);
+    assert.ok(!commandByName('set_file_transform').annotations.destructiveHint);
 });
 
 test('validator: types, numbers and messages', () => {

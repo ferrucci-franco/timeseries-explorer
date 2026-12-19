@@ -2858,6 +2858,18 @@ export default class DuckDbSource {
         ]));
     }
 
+    // The first and last time of the rows inside a source range (the file's
+    // own time units, as _phaseSourceTimeRange gives it), over every row: the
+    // ends of a lazy file's axis once a crop leaves its first and last rows
+    // out. [NaN, NaN] when no row is inside; null when there is no axis.
+    async timeExtentOver(legacyData, sourceRange, { signal } = {}) {
+        const tExpr = this.timeValueSql(legacyData);
+        if (!tExpr) return null;
+        const pass = { from: this._fromSql(legacyData, []), valid: this._phaseWhereSql(`(${tExpr})`, sourceRange) };
+        const { lo, hi } = await this.aggregateOver(pass, `MIN(${tExpr})::DOUBLE AS lo, MAX(${tExpr})::DOUBLE AS hi`, { signal });
+        return [lo, hi];
+    }
+
     // The time axis as SQL, with the window columns it needs: a generated axis
     // is the row number, which is a window. Null when there is no axis.
     timeSqlWithWindows(legacyData) {

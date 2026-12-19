@@ -4180,9 +4180,13 @@ class PlotManager {
 
     // Σ over the rows of lazy files: the busy overlay counts the rows read, and
     // its Cancel aborts the stream. Null when cancelled (nothing is shown) or
-    // when the read failed (said, then nothing is shown).
-    async _readLazyPanelStats(entries) {
+    // when the read failed (said, then nothing is shown). A command
+    // (describe_signal) passes its own `signal`, which aborts the read too, and
+    // `alertOnError: false`: it answers the error instead of showing it.
+    async _readLazyPanelStats(entries, { signal = null, alertOnError = true } = {}) {
         const controller = new AbortController();
+        if (signal?.aborted) controller.abort();
+        else signal?.addEventListener('abort', () => controller.abort(), { once: true });
         // The overlay sets token.cancelled; here that aborts the read at once,
         // rather than at the next chunk.
         const token = {
@@ -4197,6 +4201,7 @@ class PlotManager {
             });
         } catch (err) {
             if (err?.name === 'AbortError' || controller.signal.aborted) return null;
+            if (!alertOnError) throw err;
             console.error('[stats] could not read the file:', err);
             await Modal.alert(i18n.t('panelStatsTitle'),
                 i18n.t('statsLazyReadFailed').replace('{error}', err?.message || String(err)),
