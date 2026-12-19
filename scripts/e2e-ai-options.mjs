@@ -43,7 +43,12 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
     await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
-    await page.evaluate(() => window.app.chooseLanguage('en'));
+    // The app starts dark in the evening (getStartupTheme follows the hour):
+    // start from light, so that "dark" below is a change whatever the hour.
+    await page.evaluate(() => {
+        window.app.chooseLanguage('en');
+        if (window.app.theme !== 'light') window.app.toggleTheme();
+    });
     await page.setInputFiles('#file-input', [file]);
     await page.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 120000 });
     const call = (name, args) => page.evaluate(

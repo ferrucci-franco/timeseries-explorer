@@ -17,6 +17,8 @@ import { AI_CLIENTS, DEFAULT_AI_CLIENT, aiClientById, aiClientOffered, clientSni
 
 const PRIVACY_KEY = 'omv-ai-privacy';
 const CLIENT_KEY = 'omv-ai-client';
+// Removing things in the app without asking (IN_APP_REMOVALS): '1' when allowed.
+export const REMOVALS_KEY = 'omv-ai-allow-removals';
 // The activity log: kept while the app is open, never written anywhere.
 const LOG_SIZE = 200;
 const LOG_SHOWN = 10; // in the dialog until "Show all"
@@ -95,11 +97,38 @@ export function installAiMethods(ViewerApp) {
             return PRIVACY_LEVELS.includes(stored) ? stored : DEFAULT_PRIVACY_LEVEL;
         },
 
+        _aiRemovalsAllowed() {
+            return readLocal(REMOVALS_KEY) === '1';
+        },
+
+        _aiSetRemovalsAllowed(on) {
+            writeLocal(REMOVALS_KEY, on ? '1' : '0');
+            // Every box that shows it, in the settings and in the chat panel.
+            for (const box of document.querySelectorAll('.ai-allow-removals-box')) box.checked = !!on;
+        },
+
+        /** The box that allows removals in advance, with what it covers. */
+        _aiRemovalsRow({ rowClass = 'ai-settings-row', noteClass = 'ai-settings-note' } = {}) {
+            const wrap = element('div', 'ai-allow-removals');
+            const row = element('label', `${rowClass} ai-allow-removals-row`);
+            const box = element('input', 'ai-allow-removals-box');
+            box.type = 'checkbox';
+            box.checked = this._aiRemovalsAllowed();
+            box.addEventListener('change', () => this._aiSetRemovalsAllowed(box.checked));
+            row.append(box, element('span', '', i18n.t('aiAllowRemovals')));
+            const note = element('p', noteClass, i18n.t('aiAllowRemovalsNote'));
+            note.id = `ai-allow-removals-note-${Math.random().toString(36).slice(2, 8)}`;
+            box.setAttribute('aria-describedby', note.id);
+            wrap.append(row, note);
+            return wrap;
+        },
+
         _aiRunner() {
             if (!this._aiCommandRunner) {
                 this._aiCommandRunner = createCommandRunner(this, {
                     privacyLevel: () => this._aiPrivacyLevel(),
                     isPaused: () => !!this._aiPaused,
+                    removalsAllowed: () => this._aiRemovalsAllowed(),
                     confirm: request => this._aiConfirm(request),
                     onActivity: entry => this._aiNoteActivity(entry),
                     text: (key, values) => fill(key, values),
@@ -205,7 +234,9 @@ export function installAiMethods(ViewerApp) {
             details.dataset.id = String(entry.id);
             const time = new Date(entry.at).toLocaleTimeString();
             const outcome = entry.ok ? i18n.t('aiActivityOk') : fill('aiActivityFailed', { code: entry.code });
-            const asked = entry.asked.length ? ` · ${i18n.t('aiActivityAskedMark')}` : '';
+            const asked = !entry.asked.length ? ''
+                : entry.asked.every(question => question.in_advance) ? ` · ${i18n.t('aiActivityInAdvanceMark')}`
+                    : ` · ${i18n.t('aiActivityAskedMark')}`;
             details.append(element('summary', '', `${time} · ${entry.client} · ${entry.command} · ${outcome}${asked}`));
             const fillBody = () => {
                 if (details.querySelector('.ai-log-body')) return;
@@ -213,7 +244,7 @@ export function installAiMethods(ViewerApp) {
                 for (const question of entry.asked) {
                     body.append(element('p', 'ai-log-asked', fill('aiActivityAsked', {
                         title: question.title,
-                        answer: i18n.t(question.answer === 'yes' ? 'aiActivityAnswerYes' : 'aiActivityAnswerNo'),
+                        answer: i18n.t(question.in_advance ? 'aiActivityAnswerInAdvance' : question.answer === 'yes' ? 'aiActivityAnswerYes' : 'aiActivityAnswerNo'),
                     })));
                 }
                 body.append(
@@ -510,7 +541,7 @@ export function installAiMethods(ViewerApp) {
 
             // What was done
             const logSection = this._aiLogSection();
-            content.append(pauseRow, privacyRow, setup, ...logSection.nodes);
+            content.append(pauseRow, privacyRow, this._aiRemovalsRow(), setup, ...logSection.nodes);
 
             const buttons = element('div', 'modal-buttons');
             const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
