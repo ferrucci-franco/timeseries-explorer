@@ -233,7 +233,12 @@ export function installAiChatMethods(ViewerApp) {
             }
             const glyph = button.querySelector('.icon');
             if (glyph && !glyph.firstChild) glyph.append(aiIcon());
-            button.hidden = !this._aiChatOffered();
+            const hidden = !this._aiChatOffered();
+            if (button.hidden !== hidden) {
+                button.hidden = hidden;
+                // The bar weighs its room again (top-bar-scroll.js).
+                button.closest('.top-bar')?.dispatchEvent(new Event('top-bar-content-change'));
+            }
             button.setAttribute('aria-pressed', String(!!this._aiChat?.root && !this._aiChat.root.hidden));
             const server = this._aiTopbarServerState?.() || null;
             button.classList.toggle('ai-server-on', !!server);

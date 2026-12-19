@@ -367,9 +367,23 @@ async function waitIdle(page) {
     await page.evaluate(() => window.app.setLanguage('es'));
     assert.equal(await button.getAttribute('aria-label'), 'Asistente (chat)', 'its name follows the language');
     await page.evaluate(() => window.app.setLanguage('en'));
+    // Where the bar has no room for it and the logo (1024 px), it steps
+    // aside; ☰ → Assistant still opens the panel. Back with the room.
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
+    assert.equal(await button.isVisible(), false, 'no room: the button steps aside');
+    assert.equal(await page.evaluate(() => document.querySelector('.top-bar-left').classList.contains('as-logo')), true, 'the logo keeps its place');
+    await page.click('#extra-menu-btn');
+    await page.locator('#extra-menu [data-action="extraAiChat"]').click();
+    await page.waitForSelector('#ai-chat:not([hidden])');
+    await page.evaluate(() => window.app.closeAiChat());
+    await page.setViewportSize({ width: 1400, height: 800 });
+    await page.waitForFunction(() => !document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
+    assert.equal(await button.isVisible(), true, 'room again: the button is back');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - the top bar: the Assistant button, its sign, pressed while open; no server dot on the web');
+    console.log('ok - the top bar: the Assistant button, its sign, pressed while open, aside where there is no room; no server dot on the web');
 }
 
 // ─── Desktop (stubbed main process) ─────────────────────────────────────────

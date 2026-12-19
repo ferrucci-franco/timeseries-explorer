@@ -24,6 +24,12 @@
     display: none;
 }
 
+/* Where the bar has no room for it and the brand's logo (top-bar-scroll.js):
+   ☰ → Assistant (chat) still opens the panel. */
+.ai-chat-topbar-btn.top-bar-dropped {
+    display: none;
+}
+
 .ai-chat-topbar-btn .icon {
     position: relative;
 }
