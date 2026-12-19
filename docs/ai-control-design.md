@@ -12,8 +12,8 @@ Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
 Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
-layout y los tamaños), 5b (opciones y pestañas), 5c (señales y vista) y 5d (la vista de
-cada análisis, con el tablero y la animación de 5f) hechas.** El dueño revisó la propuesta y
+layout y los tamaños), 5b (opciones y pestañas), 5c (señales y vista), 5d (la vista de
+cada análisis, con el tablero y la animación de 5f) y 5e (archivos y variables) hechas.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -298,9 +298,12 @@ Definiciones comunes:
 | `get_cursors` | Lectura de los cursores A/B (valores, Δx, Δy) | RO | no | results | lectura separada de `_updateCursorBox` |
 | `capture_plot` | PNG de un plot o de una de sus vistas | RO | no | python* | `_exportPlotImage` a memoria |
 | **Archivos** |||||
-| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo | — | si la ruta no se abrió antes | structure | `_readLocalResultPath` → `loadFiles`; `loadExample` |
+| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo; con `workspace`, una vista o un proyecto guardados | — | si la ruta no se abrió antes | structure | `_readLocalResultPath` → `loadFiles`; `loadExample`; `loadSessionOrProjectFile` |
 | `close_file` | Cierra un archivo (y lo que depende de él) | D | **siempre** | structure | `removeFile` |
-| `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo | idem | no | structure | `_updateFileTransform` |
+| `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo; el origen del eje (el tiempo del archivo o un índice de filas), 24 h o AM/PM, segundos como duración o calendario desde un origen, el paso de un índice (de la lista o propio) y cómo se muestra | idem | no | structure | `_updateFileTransform` con los parches de cada control del panel |
+| `set_file` | Archivo activo, el modo de Recargar, recargar (o como versión nueva), otra hoja del libro Excel, Δt y factor de los huecos, el índice o el Δt del eje de tiempo como señal, la actualización en vivo (escritorio) y lo que hacen los plots mientras llegan filas | — | no | structure | `setActiveFile`, `_setReloadAsNewVersionMode`, `reloadActiveFile` / `reloadActiveFileAsNewVersion`, `openExcelSheet`, `_setGapSettings`, `_materializeTimeAxisVariable`, `_startLiveUpdate`, `_setLiveUpdateInterval`, `_setLiveViewPolicies` |
+| `set_variable` | Unidad, invertir el signo, renombrar (una señal hecha en la app), la fórmula de una señal de fórmula, transponer una matriz de MATLAB | idem | no | structure | `setVariableUnit`, `setVariableSignInverted`, `_renameVariable`, el ✎ del editor de fórmulas (`_editDerivedVariable` + `createDerivedVariable`), `_transposeMatlabMatrixNode` |
+| `convert_to_parquet` | Convierte un CSV, texto u hoja de cálculo por su ruta (escritorio) | — | **siempre** (escribe en disco) | structure | `convertFileToParquet` con el archivo dado |
 | **Plots** |||||
 | `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
 | `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
@@ -1940,6 +1943,45 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   tarjetas y el estado de la animación en su cuadro.
 - Prueba: `e2e:ai-analysis-view` (FFT, ajuste de curvas, tendencia,
   correlación, CSV por tabla, WAV mono y estéreo) y `e2e:ai-dashboard-anim`.
+
+**La etapa 5e: archivos y variables.**
+
+- `set_file_transform` suma lo que faltaba del panel de transformación:
+  `time_source` (el tiempo del archivo o un índice de filas; cambiarlo borra
+  recorte y desplazamiento, como el panel), `clock` (24 h o AM/PM en un
+  calendario), `numeric_display` (un eje de segundos como segundos, duración
+  o calendario desde `origin`), `index_step` (el paso de un índice: la lista
+  del panel o `custom` con `custom_step`) y `show_as` (duración, segundos o
+  calendario desde `origin`). Un ajuste del otro origen junto con un cambio
+  de origen se rechaza antes de cambiar nada.
+- `set_file`: archivo activo; el modo del botón Recargar; recargar (o como
+  versión nueva); otra hoja del libro Excel; Δt y factor de las marcas de
+  huecos; el índice o el Δt del eje de tiempo como señal; y la actualización
+  en vivo (sólo escritorio: encenderla, su ruta si la app no la sabe, el
+  intervalo) con lo que hacen los plots mientras llegan filas (x, ventana
+  deslizante, y, 2D).
+- `set_variable`: unidad, signo invertido, renombrar una señal hecha en la
+  app (las de un archivo guardan su nombre), editar la fórmula de una señal
+  de fórmula (por el mismo ✎ del editor, así lo construido sobre ella se
+  recalcula) y transponer una matriz de MATLAB.
+- `set_app_options` suma `variable_list`: los botones sobre la lista de
+  variables (descripciones, conteos de puntos, sólo numéricas, orden
+  alfabético, el filtro, expandir o plegar todo).
+- `open_file` con `workspace` abre una vista (.json) o un proyecto (.zip)
+  guardados, por su ruta (escritorio; la pregunta dice que reemplaza lo que
+  hay en pantalla). `convert_to_parquet` convierte un archivo por su ruta
+  (escritorio; pregunta siempre, porque escribe en disco).
+- **Los avisos de la app vuelven en la respuesta.** Mientras corre un
+  comando, un `Modal.alert` (un aviso con un único botón: "no hay filas
+  nuevas", "falló la lectura") no abre un diálogo que espera un clic: su
+  título y su texto van en `app_notices` de la respuesta, y el asistente se
+  los dice al usuario. Quien maneja la app por voz no queda frente a un
+  cuadro que no puede cerrar. Las preguntas (`Modal.confirm`,
+  `Modal.choice`) se siguen mostrando: son del usuario, y el asistente nunca
+  las contesta.
+- Prueba: `e2e:ai-file-variables` (unidad, signo y fórmula en memoria y en
+  lazy con los mismos números; cada control del eje de tiempo; `set_file`;
+  `variable_list`; un aviso capturado y otro, fuera de un comando, mostrado).
 
 ---
 

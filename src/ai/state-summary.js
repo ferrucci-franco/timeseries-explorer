@@ -452,6 +452,13 @@ export function appOptionsSummary(app) {
         mouse_wheel_zoom: !!app.mouseWheelZoom,
         slider_wheel: !!app.sliderWheel,
         legend: { position: pm.legendPosition || 'overlay', corner: CORNER_NAMES[pm.legendOverlayCorner] || null, units: !!pm.legendUnits },
+        variable_list: {
+            descriptions: !!app.showDescriptions,
+            point_counts: !!app.showPointCounts,
+            numeric_only: !!app.numericVariablesOnly,
+            alphabetical: !!app.sortAlphabetical,
+            filter: typeof document !== 'undefined' ? (document.getElementById('variable-filter')?.value || '') : '',
+        },
         display: {
             time_points: POINTS(d.timeDetail),
             trajectory_points: POINTS(d.trajectoryDetail),

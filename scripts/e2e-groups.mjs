@@ -94,6 +94,7 @@ const GROUPS = [
         ['e2e:ai-plot-view', 25],
         ['e2e:ai-dashboard-anim', 20],
         ['e2e:ai-analysis-view', 25],
+        ['e2e:ai-file-variables', 30],
         ['e2e:formula-drag-name', 6],
         ['e2e:help-popover-scroll', 8],
         ['e2e:language-preference', 12],

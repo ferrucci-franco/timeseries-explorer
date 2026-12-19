@@ -75,7 +75,7 @@ const bad = (name, args, pattern) => {
 test('the commands, each named, described and with an object schema', () => {
     assert.deepEqual(COMMAND_NAMES, [
         'get_state', 'list_variables', 'describe_signal', 'set_file_transform', 'get_cursors', 'set_cursors', 'capture_plot', 'add_signal', 'remove_signal', 'set_x_range', 'undo_view', 'set_plot_options', 'set_trace', 'set_view', 'set_animation', 'set_dashboard', 'compare_across_files', 'set_plot_type', 'create_plot', 'set_layout', 'set_app_options', 'set_tab', 'clear_plot',
-        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'close_file',
+        'remove_plot', 'set_analysis', 'get_analysis_result', 'set_analysis_view', 'save_fit_as_signal', 'cancel_analysis', 'run_python', 'plot_python_variable', 'run_data_tool', 'create_formula', 'delete_variable', 'export', 'save_view', 'open_file', 'convert_to_parquet', 'set_file', 'set_variable', 'close_file',
     ]);
     for (const command of COMMANDS) {
         assert.match(command.name, /^[a-z_]+$/);
@@ -473,6 +473,29 @@ test('the file commands: variables a page at a time, a signal, a transform', () 
     ok('set_file_transform', { file: 'f1', gain: 2, y_offset: -1 });
     ok('set_file_transform', { file: 'f1', crop_start: 1.5, crop_end: '2024-01-02T00:00:00Z', time_shift: -3600 });
     ok('set_file_transform', { file: 'f1', reset: true, time_display: 'elapsedSeconds' });
+    ok('set_file_transform', { file: 'f1', time_source: 'row_index', index_step: 'custom', custom_step: { value: 0.5, unit: 'ms' }, show_as: 'calendar', origin: '2024-03-01T08:00:00' });
+    ok('set_file_transform', { file: 'f1', clock: 'ampm', numeric_display: 'duration', origin: '2024-3-1 8:00' });
+    bad('set_file_transform', { file: 'f1', origin: 'yesterday' });
+    bad('set_file_transform', { file: 'f1', custom_step: { value: 0, unit: 's' } });
+    bad('set_file_transform', { file: 'f1', index_step: 'week' });
+    ok('open_file', { path: '/home/me/run.json', workspace: true });
+    ok('convert_to_parquet', { path: 'D:/logs/big.csv' });
+    bad('convert_to_parquet', {});
+    ok('set_variable', { signal: { name: 'M_1' }, transpose: true });
+    bad('set_variable', { signal: { name: 'M_1' }, transpose: false });
+    ok('set_app_options', { variable_list: { descriptions: true, point_counts: false, numeric_only: true, alphabetical: true, filter: 'temp*', expand: 'all' } });
+    bad('set_app_options', { variable_list: { expand: 'some' } });
+    ok('set_file', { file: 'f1', active: true, reload: true, as_new_version: true, reload_mode: 'replace' });
+    ok('set_file', { file: 'f1', sheet: 'Sheet2', gaps: { dt: 0, factor: 3 }, time_axis_signal: 'delta' });
+    ok('set_file', { file: 'f1', live: { on: true, path: 'C:/data/log.csv', interval_s: 2, x: 'sliding', window_s: 60, y: 'keep', phase: 'autoscale' } });
+    bad('set_file', { file: 'f1', active: false });
+    bad('set_file', { file: 'f1', gaps: { factor: 1 } });
+    bad('set_file', { file: 'f1', live: { interval_s: 0 } });
+    bad('set_file', { active: true });
+    ok('set_variable', { signal: { file: 'f1', name: 'v' }, unit: 'mV', invert_sign: true });
+    ok('set_variable', { signal: { name: 'v2' }, rename: 'v3', formula: 'v * 2' });
+    bad('set_variable', { signal: { name: 'v' }, unit: 'x'.repeat(40) });
+    bad('set_variable', { unit: 'V' });
     bad('set_file_transform', { gain: 2 });
     bad('set_file_transform', { file: 'f1', time_display: 'index' });
     bad('set_file_transform', { file: 'f1', gain: '2' });

@@ -396,8 +396,17 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   controls for `set_animation`; the dashboard's `_setDashboard…`,
   `_addDashboardSeparator` and `_moveDashboardItem` for `set_dashboard`; the
   export dialog's WAV path (`_exportWav`) and the fit CSV's table, given
-  instead of asked, for `export`). So a command on a lazy
+  instead of asked, for `export`; for `set_file`, `setActiveFile`, the
+  Reload button's `reloadActiveFile` / `reloadActiveFileAsNewVersion`,
+  `openExcelSheet`, `_setGapSettings`, `_materializeTimeAxisVariable` and the
+  live menu's `_setLiveUpdateInterval` / `_setLiveViewPolicies`; for
+  `set_variable`, `setVariableUnit`, `setVariableSignInverted`,
+  `_renameVariable`, the formula editor's ✎ edit and
+  `_transposeMatlabMatrixNode`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
+  While a command that changes the app runs, `Modal.alertSink` takes the
+  app's notices (`Modal.alert`): they go back in the answer's `app_notices`
+  instead of a dialog that waits for a click; questions are still shown.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables`,
   `describe_signal` and `get_cursors` do not wait behind it. Each call, once

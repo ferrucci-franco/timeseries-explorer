@@ -14,6 +14,8 @@ import {
     PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
+import Modal from '../ui/modal.js';
+import { variableNameProblem } from '../app/methods/derived-methods.js';
 import {
     axisValueIn, axisValueOut, capText, correlationSummary, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
     tableSummary, temporalProfileSummary,
@@ -1769,6 +1771,32 @@ export function createCommandRunner(app, appHooks) {
             await settle();
             changed.push('display');
         }
+        if (args.variable_list) {
+            // The buttons above the variable list, pressed as the user does.
+            const list = args.variable_list;
+            const click = async (id, on, now, name) => {
+                if (on === undefined) return;
+                const button = document.getElementById(id);
+                if (!button) { notes.push(`"variable_list.${name}" is not offered in this window.`); return; }
+                if (now !== on) { button.click(); await nextFrame(); }
+                changed.push(`variable_list.${name}`);
+            };
+            await click('toggle-descriptions', list.descriptions, !!app.showDescriptions, 'descriptions');
+            await click('toggle-point-counts', list.point_counts, !!app.showPointCounts, 'point_counts');
+            await click('toggle-numeric-only', list.numeric_only, !!app.numericVariablesOnly, 'numeric_only');
+            await click('toggle-sort', list.alphabetical, !!app.sortAlphabetical, 'alphabetical');
+            if (list.filter !== undefined) {
+                const input = document.getElementById('variable-filter');
+                if (!input) notes.push('"variable_list.filter" is not offered in this window.');
+                else {
+                    input.value = list.filter;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    changed.push('variable_list.filter');
+                }
+            }
+            if (list.expand === 'all') { app.expandAllTree(); changed.push('variable_list.expand'); }
+            if (list.expand === 'none') { app.collapseAllTree(); changed.push('variable_list.expand'); }
+        }
         if (args.fullscreen !== undefined) {
             const screen = app._appFullscreen;
             if (!screen?.available) notes.push('Full screen is not offered in this window.');
@@ -2445,6 +2473,7 @@ export function createCommandRunner(app, appHooks) {
 
     async function openFile(args, { signal, client }) {
         const before = new Set(pm().files.keys());
+        if (args.workspace && args.example) fail('invalid_arguments', '"workspace" opens a saved view or project by its path, not an example.');
         if (args.example) {
             const example = EXAMPLES.find(entry => entry.id === args.example);
             if (!example) fail('invalid_arguments', `No example "${args.example}". Examples: ${EXAMPLES.map(entry => entry.id).join(', ')}.`);
@@ -2454,14 +2483,28 @@ export function createCommandRunner(app, appHooks) {
                 fail('not_available_web', 'Opening a file by its path needs the desktop app: in the browser the user opens it.');
             }
             if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(args.path)) fail('invalid_arguments', 'Give the full path of the file.');
+            if (args.workspace && !/\.(json|zip)$/i.test(args.path)) fail('invalid_arguments', 'A saved workspace is a view (.json) or a project (.zip).');
             const yes = await hooks.confirm({
                 command: 'open_file', client, signal,
                 title: text('aiConfirmOpenTitle'),
-                message: text('aiConfirmOpenBody', { client, path: args.path }),
+                message: text(args.workspace ? 'aiConfirmOpenWorkspaceBody' : 'aiConfirmOpenBody', { client, path: args.path }),
                 confirmText: text('aiConfirmOpenAllow'),
             });
             if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
             if (!yes) fail('denied_by_user', `The user did not open ${args.path}.`);
+            if (args.workspace) {
+                // The menu's Open view / project, with the file named here.
+                let loaded;
+                try {
+                    const file = await app._readLocalResultPath(args.path, {});
+                    loaded = await app.loadSessionOrProjectFile(file);
+                } catch (err) {
+                    fail('open_failed', err?.message || String(err), { path: args.path });
+                }
+                if (!loaded) fail('open_failed', 'The workspace was not opened: the app said why, or the user backed out.');
+                const state = await getState({ detail: 'brief' }, { signal });
+                return { result: { workspace: args.path, files: state.result.files, plots: state.result.plots } };
+            }
             try {
                 await app._openLocalPaths([args.path]);
             } catch (err) {
@@ -2682,16 +2725,45 @@ export function createCommandRunner(app, appHooks) {
             crop_start: bound(t.cropStart),
             crop_end: bound(t.cropEnd),
         };
-        if (pm()._getTimeVar?.(fileId)?.timeKind === 'datetime') {
-            out.time_display = t.timeDisplayMode || pm()._getTimeVar(fileId).timeDisplayMode || 'calendar';
+        const timeVar = pm()._getTimeVar?.(fileId);
+        const indexAxis = timeVar?.timeKind === 'index' || t.timeDisplayMode === 'index';
+        if (timeVar && timeVar.timeKind !== 'index') out.time_source = t.timeDisplayMode === 'index' ? 'row_index' : 'file';
+        if (timeVar?.timeKind === 'datetime' && t.timeDisplayMode !== 'index') {
+            out.time_display = t.timeDisplayMode || timeVar.timeDisplayMode || 'calendar';
+            if (out.time_display === 'calendar') out.clock = (t.calendarTimeFormat || timeVar.calendarTimeFormat) === 'ampm' ? 'ampm' : '24h';
+        }
+        if (timeVar && timeVar.timeKind !== 'datetime' && !indexAxis) {
+            out.numeric_display = t.numericTimeDisplay === 'duration' || t.numericTimeDisplay === 'calendar' ? t.numericTimeDisplay : 'seconds';
+            if (out.numeric_display === 'calendar') out.origin = t.timeStepOriginDate || null;
+        }
+        if (indexAxis) {
+            const step = t.timeStepMode || timeVar?.timeStepMode || 'index';
+            out.index_step = step;
+            if (step === 'custom') out.custom_step = t.customTimeStep || '';
+            if (step !== 'index') {
+                out.show_as = { calendar: 'calendar', 'elapsed-seconds': 'seconds' }[t.timeStepOriginMode] || 'duration';
+                if (out.show_as === 'calendar') out.origin = t.timeStepOriginDate || null;
+            }
         }
         return out;
+    }
+
+    // A date-time typed for the panel's origin field: YYYY-MM-DDTHH:MM[:SS].
+    function originValue(value) {
+        const match = String(value).trim().replace(' ', 'T').match(/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+        const [year, month, day, hour, minute, second] = match ? match.slice(1).map(v => Number(v || 0)) : [];
+        const d = match ? new Date(Date.UTC(year, month - 1, day, hour, minute, second)) : null;
+        if (!d || d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day
+            || d.getUTCHours() !== hour || d.getUTCMinutes() !== minute || d.getUTCSeconds() !== second) {
+            fail('invalid_arguments', `origin: "${value}" is not a date-time YYYY-MM-DDTHH:MM:SS.`);
+        }
+        return d.toISOString().slice(0, 19);
     }
 
     async function setFileTransform(args, { signal } = {}) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
-        const keys = ['reset', 'time_display', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
+        const keys = ['reset', 'time_source', 'time_display', 'clock', 'numeric_display', 'index_step', 'custom_step', 'show_as', 'origin', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
         if (!keys.some(key => args[key] !== undefined)) fail('invalid_arguments', `Give at least one of ${keys.join(', ')}.`);
         if (!entry) fail('file_not_found', `No file "${fileId}".`);
         const timeVar = pm()._getTimeVar?.(fileId);
@@ -2707,6 +2779,35 @@ export function createCommandRunner(app, appHooks) {
             const before = entry.transform;
             app._updateFileTransform(fileId, { cropStart: null, cropEnd: null, timeShift: 0, yOffset: 0, gain: 1 }, { rerender: true });
             rejected(before);
+        }
+        // The panel's Source: the file's own time, or a row index made for it
+        // (both clear crop and shift).
+        const timeKindNow = timeVar?.timeKind;
+        const update = (patch, options = {}) => {
+            const before = app.files.get(fileId).transform;
+            app._updateFileTransform(fileId, patch, { rerender: true, ...options });
+            rejected(before);
+        };
+        // Settings of the other source, given with a change of source: refused
+        // before anything changes.
+        const otherSource = args.time_source === 'row_index' ? ['time_display', 'clock', 'numeric_display']
+            : args.time_source === 'file' ? ['index_step', 'custom_step', 'show_as'] : [];
+        const clash = otherSource.filter(name => args[name] !== undefined);
+        if (clash.length) fail('invalid_arguments', `${clash.join(', ')}: not with time_source "${args.time_source}" (they set the other source's axis).`);
+        if (args.time_source !== undefined) {
+            if (timeKindNow === 'index' || !timeVar) fail('not_available', `The time axis of ${fileId} is a row index already: it has no other source.`);
+            const isIndex = app._normalizeFileTransform(app.files.get(fileId).transform).timeDisplayMode === 'index';
+            if (args.time_source === 'row_index' && !isIndex) {
+                update({ timeDisplayMode: 'index', ...(timeKindNow === 'datetime' ? { calendarTimeFormat: null } : {}), cropStart: null, cropEnd: null, timeShift: 0 }, { autoscaleX: false });
+            } else if (args.time_source === 'file' && isIndex) {
+                update(timeKindNow === 'datetime'
+                    ? { timeDisplayMode: 'calendar', calendarTimeFormat: '24h', timeStepMode: null, customTimeStep: '', timeStepOriginMode: null, cropStart: null, cropEnd: null, timeShift: 0 }
+                    : { timeDisplayMode: null, timeStepMode: null, customTimeStep: '', timeStepOriginMode: null, cropStart: null, cropEnd: null, timeShift: 0 }, { autoscaleX: false });
+            }
+        }
+        const indexAxisNow = () => timeKindNow === 'index' || app._normalizeFileTransform(app.files.get(fileId).transform).timeDisplayMode === 'index';
+        if ((args.time_display !== undefined || args.clock !== undefined) && indexAxisNow()) {
+            fail('not_available', `${fileId} shows a row index: time_display and clock are for its own date-time axis (time_source "file").`);
         }
         // The format of a date-time axis, as the panel's Format select: from
         // a calendar to an elapsed axis (or back) it clears crop and shift.
@@ -2730,6 +2831,56 @@ export function createCommandRunner(app, appHooks) {
                 app._updateFileTransform(fileId, patch, { rerender: true });
                 rejected(before);
             }
+        }
+        // 24 h or AM/PM on a calendar axis.
+        if (args.clock !== undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            if (timeKindNow !== 'datetime' || (current.timeDisplayMode || timeVar.timeDisplayMode || 'calendar') !== 'calendar') {
+                fail('not_available', '"clock" is for a calendar date-time axis.');
+            }
+            if ((current.calendarTimeFormat || '24h') !== args.clock) update({ calendarTimeFormat: args.clock });
+        }
+        // A numeric time axis: seconds, a duration, or a calendar from an origin.
+        if (args.numeric_display !== undefined) {
+            if (timeKindNow === 'datetime' || timeKindNow === 'index' || indexAxisNow()) {
+                fail('not_available', '"numeric_display" is for a time axis of seconds (time_source "file").');
+            }
+            const patch = { numericTimeDisplay: args.numeric_display === 'seconds' ? null : args.numeric_display };
+            if (args.numeric_display === 'calendar') {
+                patch.timeStepOriginDate = args.origin !== undefined ? originValue(args.origin)
+                    : (app._normalizeFileTransform(app.files.get(fileId).transform).timeStepOriginDate || '2026-01-01T00:00:00');
+            }
+            update(patch);
+        }
+        // A row-index axis: the step, a step of one's own, and how it shows.
+        const indexArgs = ['index_step', 'custom_step', 'show_as'].filter(name => args[name] !== undefined);
+        if (indexArgs.length && !indexAxisNow()) {
+            fail('not_available', `${indexArgs.join(', ')}: for a row-index axis (time_source "row_index").`);
+        }
+        if (args.custom_step !== undefined && args.index_step !== undefined && args.index_step !== 'custom') {
+            fail('invalid_arguments', '"custom_step" goes with index_step "custom".');
+        }
+        if (args.index_step !== undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            update({ timeStepMode: args.index_step, timeStepOriginMode: args.index_step === 'index' ? null : current.timeStepOriginMode }, { autoscaleX: false });
+        }
+        if (args.custom_step !== undefined) {
+            const step = app._normalizeFileTransform(app.files.get(fileId).transform).timeStepMode || timeVar?.timeStepMode;
+            if (step !== 'custom') fail('invalid_arguments', '"custom_step" needs index_step "custom".');
+            update({ customTimeStep: `${args.custom_step.value} ${args.custom_step.unit}` }, { autoscaleX: false });
+        }
+        if (args.show_as !== undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            if ((current.timeStepMode || timeVar?.timeStepMode || 'index') === 'index') fail('not_available', '"show_as" needs a step of time (index_step other than "index").');
+            const patch = { timeStepOriginMode: { duration: 'elapsed', seconds: 'elapsed-seconds', calendar: 'calendar' }[args.show_as], cropStart: null, cropEnd: null, timeShift: 0 };
+            if (args.show_as === 'calendar') patch.timeStepOriginDate = args.origin !== undefined ? originValue(args.origin) : (current.timeStepOriginDate || '2026-01-01T00:00:00');
+            update(patch, { autoscaleX: false });
+        } else if (args.origin !== undefined && args.numeric_display === undefined) {
+            const current = app._normalizeFileTransform(app.files.get(fileId).transform);
+            const calendarIndex = indexAxisNow() && current.timeStepOriginMode === 'calendar';
+            const calendarNumeric = !indexAxisNow() && current.numericTimeDisplay === 'calendar';
+            if (!calendarIndex && !calendarNumeric) fail('not_available', '"origin" is the start of an axis shown as a calendar (show_as or numeric_display "calendar").');
+            update({ timeStepOriginDate: originValue(args.origin), cropStart: null, cropEnd: null }, { autoscaleX: false });
         }
 
         // Crop, shift, offset and gain: the panel's fields, in the axis the
@@ -2765,6 +2916,206 @@ export function createCommandRunner(app, appHooks) {
                 note: 'crop_start and crop_end are on the file\'s own x axis, before time_shift is added. Plots and analyses of this file follow the change.',
             },
         };
+    }
+
+    // ─── A file: active, reload, sheets, gaps, live update ──────────────
+
+    async function setFile(args, { signal } = {}) {
+        const fileId = resolveFile(args.file);
+        const entry = app.files?.get(fileId);
+        if (!entry) fail('file_not_found', `No file "${fileId}".`);
+        const given = Object.keys(args).filter(name => name !== 'file');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: active, reload_mode, reload, sheet, gaps, time_axis_signal or live.');
+        if (args.as_new_version !== undefined && !args.reload) fail('invalid_arguments', '"as_new_version" goes with "reload": true.');
+        const out = { file: fileId };
+        if (args.active || args.reload) {
+            if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+            out.active = true;
+        }
+        if (args.reload_mode !== undefined) {
+            app._setReloadAsNewVersionMode(args.reload_mode === 'new_version');
+            out.reload_mode = app.reloadAsNewVersionMode ? 'new_version' : 'replace';
+        }
+        if (args.reload) {
+            const before = new Set(app.files.keys());
+            const asNew = args.as_new_version ?? !!app.reloadAsNewVersionMode;
+            if (asNew) await app.reloadActiveFileAsNewVersion();
+            else await app.reloadActiveFile();
+            const added = [...app.files.keys()].filter(id => !before.has(id));
+            out.reloaded = { as_new_version: asNew, ...(added.length ? { new_files: added } : {}), rows: app.plotManager.files.get(fileId)?.data ? fileRows(fileId) : undefined };
+        }
+        if (args.sheet !== undefined) {
+            const names = entry.excel?.sheetNames;
+            if (!names) fail('not_available', `${fileId} is not a sheet of an Excel workbook.`);
+            if (!names.includes(args.sheet)) fail('invalid_arguments', `The workbook has no sheet "${args.sheet}".`, { sheets: names });
+            const opened = await app.openExcelSheet(fileId, args.sheet);
+            if (!opened?.fileId) fail('not_available', `The sheet "${args.sheet}" did not open.`);
+            out.sheet = { name: args.sheet, file: opened.fileId };
+        }
+        if (args.gaps) {
+            const patch = {};
+            if (args.gaps.dt !== undefined) patch.dt = args.gaps.dt > 0 ? args.gaps.dt : null;
+            if (args.gaps.factor !== undefined) patch.factor = args.gaps.factor;
+            pm()._setGapSettings(fileId, patch);
+            const gaps = pm()._gapSettings(fileId);
+            out.gaps = { dt: gaps.dt ?? 'from the file', factor: gaps.factor };
+        }
+        if (args.time_axis_signal) {
+            const data = pm().files.get(fileId)?.data;
+            const name = data ? await app._materializeTimeAxisVariable(fileId, data, args.time_axis_signal) : null;
+            if (!name) fail('not_available', 'The signal was not made (the file has no time axis, or the user backed out).');
+            out.time_axis_signal = { kind: args.time_axis_signal, name };
+        }
+        if (args.live) {
+            const live = args.live;
+            const state = app._ensureLiveUpdateState(fileId);
+            if (live.on === true && !state.enabled) {
+                if (!app.capabilities?.canUseLiveUpdate) fail('not_available', 'Live update is of the desktop app: the browser cannot read a file again.');
+                if (!app._isLiveUpdateCandidate(entry)) fail('not_available', 'Live update reads a CSV or text file.');
+                if (live.path) state.localPath = live.path;
+                await app._startLiveUpdate(fileId);
+                if (!app._ensureLiveUpdateState(fileId).enabled) fail('not_available', 'Live update did not start: app_notices says why, or give "path", the file\'s full path.');
+            } else if (live.on === false && state.enabled) {
+                app.toggleLiveUpdate(fileId);
+            }
+            if (live.interval_s !== undefined) app._setLiveUpdateInterval(fileId, live.interval_s);
+            if (live.window_s !== undefined && live.x !== undefined && live.x !== 'sliding') {
+                fail('invalid_arguments', '"window_s" is the width of the sliding window: x "sliding".');
+            }
+            const views = { x: live.x, windowSeconds: live.window_s, y: live.y, phase: live.phase };
+            if (Object.values(views).some(v => v !== undefined)) app._setLiveViewPolicies(views);
+            const now = app._ensureLiveUpdateState(fileId);
+            const policies = app._liveViewPoliciesState();
+            out.live = {
+                on: !!now.enabled,
+                interval_s: now.intervalSec,
+                x: policies.x, ...(policies.windowSeconds ? { window_s: policies.windowSeconds } : {}),
+                y: policies.y, phase: policies.phase,
+            };
+            app._updateLiveUpdateTopBar?.();
+        }
+        return { result: out };
+    }
+
+    function fileRows(fileId) {
+        const data = pm().files.get(fileId)?.data;
+        return data?._duckdb?.rowCount ?? pm()._getTimeVar?.(fileId)?.data?.length ?? undefined;
+    }
+
+    // The tree's "transpose" of a MATLAB matrix the signal is a column of.
+    async function transposeMatrix(fileId, name, variable) {
+        const path = variable?.matlab?.path;
+        if (!path) fail('not_available', `"${name}" is not a column of a MATLAB matrix.`);
+        if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+        const find = (node) => {
+            if (!node || typeof node !== 'object') return null;
+            if (node._matlabMatrix?.path === path) return node;
+            for (const child of Object.values(node._children || {})) {
+                const hit = find(child);
+                if (hit) return hit;
+            }
+            return null;
+        };
+        const node = find(app._currentTree || pm().files.get(fileId)?.data?.tree);
+        if (!node) fail('not_available', `The matrix of "${name}" cannot be transposed.`);
+        const done = await app._transposeMatlabMatrixNode(node);
+        if (!done) fail('not_available', `The matrix of "${name}" cannot be transposed (its columns are not independent).`);
+        await nextFrame();
+        const columns = Object.entries(pm().files.get(fileId)?.data?.variables || {})
+            .filter(([, v]) => v?.matlab?.path === path && v.kind === 'variable').map(([n]) => n);
+        return { result: { file: fileId, matrix: path, columns: columns.slice(0, 50), column_count: columns.length } };
+    }
+
+    async function convertToParquet(args, { signal, client }) {
+        if (!app.capabilities?.isDesktop || typeof app._readLocalResultPath !== 'function') {
+            fail('not_available_web', 'Converting a file by its path needs the desktop app: in the browser the user picks it (Convert to Parquet in the menu).');
+        }
+        if (!/^([A-Za-z]:[\\/]|\\\\|\/)/.test(args.path)) fail('invalid_arguments', 'Give the full path of the file.');
+        const yes = await hooks.confirm({
+            command: 'convert_to_parquet', client, signal,
+            title: text('aiConfirmConvertTitle'),
+            message: text('aiConfirmConvertBody', { client, path: args.path }),
+            confirmText: text('aiConfirmConvertAllow'),
+        });
+        if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+        if (!yes) fail('denied_by_user', `The user did not convert ${args.path}.`);
+        const before = new Set(pm().files.keys());
+        try {
+            const file = await app._readLocalResultPath(args.path, { signal });
+            await app.convertFileToParquet(file);
+        } catch (err) {
+            fail('convert_failed', err?.message || String(err), { path: args.path });
+        }
+        const opened = [...pm().files.keys()].filter(fileId => !before.has(fileId));
+        return { result: { path: args.path, ...(opened.length ? { opened } : {}), note: 'Where the .parquet file went is what the app (or the user, in its dialog) chose; app_notices says what it reported.' } };
+    }
+
+    // ─── A signal: unit, sign, name, formula ────────────────────────────
+
+    async function setVariable(args) {
+        const { fileId, name, variable } = resolveSignal(args.signal);
+        const changes = ['unit', 'invert_sign', 'rename', 'formula', 'transpose'].filter(key => args[key] !== undefined);
+        if (!changes.length) fail('invalid_arguments', 'Give what to change: unit, invert_sign, rename, formula or transpose.');
+        if (args.transpose) {
+            if (changes.length > 1) fail('invalid_arguments', '"transpose" renames every column of the matrix: give it alone.');
+            return transposeMatrix(fileId, name, variable);
+        }
+        let current = name;
+        const data = () => pm().files.get(fileId)?.data;
+        const formulaEntry = app.derivedByFile?.get(fileId)?.get(name);
+        const toolMade = app.dataToolVariablesByFile?.get(fileId)?.has(name);
+        if (args.formula !== undefined && !formulaEntry?.formula) {
+            fail('not_available', `"${name}" is not a formula signal: only a formula's formula can be edited.`);
+        }
+        if (args.rename !== undefined && !formulaEntry && !toolMade) {
+            fail('not_renamable', `"${name}" is one of ${fileId}'s own signals: only signals made in the app (a formula, a data tool) are renamed.`);
+        }
+        if (args.rename !== undefined && args.rename !== name) {
+            const problem = variableNameProblem(args.rename);
+            if (problem) fail('invalid_arguments', `rename: ${text(problem)}`);
+            if (data()?.variables?.[args.rename]) fail('name_taken', `${fileId} already has a signal "${args.rename}".`);
+        }
+        if (args.invert_sign !== undefined && (variable.kind === 'abscissa' || variable.dataType === 'string')) {
+            fail('not_available', `"${name}" is ${variable.dataType === 'string' ? 'text' : 'the time axis'}: it has no sign to invert.`);
+        }
+        if (args.formula !== undefined || (args.rename !== undefined && formulaEntry)) {
+            // The ✎ edit of the formula editor, on the active file, as a user does.
+            if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+            app._editDerivedVariable(name);
+            document.getElementById('derived-name').value = args.rename ?? name;
+            document.getElementById('derived-formula').value = args.formula ?? formulaEntry.formula;
+            app.createDerivedVariable();
+            const message = document.getElementById('derived-message');
+            if (message?.classList.contains('error')) {
+                const why = message.textContent;
+                app._toggleDerivedForm(false);
+                fail('formula_error', why, { formula: args.formula });
+            }
+            current = args.rename ?? name;
+        } else if (args.rename !== undefined && args.rename !== name) {
+            app._renameVariable(fileId, data(), name, args.rename);
+            app._renderFilteredTree?.();
+            app._syncDataTools?.();
+            current = args.rename;
+        }
+        if (args.unit !== undefined) {
+            pm().setVariableUnit(fileId, current, args.unit);
+            app._renderFilteredTree?.();
+        }
+        if (args.invert_sign !== undefined) {
+            pm().setVariableSignInverted(fileId, current, args.invert_sign);
+            app._renderFilteredTree?.();
+        }
+        await nextFrame();
+        const result = {
+            file: fileId,
+            name: current,
+            unit: pm()._variableUnit(fileId, current) || '',
+            inverted: pm().isVariableSignInverted(fileId, current),
+        };
+        const formula = app.derivedByFile?.get(fileId)?.get(current)?.formula;
+        if (formula) result.formula = formula;
+        return { result };
     }
 
     // ─── Data tools ───────────────────────────────────────────────────
@@ -2940,6 +3291,9 @@ export function createCommandRunner(app, appHooks) {
         open_file: openFile,
         set_cursors: setCursors,
         create_formula: createFormula,
+        set_file: setFile,
+        convert_to_parquet: convertToParquet,
+        set_variable: setVariable,
         delete_variable: deleteVariable,
         create_plot: createPlot,
         set_layout: setLayout,
@@ -2995,17 +3349,24 @@ export function createCommandRunner(app, appHooks) {
         const queued = !UNQUEUED.has(name);
         const work = async () => {
             if (queued) questions = asked;
+            // The app's notices during the command (a reload's outcome, a
+            // failure) come back in the answer, not in a dialog to close.
+            const notices = [];
+            const sink = (notice) => notices.push(notice);
+            if (queued) Modal.alertSink = sink;
+            const withNotices = (body) => (notices.length && body && typeof body === 'object' ? { ...body, app_notices: notices } : body);
             try {
                 const { result, images } = await execute(name, args, ctx);
-                return images?.length ? { ok: true, result, images } : { ok: true, result };
+                return images?.length ? { ok: true, result: withNotices(result), images } : { ok: true, result: withNotices(result) };
             } catch (error) {
                 if (error instanceof CommandError) {
-                    return { ok: false, error: { code: error.code, message: error.message, ...error.details } };
+                    return { ok: false, error: withNotices({ code: error.code, message: error.message, ...error.details }) };
                 }
                 console.error(`[ai] ${name} failed:`, error);
-                return { ok: false, error: { code: 'internal_error', message: String(error?.message || error) } };
+                return { ok: false, error: withNotices({ code: 'internal_error', message: String(error?.message || error) }) };
             } finally {
                 if (questions === asked) questions = null;
+                if (Modal.alertSink === sink) Modal.alertSink = null;
             }
         };
         const run = queued ? (queue = queue.then(work, work)) : work();
