@@ -9,8 +9,8 @@ datos, fórmulas y borrar), la 2f (cursores, exportar, guardar, abrir, el
 registro de actividad completo y el tema de Ayuda) y, de la 2b, los fragmentos
 para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
 Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
-(panel de chat con clave propia) en curso: su primera parte, los adaptadores,
-el bucle y el lado del proceso principal, hecha.** El dueño revisó la propuesta y
+(panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
+del proceso principal (3a) y el panel (3b).** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -1713,6 +1713,36 @@ interfaz todavía (la 3b):
 - Pruebas: `test:ai-chat` (adaptadores con respuestas en el formato de cada
   proveedor, el bucle con un proveedor guionado, Stop, el tope, los costos, el
   transporte y el almacén de claves con un `safeStorage` falso).
+
+**La etapa 3, segunda parte (3b): el panel.** ☰ → "Asistente (chat)", en la
+web y en desktop (no en la demo):
+
+- Un panel flotante (`src/app/methods/ai-chat-methods.js`) que se arrastra
+  por su título y se agranda desde la esquina. Dos vistas: la de ajustes
+  (proveedor, modelo, clave, recordarla, precios propios, qué puede ver) y la
+  conversación. La de ajustes abre con el texto de privacidad: qué se manda,
+  a quién y a costo de quién, y que nada sale antes de "Enviar". El nivel de
+  privacidad es el mismo `omv-ai-privacy` del MCP.
+- La clave: en desktop va al proceso principal y la página sólo ve "guardada"
+  o "para esta sesión"; en la web queda en la memoria de la página, y en
+  `localStorage` sólo si el usuario marca "Recordarla en este navegador" (con
+  la advertencia de que queda sin cifrar, legible para quien use ese perfil del
+  navegador). "Olvidarla"
+  la borra de los dos lados.
+- Cada respuesta dice los tokens (y cuántos vinieron de la caché) y, con un
+  precio conocido, el costo estimado; la barra de abajo suma la conversación.
+  Cada llamada a un comando es una línea plegable con lo que mandó el modelo
+  y lo que volvió; las confirmaciones son las de siempre, con el nombre
+  "Asistente (proveedor)". El registro de actividad (📋) abre el mismo
+  registro que el diálogo de asistentes (`openAiActivityLog`).
+- Enter manda, Mayús+Enter es un salto de línea, Esc detiene el turno o
+  cierra el panel. Al llegar al tope de pasos, el panel lo dice y ofrece
+  "Seguir". "Nueva conversación" descarta la historia (y un turno en curso).
+- Prueba: `e2e:ai-chat`, con el proveedor simulado por `page.route`: un turno
+  con `get_state` y `add_signal`, el costo, una confirmación rechazada que le
+  llega al modelo como error, Stop, una clave rechazada, la lista de
+  modelos, recordar y olvidar la clave, el precio propio, y en desktop que la
+  clave va al proceso principal y los pedidos no la llevan.
 
 ---
 

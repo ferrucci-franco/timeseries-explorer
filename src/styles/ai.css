@@ -333,3 +333,309 @@
     flex-wrap: wrap;
     margin: -0.4rem 0 0.8rem;
 }
+
+/* The Assistant panel (src/app/methods/ai-chat-methods.js): a window over
+   the plots, dragged by its title and sized from its corner; under the
+   dialogs, so its questions come on top. */
+.ai-chat {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    width: min(26rem, calc(100vw - 2rem));
+    height: min(36rem, calc(100vh - 6rem));
+    min-width: 18rem;
+    min-height: 16rem;
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+    resize: both;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    z-index: 5000;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.6rem;
+    box-shadow: 0 0.6rem 2rem rgba(0, 0, 0, 0.25);
+    font-size: 0.9rem;
+    --ai-ok: color-mix(in srgb, var(--success-color) 60%, var(--text-primary));
+    --ai-bad: color-mix(in srgb, var(--danger-color) 65%, var(--text-primary));
+    --ai-muted: color-mix(in srgb, var(--text-secondary) 80%, var(--text-primary));
+}
+
+.ai-chat[hidden],
+.ai-chat [hidden] {
+    display: none !important;
+}
+
+.ai-chat-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.5rem 0.45rem 0.8rem;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+}
+
+.ai-chat-title {
+    font-weight: 700;
+}
+
+.ai-chat-model {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.78rem;
+    color: var(--ai-muted);
+}
+
+.ai-chat-header-buttons {
+    display: flex;
+    gap: 0.15rem;
+}
+
+.ai-chat-icon-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    border-radius: 0.35rem;
+    width: 1.9rem;
+    height: 1.9rem;
+    cursor: pointer;
+    font-size: 0.95rem;
+}
+
+.ai-chat-icon-btn:hover,
+.ai-chat-icon-btn[aria-pressed="true"] {
+    background: var(--bg-tertiary);
+}
+
+.ai-chat-setup,
+.ai-chat-log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.7rem 0.8rem;
+}
+
+.ai-chat-privacy {
+    margin: 0 0 0.8rem;
+    padding: 0.55rem 0.7rem;
+    line-height: 1.45;
+    border-left: 3px solid var(--warning-color);
+    background: color-mix(in srgb, var(--warning-color) 10%, var(--bg-primary));
+    border-radius: 0.3rem;
+}
+
+.ai-chat-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0.55rem 0 0.25rem;
+}
+
+.ai-chat-field-label {
+    font-weight: 600;
+    font-size: 0.82rem;
+}
+
+.ai-chat-field input,
+.ai-chat-field select,
+.ai-chat-price input {
+    padding: 0.35rem 0.45rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.35rem;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.ai-chat-model-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.4rem;
+}
+
+.ai-chat-model-row .ai-chat-field {
+    flex: 1;
+    margin-bottom: 0;
+}
+
+.ai-chat-note {
+    font-size: 0.8rem;
+    color: var(--ai-muted);
+    margin: 0.2rem 0;
+    line-height: 1.4;
+}
+
+.ai-chat-key-state.set {
+    color: var(--ai-ok);
+}
+
+.ai-chat-check {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-start;
+    margin: 0.35rem 0 0.1rem;
+    font-size: 0.85rem;
+}
+
+.ai-chat-key-link {
+    display: inline-block;
+    margin: 0.2rem 0 0.4rem;
+    font-size: 0.82rem;
+}
+
+.ai-chat-prices {
+    margin: 0.5rem 0;
+}
+
+.ai-chat-price-inputs {
+    display: flex;
+    gap: 0.6rem;
+}
+
+.ai-chat-price {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.8rem;
+}
+
+.ai-chat-price input {
+    width: 6.5rem;
+}
+
+.ai-chat-setup-buttons {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.8rem;
+}
+
+.ai-chat-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.ai-chat-empty {
+    color: var(--ai-muted);
+    line-height: 1.45;
+}
+
+.ai-chat-msg {
+    margin: 0 0 0.55rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.ai-chat-text p {
+    margin: 0 0 0.45rem;
+}
+
+.ai-chat-text p:last-child {
+    margin-bottom: 0;
+}
+
+.ai-chat-text code,
+.ai-chat-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+    background: var(--bg-secondary);
+    border-radius: 0.25rem;
+}
+
+.ai-chat-text code {
+    padding: 0 0.2rem;
+}
+
+.ai-chat-code {
+    padding: 0.4rem 0.5rem;
+    margin: 0 0 0.45rem;
+    white-space: pre-wrap;
+    overflow-x: auto;
+}
+
+.ai-chat-user {
+    margin-left: 2.5rem;
+    padding: 0.45rem 0.65rem;
+    background: color-mix(in srgb, var(--primary-color) 14%, var(--bg-primary));
+    border-radius: 0.6rem 0.6rem 0.15rem 0.6rem;
+    white-space: pre-wrap;
+}
+
+.ai-chat-tool {
+    font-size: 0.8rem;
+    color: var(--ai-muted);
+    margin-bottom: 0.3rem;
+}
+
+.ai-chat-tool.failed {
+    color: var(--ai-bad);
+}
+
+.ai-chat-tool summary {
+    cursor: pointer;
+}
+
+.ai-chat-meta,
+.ai-chat-status {
+    font-size: 0.75rem;
+    color: var(--ai-muted);
+}
+
+.ai-chat-note {
+    font-style: italic;
+}
+
+.ai-chat-note .modal-btn {
+    margin-left: 0.5rem;
+    font-style: normal;
+}
+
+.ai-chat-error {
+    color: var(--ai-bad);
+    font-size: 0.85rem;
+}
+
+.ai-chat-total {
+    padding: 0.2rem 0.8rem;
+    font-size: 0.75rem;
+    color: var(--ai-muted);
+    border-top: 1px solid var(--border-color);
+}
+
+.ai-chat-total:empty {
+    display: none;
+}
+
+.ai-chat-form {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-end;
+    padding: 0.5rem 0.6rem 0.6rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.ai-chat-input {
+    flex: 1;
+    resize: none;
+    min-height: 2.6rem;
+    max-height: 9rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.4rem;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.ai-chat-list-models {
+    white-space: nowrap;
+    align-self: flex-end;
+}

@@ -1,0 +1,739 @@
+/**
+ * The Assistant panel (stage 3 of docs/ai-control-design.md, 9.2): a chat
+ * with a model of the user's chosen provider, with the user's own key, that
+ * acts on the app through the same commands as an MCP client
+ * (src/ai/commands.js, via the runner of ai-methods.js), asks the same
+ * questions, and writes the same activity log.
+ *
+ * Nothing is sent until the user has read what leaves (the panel's first
+ * view says it, in those words), given a key and pressed Send. On the web the
+ * request leaves from the page (src/ai/chat-transport.js); on the desktop the
+ * main process sends it and keeps the key.
+ *
+ * A floating window over the plots: dragged by its title, resized from its
+ * corner, kept within the window.
+ */
+
+import i18n from '../../i18n/index.js';
+import { DEMO_MODE } from '../demo-mode.js';
+import { toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
+import {
+    AI_PROVIDERS, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById, chatTools, emptyUsage,
+    estimateCost, modelPrices, providerAdapter,
+} from '../../ai/providers.js';
+import { MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
+import { createChatTransport } from '../../ai/chat-transport.js';
+
+const SETTINGS_KEY = 'omv-ai-chat';
+const PRIVACY_KEY = 'omv-ai-privacy';
+const WEB_KEY_PREFIX = 'omv-ai-chat-key-';
+const SHOWN_CHARS = 4000; // of a call's arguments or answer, in the panel (the log keeps it all)
+
+const fill = (key, values = {}) => Object.entries(values)
+    .reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), i18n.t(key));
+
+function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function readJson(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { return null; }
+}
+
+function writeJson(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* private mode */ }
+}
+
+function shown(value) {
+    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    return text.length > SHOWN_CHARS ? `${text.slice(0, SHOWN_CHARS)}…` : text;
+}
+
+const formatTokens = count => Number(count || 0).toLocaleString();
+
+function formatCost(cost) {
+    if (cost == null) return '';
+    if (cost < 0.01) return cost.toFixed(4);
+    return cost.toFixed(cost < 1 ? 3 : 2);
+}
+
+/**
+ * A model's text as the panel shows it: paragraphs and lines kept, `code`
+ * and **bold** marked; everything else as text (never HTML).
+ */
+export function renderChatText(text) {
+    const box = document.createElement('div');
+    box.className = 'ai-chat-text';
+    const blocks = String(text || '').split(/```/);
+    blocks.forEach((block, index) => {
+        if (index % 2 === 1) {
+            const pre = element('pre', 'ai-chat-code', block.replace(/^[\w+-]*\n/, ''));
+            box.append(pre);
+            return;
+        }
+        for (const paragraph of block.split(/\n{2,}/)) {
+            if (!paragraph.trim()) continue;
+            const p = element('p');
+            const lines = paragraph.split('\n');
+            lines.forEach((line, lineIndex) => {
+                const plain = line.replace(/^#{1,6}\s+/, '');
+                const parts = plain.split(/(`[^`]+`|\*\*[^*]+\*\*)/);
+                for (const part of parts) {
+                    if (!part) continue;
+                    if (/^`[^`]+`$/.test(part)) p.append(element('code', '', part.slice(1, -1)));
+                    else if (/^\*\*[^*]+\*\*$/.test(part)) p.append(element('strong', '', part.slice(2, -2)));
+                    else p.append(document.createTextNode(part));
+                }
+                if (lineIndex < lines.length - 1) p.append(document.createElement('br'));
+            });
+            box.append(p);
+        }
+    });
+    return box;
+}
+
+export function installAiChatMethods(ViewerApp) {
+    Object.assign(ViewerApp.prototype, {
+        /** Offered where the app runs its commands: not in the demo. */
+        _aiChatOffered() {
+            return !DEMO_MODE;
+        },
+
+        _aiChatSettings() {
+            const stored = readJson(SETTINGS_KEY) || {};
+            const provider = aiProviderById(stored.provider) ? stored.provider : AI_PROVIDERS[0].id;
+            return {
+                on: !!stored.on,
+                provider,
+                models: { ...Object.fromEntries(AI_PROVIDERS.map(entry => [entry.id, entry.defaultModel])), ...(stored.models || {}) },
+                prices: stored.prices || {},
+            };
+        },
+
+        _aiChatSaveSettings(settings) {
+            writeJson(SETTINGS_KEY, settings);
+        },
+
+        // ─── Keys ─────────────────────────────────────────────────────────
+        // Desktop: in the main process (electron/ai-keys.cjs); the page asks
+        // only whether there is one. Web: in memory, or in this browser.
+
+        _aiChatDesktop() {
+            return globalThis.omvDesktop?.ai?.chat || null;
+        },
+
+        async _aiChatKeyState(provider) {
+            const desktop = this._aiChatDesktop();
+            if (desktop) {
+                const status = await desktop.keys().catch(() => null);
+                return { state: status?.keys?.[provider] || null, canRemember: !!status?.canRemember };
+            }
+            if (this._aiChatMemoryKeys?.[provider]) return { state: 'memory', canRemember: true };
+            let stored = '';
+            try { stored = localStorage.getItem(WEB_KEY_PREFIX + provider) || ''; } catch (_) { /* private mode */ }
+            return { state: stored ? 'browser' : null, canRemember: true };
+        },
+
+        async _aiChatSetKey(provider, key, remember) {
+            const desktop = this._aiChatDesktop();
+            if (desktop) return desktop.setKey(provider, key, remember);
+            this._aiChatMemoryKeys = this._aiChatMemoryKeys || {};
+            try {
+                if (remember) {
+                    localStorage.setItem(WEB_KEY_PREFIX + provider, key);
+                    delete this._aiChatMemoryKeys[provider];
+                } else {
+                    this._aiChatMemoryKeys[provider] = key;
+                    localStorage.removeItem(WEB_KEY_PREFIX + provider);
+                }
+            } catch (_) {
+                this._aiChatMemoryKeys[provider] = key;
+            }
+            return { ok: true };
+        },
+
+        async _aiChatForgetKey(provider) {
+            const desktop = this._aiChatDesktop();
+            if (desktop) return desktop.forgetKey(provider);
+            if (this._aiChatMemoryKeys) delete this._aiChatMemoryKeys[provider];
+            try { localStorage.removeItem(WEB_KEY_PREFIX + provider); } catch (_) { /* private mode */ }
+            return { ok: true };
+        },
+
+        _aiChatWebKey(provider) {
+            if (this._aiChatMemoryKeys?.[provider]) return this._aiChatMemoryKeys[provider];
+            try { return localStorage.getItem(WEB_KEY_PREFIX + provider) || ''; } catch (_) { return ''; }
+        },
+
+        _aiChatTransport(provider) {
+            return createChatTransport({
+                providerId: provider,
+                desktopChat: this._aiChatDesktop(),
+                getKey: () => this._aiChatWebKey(provider),
+            });
+        },
+
+        _aiChatClientName(provider) {
+            return fill('aiChatClient', { provider: aiProviderById(provider)?.name || provider });
+        },
+
+        // ─── The panel ────────────────────────────────────────────────────
+
+        toggleAiChat() {
+            if (this._aiChat?.root.isConnected && !this._aiChat.root.hidden) this.closeAiChat();
+            else this.openAiChat();
+        },
+
+        closeAiChat() {
+            const chat = this._aiChat;
+            if (!chat) return;
+            chat.root.hidden = true;
+            document.getElementById('ai-chat-btn')?.setAttribute('aria-pressed', 'false');
+        },
+
+        openAiChat() {
+            if (!this._aiChatOffered()) return;
+            if (!this._aiChat) this._aiChatBuild();
+            const chat = this._aiChat;
+            chat.root.hidden = false;
+            this._aiChatKeepInside();
+            const settings = this._aiChatSettings();
+            this._aiChatShow(settings.on ? 'chat' : 'setup');
+            document.getElementById('ai-chat-btn')?.setAttribute('aria-pressed', 'true');
+            setTimeout(() => (chat.view === 'chat' ? chat.input : chat.providerSelect).focus(), 50);
+        },
+
+        _aiChatBuild() {
+            const root = element('section', 'ai-chat');
+            root.id = 'ai-chat';
+            root.setAttribute('role', 'dialog');
+            root.setAttribute('aria-labelledby', 'ai-chat-title');
+            root.hidden = true;
+
+            // Title bar: drag handle and buttons.
+            const header = element('div', 'ai-chat-header');
+            const title = element('span', 'ai-chat-title', i18n.t('aiChatTitle'));
+            title.id = 'ai-chat-title';
+            const modelLabel = element('span', 'ai-chat-model');
+            const tools = element('div', 'ai-chat-header-buttons');
+            const headerButton = (name, glyph, key) => {
+                const button = element('button', `ai-chat-icon-btn ai-chat-btn-${name}`, glyph);
+                button.type = 'button';
+                button.title = i18n.t(key);
+                button.setAttribute('aria-label', i18n.t(key));
+                tools.append(button);
+                return button;
+            };
+            const newButton = headerButton('new', '＋', 'aiChatNew');
+            const logButton = headerButton('log', '📋', 'aiChatActivity');
+            const settingsButton = headerButton('settings', '⚙', 'aiChatSettings');
+            const closeButton = headerButton('close', '✕', 'aiChatClose');
+            header.append(title, modelLabel, tools);
+
+            // Setup: what leaves, then the provider, model and key.
+            const setup = element('div', 'ai-chat-setup');
+            const privacy = element('p', 'ai-chat-privacy', i18n.t('aiChatPrivacy'));
+            privacy.id = 'ai-chat-privacy';
+            const field = (labelKey, control, id) => {
+                const row = element('label', 'ai-chat-field');
+                control.id = id;
+                row.append(element('span', 'ai-chat-field-label', i18n.t(labelKey)), control);
+                return row;
+            };
+            const providerSelect = element('select');
+            for (const provider of AI_PROVIDERS) {
+                const option = element('option', '', provider.name);
+                option.value = provider.id;
+                providerSelect.append(option);
+            }
+            const modelInput = element('input');
+            modelInput.type = 'text';
+            modelInput.autocomplete = 'off';
+            modelInput.spellcheck = false;
+            modelInput.setAttribute('list', 'ai-chat-models');
+            const modelList = element('datalist');
+            modelList.id = 'ai-chat-models';
+            const listModels = element('button', 'modal-btn modal-btn-cancel ai-chat-list-models', i18n.t('aiChatListModels'));
+            listModels.type = 'button';
+            const modelsLine = element('div', 'ai-chat-note ai-chat-models-line');
+            modelsLine.setAttribute('role', 'status');
+            const modelRow = element('div', 'ai-chat-model-row');
+            modelRow.append(field('aiChatModel', modelInput, 'ai-chat-model-input'), listModels);
+
+            const keyInput = element('input');
+            keyInput.type = 'password';
+            keyInput.autocomplete = 'off';
+            keyInput.spellcheck = false;
+            keyInput.placeholder = i18n.t('aiChatKeyPlaceholder');
+            const keyState = element('div', 'ai-chat-note ai-chat-key-state');
+            keyState.setAttribute('role', 'status');
+            const forgetKey = element('button', 'modal-btn modal-btn-cancel ai-chat-forget', i18n.t('aiChatKeyForget'));
+            forgetKey.type = 'button';
+            const keyLink = element('a', 'ai-chat-key-link');
+            keyLink.target = '_blank';
+            keyLink.rel = 'noopener noreferrer';
+            const rememberRow = element('label', 'ai-chat-check');
+            const remember = element('input');
+            remember.type = 'checkbox';
+            remember.id = 'ai-chat-remember';
+            const rememberText = element('span');
+            rememberRow.append(remember, rememberText);
+            const rememberNote = element('div', 'ai-chat-note ai-chat-remember-note');
+
+            const prices = element('div', 'ai-chat-prices');
+            const priceNote = element('div', 'ai-chat-note');
+            const priceInputs = element('div', 'ai-chat-price-inputs');
+            const priceInput = (key, id) => {
+                const input = element('input');
+                input.type = 'number';
+                input.min = '0';
+                input.step = 'any';
+                input.id = id;
+                const label = element('label', 'ai-chat-price', i18n.t(key));
+                label.append(input);
+                priceInputs.append(label);
+                return input;
+            };
+            const priceIn = priceInput('aiChatPriceInput', 'ai-chat-price-in');
+            const priceOut = priceInput('aiChatPriceOutput', 'ai-chat-price-out');
+            prices.append(priceNote, priceInputs);
+
+            const levelSelect = element('select');
+            const levelKeys = { structure: 'aiPrivacyStructure', results: 'aiPrivacyResults', python: 'aiPrivacyPython' };
+            for (const level of PRIVACY_LEVELS) {
+                const option = element('option', '', i18n.t(levelKeys[level]));
+                option.value = level;
+                levelSelect.append(option);
+            }
+            const levelNote = element('div', 'ai-chat-note', i18n.t('aiSettingsPrivacyNote'));
+
+            const setupError = element('div', 'ai-chat-error ai-chat-setup-error');
+            setupError.setAttribute('role', 'alert');
+            const start = element('button', 'modal-btn modal-btn-confirm ai-chat-start');
+            start.type = 'button';
+            const setupButtons = element('div', 'ai-chat-setup-buttons');
+            setupButtons.append(start);
+            setup.append(
+                privacy,
+                field('aiChatProvider', providerSelect, 'ai-chat-provider'),
+                modelRow, modelList, modelsLine,
+                field('aiChatKey', keyInput, 'ai-chat-key'),
+                keyState, forgetKey, rememberRow, rememberNote, keyLink,
+                prices,
+                field('aiPrivacyLabel', levelSelect, 'ai-chat-level'), levelNote,
+                setupError, setupButtons,
+            );
+
+            // The conversation.
+            const body = element('div', 'ai-chat-body');
+            const log = element('div', 'ai-chat-log');
+            log.setAttribute('role', 'log');
+            log.setAttribute('aria-live', 'polite');
+            const total = element('div', 'ai-chat-total');
+            const form = element('div', 'ai-chat-form');
+            const input = element('textarea', 'ai-chat-input');
+            input.rows = 2;
+            input.placeholder = i18n.t('aiChatPlaceholder');
+            input.setAttribute('aria-label', i18n.t('aiChatPlaceholder'));
+            const send = element('button', 'modal-btn modal-btn-confirm ai-chat-send', i18n.t('aiChatSend'));
+            send.type = 'button';
+            const stop = element('button', 'modal-btn modal-btn-cancel ai-chat-stop', i18n.t('aiChatStop'));
+            stop.type = 'button';
+            stop.hidden = true;
+            form.append(input, send, stop);
+            body.append(log, total, form);
+
+            root.append(header, setup, body);
+            document.body.append(root);
+
+            const chat = {
+                root, header, setup, body, log, total, input, send, stop, modelLabel,
+                providerSelect, modelInput, modelList, modelsLine, keyInput, keyState, forgetKey, keyLink,
+                remember, rememberText, rememberNote, prices, priceNote, priceIn, priceOut, levelSelect,
+                setupError, start, view: 'setup',
+                conversation: null, busy: null,
+            };
+            this._aiChat = chat;
+
+            // ── Setup ──
+            const showProvider = async () => {
+                const settings = this._aiChatSettings();
+                const provider = providerSelect.value;
+                const entry = aiProviderById(provider);
+                modelInput.value = settings.models[provider] || '';
+                modelList.replaceChildren(...(SUGGESTED_MODELS[provider] || []).map(id => Object.assign(element('option'), { value: id })));
+                modelsLine.textContent = '';
+                keyLink.href = entry.keyPage;
+                keyLink.textContent = fill('aiChatKeyGet', { provider: entry.name });
+                keyInput.value = '';
+                setupError.textContent = '';
+                const { state, canRemember } = await this._aiChatKeyState(provider);
+                if (providerSelect.value !== provider) return;
+                const stateKeys = { saved: 'aiChatKeySaved', session: 'aiChatKeySession', browser: 'aiChatKeyBrowser', memory: 'aiChatKeyMemory' };
+                keyState.textContent = i18n.t(stateKeys[state] || 'aiChatKeyNone');
+                keyState.classList.toggle('set', !!state);
+                forgetKey.hidden = !state;
+                const desktop = !!this._aiChatDesktop();
+                rememberText.textContent = i18n.t(desktop ? 'aiChatRememberDesktop' : 'aiChatRememberWeb');
+                remember.disabled = !canRemember;
+                remember.checked = canRemember && (state === 'saved' || state === 'browser');
+                rememberNote.textContent = !canRemember ? i18n.t('aiChatNoEncryption') : desktop ? '' : i18n.t('aiChatRememberWebWarning');
+                showPrices();
+            };
+            const showPrices = () => {
+                const provider = providerSelect.value;
+                const model = modelInput.value.trim();
+                const settings = this._aiChatSettings();
+                const own = settings.prices?.[provider]?.[model];
+                const builtIn = !own && modelPrices(provider, model);
+                priceInputs.hidden = !!builtIn;
+                if (builtIn) {
+                    priceNote.textContent = fill('aiChatPrices', { model, date: PRICES_AS_OF, input: builtIn.input, output: builtIn.output });
+                } else {
+                    priceNote.textContent = model ? fill('aiChatPricesOwn', { model }) : '';
+                    priceInputs.hidden = !model;
+                    priceIn.value = own?.input ?? '';
+                    priceOut.value = own?.output ?? '';
+                }
+            };
+            providerSelect.addEventListener('change', showProvider);
+            modelInput.addEventListener('input', showPrices);
+            levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
+            listModels.addEventListener('click', async () => {
+                const provider = providerSelect.value;
+                setupError.textContent = '';
+                const typed = keyInput.value.trim();
+                if (typed) {
+                    const saved = await this._aiChatSetKey(provider, typed, remember.checked && !remember.disabled);
+                    if (saved && saved.ok === false) {
+                        setupError.textContent = i18n.t(saved.reason === 'invalid-key' ? 'aiChatKeyInvalid' : 'aiChatNoEncryption');
+                        return;
+                    }
+                    await showProvider();
+                    keyInput.value = '';
+                }
+                listModels.disabled = true;
+                modelsLine.textContent = i18n.t('aiChatWorking');
+                try {
+                    const ids = await this._aiChatTransport(provider).listModels();
+                    modelList.replaceChildren(...ids.map(id => Object.assign(element('option'), { value: id })));
+                    modelsLine.textContent = fill('aiChatModelsListed', { count: ids.length });
+                } catch (error) {
+                    modelsLine.textContent = fill('aiChatModelsFailed', { error: this._aiChatErrorText(provider, error) });
+                } finally {
+                    listModels.disabled = false;
+                }
+            });
+            forgetKey.addEventListener('click', async () => {
+                await this._aiChatForgetKey(providerSelect.value);
+                showProvider();
+            });
+            start.addEventListener('click', async () => {
+                const provider = providerSelect.value;
+                const model = modelInput.value.trim();
+                setupError.textContent = '';
+                const typed = keyInput.value.trim();
+                if (typed) {
+                    const saved = await this._aiChatSetKey(provider, typed, remember.checked && !remember.disabled);
+                    if (saved && saved.ok === false) {
+                        setupError.textContent = i18n.t(saved.reason === 'invalid-key' ? 'aiChatKeyInvalid' : 'aiChatNoEncryption');
+                        return;
+                    }
+                    keyInput.value = '';
+                }
+                const { state } = await this._aiChatKeyState(provider);
+                if (!state) {
+                    setupError.textContent = i18n.t('aiChatNeedKey');
+                    keyInput.focus();
+                    return;
+                }
+                if (!model) {
+                    setupError.textContent = i18n.t('aiChatNeedModel');
+                    modelInput.focus();
+                    return;
+                }
+                const settings = this._aiChatSettings();
+                const changed = settings.provider !== provider || settings.models[provider] !== model;
+                settings.on = true;
+                settings.provider = provider;
+                settings.models[provider] = model;
+                if (!priceInputs.hidden) {
+                    const input = Number.parseFloat(priceIn.value);
+                    const output = Number.parseFloat(priceOut.value);
+                    settings.prices[provider] = settings.prices[provider] || {};
+                    if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) settings.prices[provider][model] = { input, output };
+                    else delete settings.prices[provider][model];
+                }
+                this._aiChatSaveSettings(settings);
+                // Another provider has its own history: a new conversation.
+                if (changed && chat.conversation?.provider !== provider) chat.conversation = null;
+                if (chat.conversation) chat.conversation.model = model;
+                this._aiChatShow('chat');
+                input.focus();
+            });
+
+            // ── Conversation ──
+            const submit = () => {
+                const text = input.value.trim();
+                if (!text || chat.busy) return;
+                input.value = '';
+                this._aiChatSend(text);
+            };
+            send.addEventListener('click', submit);
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+                    event.preventDefault();
+                    submit();
+                }
+            });
+            stop.addEventListener('click', () => chat.busy?.abort());
+            newButton.addEventListener('click', () => {
+                chat.busy?.abort();
+                chat.conversation = null;
+                this._aiChatShow('chat');
+                input.focus();
+            });
+            logButton.addEventListener('click', () => this.openAiActivityLog());
+            settingsButton.addEventListener('click', () => this._aiChatShow(chat.view === 'setup' && this._aiChatSettings().on ? 'chat' : 'setup'));
+            closeButton.addEventListener('click', () => this.closeAiChat());
+            root.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && !document.querySelector('.modal-overlay.show')) {
+                    if (chat.busy) chat.busy.abort();
+                    else this.closeAiChat();
+                }
+            });
+
+            // ── Moving and sizing ──
+            let drag = null;
+            header.addEventListener('pointerdown', (event) => {
+                if (event.target.closest('button')) return;
+                const box = root.getBoundingClientRect();
+                drag = { x: event.clientX - box.left, y: event.clientY - box.top };
+                header.setPointerCapture(event.pointerId);
+            });
+            header.addEventListener('pointermove', (event) => {
+                if (!drag) return;
+                root.style.left = `${event.clientX - drag.x}px`;
+                root.style.top = `${event.clientY - drag.y}px`;
+                root.style.right = 'auto';
+                root.style.bottom = 'auto';
+                this._aiChatKeepInside();
+            });
+            header.addEventListener('pointerup', () => { drag = null; });
+            header.addEventListener('pointercancel', () => { drag = null; });
+            globalThis.addEventListener('resize', () => this._aiChatKeepInside());
+        },
+
+        /** The panel stays within the window, its title bar always reachable. */
+        _aiChatKeepInside() {
+            const root = this._aiChat?.root;
+            if (!root || root.hidden || root.style.left === '') return;
+            const box = root.getBoundingClientRect();
+            const left = Math.min(Math.max(0, box.left), Math.max(0, innerWidth - box.width));
+            const top = Math.min(Math.max(0, box.top), Math.max(0, innerHeight - 40));
+            root.style.left = `${left}px`;
+            root.style.top = `${top}px`;
+        },
+
+        _aiChatShow(view) {
+            const chat = this._aiChat;
+            const settings = this._aiChatSettings();
+            chat.view = view;
+            chat.setup.hidden = view !== 'setup';
+            chat.body.hidden = view !== 'chat';
+            const provider = chat.conversation?.provider || settings.provider;
+            const model = chat.conversation?.model || settings.models[provider];
+            chat.modelLabel.textContent = settings.on ? `${aiProviderById(provider)?.name} · ${model}` : '';
+            if (view === 'setup') {
+                chat.providerSelect.value = settings.provider;
+                chat.levelSelect.value = PRIVACY_LEVELS.includes(localStorage.getItem(PRIVACY_KEY)) ? localStorage.getItem(PRIVACY_KEY) : 'results';
+                chat.start.textContent = i18n.t(settings.on ? 'aiChatSave' : 'aiChatStart');
+                chat.root.querySelector('.ai-chat-btn-settings').setAttribute('aria-pressed', 'true');
+                // Showing the provider asks for the key's state: the fields
+                // are filled once that answers.
+                chat.providerSelect.dispatchEvent(new Event('change'));
+            } else {
+                chat.root.querySelector('.ai-chat-btn-settings').setAttribute('aria-pressed', 'false');
+                if (!chat.conversation) {
+                    chat.log.replaceChildren(element('p', 'ai-chat-empty', i18n.t('aiChatEmpty')));
+                    chat.total.textContent = '';
+                }
+            }
+        },
+
+        /** A provider's error in words for the panel. */
+        _aiChatErrorText(provider, error) {
+            const name = aiProviderById(provider)?.name || provider;
+            const said = String(error?.message || error);
+            switch (error?.code) {
+            case 'bad_key': return fill('aiChatErrorKey', { provider: name });
+            case 'no_key': return i18n.t('aiChatNeedKey');
+            case 'rate_limited': return fill('aiChatErrorRate', { provider: name });
+            case 'provider_down': return fill('aiChatErrorDown', { provider: name, error: said });
+            case 'network': {
+                const text = fill('aiChatErrorNetwork', { provider: name, error: said });
+                return this._aiChatDesktop() ? text : `${text} ${i18n.t('aiChatErrorNetworkWeb')}`;
+            }
+            default: return fill('aiChatError', { provider: name, error: said });
+            }
+        },
+
+        _aiChatLine(className, text) {
+            const chat = this._aiChat;
+            chat.log.querySelector('.ai-chat-empty')?.remove();
+            const line = element('div', `ai-chat-msg ${className}`);
+            if (text !== undefined) line.append(className.includes('assistant') ? renderChatText(text) : element('div', 'ai-chat-text', text));
+            chat.log.append(line);
+            chat.log.scrollTop = chat.log.scrollHeight;
+            return line;
+        },
+
+        _aiChatToolLine(call) {
+            const line = this._aiChatLine('ai-chat-tool');
+            const details = element('details', 'ai-chat-tool-details');
+            const summary = element('summary', '', `⚙ ${call.name} …`);
+            details.append(summary);
+            line.append(details);
+            return {
+                done: (answer, ms) => {
+                    const ok = answer?.ok !== false;
+                    line.classList.toggle('failed', !ok);
+                    summary.textContent = `⚙ ${call.name} · ${ok ? i18n.t('aiChatToolOk') : fill('aiChatToolFailed', { code: answer?.error?.code || '?' })} · ${ms} ms`;
+                    const { images = [], ...rest } = answer || {};
+                    details.append(
+                        element('div', 'ai-log-label', i18n.t('aiActivityArgs')),
+                        element('pre', 'ai-log-json', shown(call.args || {})),
+                        element('div', 'ai-log-label', fill('aiActivityReturned', { ms })),
+                        element('pre', 'ai-log-json', shown(rest)),
+                    );
+                    for (const image of images) {
+                        if (!image?.data) continue;
+                        const picture = element('img', 'ai-log-image');
+                        picture.src = `data:${image.mimeType};base64,${image.data}`;
+                        picture.alt = call.name;
+                        details.append(picture);
+                    }
+                },
+            };
+        },
+
+        _aiChatUsageText(provider, model, usage) {
+            const settings = this._aiChatSettings();
+            const tokensIn = usage.input + usage.cacheRead + usage.cacheWrite;
+            let text = usage.cacheRead
+                ? fill('aiChatUsageCached', { input: formatTokens(tokensIn), cached: formatTokens(usage.cacheRead), output: formatTokens(usage.output) })
+                : fill('aiChatUsage', { input: formatTokens(tokensIn), output: formatTokens(usage.output) });
+            const cost = estimateCost(provider, model, usage, settings.prices);
+            if (cost != null) text += ` · ${fill('aiChatCost', { cost: formatCost(cost) })}`;
+            return { text, cost };
+        },
+
+        _aiChatShowTotal() {
+            const chat = this._aiChat;
+            const conversation = chat.conversation;
+            if (!conversation) return;
+            const tokens = conversation.usage.input + conversation.usage.cacheRead + conversation.usage.cacheWrite + conversation.usage.output;
+            chat.total.textContent = conversation.costKnown
+                ? fill('aiChatTotal', { tokens: formatTokens(tokens), cost: formatCost(conversation.cost) })
+                : fill('aiChatTotalNoCost', { tokens: formatTokens(tokens) });
+        },
+
+        /** One turn: the user's text, the model's calls run here, its answer. */
+        async _aiChatSend(text) {
+            const chat = this._aiChat;
+            const settings = this._aiChatSettings();
+            if (!chat.conversation) {
+                this._aiChatSeq = (this._aiChatSeq || 0) + 1;
+                chat.log.replaceChildren();
+                chat.conversation = {
+                    id: `chat-${Date.now()}-${this._aiChatSeq}`,
+                    provider: settings.provider,
+                    model: settings.models[settings.provider],
+                    history: [],
+                    usage: emptyUsage(),
+                    cost: 0,
+                    costKnown: true,
+                };
+            }
+            const conversation = chat.conversation;
+            const { provider, model } = conversation;
+            const client = this._aiChatClientName(provider);
+            this._aiChatLine('ai-chat-user', text);
+            const controller = new AbortController();
+            chat.busy = controller;
+            chat.send.hidden = true;
+            chat.stop.hidden = false;
+            const working = this._aiChatLine('ai-chat-status', i18n.t('aiChatWorking'));
+            chat.tools = chat.tools || chatTools(toolList());
+            const runner = this._aiRunner();
+            const pending = new Map();
+            try {
+                const outcome = await runChatTurn({
+                    adapter: providerAdapter(provider),
+                    model,
+                    tools: chat.tools,
+                    history: conversation.history,
+                    text,
+                    send: this._aiChatTransport(provider).send,
+                    signal: controller.signal,
+                    runTool: (name, args, signal) => {
+                        working.querySelector('.ai-chat-text').textContent = fill('aiChatRunning', { command: name });
+                        return runner.call(name, args, { signal, client, connection: conversation.id });
+                    },
+                    onEvent: (event) => {
+                        // A new conversation started meanwhile: this one is gone from view.
+                        if (chat.conversation !== conversation) return;
+                        if (event.type === 'reply') {
+                            if (event.text) this._aiChatLine('ai-chat-assistant', event.text);
+                            const served = event.model || model;
+                            const usage = this._aiChatUsageText(provider, served, event.usage);
+                            const meta = this._aiChatLine('ai-chat-meta', usage.text);
+                            if (served && served !== model) meta.append(element('div', '', fill('aiChatServedBy', { model: served })));
+                            addUsage(conversation.usage, event.usage);
+                            if (usage.cost == null) conversation.costKnown = false;
+                            else conversation.cost += usage.cost;
+                            this._aiChatShowTotal();
+                            for (const call of event.calls) pending.set(call, this._aiChatToolLine(call));
+                            chat.log.append(working);
+                            working.querySelector('.ai-chat-text').textContent = i18n.t('aiChatWorking');
+                        } else if (event.type === 'tool') {
+                            pending.get(event.call)?.done(event.answer, event.ms);
+                            working.querySelector('.ai-chat-text').textContent = i18n.t('aiChatWorking');
+                            chat.log.append(working);
+                        }
+                        chat.log.scrollTop = chat.log.scrollHeight;
+                    },
+                });
+                working.remove();
+                if (chat.conversation !== conversation) return;
+                if (outcome.stop === 'steps') {
+                    const line = this._aiChatLine('ai-chat-note', fill('aiChatSteps', { count: MAX_STEPS }));
+                    const more = element('button', 'modal-btn modal-btn-cancel ai-chat-continue', i18n.t('aiChatContinue'));
+                    more.type = 'button';
+                    more.addEventListener('click', () => {
+                        more.disabled = true;
+                        if (!chat.busy) this._aiChatSend(i18n.t('aiChatContinueText'));
+                    });
+                    line.append(more);
+                } else if (outcome.stop === 'refusal') {
+                    this._aiChatLine('ai-chat-note', i18n.t('aiChatRefusal'));
+                } else if (outcome.stop === 'length') {
+                    this._aiChatLine('ai-chat-note', i18n.t('aiChatLength'));
+                }
+            } catch (error) {
+                working.remove();
+                if (chat.conversation !== conversation) return;
+                if (error?.name === 'AbortError') this._aiChatLine('ai-chat-note', i18n.t('aiChatStopped'));
+                else this._aiChatLine('ai-chat-error', this._aiChatErrorText(provider, error));
+            } finally {
+                if (chat.busy === controller) chat.busy = null;
+                chat.send.hidden = false;
+                chat.stop.hidden = true;
+                if (chat.conversation === conversation && !chat.root.hidden) chat.input.focus();
+            }
+        },
+    });
+}

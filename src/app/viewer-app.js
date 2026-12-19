@@ -38,6 +38,7 @@ import { installPythonLoadMethods } from './methods/python-load-methods.js';
 import { installPythonPlotMethods } from './methods/python-plot-methods.js';
 import { installPythonHelpMethods } from './methods/python-help-methods.js';
 import { installAiMethods } from './methods/ai-methods.js';
+import { installAiChatMethods } from './methods/ai-chat-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -532,5 +533,6 @@ installPythonLoadMethods(OpenModelicaViewer);
 installPythonPlotMethods(OpenModelicaViewer);
 installPythonHelpMethods(OpenModelicaViewer);
 installAiMethods(OpenModelicaViewer);
+installAiChatMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;

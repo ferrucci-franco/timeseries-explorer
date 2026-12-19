@@ -417,6 +417,12 @@ uses the same runner:
   `../../electron/ai-keys.cjs` (`safeStorage`) and sends it; see
   `desktop-security.md`, "AI assistants (chat panel)".
 
+The panel itself is `src/app/methods/ai-chat-methods.js` (☰ ▸ Assistant):
+its settings (provider, model, key, prices, privacy level), the
+conversation, a line per command call, the token and cost lines, Stop and
+Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
+its own, the same section the AI assistants dialog shows.
+
 ### `src/i18n`
 
 - `index.js`

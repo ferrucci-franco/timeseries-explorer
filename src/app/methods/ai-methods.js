@@ -192,6 +192,7 @@ export function installAiMethods(ViewerApp) {
             this._aiLastCallAt = Date.now();
             this._aiSyncTopbar();
             this._aiSettingsDialog?.refresh();
+            this._aiLogDialog?.refresh();
         },
 
         /**
@@ -258,6 +259,83 @@ export function installAiMethods(ViewerApp) {
                 answer: value(entry.answer),
                 ...(entry.images.length ? { images: entry.images.map(image => ({ mimeType: image.mimeType, bytes: image.bytes })) } : {}),
             })), null, 2);
+        },
+
+        /**
+         * The activity log as the dialogs show it: its title, a line per
+         * call (the last ten until "Show all"), and Copy and Clear.
+         * `refresh()` draws it again, keeping open the entries that were.
+         */
+        _aiLogSection() {
+            const logTitle = element('div', 'ai-settings-section-title', i18n.t('aiActivityTitle'));
+            const logNote = element('p', 'ai-log-note', fill('aiActivityKept', { count: LOG_SIZE }));
+            const log = element('ol', 'ai-settings-log');
+            log.id = 'ai-activity-log';
+            const logActions = element('div', 'ai-log-actions');
+            const showAll = element('button', 'modal-btn modal-btn-cancel ai-log-show-all');
+            showAll.type = 'button';
+            const copyLog = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiActivityCopy'));
+            copyLog.type = 'button';
+            const clearLog = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiActivityClear'));
+            clearLog.type = 'button';
+            logActions.append(showAll, copyLog, clearLog);
+            let logAll = false;
+            const refresh = () => {
+                // An entry the user opened stays open as calls arrive.
+                const open = new Set([...log.querySelectorAll('details[open]')].map(node => node.dataset.id));
+                const entries = this._aiLog || [];
+                log.replaceChildren(...entries.slice(0, logAll ? LOG_SIZE : LOG_SHOWN)
+                    .map(entry => this._aiLogItem(entry, open.has(String(entry.id)))));
+                if (!log.childElementCount) log.append(element('li', 'none', i18n.t('aiActivityNone')));
+                showAll.hidden = entries.length <= LOG_SHOWN;
+                showAll.textContent = logAll ? fill('aiActivityShowRecent', { count: LOG_SHOWN }) : fill('aiActivityShowAll', { count: entries.length });
+                copyLog.disabled = !entries.length;
+                clearLog.disabled = !entries.length;
+            };
+            showAll.addEventListener('click', () => { logAll = !logAll; refresh(); });
+            copyLog.addEventListener('click', () => this._aiCopy(this._aiLogExport(), copyLog));
+            clearLog.addEventListener('click', () => { this._aiLog = []; refresh(); });
+            return { nodes: [logTitle, logNote, log, logActions], refresh };
+        },
+
+        /** The activity log alone, in a dialog: the web's way to it (no MCP there). */
+        openAiActivityLog() {
+            this._aiLogDialog?.close();
+            const previousActive = document.activeElement;
+            const overlay = element('div', 'modal-overlay');
+            const modal = element('div', 'modal-dialog ai-settings-dialog ai-log-dialog');
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            const content = element('div', 'modal-content ai-settings-content');
+            const section = this._aiLogSection();
+            section.nodes[0].id = 'ai-log-dialog-title';
+            modal.setAttribute('aria-labelledby', section.nodes[0].id);
+            const buttons = element('div', 'modal-buttons');
+            const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
+            closeBtn.type = 'button';
+            buttons.append(closeBtn);
+            content.append(...section.nodes, buttons);
+            modal.append(content);
+            overlay.append(modal);
+            document.body.append(overlay);
+            const escHandler = (event) => {
+                if (event.key !== 'Escape') return;
+                const top = [...document.querySelectorAll('.modal-overlay.show')].pop();
+                if (!top || top === overlay) close();
+            };
+            const close = () => {
+                document.removeEventListener('keydown', escHandler);
+                if (this._aiLogDialog === dialog) this._aiLogDialog = null;
+                Modal.close(overlay, previousActive);
+            };
+            const dialog = { refresh: section.refresh, close };
+            this._aiLogDialog = dialog;
+            closeBtn.addEventListener('click', close);
+            overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
+            document.addEventListener('keydown', escHandler);
+            section.refresh();
+            requestAnimationFrame(() => overlay.classList.add('show'));
+            setTimeout(() => closeBtn.focus(), 100);
         },
 
         /** The top bar's button: there while the server is on. */
@@ -431,23 +509,8 @@ export function installAiMethods(ViewerApp) {
             setup.append(setupOff, pickRow, panel);
 
             // What was done
-            const logTitle = element('div', 'ai-settings-section-title', i18n.t('aiActivityTitle'));
-            const logNote = element('p', 'ai-log-note', fill('aiActivityKept', { count: LOG_SIZE }));
-            const log = element('ol', 'ai-settings-log');
-            log.id = 'ai-activity-log';
-            const logActions = element('div', 'ai-log-actions');
-            const showAll = element('button', 'modal-btn modal-btn-cancel ai-log-show-all');
-            showAll.type = 'button';
-            const copyLog = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiActivityCopy'));
-            copyLog.type = 'button';
-            const clearLog = element('button', 'modal-btn modal-btn-cancel', i18n.t('aiActivityClear'));
-            clearLog.type = 'button';
-            logActions.append(showAll, copyLog, clearLog);
-            let logAll = false;
-            showAll.addEventListener('click', () => { logAll = !logAll; refresh(); });
-            copyLog.addEventListener('click', () => this._aiCopy(this._aiLogExport(), copyLog));
-            clearLog.addEventListener('click', () => { this._aiLog = []; refresh(); });
-            content.append(pauseRow, privacyRow, setup, logTitle, logNote, log, logActions);
+            const logSection = this._aiLogSection();
+            content.append(pauseRow, privacyRow, setup, ...logSection.nodes);
 
             const buttons = element('div', 'modal-buttons');
             const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
@@ -580,16 +643,7 @@ export function installAiMethods(ViewerApp) {
                     loadStatuses();
                     showClient(status);
                 }
-                // An entry the user opened stays open as calls arrive.
-                const open = new Set([...log.querySelectorAll('details[open]')].map(node => node.dataset.id));
-                const entries = this._aiLog || [];
-                log.replaceChildren(...entries.slice(0, logAll ? LOG_SIZE : LOG_SHOWN)
-                    .map(entry => this._aiLogItem(entry, open.has(String(entry.id)))));
-                if (!log.childElementCount) log.append(element('li', 'none', i18n.t('aiActivityNone')));
-                showAll.hidden = entries.length <= LOG_SHOWN;
-                showAll.textContent = logAll ? fill('aiActivityShowRecent', { count: LOG_SHOWN }) : fill('aiActivityShowAll', { count: entries.length });
-                copyLog.disabled = !entries.length;
-                clearLog.disabled = !entries.length;
+                logSection.refresh();
             };
             enable.addEventListener('change', async () => {
                 enable.disabled = true;

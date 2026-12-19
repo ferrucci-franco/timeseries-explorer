@@ -325,6 +325,7 @@
     "e2e:ai-files": "node scripts/e2e-ai-files.mjs",
     "e2e:ai-data-tools": "node scripts/e2e-ai-data-tools.mjs",
     "e2e:ai-view": "node scripts/e2e-ai-view.mjs",
+    "e2e:ai-chat": "node scripts/e2e-ai-chat.mjs",
     "e2e:range-cursor": "node scripts/e2e-range-cursor.mjs",
     "e2e:feedback-send": "node scripts/e2e-feedback-send.mjs",
     "e2e:version-check": "node scripts/e2e-version-check.mjs",
