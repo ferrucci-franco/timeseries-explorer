@@ -154,6 +154,14 @@
             <button id="python-btn" class="icon-btn python-topbar-btn" type="button" aria-pressed="false" title="Python" aria-label="Python" data-i18n-title="extraPythonTooltip" hidden>
                 <span class="icon" aria-hidden="true"></span>
             </button>
+            <!-- The Assistant (app/methods/ai-chat-methods.js): the chat with an
+                 AI model, on the web and the desktop. Pressed while its panel is
+                 open; on the desktop a dot on it says an AI app is connected
+                 (ai-methods.js). Its icon is put there when it is shown
+                 (ui/ai-icon.js). -->
+            <button id="ai-chat-btn" class="icon-btn ai-chat-topbar-btn top-bar-optional" type="button" aria-pressed="false" title="Assistant" aria-label="Assistant" hidden>
+                <span class="icon" aria-hidden="true"></span>
+            </button>
             <!-- Full screen: the page's own (ui/app-fullscreen.js), not F11's.
                  Its icon and title are set by the module, with its state. -->
             <button id="fullscreen-btn" class="icon-btn fullscreen-btn" type="button" aria-pressed="false" title="Full screen" aria-label="Full screen">

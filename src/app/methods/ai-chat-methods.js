@@ -20,6 +20,7 @@
 
 import i18n from '../../i18n/index.js';
 import { DEMO_MODE } from '../demo-mode.js';
+import { aiIcon } from '../../ui/ai-icon.js';
 import { toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import {
     AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById,
@@ -217,6 +218,38 @@ export function installAiChatMethods(ViewerApp) {
 
         // ─── The panel ────────────────────────────────────────────────────
 
+        /**
+         * The Assistant button of the top bar: there where the panel is
+         * offered, pressed while it is open. On the desktop it also carries
+         * the state of the server AI apps connect to (_aiTopbarServerState
+         * in ai-methods.js): a dot, and a line of its name.
+         */
+        _aiChatSyncTopbar() {
+            const button = document.getElementById('ai-chat-btn');
+            if (!button) return;
+            if (!button.dataset.wired) {
+                button.dataset.wired = '1';
+                button.addEventListener('click', () => this.toggleAiChat());
+            }
+            const glyph = button.querySelector('.icon');
+            if (glyph && !glyph.firstChild) glyph.append(aiIcon());
+            const hidden = !this._aiChatOffered();
+            if (button.hidden !== hidden) {
+                button.hidden = hidden;
+                // The bar weighs its room again (top-bar-scroll.js).
+                button.closest('.top-bar')?.dispatchEvent(new Event('top-bar-content-change'));
+            }
+            button.setAttribute('aria-pressed', String(!!this._aiChat?.root && !this._aiChat.root.hidden));
+            const server = this._aiTopbarServerState?.() || null;
+            button.classList.toggle('ai-server-on', !!server);
+            button.classList.toggle('ai-server-active', !!server?.active && !server.paused);
+            button.classList.toggle('ai-server-paused', !!server?.paused);
+            const name = i18n.t('extraAiChat');
+            const tip = i18n.t('extraAiChatTooltip');
+            button.title = server ? `${tip}\n${server.title}` : tip;
+            button.setAttribute('aria-label', server ? `${name} — ${server.title}` : name);
+        },
+
         toggleAiChat() {
             if (this._aiChat?.root.isConnected && !this._aiChat.root.hidden) this.closeAiChat();
             else this.openAiChat();
@@ -226,7 +259,7 @@ export function installAiChatMethods(ViewerApp) {
             const chat = this._aiChat;
             if (!chat) return;
             chat.root.hidden = true;
-            document.getElementById('ai-chat-btn')?.setAttribute('aria-pressed', 'false');
+            this._aiChatSyncTopbar();
         },
 
         openAiChat() {
@@ -237,7 +270,7 @@ export function installAiChatMethods(ViewerApp) {
             this._aiChatKeepInside();
             const settings = this._aiChatSettings();
             this._aiChatShow(settings.on ? 'chat' : 'setup');
-            document.getElementById('ai-chat-btn')?.setAttribute('aria-pressed', 'true');
+            this._aiChatSyncTopbar();
             setTimeout(() => (chat.view === 'chat' ? chat.input : chat.providerSelect).focus(), 50);
         },
 
@@ -266,7 +299,7 @@ export function installAiChatMethods(ViewerApp) {
             const logButton = headerButton('log', '📋', 'aiChatActivity');
             const settingsButton = headerButton('settings', '⚙', 'aiChatSettings');
             const closeButton = headerButton('close', '✕', 'aiChatClose');
-            header.append(title, modelLabel, tools);
+            header.append(aiIcon('ai-chat-title-icon'), title, modelLabel, tools);
 
             // Setup: what leaves, then the provider, model and key.
             const setup = element('div', 'ai-chat-setup');
@@ -293,6 +326,22 @@ export function installAiChatMethods(ViewerApp) {
             modelList.id = 'ai-chat-models';
             const listModels = element('button', 'modal-btn modal-btn-cancel ai-chat-list-models', i18n.t('aiChatListModels'));
             listModels.type = 'button';
+            // The models to pick from, as a list that opens: the field's own
+            // suggestions (the datalist) show only what matches what is typed,
+            // so with a model already in it they show nothing else.
+            const modelPick = element('select', 'ai-chat-model-pick');
+            modelPick.setAttribute('aria-label', i18n.t('aiChatPickModel'));
+            const fillModelPick = (ids) => {
+                const first = Object.assign(element('option', '', i18n.t('aiChatPickModel')), { value: '' });
+                modelPick.replaceChildren(first, ...ids.map(id => Object.assign(element('option', '', id), { value: id })));
+                modelPick.value = ids.includes(modelInput.value.trim()) ? modelInput.value.trim() : '';
+                modelPick.hidden = !ids.length;
+            };
+            modelPick.addEventListener('change', () => {
+                if (!modelPick.value) return;
+                modelInput.value = modelPick.value;
+                modelInput.dispatchEvent(new Event('input', { bubbles: true }));
+            });
             const modelsLine = element('div', 'ai-chat-note ai-chat-models-line');
             modelsLine.setAttribute('role', 'status');
             const modelRow = element('div', 'ai-chat-model-row');
@@ -375,7 +424,7 @@ export function installAiChatMethods(ViewerApp) {
                 privacy,
                 field('aiChatProvider', providerSelect, 'ai-chat-provider'),
                 localBox,
-                modelRow, modelList, modelsLine,
+                modelRow, modelList, modelPick, modelsLine,
                 keyBox,
                 field('aiChatTools', toolsSelect, 'ai-chat-tools'), toolsNote,
                 prices,
@@ -423,6 +472,7 @@ export function installAiChatMethods(ViewerApp) {
                 const entry = aiProviderById(provider);
                 modelInput.value = settings.models[provider] || '';
                 modelList.replaceChildren(...(SUGGESTED_MODELS[provider] || []).map(id => Object.assign(element('option'), { value: id })));
+                fillModelPick(SUGGESTED_MODELS[provider] || []);
                 modelsLine.textContent = '';
                 toolsSelect.value = this._aiChatToolSet(settings, provider);
                 privacy.textContent = i18n.t(entry.local ? 'aiChatPrivacyLocal' : 'aiChatPrivacy');
@@ -473,6 +523,11 @@ export function installAiChatMethods(ViewerApp) {
             };
             providerSelect.addEventListener('change', showProvider);
             modelInput.addEventListener('input', showPrices);
+            // Typed by hand: the list follows, on that model or on none.
+            modelInput.addEventListener('input', () => {
+                const typed = modelInput.value.trim();
+                modelPick.value = [...modelPick.options].some(option => option.value === typed) ? typed : '';
+            });
             levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
             listModels.addEventListener('click', async () => {
                 const provider = providerSelect.value;
@@ -499,6 +554,7 @@ export function installAiChatMethods(ViewerApp) {
                 try {
                     const ids = await this._aiChatTransport(provider, base).listModels();
                     modelList.replaceChildren(...ids.map(id => Object.assign(element('option'), { value: id })));
+                    fillModelPick(ids);
                     modelsLine.textContent = fill('aiChatModelsListed', { count: ids.length });
                 } catch (error) {
                     modelsLine.textContent = fill('aiChatModelsFailed', { error: this._aiChatErrorText(provider, error, base) });

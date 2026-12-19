@@ -369,30 +369,24 @@ export function installAiMethods(ViewerApp) {
             setTimeout(() => closeBtn.focus(), 100);
         },
 
-        /** The top bar's button: there while the server is on. */
+        /**
+         * The server's state, on the Assistant button of the top bar
+         * (ai-chat-methods.js draws it): a dot while an AI app may connect,
+         * that lights up while one works and turns orange when paused. The
+         * button's name says it too.
+         */
         _aiSyncTopbar() {
-            if (!this._aiDesktop()) return;
-            let button = document.getElementById('ai-btn');
-            if (!button) {
-                const anchor = document.getElementById('python-btn') || document.getElementById('fullscreen-btn');
-                if (!anchor?.parentNode) return;
-                button = element('button', 'icon-btn ai-topbar-btn');
-                button.id = 'ai-btn';
-                button.type = 'button';
-                button.append(element('span', 'ai-topbar-label', 'AI'));
-                button.addEventListener('click', () => this.openAiSettings());
-                anchor.parentNode.insertBefore(button, anchor);
-            }
-            const on = !!this._aiStatus?.running;
-            button.hidden = !on;
-            button.classList.toggle('paused', !!this._aiPaused);
-            const recent = this._aiLastCallAt && Date.now() - this._aiLastCallAt < RECENT_MS;
-            button.classList.toggle('active', !!recent);
+            this._aiChatSyncTopbar?.();
+        },
+
+        /** What the top bar's Assistant button adds about the server, or null when it is off. */
+        _aiTopbarServerState() {
+            if (!this._aiDesktop() || !this._aiStatus?.running) return null;
+            const recent = !!this._aiLastCallAt && Date.now() - this._aiLastCallAt < RECENT_MS;
             const state = this._aiPaused ? i18n.t('aiTopbarPaused') : i18n.t('aiTopbarOn');
             let title = fill('aiTopbarTitle', { state });
             if (this._aiLastClient) title += ` — ${fill('aiTopbarLastClient', { client: this._aiLastClient })}`;
-            button.title = title;
-            button.setAttribute('aria-label', title);
+            return { paused: !!this._aiPaused, active: recent, title };
         },
 
         // ─── The settings dialog ───────────────────────────────────────

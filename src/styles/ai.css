@@ -1,27 +1,60 @@
-/* AI assistants (src/app/methods/ai-methods.js): the top bar's button, the
+/* AI assistants (src/app/methods/ai-methods.js, ai-chat-methods.js): the sign
+   of the AI and the top bar's Assistant button, the
    settings dialog, and the app's question when an assistant asks for
    something that needs the user's yes. */
 
-.ai-topbar-btn[hidden] {
+/* The sign of the AI (src/ui/ai-icon.js): two sparkles, the same on the web
+   and the desktop app, the size of the text beside it. */
+.ai-icon {
+    position: relative;
+    display: inline-block;
+    line-height: 1;
+    vertical-align: middle;
+}
+
+.ai-icon-art {
+    display: block;
+    width: 1.15em;
+    height: 1.15em;
+}
+
+/* The Assistant button of the top bar: not where the Assistant is not
+   offered. */
+.ai-chat-topbar-btn[hidden] {
     display: none;
 }
 
-.ai-topbar-btn .ai-topbar-label {
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    padding: 0.1rem 0.35rem;
-    border-radius: 0.35rem;
-    border: 1.5px solid currentColor;
+/* Where the bar has no room for it and the brand's logo (top-bar-scroll.js):
+   ☰ → Assistant (chat) still opens the panel. */
+.ai-chat-topbar-btn.top-bar-dropped {
+    display: none;
 }
 
-.ai-topbar-btn.active .ai-topbar-label {
-    color: var(--primary-color);
+.ai-chat-topbar-btn .icon {
+    position: relative;
 }
 
-.ai-topbar-btn.paused .ai-topbar-label {
-    color: var(--warning-color);
-    border-style: dashed;
+/* On the desktop app, a dot on the button says that an AI app may drive this
+   one (☰ → AI assistants): green while it may, the theme's colour while one
+   is at work, orange while it is paused. */
+.ai-chat-topbar-btn.ai-server-on .icon::after {
+    content: '';
+    position: absolute;
+    right: -0.2em;
+    bottom: -0.15em;
+    width: 0.45em;
+    height: 0.45em;
+    border-radius: 50%;
+    background: var(--success-color);
+    box-shadow: 0 0 0 1.5px var(--bg-primary);
+}
+
+.ai-chat-topbar-btn.ai-server-active .icon::after {
+    background: var(--primary-color);
+}
+
+.ai-chat-topbar-btn.ai-server-paused .icon::after {
+    background: var(--warning-color);
 }
 
 /* The question: who asks stands above it, and its lines are kept. */
@@ -452,6 +485,15 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     font: inherit;
+}
+
+.ai-chat-model-pick {
+    width: 100%;
+    margin-top: 0.35rem;
+}
+
+.ai-chat-model-pick[hidden] {
+    display: none;
 }
 
 .ai-chat-model-row {

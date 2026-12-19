@@ -1260,7 +1260,15 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   activar (desconectar = desactivar), nivel de privacidad, Pausa, token (copiar,
   nuevo), los fragmentos para Claude Desktop, Claude Code y clientes HTTP, y
   los últimos comandos. (El diálogo se rehízo después: ver más abajo
-  "El diálogo, rehecho" y "El diálogo, revisado".)
+  "El diálogo, rehecho" y "El diálogo, revisado". Más tarde el botón "AI" se
+  quitó: la barra superior lleva un solo botón de IA, el del Asistente, con el
+  signo ✦ —dos destellos, `src/ui/ai-icon.js`—, igual en la web y en el
+  escritorio; en el escritorio el estado del servidor es un punto sobre ese
+  botón: verde mientras corre, azul si un cliente llamó en los últimos diez
+  minutos, naranja en pausa. Donde la barra no tiene lugar para él y el logo
+  (1024 px), el botón se aparta (`.top-bar-optional`, `top-bar-scroll.js`):
+  ☰ ▸ Assistant (chat) sigue abriendo el panel. ☰ ▸ AI assistants lleva 🔌,
+  para no confundirse con el chat.)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene
@@ -1764,6 +1772,17 @@ interfaz todavía (la 3b):
   modelo un pedido que el primero rechaza; la respuesta dice qué modelo
   contestó y el costo se calcula con ese. Modelo por defecto:
   `claude-opus-5-5`.
+- **Conservar el trabajo del usuario.** En la primera prueba con un modelo
+  real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
+  reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar
+  de cero, y antes usó el id de un gráfico que el ejemplo ya había
+  reemplazado. Desde entonces las instrucciones (las del panel,
+  `CHAT_SYSTEM_PROMPT`, y las del servidor MCP) le piden mostrar lo nuevo en
+  un gráfico que está en pantalla o en uno abierto al lado (`create_plot`), y
+  vaciar, cerrar o reiniciar sólo cuando el usuario lo pide; las
+  descripciones de `set_layout` `reset` y de `create_plot` `grid` dicen lo
+  mismo. `open_file` contesta también los gráficos que quedan en pantalla,
+  con sus ids, como `get_state`.
 - **Precios.** Sólo los de Anthropic vienen con la app (su lista del 3 de
   noviembre de 2026). Los de OpenAI y Google no se pudieron verificar en sus
   páginas desde donde se hizo esto, y las fuentes secundarias no coinciden:

@@ -245,6 +245,14 @@ async function waitIdle(page) {
     await page.waitForFunction(() => /until this page closes/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
     await page.click('.ai-chat-list-models');
     await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
+    // The listed models, in a list that opens: picking one fills the field.
+    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)), ['', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+    assert.equal(await page.inputValue('.ai-chat-model-pick'), await page.inputValue('#ai-chat-model-input'), 'on the model in the field');
+    await page.selectOption('.ai-chat-model-pick', 'claude-sonnet-5-5');
+    assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-sonnet-5-5');
+    await page.fill('#ai-chat-model-input', 'my-own-model');
+    assert.equal(await page.inputValue('.ai-chat-model-pick'), '', 'a model typed by hand: none picked');
+    await page.selectOption('.ai-chat-model-pick', 'claude-opus-5-5');
     await page.fill('#ai-chat-key', KEY);
     await page.check('#ai-chat-remember');
     await page.click('.ai-chat-start');
@@ -342,6 +350,50 @@ async function waitIdle(page) {
     console.log('ok - local model (web): no key, an address on this computer, a few tools, no cost, server down');
 }
 
+// ─── The Assistant button of the top bar ───────────────────────────────────
+{
+    const { page, context, errors } = await openApp();
+    const button = page.locator('#ai-chat-btn');
+    assert.equal(await button.isVisible(), true, 'the top bar shows the Assistant');
+    assert.equal(await button.locator('svg.ai-icon-art path').count(), 2, 'its sign: two sparkles');
+    assert.equal(await button.getAttribute('aria-label'), 'Assistant (chat)');
+    assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    await button.click();
+    await page.waitForSelector('#ai-chat:not([hidden])');
+    assert.equal(await button.getAttribute('aria-pressed'), 'true', 'pressed while the panel is open');
+    await button.click();
+    await page.waitForSelector('#ai-chat', { state: 'hidden' });
+    assert.equal(await button.getAttribute('aria-pressed'), 'false', 'and closes it');
+    // Each drawing of the sign has a gradient of its own.
+    await page.click('#extra-menu-btn');
+    const ids = await page.evaluate(() => [...document.querySelectorAll('.ai-icon-art linearGradient')].map(g => g.id));
+    assert.ok(ids.length >= 3, `the top bar, the menu and the panel draw it (${ids.length})`);
+    assert.equal(new Set(ids).size, ids.length, 'no two share a gradient id');
+    assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → Assistant carries the sign');
+    // The web runs no server: no dot.
+    assert.equal(await button.evaluate(b => b.classList.contains('ai-server-on')), false);
+    await page.evaluate(() => window.app.setLanguage('es'));
+    assert.equal(await button.getAttribute('aria-label'), 'Asistente (chat)', 'its name follows the language');
+    await page.evaluate(() => window.app.setLanguage('en'));
+    // Where the bar has no room for it and the logo (1024 px), it steps
+    // aside; ☰ → Assistant still opens the panel. Back with the room.
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
+    assert.equal(await button.isVisible(), false, 'no room: the button steps aside');
+    assert.equal(await page.evaluate(() => document.querySelector('.top-bar-left').classList.contains('as-logo')), true, 'the logo keeps its place');
+    await page.click('#extra-menu-btn');
+    await page.locator('#extra-menu [data-action="extraAiChat"]').click();
+    await page.waitForSelector('#ai-chat:not([hidden])');
+    await page.evaluate(() => window.app.closeAiChat());
+    await page.setViewportSize({ width: 1400, height: 800 });
+    await page.waitForFunction(() => !document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
+    assert.equal(await button.isVisible(), true, 'room again: the button is back');
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - the top bar: the Assistant button, its sign, pressed while open, aside where there is no room; no server dot on the web');
+}
+
 // ─── Desktop (stubbed main process) ─────────────────────────────────────────
 {
     const { page, context, errors } = await openApp({ desktop: true });
@@ -377,6 +429,18 @@ async function waitIdle(page) {
     assert.equal(local.provider, 'local');
     assert.equal(local.base, 'http://localhost:9931');
     assert.equal(local.request.path, '/v1/chat/completions');
+    // The MCP server's state is a dot on the Assistant button.
+    const button = page.locator('#ai-chat-btn');
+    const dot = () => button.evaluate(b => ['ai-server-on', 'ai-server-active', 'ai-server-paused'].filter(c => b.classList.contains(c)).join(' '));
+    assert.equal(await dot(), '', 'no dot while the server is off');
+    await page.evaluate(() => { window.app._aiStatus = { ...(window.app._aiStatus || {}), running: true }; window.app._aiSyncTopbar(); });
+    assert.equal(await dot(), 'ai-server-on', 'on: the dot');
+    assert.match(await button.getAttribute('title'), /\n/, 'its tooltip says the server state too');
+    await page.evaluate(() => { window.app._aiLastCallAt = Date.now(); window.app._aiSyncTopbar(); });
+    assert.equal(await dot(), 'ai-server-on ai-server-active', 'an app at work');
+    await page.evaluate(() => { window.app._aiPaused = true; window.app._aiSyncTopbar(); });
+    assert.equal(await dot(), 'ai-server-on ai-server-paused', 'paused');
+    assert.equal(await page.locator('#ai-btn').count(), 0, 'no separate "AI" button');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
     console.log('ok - desktop: the key goes to the main process, the requests carry none; a local model\'s address too');

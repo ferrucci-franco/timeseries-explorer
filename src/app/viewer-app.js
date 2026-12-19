@@ -247,6 +247,7 @@ class OpenModelicaViewer {
         this._compactRefreshTexts?.();
         this._griddedRefreshTexts?.();
         this._pythonRefreshTexts?.();
+        this._aiChatSyncTopbar?.();
     }
 
     toggleTheme() {

@@ -3601,7 +3601,9 @@ export function createCommandRunner(app, appHooks) {
         const opened = [...pm().files.keys()].filter(fileId => !before.has(fileId));
         if (!opened.length) fail('open_failed', 'Nothing was opened: the app said why, or the user cancelled it.');
         const state = await getState({ detail: 'brief' }, { signal });
-        return { result: { opened, files: state.result.files.filter(f => opened.includes(f.id)) } };
+        // The plots too: an example brings its own (or a new tab), and the
+        // ids the client held before no longer name what is on screen.
+        return { result: { opened, files: state.result.files.filter(f => opened.includes(f.id)), plots: state.result.plots } };
     }
 
     // ─── Cursors ───────────────────────────────────────────────────────

@@ -273,6 +273,10 @@ async function scenario(mode) {
         assert.ok(answer.result.opened.length >= 1);
         assert.equal(answer.result.files.length, answer.result.opened.length, 'each file opened is described');
         assert.ok(answer.result.files[0].name, JSON.stringify(answer.result.files[0]));
+        // And the plots on screen after: the example's own, with their ids.
+        const state = await call('get_state', {});
+        assert.deepEqual(answer.result.plots.map(p => p.id), state.result.plots.map(p => p.id), 'the plots as get_state lists them');
+        assert.ok(answer.result.plots.some(p => p.signals?.length), 'the example\'s plots, with what they show');
     }
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);

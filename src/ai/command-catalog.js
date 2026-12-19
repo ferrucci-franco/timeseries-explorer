@@ -1061,9 +1061,10 @@ export const COMMANDS = [
         title: 'Open a plot',
         description: [
             'Opens an empty plot next to one, as the ▶ ▼ ◀ ▲ buttons of a plot do: "direction" "below"',
-            '(default), "right", "left" or "above" "plot" (default "active"). Or, with "grid", replaces the whole layout',
-            'with rows × cols empty plots: every plot is cleared, so the user is asked first when one shows',
-            'signals. The answer gives the new plots\' ids; the new one is "active" from then on.',
+            '(default), "right", "left" or "above" "plot" (default "active"): the way to show something new',
+            'beside what is on screen. Or, with "grid", replaces the whole layout with rows × cols empty plots:',
+            'every plot is cleared, so only when the user asks for it, and the user is asked first when one',
+            'shows signals. The answer gives the new plots\' ids; the new one is "active" from then on.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
@@ -1092,7 +1093,9 @@ export const COMMANDS = [
             '"sidebar" (shown, width 200–600 px), "top_bar" (shown), "python_panel" (open, height_px, view',
             'normal/minimised/maximised, editor shown, panes "columns" or "stacked", their shares),',
             '"assistant_panel" (the app\'s chat panel: open, position and size in px). "reset": back to one',
-            'empty plot; the user is asked first when a plot shows signals. The answer gives the layout as it is then.',
+            'empty plot, closing every other: only when the user asks to start over (to show something new, use',
+            'a plot on screen or create_plot); the user is asked first when a plot shows signals. The answer',
+            'gives the layout as it is then.',
         ].join(' '),
         inputSchema: objectSchema({
             reset: { type: 'boolean' },
@@ -1878,8 +1881,9 @@ export const COMMANDS = [
             'first), or one of the app\'s examples by id (it opens in a new tab when the workspace has plots;',
             'a project example replaces the workspace, so the app asks the user first when something is open);',
             'with "workspace", a saved view (.json) or project (.zip) by its path, whose plots and',
-            'settings replace the ones on screen (the user is asked). Answers the files opened, as get_state',
-            'lists them.',
+            'settings replace the ones on screen (the user is asked). Answers the files opened and the plots',
+            'on screen after, as get_state lists them: an example brings its own plots, so the ids from before',
+            'no longer hold.',
         ].join(' '),
         inputSchema: objectSchema({
             path: { type: 'string', minLength: 1, maxLength: 1024 },

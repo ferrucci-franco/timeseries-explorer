@@ -48,6 +48,7 @@ import {
 } from '../feedback-transport.js';
 import { fitPopoverToViewport } from '../../ui/popover-fit.js';
 import { pythonLogo } from '../../ui/python-logo.js';
+import { aiIcon } from '../../ui/ai-icon.js';
 
 // Which sentence the user reads when the send did not go through. The kinds
 // come from FeedbackSendError; anything unforeseen reads as the server one,
@@ -353,6 +354,8 @@ proto.initEventListeners = function() {
     // Python's panel, from the top bar (python-panel-methods.js).
     document.getElementById('python-btn')?.addEventListener('click', () => this.togglePythonPanel?.());
     this._pythonSyncTopbar?.();
+    // The Assistant, from the top bar (ai-chat-methods.js).
+    this._aiChatSyncTopbar?.();
 
     const mouseWheelZoomToggle = document.getElementById('mouse-wheel-zoom');
     if (mouseWheelZoomToggle) {
@@ -2029,13 +2032,15 @@ proto._renderExtraMenu = function() {
         : null;
 
     // AI assistants (ai-methods.js): the MCP server of the desktop app.
+    // It lets an app connect: a plug.
     const aiItem = this.capabilities?.isDesktop && globalThis.omvDesktop?.ai
-        ? makeAction('🤖', 'extraAiAssistants', () => this.openAiSettings(), { titleKey: 'extraAiAssistantsTooltip' })
+        ? makeAction('🔌', 'extraAiAssistants', () => this.openAiSettings(), { titleKey: 'extraAiAssistantsTooltip' })
         : null;
     // The Assistant panel (ai-chat-methods.js): a chat with the user's own
-    // key, on the web and the desktop.
+    // key, on the web and the desktop. The sign of the AI (ui/ai-icon.js), as
+    // on its button of the top bar.
     const aiChatItem = this._aiChatOffered?.()
-        ? makeAction('💬', 'extraAiChat', () => this.toggleAiChat(), { titleKey: 'extraAiChatTooltip' })
+        ? makeAction(aiIcon(), 'extraAiChat', () => this.toggleAiChat(), { titleKey: 'extraAiChatTooltip' })
         : null;
 
     const helpItem = makeAction('?', 'help', () => {

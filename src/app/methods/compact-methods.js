@@ -9,6 +9,7 @@
 // keeps one code path.
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
+import { aiIcon } from '../../ui/ai-icon.js';
 import Plotly, { onPlotDrawn, setLargerPlotFonts } from '../../vendor/plotly.js';
 import { clearPlotHover } from '../../ui/plot-touch-gestures.js';
 import {
@@ -87,6 +88,8 @@ const MENU_GROUPS = [
         // Only on a window with room for its dock (_pythonIsOffered); the
         // icon is the menu's own, the Python logo.
         { action: 'extraPython', icon: null, closeSheet: true },
+        // The Assistant: the sign of the AI, drawn anew (ui/ai-icon.js).
+        { action: 'extraAiChat', icon: null, draw: aiIcon, closeSheet: true },
         { action: 'extraCreateData', icon: 'wave' },
         { action: 'extraConvertToParquet', icon: 'convert' },
         { action: 'extraDisplaySettings', icon: 'gear' },
@@ -2498,7 +2501,11 @@ export function installCompactMethods(ViewerClass) {
             for (const entry of group.items) {
                 const source = sources.get(entry.action);
                 if (!source) continue;
-                const icon = entry.icon ? SVG[entry.icon] : (source.querySelector('.extra-menu-icon')?.innerHTML || '');
+                // A drawing with an id of its own (a gradient) is drawn anew,
+                // not copied: two copies would share the id.
+                const icon = entry.icon ? SVG[entry.icon]
+                    : entry.draw ? entry.draw().outerHTML
+                        : (source.querySelector('.extra-menu-icon')?.innerHTML || '');
                 list.appendChild(row(source, icon, { closeSheet: !!entry.closeSheet }));
             }
             // Anything new lands in Tools, with the desktop menu's own icon.
