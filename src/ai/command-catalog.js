@@ -790,14 +790,14 @@ export const COMMANDS = [
         name: 'create_plot',
         title: 'Open a plot',
         description: [
-            'Opens an empty plot next to one, as the ▶ and ▼ buttons of a plot do: "direction" "below"',
-            '(default) or "right" of "plot" (default "active"). Or, with "grid", replaces the whole layout',
+            'Opens an empty plot next to one, as the ▶ ▼ ◀ ▲ buttons of a plot do: "direction" "below"',
+            '(default), "right", "left" or "above" "plot" (default "active"). Or, with "grid", replaces the whole layout',
             'with rows × cols empty plots: every plot is cleared, so the user is asked first when one shows',
             'signals. The answer gives the new plots\' ids; the new one is "active" from then on.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
-            direction: { enum: ['below', 'right'], default: 'below' },
+            direction: { enum: ['below', 'right', 'left', 'above'], default: 'below' },
             grid: {
                 type: 'object', additionalProperties: false, required: ['rows', 'cols'],
                 properties: {
@@ -807,6 +807,73 @@ export const COMMANDS = [
             },
         }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        confirm: 'if-needed',
+        privacy: 'structure',
+    },
+    {
+        name: 'set_layout',
+        title: 'Lay out the window',
+        description: [
+            'Sizes and arranges the window as dragging its edges and pressing its layout buttons does.',
+            '"plots": a plot\'s "width" or "height" as the share (0.1–0.9) it gets of the nearest split it is in,',
+            'shared with what is on its side of that split (get_state with detail "full" lists the splits and',
+            'every size in pixels); in the scrollable plot area a height is "height_px" (at least 260).',
+            '"scrollable": the plot area scrolls, each plot keeping its own height, or fits the window.',
+            '"sidebar" (shown, width 200–600 px), "top_bar" (shown), "python_panel" (open, height_px, view',
+            'normal/minimised/maximised, editor shown, panes "columns" or "stacked", their shares),',
+            '"assistant_panel" (the app\'s chat panel: open, position and size in px). "reset": back to one',
+            'empty plot; the user is asked first when a plot shows signals. The answer gives the layout as it is then.',
+        ].join(' '),
+        inputSchema: objectSchema({
+            reset: { type: 'boolean' },
+            scrollable: { type: 'boolean' },
+            plots: {
+                type: 'array', minItems: 1, maxItems: 16,
+                items: {
+                    type: 'object', additionalProperties: false, required: ['plot'],
+                    properties: {
+                        plot: { $ref: '#/$defs/PlotRef' },
+                        width: { type: 'number', minimum: 0.1, maximum: 0.9, description: 'share of the nearest side-by-side split' },
+                        height: { type: 'number', minimum: 0.1, maximum: 0.9, description: 'share of the nearest stacked split' },
+                        height_px: { type: 'integer', minimum: 260, maximum: 20000, description: 'scrollable plot area only' },
+                    },
+                },
+            },
+            sidebar: {
+                type: 'object', additionalProperties: false,
+                properties: { visible: { type: 'boolean' }, width_px: { type: 'integer', minimum: 200, maximum: 600 } },
+            },
+            top_bar: { type: 'object', additionalProperties: false, properties: { visible: { type: 'boolean' } } },
+            python_panel: {
+                type: 'object', additionalProperties: false,
+                properties: {
+                    open: { type: 'boolean' },
+                    height_px: { type: 'integer', minimum: 150, maximum: 10000 },
+                    view: { enum: ['normal', 'minimised', 'maximised'] },
+                    editor: { type: 'boolean' },
+                    layout: { enum: ['columns', 'stacked'] },
+                    columns: {
+                        type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', minimum: 0.05, maximum: 1 },
+                        description: 'shares of editor, console and variables side by side',
+                    },
+                    stack: {
+                        type: 'array', minItems: 2, maxItems: 2, items: { type: 'number', minimum: 0.1, maximum: 0.9 },
+                        description: 'stacked: the editor\'s share of the width, the variables\' share of the height',
+                    },
+                },
+            },
+            assistant_panel: {
+                type: 'object', additionalProperties: false,
+                properties: {
+                    open: { type: 'boolean' },
+                    x_px: { type: 'integer', minimum: 0 },
+                    y_px: { type: 'integer', minimum: 0 },
+                    width_px: { type: 'integer', minimum: 280, maximum: 10000 },
+                    height_px: { type: 'integer', minimum: 240, maximum: 10000 },
+                },
+            },
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         confirm: 'if-needed',
         privacy: 'structure',
     },

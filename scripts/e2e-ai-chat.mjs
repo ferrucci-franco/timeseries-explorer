@@ -8,7 +8,7 @@
 //     is listed with what was sent and returned, the reply is shown with its
 //     tokens and estimated cost, and the conversation's total;
 //   - the request carries the key in Anthropic's header, the browser-access
-//     header, the 28 tools, the cache setting, and the tool results;
+//     header, every command as a tool, the cache setting, and the tool results;
 //   - a command that asks first (close_file) asks in the app's dialog, naming
 //     the assistant; No reaches the model as the user's no;
 //   - Stop ends a turn that is waiting for the provider; a refused key is said
@@ -27,6 +27,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
+import { COMMANDS } from '../src/ai/command-catalog.js';
 
 const ROWS = 2000;
 const lines = ['t,wave,line'];
@@ -188,7 +189,7 @@ async function waitIdle(page) {
     assert.equal(posts.length, 3);
     assert.equal(posts[0].headers['x-api-key'], KEY);
     assert.equal(posts[0].headers['anthropic-dangerous-direct-browser-access'], 'true');
-    assert.equal(posts[0].body.tools.length, 28);
+    assert.equal(posts[0].body.tools.length, COMMANDS.length);
     assert.deepEqual(posts[0].body.cache_control, { type: 'ephemeral' });
     const result = posts[1].body.messages[2].content[0];
     assert.equal(result.type, 'tool_result');

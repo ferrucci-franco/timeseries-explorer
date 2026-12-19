@@ -10,7 +10,9 @@ registro de actividad completo y el tema de Ayuda) y, de la 2b, los fragmentos
 para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
 Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
-del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.** El dueño revisó la propuesta y
+del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
+Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a, el
+layout y los tamaños, hecha.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -299,7 +301,8 @@ Definiciones comunes:
 | `close_file` | Cierra un archivo (y lo que depende de él) | D | **siempre** | structure | `removeFile` |
 | `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo | idem | no | structure | `_updateFileTransform` |
 | **Plots** |||||
-| `create_plot` | Divide un panel (h/v) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
+| `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
+| `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
 | `remove_plot` | Cierra un panel | D | **siempre** | structure | `closePanel` |
 | `clear_plot` | Vacía un panel | D | **siempre** | structure | `_clearPanel` |
 | `set_plot_type` | `timeseries`, `dashboard`, `phase2d`, `phase2dt`, `phase3d`, `state-anim-2`, `state-anim-3` | idem | si cambia de familia con trazas (las borra) | structure | `_requestModeChange` |
@@ -327,8 +330,9 @@ Definiciones comunes:
 RO = `readOnlyHint`; D = `destructiveHint`; idem = `idempotentHint`.
 \* `capture_plot` es una imagen de los datos: pide el nivel más alto.
 
-Son 28 herramientas (`load_into_python` pasó a ser el argumento `load` de
-`run_python`: sección 16). Es un número que los clientes manejan bien; si un modelo
+Eran 28 herramientas al cerrar la etapa 2 (`load_into_python` pasó a ser el argumento `load` de
+`run_python`: sección 16); la etapa 5 suma las que faltan para que todo lo que
+se hace a mano se pueda pedir (sección 13). Es un número que los clientes manejan bien; si un modelo
 local se confunde con tantas (sección 9.3), se le ofrece un subconjunto.
 
 ### 6.3 Esquemas
@@ -1083,6 +1087,22 @@ red del desktop, documentado.
 **Etapa 4 — modelo local**: Ollama y llama.cpp por el adaptador
 OpenAI-compatible; subconjunto de herramientas.
 
+**Etapa 5 — todo lo que se hace a mano, también por comando** (pedido del
+dueño, 19 de diciembre): cada botón, menú y ajuste de la app, incluidos los
+tamaños de los paneles y de las ventanas de los plots, se puede pedir a la IA;
+la vara es una persona que no puede usar teclado ni mouse y maneja la app por
+voz a través del asistente (salvo, quizás, recorrer carpetas para elegir un
+archivo: `open_file` toma la ruta). En seis PR:
+
+| PR | Qué trae |
+|---|---|
+| 5a Layout y tamaños | `set_layout`; `create_plot` a la izquierda y arriba; `get_state` con `detail: "full"` da cada tamaño en px y los splits |
+| 5b Opciones de la app | tema, idioma, modo de layout, opciones (ejes sincronizados, hover, rueda, leyenda), ajustes de pantalla, pestañas |
+| 5c Trazas y vista | estilo de cada traza (color, forma, eje, orden, visible), autoescala, rango y, saltos de cursor, comparar archivos, estadísticas Σ |
+| 5d Análisis | la vista de cada análisis (disposición, residuos, opciones), los parámetros que faltan de la FFT, guardar el ajuste como señal, CSV, pares de la correlación |
+| 5e Archivos y variables | recargar, actualización en vivo, Parquet, hojas de Excel, más transformaciones, invertir signo, unidad, editar fórmula, cargar una sesión |
+| 5f El resto | tablero, audio, acciones del panel de Python, extensiones de las herramientas de datos, WAV, crear datos, mapa en grilla; y una revisión final "por voz" de todo el menú |
+
 Cada etapa termina como todo en este repositorio: traducciones, docs, pruebas,
 PR mergeado a `main` con CI verde.
 
@@ -1777,6 +1797,33 @@ web y en desktop (no en la demo):
   con un servidor local simulado: privacidad, dirección rechazada, lista de
   modelos, un turno con las cinco herramientas, sin costo, servidor caído; en
   desktop la dirección va al proceso principal).
+
+**La etapa 5a: el layout y los tamaños.** Lo que una persona hace arrastrando
+bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
+
+- `create_plot` abre un plot en los cuatro lados (`splitPanel` con `before`
+  para ◀ y ▲).
+- `set_layout` con `plots: [{plot, width, height, height_px}]`: `width` y
+  `height` son la parte (0,1–0,9, lo que permite un arrastre) del split más
+  cercano de esa dirección que contiene el plot, compartida con lo que está de
+  su lado (`setPanelShare` en `layout-manager.js`); si no hay tal split, el
+  plot ya ocupa todo ese ancho o alto y la respuesta lo dice en `notes`. En el
+  área con scroll, una altura es `height_px` (≥ 260, `setPanelScrollHeight`).
+  También `scrollable`, `sidebar` (visible, 200–600 px), `top_bar`,
+  `python_panel` (abierto, alto, normal/minimizado/maximizado, editor,
+  columnas o apilado y sus partes: `_pythonSetDock`, que guarda lo mismo que
+  un arrastre) y `assistant_panel` (abierto, posición y tamaño:
+  `_aiChatSetGeometry`). `reset` vuelve a un plot vacío y pregunta antes si
+  algún plot tiene señales. Cada parte pasa por el código de su control; lo
+  que no se puede aplicar va en `notes`, no falla el comando.
+- `get_state` con `detail: "full"` agrega `layout`: la ventana, el área de
+  plots, el tamaño en px de cada plot (su lugar en el split, lo que un
+  arrastre mide), los splits (`side_by_side`/`stacked`, la parte del primero
+  y qué plots hay de cada lado), la barra lateral, la barra superior y los dos
+  paneles. `set_layout` devuelve lo mismo después del cambio.
+- Prueba: `e2e:ai-layout`, en la app real: los cuatro lados, las partes y los
+  tamaños medidos, los avisos, el área con scroll en px, la barra lateral y la
+  superior, el panel de Python y el Asistente, `reset` con No y con Sí.
 
 ---
 

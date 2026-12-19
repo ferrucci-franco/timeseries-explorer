@@ -1057,6 +1057,63 @@ export function installPythonPanelMethods(ViewerApp) {
             }
         },
 
+        /**
+         * The panel laid out as asked (set_layout): open or closed, its
+         * height, put away or over the plots, the editor shown, its panes
+         * side by side or stacked, and their shares. Each change goes
+         * through the code of its own control, and is kept as a drag keeps
+         * it. Returns the panel's layout as it is then.
+         */
+        _pythonSetDock({ open, height, view, layout, editor, columns, stack } = {}) {
+            if (open === false) {
+                this.closePythonPanel();
+                return this._pythonDockState();
+            }
+            if (open === true) this.openPythonPanel();
+            const panel = this._pythonPanel;
+            if (!panel?.open) return this._pythonDockState();
+            if (editor !== undefined && panel.editorHidden === !!editor) this._pythonToggleEditor();
+            if (layout && (layout === 'stacked') !== !!panel.stacked) this._pythonToggleStacked();
+            if (view === 'minimised' && !panel.minimised) this._pythonToggleMinimised();
+            else if (view === 'maximised' && !panel.maximised) this._pythonToggleMaximised();
+            else if (view === 'normal' && panel.minimised) this._pythonToggleMinimised();
+            else if (view === 'normal' && panel.maximised) this._pythonToggleMaximised();
+            if (Number.isFinite(height)) {
+                panel.height = Math.round(Math.max(MIN_HEIGHT, Math.min(height, this._pythonMaxHeight())));
+                writeLocal(HEIGHT_KEY, panel.height);
+                this._pythonApplyLayout();
+            }
+            if (Array.isArray(columns) && columns.length === 3) {
+                const parts = columns.map(part => Math.max(0.05, Number(part) || 0));
+                const total = parts.reduce((sum, part) => sum + part, 0);
+                panel.columns = parts.map(part => part / total);
+                writeLocal(COLUMNS_KEY, JSON.stringify(panel.columns.map(part => Number(part.toFixed(4)))));
+                this._pythonApplyColumns();
+            }
+            if (Array.isArray(stack) && stack.length === 2) {
+                panel.stack = stack.map(part => Math.max(0.1, Math.min(0.9, Number(part))));
+                writeLocal(STACK_KEY, JSON.stringify(panel.stack.map(part => Number(part.toFixed(4)))));
+                this._pythonApplyStacked();
+            }
+            this._pythonUpdateGutter();
+            return this._pythonDockState();
+        },
+
+        /** The panel's layout, as set_layout and get_state give it. */
+        _pythonDockState() {
+            const panel = this._pythonPanel;
+            if (!panel?.open) return { open: false };
+            return {
+                open: true,
+                view: panel.minimised ? 'minimised' : panel.maximised ? 'maximised' : 'normal',
+                height_px: Math.round(panel.root.getBoundingClientRect().height),
+                editor: !panel.editorHidden,
+                layout: panel.stacked ? 'stacked' : 'columns',
+                columns: panel.columns.map(part => Number(part.toFixed(3))),
+                stack: panel.stack.map(part => Number(part.toFixed(3))),
+            };
+        },
+
         _pythonWireSplitter(panel, splitter, index) {
             let drag = null;
             splitter.addEventListener('pointerdown', event => {
