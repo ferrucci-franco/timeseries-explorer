@@ -11,8 +11,8 @@ para Codex CLI, Gemini CLI, Cursor, VS Code, Windsurf, Zed, Cline y LM
 Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
-Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a, el
-layout y los tamaños, hecha.** El dueño revisó la propuesta y
+Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
+layout y los tamaños), 5b (opciones y pestañas) y 5c (señales y vista) hechas.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -304,12 +304,17 @@ Definiciones comunes:
 | `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
 | `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
 | `remove_plot` | Cierra un panel | D | **siempre** | structure | `closePanel` |
+| `set_app_options` | Tema, idioma, pantalla completa, los interruptores de Opciones, la leyenda, los ajustes de pantalla (puntos, refresco, separadores, límites de archivo, resultados lazy) | idem | no | structure | el `change` de cada interruptor, el clic de cada esquina, `toggleTheme`, `chooseLanguage`, `_setDisplaySettings` |
+| `set_tab` | Pestañas: cambiar, agregar, duplicar, cerrar, cerrar todas, renombrar, mover | — | cerrar una con señales; cerrar todas | structure | `switchTab`, `addTab`, `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab`, `moveTab` |
 | `clear_plot` | Vacía un panel | D | **siempre** | structure | `_clearPanel` |
 | `set_plot_type` | `timeseries`, `dashboard`, `phase2d`, `phase2dt`, `phase3d`, `state-anim-2`, `state-anim-3` | idem | si cambia de familia con trazas (las borra) | structure | `_requestModeChange` |
 | `add_signal` | Pone una o más señales en un plot (en fase, en orden x, y, z) | idem | no | structure | `_handleVariableDrop` / `_addDroppedVariables` con `withActiveFile` |
 | `remove_signal` | Quita una señal de un plot, en cualquier modo | — | no | structure | `removeTrace` o el `_remove…FromLegend` del modo |
 | `set_x_range` | Zoom en x (o `full`) | idem | no | structure | `Plotly.relayout` → `_onRelayout`, `_autoScalePlot` |
-| `set_plot_options` | Apilado, eje y2, log, marcas NaN/huecos/muestras/repetidos | idem | no | structure | los toggles de la barra del panel |
+| `set_plot_options` | Por tipo de plot: en el tiempo, apilado, eje y2, log, marcas NaN/huecos/muestras/repetidos, forma de línea, y `apply_to_all` (como Mayús+clic); en 2D, 2D+t y 3D, líneas/puntos, tamaño y opacidad de los puntos, 1:1, log x/y, proyección | idem | no | structure | los toggles de los menús Vista y Marcas, `_setPanelLineShape`, `_setLineShapeOnAllPlots`, `_setPhase2dDisplayMode`, `_setPhase2dMarkerSetting`, `_toggleEqualAspect2D`, `_togglePhase2dLogAxis`, `_toggleProjection` |
+| `set_trace` | Una señal de un plot, como su menú en la leyenda: ocultar/mostrar, sólo esta, color, eje y/y2, escalones, lugar en la leyenda; un par por su número | — | no | structure | `_setTimeseriesLegendSelection`, `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTimeseriesTraceToAxis`, `_setTimeseriesTraceLineShape`, `_moveTraceStyle` |
+| `set_view` | Encuadre: autoescala (⛶), Ajustar X / Ajustar Y, rango y e y2 de una serie, rangos x e y de un 2D, cámara y giros de un 3D | idem | no | structure | `_autoScalePlot`, `_autoScalePlotAxis`, `_setPlotAxisRange`, `_setCamera`, `_animateRotation` |
+| `compare_across_files` | Las mismas señales de los otros archivos abiertos (⧉) | idem | no | structure | `_compareAcrossFiles` |
 | `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
 | **Análisis** |||||
 | `set_analysis` | Pone (o cambia) un análisis con parámetros y rango; `none` lo apaga | idem | no | results | `_requestModeChange`, `_ensure…State`, `_schedule…Recompute` |
@@ -319,7 +324,7 @@ Definiciones comunes:
 | `create_formula` | Crea una variable con una fórmula | — | no | structure | `_createFormulaVariableFor` |
 | `delete_variable` | Borra una variable derivada o de herramienta | D | **siempre** | structure | `_deleteDataToolVariable`, `_removeDerivedVariable` |
 | **Cursores** |||||
-| `set_cursors` | Prende/apaga cursores, los ubica, elige trazas; devuelve la lectura | idem | no | results | `_toggleCursors`, `_jumpCursorTo`, `_setCursorTrace` |
+| `set_cursors` | Prende/apaga cursores, los ubica, elige trazas, salta (máx, mín, cruce por cero, muestra), secante; devuelve la lectura | idem | no | results | `_setCursorsFor`, `_jumpCursorTo`, `showSecant` |
 | **Exportar** |||||
 | `export` | PNG/SVG/CSV/WAV de un plot a un archivo en disco | — | **siempre** (escribe en disco) | structure | `_runExport` con `delivery` a archivo |
 | `save_view` | Guarda la vista (JSON) o el proyecto (ZIP) | — | **siempre** | structure | `saveViewSession`, `saveProjectSession` |
@@ -1824,6 +1829,76 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
 - Prueba: `e2e:ai-layout`, en la app real: los cuatro lados, las partes y los
   tamaños medidos, los avisos, el área con scroll en px, la barra lateral y la
   superior, el panel de Python y el Asistente, `reset` con No y con Sí.
+
+**La etapa 5b: las opciones y las pestañas.**
+
+- `set_app_options`: el tema, el idioma, la pantalla completa, los
+  interruptores de Opciones de la barra lateral (ejes de tiempo enlazados,
+  hover por proximidad, parámetros que difieren entre archivos, hover
+  sincronizado y la esquina de su cuadro, zoom con la rueda, rueda en los
+  deslizadores), la leyenda (superpuesta en una esquina, arriba, a la derecha
+  u oculta; unidades) y los Ajustes de pantalla (puntos por plot de tiempo y
+  por trayectoria, refresco del pan/zoom, separadores decimal y de miles,
+  límites de tamaño por formato, memoria y lugar de los resultados lazy,
+  umbral del formato compacto; `reset`). Un interruptor se pone y se dispara
+  su `change`, una esquina se presiona: corre el manejador del control y el
+  control muestra lo puesto. Los Ajustes de pantalla pasan por
+  `_setDisplaySettings` (`ui-methods.js`), que ahora usa también el diálogo.
+  Los cambios van de a uno, cada uno cuando los plots que redibujó están
+  dibujados: Plotly pierde un plot que se redibuja mientras se dibuja. Por lo
+  mismo, cuando la puntuación nueva redibuja todos los paneles, los puntos
+  por plot sólo se anotan (el botón Restablecer del diálogo los redibujaba y
+  enseguida reconstruía los paneles: errores de Plotly en la consola). Un
+  navegador concede la pantalla completa sólo a un clic o una tecla del
+  usuario: la respuesta lo dice en `notes`.
+- `set_tab`: `switch`, `add`, `duplicate`, `close` (pregunta si la pestaña
+  muestra señales), `close_all` (pregunta siempre; los archivos quedan
+  abiertos), `rename`, `move`, por número desde 1. `get_state` lista las
+  pestañas cuando hay más de una, y siempre con `detail: "full"`, que suma
+  `options`.
+- Prueba: `e2e:ai-options`: cada opción y lo que muestran sus controles y el
+  diálogo, separadores iguales rechazados, `reset`, la pantalla completa, y
+  las pestañas de punta a punta con sus preguntas.
+
+**La etapa 5c: las señales de un plot y su vista.**
+
+- `set_trace`: lo que hace el menú de una señal en la leyenda. En una serie
+  de tiempo la señal va por nombre; en un 2D, 2D+t o 3D, el par por su número
+  en la leyenda (`get_state` ahora numera los pares, `pair`). `visible`
+  oculta (queda en la leyenda) o muestra, `only` deja sólo esa, `color`
+  (#rrggbb; una banda de estados no tiene color propio: lo dice en `note`),
+  `axis` (y2 prende el eje derecho; en un plot apilado no hay y2), `line`
+  (lineal o escalones) y `move` (arriba, abajo, primera, última: el orden de
+  la leyenda y del dibujo).
+- `set_plot_options` según el tipo de plot. En el tiempo suma `line_shape`
+  (auto: escalones para una señal de escalones) y `apply_to_all`, que da a
+  todos los plots de tiempo, también de las otras pestañas, las marcas y la
+  forma puestas, como Mayús+clic. En 2D, 2D+t y 3D: `display` (líneas,
+  puntos, ambos), `marker_size`, `marker_opacity`; en 2D también 1:1 y log x/y
+  (1:1 se apaga con un solo eje log, como en el menú); en 2D+t y 3D la
+  proyección; en una animación, 1:1 o la proyección. Una opción que no es del
+  tipo se rechaza con la lista de las suyas.
+- `set_view`: autoescala, Ajustar X / Ajustar Y (por el mismo
+  `_runWithEagerDetailLoading` que los botones), los rangos y e y2 de una
+  serie (no apilada) y x e y de un 2D, en las unidades del eje, también log
+  (`_setPlotAxisRange`, nuevo en `plot-manager.js`: pasa por `_onRelayout`
+  como un arrastre y Ctrl+Z vuelve), la cámara de un 2D+t o 3D (inicio,
+  arriba, frente, lado) y giros de un cuarto de vuelta. El rango x de una
+  serie sigue siendo de `set_x_range`.
+- `set_cursors` suma `jump` (los botones del cuadro: máximo, mínimo, cruce
+  por cero, muestra siguiente o anterior) y `secant`; `get_cursors` dice si la
+  secante está.
+- `compare_across_files`: el botón ⧉.
+- `get_state` marca oculta una señal que la leyenda ocultó (antes sólo la que
+  la app ocultaba) y, con `detail: "full"`, da el color elegido y la línea de
+  cada señal, y las opciones de cada plot según su tipo.
+- Las estadísticas Σ de un plot las da `describe_signal` con `stats` (todas
+  las filas, también en lazy): el asistente las lee; no hace falta abrir el
+  cuadro.
+- Prueba: `e2e:ai-plot-view`: cada cambio de `set_trace` en la serie y en un
+  par, las opciones por tipo y las rechazadas, `apply_to_all` en dos plots,
+  los rangos, Ajustar Y y la autoescala, saltos de cursor y secante, comparar
+  con un segundo archivo, y la cámara y un giro en 3D.
 
 ---
 

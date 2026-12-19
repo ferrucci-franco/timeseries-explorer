@@ -230,7 +230,9 @@ const NARROW_SPACE = ' ';
         'and below the dialog\'s narrow breakpoint the field stacks instead');
     ok(/option\.disabled = !!character && character === chosenDecimal/.test(ui),
         'and the colliding option is taken off the menu rather than ignored afterwards');
-    ok(/applyNumberSettings[\s\S]{0,900}layoutManager\.render\(\)/.test(ui),
+    ok(/applyNumberSettings = \(\) => \{\s*this\._setDisplaySettings\(\{\s*decimalSeparator/.test(ui),
+        'the dialog changes it through _setDisplaySettings, as set_app_options does');
+    ok(/proto\._setDisplaySettings[\s\S]{0,600}'decimalSeparator' in changes[\s\S]{0,2400}layoutManager\.render\(\)/.test(ui),
         'changing it redraws, because Plotly reads the separators when a plot is drawn');
     ok(/_resetAdvancedSettings\(\);[\s\S]{0,400}_applyNumberFormat\(\)/.test(ui),
         'and Reset puts the punctuation back too');

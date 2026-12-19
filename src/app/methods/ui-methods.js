@@ -1066,6 +1066,57 @@ proto._showTransientStatus = function(message, duration = 1600) {
     }, duration);
 };
 
+// The Display settings, changed as the dialog changes them: the dialog's
+// controls and set_app_options (src/ai/commands.js) both come here. `changes`
+// holds the advanced settings by their own names (viewer-app.js), plus
+// timeDetail / trajectoryDetail (points drawn, null for every point) and
+// reset. Returns what is set then (_displaySettingsState).
+proto._setDisplaySettings = function(changes = {}) {
+    const pm = this.plotManager;
+    // A new punctuation draws every panel again (below). The points drawn are
+    // then only noted, not redrawn first: a panel drawn again while Plotly is
+    // still redrawing it is lost.
+    const redraw = !!changes.reset || 'decimalSeparator' in changes || 'thousandsSeparator' in changes;
+    const setPoints = (limit, setter, normalize, field) => {
+        if (redraw) pm[field] = pm[normalize](limit);
+        else pm[setter](limit);
+    };
+    if (changes.reset) {
+        setPoints(2000, 'setTimeseriesDownsamplingLimit', '_normalizeTimeseriesDownsamplingLimit', 'timeseriesVisualMaxPoints');
+        setPoints(4000, 'setPhaseDownsamplingLimit', '_normalizePhaseDownsamplingLimit', 'phaseVisualMaxPoints');
+        this._resetAdvancedSettings();
+        pm.setRelayoutRefreshMode(this.advancedSettings.panZoomRefreshMode);
+        this._applyNumberFormat();
+    }
+    if ('timeDetail' in changes) setPoints(changes.timeDetail, 'setTimeseriesDownsamplingLimit', '_normalizeTimeseriesDownsamplingLimit', 'timeseriesVisualMaxPoints');
+    if ('trajectoryDetail' in changes) setPoints(changes.trajectoryDetail, 'setPhaseDownsamplingLimit', '_normalizePhaseDownsamplingLimit', 'phaseVisualMaxPoints');
+    const keys = Object.keys(this._defaultAdvancedSettings()).filter(key => key in changes);
+    if (keys.length) {
+        const next = { ...(this.advancedSettings || {}) };
+        for (const key of keys) next[key] = changes[key];
+        this._saveAdvancedSettings(next);
+        if (keys.includes('panZoomRefreshMode')) this.plotManager.setRelayoutRefreshMode(this.advancedSettings.panZoomRefreshMode);
+        // Every number already on screen was punctuated under the old
+        // setting, and Plotly reads `separators` when a plot is drawn — so
+        // the panels are drawn again (below) for the choice to mean anything.
+        if (keys.includes('decimalSeparator') || keys.includes('thousandsSeparator')) this._applyNumberFormat();
+    }
+    if (redraw) {
+        this.plotManager.preserveViewsForNextRender();
+        this.layoutManager.render();
+    }
+    return this._displaySettingsState();
+};
+
+proto._displaySettingsState = function() {
+    const pm = this.plotManager;
+    return {
+        timeDetail: pm.timeseriesVisualMaxPoints ?? null,
+        trajectoryDetail: pm.phaseVisualMaxPoints ?? null,
+        ...(this.advancedSettings || {}),
+    };
+};
+
 proto.showDisplaySettings = function() {
     const previousActive = document.activeElement;
     const overlay = document.createElement('div');
@@ -1294,18 +1345,11 @@ proto.showDisplaySettings = function() {
     };
 
     const applyNumberSettings = () => {
-        this._saveAdvancedSettings({
-            ...(this.advancedSettings || {}),
+        this._setDisplaySettings({
             decimalSeparator: decimalControl.select.value,
             thousandsSeparator: thousandsControl.select.value,
         });
-        this._applyNumberFormat();
         syncNumberControls();
-        // Every number already on screen was punctuated under the old setting,
-        // and Plotly reads `separators` when a plot is drawn — so the panels
-        // have to be drawn again for the choice to mean anything.
-        this.plotManager.preserveViewsForNextRender();
-        this.layoutManager.render();
     };
     decimalControl.select.addEventListener('change', applyNumberSettings);
     thousandsControl.select.addEventListener('change', applyNumberSettings);
@@ -1403,7 +1447,7 @@ proto.showDisplaySettings = function() {
     });
 
     const applyFileSettings = () => {
-        const next = { ...(this.advancedSettings || {}) };
+        const next = {};
         for (const control of [...fileLimitControls, compactControl]) {
             // An emptied field keeps its previous value. Number('') is 0, and
             // now that 0 means "never ask", a cleared field would otherwise
@@ -1412,7 +1456,7 @@ proto.showDisplaySettings = function() {
             if (raw === '') continue;
             next[control.key] = Number(raw);
         }
-        this._saveAdvancedSettings(next);
+        this._setDisplaySettings(next);
         for (const control of [...fileLimitControls, compactControl]) {
             control.input.value = String(this.advancedSettings[control.key]);
         }
@@ -1423,9 +1467,7 @@ proto.showDisplaySettings = function() {
     }
 
     const applyPanZoomSettings = () => {
-        const nextMode = panZoomControl.select.value;
-        this.plotManager.setRelayoutRefreshMode(nextMode);
-        this._saveAdvancedSettings({ ...(this.advancedSettings || {}), panZoomRefreshMode: nextMode });
+        this._setDisplaySettings({ panZoomRefreshMode: panZoomControl.select.value });
         panZoomControl.select.value = this.advancedSettings.panZoomRefreshMode;
     };
     panZoomControl.select.addEventListener('change', applyPanZoomSettings);
@@ -1481,7 +1523,7 @@ proto.showDisplaySettings = function() {
     storageControl.field.append(keptRow);
     syncKept().catch(() => { keptRow.hidden = true; });
     storageControl.select.addEventListener('change', () => {
-        this._saveAdvancedSettings({ ...(this.advancedSettings || {}), lazyResultsStorage: storageControl.select.value });
+        this._setDisplaySettings({ lazyResultsStorage: storageControl.select.value });
         storageControl.select.value = this.advancedSettings.lazyResultsStorage;
     });
 
@@ -1491,8 +1533,10 @@ proto.showDisplaySettings = function() {
     const applySettings = () => {
         const timeRaw = timeControl.select.value;
         const trajectoryRaw = trajectoryControl.select.value;
-        this.plotManager.setTimeseriesDownsamplingLimit(timeRaw === 'none' ? null : Number(timeRaw));
-        this.plotManager.setPhaseDownsamplingLimit(trajectoryRaw === 'none' ? null : Number(trajectoryRaw));
+        this._setDisplaySettings({
+            timeDetail: timeRaw === 'none' ? null : Number(timeRaw),
+            trajectoryDetail: trajectoryRaw === 'none' ? null : Number(trajectoryRaw),
+        });
     };
 
     timeControl.select.addEventListener('change', applySettings);
@@ -1504,20 +1548,15 @@ proto.showDisplaySettings = function() {
     resetBtn.className = 'modal-btn modal-btn-cancel plot-settings-reset';
     resetBtn.textContent = i18n.t('resetDisplaySettings');
     resetBtn.addEventListener('click', () => {
+        this._setDisplaySettings({ reset: true });
         timeControl.select.value = '2000';
         trajectoryControl.select.value = '4000';
-        applySettings();
-        this._resetAdvancedSettings();
-        this.plotManager.setRelayoutRefreshMode(this.advancedSettings.panZoomRefreshMode);
         panZoomControl.select.value = this.advancedSettings.panZoomRefreshMode;
         for (const control of [...fileLimitControls, compactControl]) {
             control.input.value = String(this.advancedSettings[control.key]);
         }
-        this._applyNumberFormat();
         syncNumberControls();
         storageControl.select.value = this.advancedSettings.lazyResultsStorage;
-        this.plotManager.preserveViewsForNextRender();
-        this.layoutManager.render();
     });
 
     form.append(timeControl.field, trajectoryControl.field, panZoomControl.field);

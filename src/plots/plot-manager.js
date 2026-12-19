@@ -4982,6 +4982,40 @@ class PlotManager {
     }
 
     /**
+     * Sets one axis of a plot to [min, max] in its own units, as a drag of
+     * that axis does: 'y' or 'y2' of a time series (not stacked), 'x' or 'y'
+     * of a 2D plot. On a log axis the values are the data's (Plotly's are
+     * their log10). The relayout reaches _onRelayout as a drag's does and
+     * makes a step Ctrl+Z goes back from (src/ai/commands.js, set_view).
+     * Resolves to true, or to why not: 'no_axis' | 'log_needs_positive'.
+     */
+    async _setPlotAxisRange(panelId, axis, range) {
+        const plot = this.plots.get(panelId);
+        const name = axis === 'y2' ? 'yaxis2' : axis === 'x' ? 'xaxis' : 'yaxis';
+        const full = plot?.div?._fullLayout?.[name];
+        if (!full) return 'no_axis';
+        let [a, b] = range[0] <= range[1] ? range : [range[1], range[0]];
+        if (full.type === 'log') {
+            if (!(a > 0 && b > 0)) return 'log_needs_positive';
+            a = Math.log10(a);
+            b = Math.log10(b);
+        }
+        await Plotly.relayout(plot.div, { [`${name}.range`]: [a, b], [`${name}.autorange`]: false });
+        return true;
+    }
+
+    /** An axis' range as _setPlotAxisRange takes it, or null. */
+    _plotAxisRange(plot, axis) {
+        const name = axis === 'y2' ? 'yaxis2' : axis === 'x' ? 'xaxis' : 'yaxis';
+        const full = plot?.div?._fullLayout?.[name];
+        const range = full?.range;
+        if (!Array.isArray(range) || range.length !== 2) return null;
+        const values = range.map(Number);
+        if (!values.every(Number.isFinite)) return null;
+        return full.type === 'log' ? values.map(v => 10 ** v) : values;
+    }
+
+    /**
      * Zooms a time-series panel's x axis as a drag-zoom does: `range` is
      * [x1, x2] on the axis (seconds, rows, or ms on a calendar axis), or null
      * for the whole extent, as the autoscale button does. The relayout reaches
