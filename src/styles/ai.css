@@ -487,6 +487,15 @@
     font: inherit;
 }
 
+.ai-chat-model-pick {
+    width: 100%;
+    margin-top: 0.35rem;
+}
+
+.ai-chat-model-pick[hidden] {
+    display: none;
+}
+
 .ai-chat-model-row {
     display: flex;
     align-items: flex-end;

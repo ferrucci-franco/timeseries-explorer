@@ -245,6 +245,14 @@ async function waitIdle(page) {
     await page.waitForFunction(() => /until this page closes/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
     await page.click('.ai-chat-list-models');
     await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
+    // The listed models, in a list that opens: picking one fills the field.
+    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)), ['', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+    assert.equal(await page.inputValue('.ai-chat-model-pick'), await page.inputValue('#ai-chat-model-input'), 'on the model in the field');
+    await page.selectOption('.ai-chat-model-pick', 'claude-sonnet-5-5');
+    assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-sonnet-5-5');
+    await page.fill('#ai-chat-model-input', 'my-own-model');
+    assert.equal(await page.inputValue('.ai-chat-model-pick'), '', 'a model typed by hand: none picked');
+    await page.selectOption('.ai-chat-model-pick', 'claude-opus-5-5');
     await page.fill('#ai-chat-key', KEY);
     await page.check('#ai-chat-remember');
     await page.click('.ai-chat-start');
