@@ -3139,13 +3139,13 @@ class PlotManager {
         // With the 2D Curve Fit workspace open, offer the fit-specific exports
         // (summary / curve / displayed points) instead of the raw X/Y dump.
         if (plot.mode === 'curve-fit' && this._exportCurveFitCsv) {
-            return this._exportCurveFitCsv(panelId, plot, { baseName: options.baseName });
+            return this._exportCurveFitCsv(panelId, plot, { baseName: options.baseName, table: options.table });
         }
         if (plot.mode === 'trend' && this._exportTrendCsv) {
             return this._exportTrendCsv(panelId, plot, { baseName: options.baseName });
         }
         if (plot.mode === 'phase2d' && plot.phase2d?.fitEnabled && this._exportPhase2dFitCsv) {
-            return this._exportPhase2dFitCsv(panelId, plot, { baseName: options.baseName });
+            return this._exportPhase2dFitCsv(panelId, plot, { baseName: options.baseName, table: options.table });
         }
 
         const headers = [];
@@ -4987,20 +4987,22 @@ class PlotManager {
      * of a 2D plot. On a log axis the values are the data's (Plotly's are
      * their log10). The relayout reaches _onRelayout as a drag's does and
      * makes a step Ctrl+Z goes back from (src/ai/commands.js, set_view).
-     * Resolves to true, or to why not: 'no_axis' | 'log_needs_positive'.
+     * Resolves to true, or to why not: 'no_axis' | 'log_needs_positive' |
+     * 'category'. `div`: another chart of the panel (an analysis' own pane).
      */
-    async _setPlotAxisRange(panelId, axis, range) {
-        const plot = this.plots.get(panelId);
+    async _setPlotAxisRange(panelId, axis, range, { div = null } = {}) {
+        const chart = div || this.plots.get(panelId)?.div;
         const name = axis === 'y2' ? 'yaxis2' : axis === 'x' ? 'xaxis' : 'yaxis';
-        const full = plot?.div?._fullLayout?.[name];
+        const full = chart?._fullLayout?.[name];
         if (!full) return 'no_axis';
+        if (full.type === 'category') return 'category';
         let [a, b] = range[0] <= range[1] ? range : [range[1], range[0]];
         if (full.type === 'log') {
             if (!(a > 0 && b > 0)) return 'log_needs_positive';
             a = Math.log10(a);
             b = Math.log10(b);
         }
-        await Plotly.relayout(plot.div, { [`${name}.range`]: [a, b], [`${name}.autorange`]: false });
+        await Plotly.relayout(chart, { [`${name}.range`]: [a, b], [`${name}.autorange`]: false });
         return true;
     }
 

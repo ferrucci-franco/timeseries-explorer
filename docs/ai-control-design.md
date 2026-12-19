@@ -12,7 +12,8 @@ Studio. Etapa 2 cerrada el 19 de diciembre (el plugin, diferido); etapa 3
 (panel de chat con clave propia) hecha: los adaptadores, el bucle y el lado
 del proceso principal (3a) y el panel (3b). Etapa 4 (modelo local) hecha.
 Etapa 5 (todo lo que se hace a mano, también por comando) en curso: 5a (el
-layout y los tamaños), 5b (opciones y pestañas) y 5c (señales y vista) hechas.** El dueño revisó la propuesta y
+layout y los tamaños), 5b (opciones y pestañas), 5c (señales y vista) y 5d (la vista de
+cada análisis, con el tablero y la animación de 5f) hechas.** El dueño revisó la propuesta y
 pidió seguir al prototipo con las recomendaciones de la sección 14. Lo
 construido, y dónde se aparta de lo propuesto, está en la sección 15. La
 sección 16 cuenta la primera prueba con Claude Code y lo que cambia por ella:
@@ -315,9 +316,13 @@ Definiciones comunes:
 | `set_trace` | Una señal de un plot, como su menú en la leyenda: ocultar/mostrar, sólo esta, color, eje y/y2, escalones, lugar en la leyenda; un par por su número | — | no | structure | `_setTimeseriesLegendSelection`, `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTimeseriesTraceToAxis`, `_setTimeseriesTraceLineShape`, `_moveTraceStyle` |
 | `set_view` | Encuadre: autoescala (⛶), Ajustar X / Ajustar Y, rango y e y2 de una serie, rangos x e y de un 2D, cámara y giros de un 3D | idem | no | structure | `_autoScalePlot`, `_autoScalePlotAxis`, `_setPlotAxisRange`, `_setCamera`, `_animateRotation` |
 | `compare_across_files` | Las mismas señales de los otros archivos abiertos (⧉) | idem | no | structure | `_compareAcrossFiles` |
+| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay` |
+| `set_dashboard` | Un tablero: tamaño de las tarjetas, seguir el último valor o un instante, título, descripción, fondo, decimales, ancho y lugar de una tarjeta, separadores (agregar, editar, quitar) | — | no | structure | `_setDashboardSize`, `_setDashboardFollow`, `_setDashboardTime`, `_renderDashboardCards`, `_addDashboardSeparator`, `_removeDashboardSeparator`, `_moveDashboardItem` |
 | `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
 | **Análisis** |||||
 | `set_analysis` | Pone (o cambia) un análisis con parámetros y rango; `none` lo apaga | idem | no | results | `_requestModeChange`, `_ensure…State`, `_schedule…Recompute` |
+| `set_analysis_view` | La vista de un análisis: apilado o lado a lado, plegar la serie, el panel de opciones, los residuos o la tabla, el divisor, el ajuste o segmento activo, Reset, Actualizar, encuadrar su panel y sus rangos, invertir un par, zoom al segmento y la banda de una tendencia, el eje log, la unidad de período y los límites de la FFT | — | no | structure | el `_set…Layout`, `_toggle…TimeSeries`, `_toggle…Options`, `_reset…View` de cada análisis, `_setAnalysisSplit`, `_fitAnalysisPane`, `_setPlotAxisRange`, `_invertCorrelationPair`, `_zoomTrendSegment`, `_seedTrendBandFromResult`, `_applyFftAxisLimits` |
+| `save_fit_as_signal` | Guarda el ajuste activo de un ajuste de curvas, o su residuo, como señal nueva | — | no | structure | `_saveCurveFitSignal` |
 | `cancel_analysis` | Lo mismo que el botón Cancelar de la píldora | idem | no | structure | `_cancelAnalysisComputation` |
 | **Herramientas de datos** |||||
 | `run_data_tool` | Aplica una herramienta; crea una variable o un dataset | — | no | structure | `_normalizeDataToolParams` → `_createDataToolVariable` / `_compute…Dataset` |
@@ -1899,6 +1904,42 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   par, las opciones por tipo y las rechazadas, `apply_to_all` en dos plots,
   los rangos, Ajustar Y y la autoescala, saltos de cursor y secante, comparar
   con un segundo archivo, y la cámara y un giro en 3D.
+
+**La etapa 5d: la vista de cada análisis (y, de 5f, el tablero y la animación).**
+
+- `set_analysis_view`: lo que hacen la barra de un análisis, su divisor y su
+  cajón. `layout` (apilado o lado a lado), `time_series` (plegar la serie de
+  tiempo), `options_panel`, `residuals` (ajuste de curvas), `table`
+  (tendencia), `split` (la parte del análisis, de 0,2 al máximo que permite
+  el divisor de ese análisis: `_setAnalysisSplit`, nuevo en
+  `analysis-fit-methods.js`), `active` (el ajuste, segmento o par del cajón;
+  0 = ninguno en una tendencia), `reset`, `update` (el Actualizar de un
+  archivo en vivo), `fit_pane` y `pane_x_range`/`pane_y_range` (el panel del
+  análisis; `_setPlotAxisRange` acepta ahora otro div), `swap_pair`
+  (correlación), `zoom_active` y `band_sigma` (tendencia) y, en una FFT,
+  `fft`: eje de frecuencia log, la unidad de período y los límites de
+  frecuencia y amplitud (o `auto`). Un ajuste que no es del análisis se
+  rechaza diciendo de cuál es. La respuesta dice cómo quedó todo.
+- `set_trace` sobre un análisis: su leyenda (mostrar, ocultar, sólo esta;
+  un par de la correlación por su número). El color y lo demás son de la
+  serie de tiempo.
+- `remove_signal` quita un par por su número (`pair`) de un 2D o una
+  correlación, y una tarjeta de un tablero.
+- `save_fit_as_signal`: el botón que guarda el ajuste activo (o su residuo)
+  como una señal con fórmula; responde su nombre y su fórmula.
+- `export` sin otra pregunta que la suya: `csv_table` elige la tabla del CSV
+  de un ajuste de curvas o del ajuste 2D (resumen, curva, puntos mostrados),
+  que el botón pregunta en un diálogo; `wav` escribe el sonido de una señal
+  que la franja de audio puede tocar (mono o estéreo, PCM 16 o float 32, el
+  rango que toca la franja). Un ajuste 2D desactualizado se rechaza: primero
+  `update`.
+- `set_animation` y `set_dashboard` (de 5f): reproducir, la velocidad, un
+  instante y las casillas de la barra de una animación; tamaño, instante,
+  tarjetas y separadores de un tablero. `add_signal` da a una animación sus
+  2 o 3 variables de estado; `get_analysis_result` lee los valores de las
+  tarjetas y el estado de la animación en su cuadro.
+- Prueba: `e2e:ai-analysis-view` (FFT, ajuste de curvas, tendencia,
+  correlación, CSV por tabla, WAV mono y estéreo) y `e2e:ai-dashboard-anim`.
 
 ---
 

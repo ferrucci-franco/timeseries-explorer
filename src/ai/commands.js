@@ -292,6 +292,7 @@ export function createCommandRunner(app, appHooks) {
             fail('not_available_in_mode', `Plot ${id} is "${type}": "pairs" go on a 2D, 2D+t or 3D plot (set_plot_type). Give "signals".`);
         }
         const signals = args.signals.map(resolveSignal);
+        if (plot.mode === 'state-anim') return addStateVariables(id, key, plot, signals);
         if (!ADD_SIGNAL_MODES.has(type)) {
             fail('not_available_in_mode', `add_signal works on a time-series plot, a dashboard or a plot of pairs; plot ${id} is "${type}".`);
         }
@@ -381,6 +382,483 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, added, already_there: already.map(out), skipped, pairs: shown.map(out) };
         if (notes.length) result.note = notes.join(' ');
         return { result };
+    }
+
+    // A state animation's state variables: dropped together, as the user
+    // drops a selection of them (they replace the ones it had).
+    async function addStateVariables(id, key, plot, signals) {
+        const dim = plot.stateAnimDim || 2;
+        if (signals.length !== dim) {
+            fail('invalid_arguments', `Plot ${id} animates ${dim} state variables: give ${dim} signals (x₁, x₂${dim === 3 ? ', x₃' : ''}), in order.`);
+        }
+        if (signals.some(signal => signal.fileId !== signals[0].fileId)) {
+            fail('invalid_arguments', 'The state variables come from one file (the samples are matched by time).');
+        }
+        for (const signal of signals) {
+            if (signal.variable.dataType === 'string' || signal.variable.plottable === false || signal.variable.kind === 'parameter') {
+                fail('not_plottable', `"${signal.name}" of ${signal.fileId} is not a signal of numbers: it cannot be a state variable.`);
+            }
+        }
+        const names = signals.map(signal => signal.name);
+        await pm()._handleVariableDrop(key, names, panelElement(id), { fileId: signals[0].fileId });
+        await waitFor(() => !!pm().plots.get(key)?.div, { timeoutMs: 8000 });
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: animationOut(id, pm().plots.get(key)) };
+    }
+
+    // ─── A state animation ─────────────────────────────────────────────
+
+    const ANIM_SHOW = {
+        full_trajectory: ['showFullTrace', '.sa-chk-full'],
+        trace: ['showTrace', '.sa-chk-trace'],
+        arrow_x: ['showArrowX', '.sa-chk-arrow'],
+        arrow_dx: ['showArrowDx', '.sa-chk-dx'],
+        normalize_dx: ['normalizeDx', '.sa-chk-norm'],
+        zoom_on_x: ['dynamicZoom', '.sa-chk-dzoom'],
+    };
+
+    function animationTimes(plot) {
+        const slots = plot?.stateSlots;
+        if (!slots?.fileId || !slots.x?.length) return null;
+        return pm()._getTransformedTimeDataForVariable(slots.fileId, slots.x[0]);
+    }
+
+    function animationOut(id, plot) {
+        const slots = plot.stateSlots || { x: [], dx: [] };
+        const dim = plot.stateAnimDim || 2;
+        const out = { plot: id, dimensions: dim };
+        if (!plot.div || (slots.x || []).length < dim) {
+            out.state = (slots.x || []).map(name => ({ file: slots.fileId, name }));
+            out.note = `Give it its ${dim} state variables with add_signal.`;
+            return out;
+        }
+        const kind = timeKindOf(app, slots.fileId);
+        const times = animationTimes(plot);
+        const frame = plot.animFrame || 0;
+        out.state = slots.x.slice(0, dim).map((name, i) => ({ file: slots.fileId, name, derivative: slots.dx?.[i] || null }));
+        out.playing = !!plot.animPlaying;
+        out.speed = plot.animSpeed || 1;
+        out.frame = frame;
+        out.frames = times?.length || 0;
+        if (times?.length) out.time = axisValueOut(Number(times[Math.min(frame, times.length - 1)]), kind);
+        const cfg = plot.stateConfig || {};
+        out.show = Object.fromEntries(Object.entries(ANIM_SHOW)
+            .filter(([name]) => !(dim === 3 && name === 'zoom_on_x'))
+            .map(([name, [flag]]) => [name, !!cfg[flag]]));
+        const missing = out.state.filter(v => !v.derivative).map(v => v.name);
+        if (missing.length) out.note = `No derivative found for ${missing.join(', ')}: dx/dt is not drawn for it.`;
+        return out;
+    }
+
+    // The frame shown: its time and the state (and dx/dt) there.
+    function animationReading(id, plot) {
+        const out = animationOut(id, plot);
+        if (!plot.div) return out;
+        const slots = plot.stateSlots;
+        const frame = out.frame;
+        const at = name => {
+            if (!name) return null;
+            const values = pm()._getTransformedVariableData(slots.fileId, name);
+            return values?.length ? round(Number(values[Math.min(frame, values.length - 1)])) : null;
+        };
+        out.values = out.state.map(v => ({ name: v.name, value: at(v.name), ...(v.derivative ? { derivative: at(v.derivative) } : {}) }));
+        return out;
+    }
+
+    async function setAnimation(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'state-anim') fail('not_available_in_mode', `Plot ${id} is "${plotType(app, plot).type}", not a state animation (set_plot_type state-anim-2 or state-anim-3).`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: play, time, speed or show.');
+        if (!plot.div) fail('plot_empty', `Plot ${id} has no state variables yet: add_signal gives them.`);
+        if (args.play && args.time !== undefined) fail('invalid_arguments', '"time" pauses on a frame: leave "play" out, or play from there in a second call.');
+        const dim = plot.stateAnimDim || 2;
+        if (dim === 3 && args.show?.zoom_on_x !== undefined) fail('not_available_in_mode', '"zoom_on_x" is a 2D animation\'s.');
+        const panel = panelElement(id);
+        const control = selector => panel?.querySelector(`.state-anim-controls ${selector}`);
+        if (args.speed !== undefined) {
+            const select = control('.sa-speed');
+            if (select) {
+                select.value = String(args.speed);
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            } else plot.animSpeed = args.speed;
+        }
+        for (const [name, value] of Object.entries(args.show || {})) {
+            const box = control(ANIM_SHOW[name][1]);
+            if (!box || box.checked === value) continue;
+            box.checked = value;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+            await nextFrame();
+        }
+        if (args.time !== undefined) {
+            const parsed = axisValueIn(args.time, timeKindOf(app, plot.stateSlots.fileId));
+            if (parsed.error) fail('invalid_arguments', `time: ${parsed.error}`);
+            const times = animationTimes(plot) || [];
+            const frame = Math.min(Math.max(0, pm()._lowerBound(times, parsed.value)), Math.max(0, times.length - 1));
+            // The scrubber's own input: it pauses, then draws that frame.
+            const scrubber = control('.sa-scrubber');
+            if (scrubber) {
+                scrubber.value = String(frame);
+                scrubber.dispatchEvent(new Event('input', { bubbles: true }));
+            } else {
+                pm()._stopAnim(plot);
+                pm()._stateAnimUpdateFrame(plot, frame);
+            }
+        }
+        if (args.play !== undefined && !!plot.animPlaying !== args.play) {
+            pm()._stateAnimTogglePlay(key);
+        }
+        await nextFrame();
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: animationOut(id, pm().plots.get(key)) };
+    }
+
+    // ─── A dashboard ───────────────────────────────────────────────────
+
+    function dashboardItemsOut(plot) {
+        let card = 0;
+        let separator = 0;
+        return pm()._dashboardItems(plot).map(item => {
+            if (item.type === 'separator') {
+                return { separator: ++separator, title: item.sep.title, background: item.sep.bg || 'none' };
+            }
+            const settings = pm()._dashboardCard(item.trace);
+            return {
+                card: ++card,
+                signal: { file: item.trace.fileId, name: item.trace.varName },
+                title: settings.title,
+                ...(settings.description ? { description: settings.description } : {}),
+                background: settings.bg || 'none',
+                decimals: settings.decimals,
+                span: settings.span,
+            };
+        });
+    }
+
+    function dashboardOut(id, plot) {
+        const state = pm()._ensureDashboardState(plot);
+        const fileId = plot.traces?.[0]?.fileId;
+        const kind = fileId ? timeKindOf(app, fileId) : 'seconds';
+        const out = { plot: id, size: state.size, follow: !!state.follow };
+        if (!state.follow && Number.isFinite(state.time)) out.time = axisValueOut(state.time, kind);
+        out.items = dashboardItemsOut(plot);
+        return out;
+    }
+
+    function dashboardReadings(id, plot) {
+        const state = pm()._ensureDashboardState(plot);
+        const time = state.follow || state.time === null ? null : state.time;
+        const cards = (plot.traces || []).map((trace, index) => {
+            const reading = pm()._dashboardReading(trace, time);
+            const kind = timeKindOf(app, trace.fileId);
+            const value = reading.value;
+            return {
+                card: index + 1,
+                signal: { file: trace.fileId, name: trace.varName },
+                value: typeof value === 'number' ? round(value) : (value ?? null),
+                unit: pm()._varUnit?.(trace.varName, trace.fileId) || '',
+                ...(Number.isFinite(reading.time) ? { time: axisValueOut(reading.time, kind) } : {}),
+            };
+        });
+        return { plot: id, analysis: 'dashboard', follow: !!state.follow, cards };
+    }
+
+    async function setDashboard(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'dashboard') fail('not_available_in_mode', `Plot ${id} is "${plotType(app, plot).type}", not a dashboard (set_plot_type dashboard).`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to change: size, follow, time, cards or separators.');
+        if (args.follow && args.time !== undefined) fail('invalid_arguments', '"time" shows one instant: it cannot follow the last value too.');
+        if (!(plot.traces || []).length && (args.cards || args.time !== undefined)) fail('plot_empty', `Plot ${id} has no cards: add_signal adds them.`);
+        const cardOf = ref => {
+            const { fileId, name } = resolveSignal(ref);
+            const trace = plot.traces.find(t => t.fileId === fileId && t.varName === name);
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} has no card for "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
+            return trace;
+        };
+        // Everything is checked before anything changes.
+        const cardEdits = (args.cards || []).map(edit => ({ edit, trace: cardOf(edit.signal) }));
+        const separatorCount = pm()._ensureDashboardState(plot).separators.length;
+        for (const sep of args.separators || []) {
+            if (sep.action !== 'add' && !(sep.separator >= 1 && sep.separator <= separatorCount)) {
+                fail('invalid_arguments', `separators: ${sep.action} needs "separator", a number from 1 to ${separatorCount} (there are ${separatorCount}).`);
+            }
+            if (sep.before) cardOf(sep.before);
+        }
+        let time;
+        if (args.time !== undefined) {
+            const parsed = axisValueIn(args.time, timeKindOf(app, plot.traces[0].fileId));
+            if (parsed.error) fail('invalid_arguments', `time: ${parsed.error}`);
+            time = parsed.value;
+        }
+        if (args.size) pm()._setDashboardSize(key, args.size);
+        if (args.follow !== undefined) {
+            if (args.follow) pm()._setDashboardFollow(key, true);
+            else if (time === undefined) {
+                // Stops on the instant it shows now.
+                const now = pm()._dashboardRange(plot);
+                if (now) pm()._setDashboardTime(key, now[1]);
+            }
+        }
+        if (time !== undefined) pm()._setDashboardTime(key, time);
+        const background = value => (value === 'none' ? '' : value.toLowerCase());
+        let rendered = false;
+        for (const { edit, trace } of cardEdits) {
+            const settings = pm()._dashboardCard(trace);
+            if (edit.title !== undefined) settings.title = edit.title;
+            if (edit.description !== undefined) settings.description = edit.description;
+            if (edit.background !== undefined) settings.bg = background(edit.background);
+            if (edit.decimals !== undefined) settings.decimals = String(edit.decimals);
+            if (edit.span !== undefined) settings.span = edit.span;
+            pm()._dashboardCard(trace);
+            rendered = true;
+        }
+        if (rendered) pm()._renderDashboardCards(key);
+        const separatorsInOrder = () => pm()._dashboardItems(plot).filter(item => item.type === 'separator').map(item => item.sep);
+        const targets = (args.separators || []).map(sep => (sep.action === 'add' ? null : separatorsInOrder()[sep.separator - 1]));
+        (args.separators || []).forEach((sep, index) => {
+            if (sep.action === 'add') {
+                const items = pm()._dashboardItems(plot);
+                const before = sep.before ? cardOf(sep.before) : null;
+                const gap = before ? items.findIndex(item => item.trace === before) : items.length;
+                pm()._addDashboardSeparator(key, gap, { title: sep.title || '', bg: sep.background ? background(sep.background) : '' });
+            } else if (sep.action === 'remove') {
+                pm()._removeDashboardSeparator(key, targets[index].id);
+            } else {
+                if (sep.title !== undefined) targets[index].title = sep.title;
+                if (sep.background !== undefined) targets[index].bg = background(sep.background);
+                pm()._renderDashboardCards(key);
+            }
+        });
+        for (const { edit, trace } of cardEdits) {
+            if (edit.position === undefined) continue;
+            const items = pm()._dashboardItems(plot);
+            const from = items.findIndex(item => item.trace === trace);
+            const to = Math.min(edit.position, items.length) - 1;
+            if (to === from) continue;
+            pm()._moveDashboardItem(key, from, to > from ? to + 1 : to);
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        return { result: dashboardOut(id, pm().plots.get(key)) };
+    }
+
+    // ─── An analysis' panes (its bar, its splitter, its drawer) ─────────
+
+    // Per analysis: its state, the bar's layout setter and toggles, Reset,
+    // the legend's show/hide/only, and the "Update" of a live file.
+    const ANALYSIS_VIEW = {
+        fft: { state: '_ensureFftState', layout: '_setFftLayout', timeSeries: '_toggleFftTimeSeries', options: '_toggleFftOptions', reset: '_resetFftView', legend: '_setFftLegendSelection' },
+        histogram: { state: '_ensureHistogramState', layout: '_setHistogramLayout', timeSeries: '_toggleHistogramTimeSeries', options: '_toggleHistogramOptions', reset: '_resetHistogramView', legend: '_setHistogramLegendSelection' },
+        heatmap: { state: '_ensureCalendarHeatmapState', layout: '_setCalendarHeatmapLayout', timeSeries: '_toggleCalendarHeatmapTimeSeries', options: '_toggleCalendarHeatmapOptions', reset: '_resetCalendarHeatmapView', legend: '_setCalendarHeatmapLegendSelection', update: '_refreshDirtyCalendarHeatmap' },
+        'temporal-profile': { state: '_ensureTemporalProfileState', layout: '_setTemporalProfileLayout', timeSeries: '_toggleTemporalProfileTimeSeries', options: '_toggleTemporalProfileOptions', reset: '_resetTemporalProfileView', legend: '_setTemporalProfileLegendSelection' },
+        integral: { state: '_ensureIntegralState', layout: '_setIntegralLayout', timeSeries: '_toggleIntegralTimeSeries', options: '_toggleIntegralOptions', reset: '_resetIntegralView', legend: '_setIntegralLegendSelection' },
+        'curve-fit': { state: '_ensureCurveFitState', layout: '_setCurveFitLayout', options: '_toggleCurveFitOptions', reset: '_resetCurveFitView', legend: '_setCurveFitLegendSelection' },
+        trend: { state: '_ensureTrendState', layout: '_setTrendLayout', options: '_toggleTrendOptions', reset: '_resetTrendView', legend: '_setTrendLegendSelection' },
+        correlation: { state: '_ensureCorrelationState', layout: '_setCorrelationLayout', timeSeries: '_toggleCorrelationTimeSeries', options: '_toggleCorrelationOptions', reset: '_resetCorrelationView', legend: '_setCorrelationLegendSelection', update: '_refreshDirtyCorrelation' },
+        'phase2d-fit': { state: '_ensurePhase2dState', layout: '_setPhase2dFitLayout', timeSeries: '_togglePhase2dFitTimeSeries', options: '_togglePhase2dOptions', reset: '_resetPhase2dFitView', update: '_refreshDirtyPhase2dFit' },
+    };
+
+    // The analysis' own pane (the 2D fit's is its time pane), and the
+    // chart it is drawn in.
+    function analysisPaneDiv(plot, analysis) {
+        if (analysis === 'phase2d-fit') return plot.phase2dFitTimeDiv || null;
+        const name = compactAnalysisFor(plot)?.pane?.div;
+        return name ? plot[name] || null : null;
+    }
+
+    function analysisViewOut(id, key, plot, analysis) {
+        const spec = ANALYSIS_VIEW[analysis];
+        const state = pm()[spec.state](plot);
+        const view = {
+            layout: state.layout === 'horizontal' ? 'side_by_side' : 'stacked',
+            options_panel: state.optionsVisible !== false,
+        };
+        if (spec.timeSeries) view.time_series = !state.timeSeriesHidden;
+        if (Number.isFinite(state.split)) view.split = round(state.split, 3);
+        if (analysis === 'curve-fit') {
+            view.residuals = !state.residualsHidden;
+            view.active = (state.activeFit ?? 0) + 1;
+        }
+        if (analysis === 'trend') {
+            view.table = !state.tableHidden;
+            view.active = state.activeSegment === -1 ? 0 : (state.activeSegment ?? 0) + 1;
+            if (Number.isFinite(state.bandSigma)) view.band_sigma = state.bandSigma;
+        }
+        if (analysis === 'phase2d-fit') view.active = (state.activePairIndex ?? 0) + 1;
+        if (analysis === 'fft') {
+            const range = (lo, hi) => (Number.isFinite(state[lo]) && Number.isFinite(state[hi]) ? { min: round(state[lo]), max: round(state[hi]) } : 'auto');
+            view.fft = { log_frequency: !!state.freqLog, period_unit: state.periodUnit || 'seconds', frequency_range: range('fMin', 'fMax'), amplitude_range: range('yMin', 'yMax') };
+        }
+        const div = analysisPaneDiv(plot, analysis);
+        if (div?._fullLayout) {
+            for (const axis of ['x', 'y']) {
+                const range = pm()._plotAxisRange({ div }, axis);
+                if (range) view[`pane_${axis}_range`] = { min: round(range[0]), max: round(range[1]) };
+            }
+        }
+        return { plot: id, analysis, view, ...analysisSummary(app, id, plot) };
+    }
+
+    async function setAnalysisView(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        const { analysis } = plotType(app, plot);
+        const spec = ANALYSIS_VIEW[analysis];
+        if (!spec) fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
+        const given = Object.keys(args).filter(name => name !== 'plot');
+        if (!given.length) fail('invalid_arguments', 'Give what to change (the answer of get_analysis_result says how the panes are now).');
+        const only = (name, ...analyses) => {
+            if (args[name] !== undefined && !analyses.includes(analysis)) fail('not_available_in_mode', `"${name}" is ${analyses.join(' or ')}'s; plot ${id} shows ${analysis}.`);
+        };
+        only('residuals', 'curve-fit');
+        only('table', 'trend');
+        only('zoom_active', 'trend');
+        only('band_sigma', 'trend');
+        only('swap_pair', 'correlation');
+        only('fft', 'fft');
+        only('active', 'curve-fit', 'trend', 'phase2d-fit');
+        if (args.time_series !== undefined && !spec.timeSeries) fail('not_available_in_mode', `${analysis} has no time pane to fold: "residuals" or "table" folds its second pane.`);
+        if (args.update && !spec.update) fail('not_available_in_mode', `${analysis} recomputes by itself when a live file grows: it has no Update.`);
+        const state = () => pm()[spec.state](pm().plots.get(key));
+        if (args.active !== undefined) {
+            const count = analysis === 'curve-fit' ? (state().fits || []).length
+                : analysis === 'trend' ? (state().segments || []).length
+                    : (pm().plots.get(key).phaseTraces || []).length;
+            if (args.active === 0 && analysis !== 'trend') fail('invalid_arguments', '"active" 0 (none) is a trend\'s: give a number from 1.');
+            if (args.active > count) fail('invalid_arguments', `"active": there are ${count}.`);
+        }
+        if (args.swap_pair !== undefined && args.swap_pair > (plot.phaseTraces || []).length) {
+            fail('invalid_arguments', `"swap_pair": plot ${id} has ${(plot.phaseTraces || []).length} pair(s).`);
+        }
+        for (const name of ['pane_x_range', 'pane_y_range']) {
+            if (args[name] && !(args[name].min < args[name].max)) fail('invalid_arguments', `${name}: "min" must be below "max".`);
+        }
+        const notes = [];
+        const settle = () => settlePlot(key, signal);
+        if (args.layout) {
+            const layout = args.layout === 'side_by_side' ? 'horizontal' : 'vertical';
+            if (state().layout !== layout) { pm()[spec.layout](key, layout); await settle(); }
+        }
+        if (args.time_series !== undefined && !state().timeSeriesHidden !== args.time_series) {
+            pm()[spec.timeSeries](key); await settle();
+        }
+        if (args.options_panel !== undefined && (state().optionsVisible !== false) !== args.options_panel) {
+            pm()[spec.options](key); await settle();
+        }
+        if (args.residuals !== undefined && !state().residualsHidden !== args.residuals) {
+            pm()._toggleCurveFitResiduals(key); await settle();
+        }
+        if (args.table !== undefined && !state().tableHidden !== args.table) {
+            pm()._toggleTrendTable(key); await settle();
+        }
+        if (args.split !== undefined) {
+            if (pm()._setAnalysisSplit(key, args.split) === null) notes.push('No split to set while one pane is folded.');
+            await settle();
+        }
+        if (args.active !== undefined) {
+            if (analysis === 'curve-fit') pm()._setCurveFitActive(key, args.active - 1);
+            else if (analysis === 'trend') pm()._setTrendActive(key, args.active === 0 ? -1 : args.active - 1);
+            else {
+                state().activePairIndex = args.active - 1;
+                pm()._renderPhase2dFitDrawer(key, pm().plots.get(key), { results: pm().plots.get(key)._phase2dFits || [] });
+            }
+            await settle();
+        }
+        if (args.reset) {
+            pm()[spec.reset](key);
+            await settle();
+        }
+        if (args.update) {
+            pm()[spec.update](key);
+            await settle();
+        }
+        if (args.swap_pair !== undefined) {
+            pm()._invertCorrelationPair(key, args.swap_pair - 1);
+            await settle();
+        }
+        if (args.fft) {
+            const fft = args.fft;
+            const now = pm().plots.get(key);
+            const fs = state();
+            if (fft.log_frequency !== undefined && !!fs.freqLog !== fft.log_frequency) {
+                await pm()._toggleFftFrequencyLog(key);
+                await settle();
+            }
+            if (fft.period_unit !== undefined) {
+                if (fs.xAxisMode !== 'period') notes.push('"period_unit" applies when the spectrum reads periods (set_analysis xAxisMode "period").');
+                fs.periodUnit = fft.period_unit;
+                pm()._applyFftPeriodUnit(now);
+                pm()._syncFftOptionsPanel(now);
+            }
+            let limits = false;
+            for (const [name, lo, hi] of [['frequency_range', 'fMin', 'fMax'], ['amplitude_range', 'yMin', 'yMax']]) {
+                const value = fft[name];
+                if (value === undefined) continue;
+                if (value !== 'auto' && !(value.min < value.max)) fail('invalid_arguments', `fft.${name}: "min" must be below "max".`);
+                fs[lo] = value === 'auto' ? null : value.min;
+                fs[hi] = value === 'auto' ? null : value.max;
+                limits = true;
+            }
+            if (limits) {
+                await pm()._applyFftAxisLimits(now);
+                pm()._syncFftOptionsPanel(now);
+                await settle();
+            }
+        }
+        if (args.zoom_active) {
+            if (state().activeSegment === -1) notes.push('No segment is active: give "active" first.');
+            else await pm()._zoomTrendSegment(key);
+            await settle();
+        }
+        if (args.band_sigma !== undefined) {
+            state().bandSigma = args.band_sigma;
+            pm()._seedTrendBandFromResult(key);
+            await settle();
+        }
+        if (args.fit_pane) {
+            const now = pm().plots.get(key);
+            const div = analysisPaneDiv(now, analysis);
+            if (!div?._fullLayout) notes.push('The analysis pane is not drawn.');
+            else if (!pm()._analysisFitPlan?.(now)?.toolbarOwnsMain) {
+                // One pane left: the toolbar's buttons are the pane's.
+                await pm()._runWithEagerDetailLoading(key, () => (args.fit_pane === 'all' ? pm()._autoScalePlot(key, now) : pm()._autoScalePlotAxis(key, now, args.fit_pane)));
+            } else {
+                await pm()._runWithEagerDetailLoading(key, () => pm()._fitAnalysisPane(key, now, args.fit_pane));
+            }
+            await settle();
+        }
+        for (const [name, axis] of [['pane_x_range', 'x'], ['pane_y_range', 'y']]) {
+            if (!args[name]) continue;
+            const div = analysisPaneDiv(pm().plots.get(key), analysis);
+            const done = div ? await pm()._setPlotAxisRange(key, axis, [args[name].min, args[name].max], { div }) : 'no_axis';
+            if (done === 'log_needs_positive') notes.push(`${name}: that axis is logarithmic, so both ends must be above 0.`);
+            else if (done === 'category') notes.push(`${name}: that axis is of categories.`);
+            else if (done !== true) notes.push(`${name}: the analysis pane is not drawn.`);
+            await settle();
+        }
+        app._aiState.lastPanelId = id;
+        const result = analysisViewOut(id, key, pm().plots.get(key), analysis);
+        if (notes.length) result.note = notes.join(' ');
+        return { result };
+    }
+
+    async function saveFitAsSignal(args, { signal }) {
+        const { id, key, plot } = resolvePlot(args.plot);
+        if (plot.mode !== 'curve-fit') fail('not_available_in_mode', `Plot ${id} shows no curve fit: set_analysis "curve-fit" first.`);
+        if (pm()._analysisBusy(plot)) await pm().whenAnalysisSettled(key, { signal, timeoutMs: DEFAULT_WAIT_S * 1000 });
+        const saved = pm()._saveCurveFitSignal(key, args.kind || 'fit');
+        if (!saved) {
+            const message = pm().plots.get(key)?._curveFitSignalMessage?.text;
+            fail('not_available', message || 'The active fit has no result to save: get_analysis_result says why.');
+        }
+        await nextFrame();
+        app._aiState.lastPanelId = id;
+        const fileId = plot.traces?.[0]?.fileId;
+        const entry = pm()._curveFitActiveEntry?.(plot);
+        const r = (plot._curveFitResults || []).find(c => c.entry === entry);
+        return { result: { plot: id, created: { file: r?.trace?.fileId || fileId, name: saved.name }, formula: saved.formula } };
     }
 
     // The code each analysis' options panel and range section call.
@@ -615,6 +1093,8 @@ export function createCommandRunner(app, appHooks) {
     async function getAnalysisResult(args, { signal }) {
         const { id, key, plot } = resolvePlot(args.plot);
         const { analysis } = plotType(app, plot);
+        if (plot.mode === 'dashboard') return { result: dashboardReadings(id, plot) };
+        if (plot.mode === 'state-anim') return { result: animationReading(id, plot) };
         if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         // Nothing computing: the result on screen, at once.
@@ -1430,7 +1910,7 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, type: target.key, previous, changed: true, signals: signalsOf(pm().plots.get(key)) };
         if (clears) result.removed = shown;
         if (target.mode === 'state-anim') {
-            result.note = 'add_signal does not fill this type of plot yet: the user drags its signals onto it.';
+            result.note = `add_signal gives it its ${dim === 3 ? 'three' : 'two'} state variables ("signals"), and set_animation plays it.`;
         } else if (!TIME_TRACE_MODES.has(target.mode)) {
             result.note = `add_signal fills it with "pairs" ({x, y${target.mode === 'phase3d' ? ', z' : ''}}).`;
         }
@@ -1439,16 +1919,33 @@ export function createCommandRunner(app, appHooks) {
 
     async function removeSignal(args) {
         const { id, key, plot } = resolvePlot(args.plot);
+        if (PAIR_PLOT_MODES.has(plot.mode)) {
+            if (!args.pair) fail('invalid_arguments', `Plot ${id} shows pairs: give "pair", its number in the legend from 1.`);
+            const pair = (plot.phaseTraces || [])[args.pair - 1];
+            if (!pair) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`, { signals: plotSignals(app, plot) });
+            if (plot.mode === 'correlation') pm()._removeCorrelationPair(key, args.pair - 1);
+            else await pm()._removePhaseTraceFromLegend(key, plot, pair);
+            await waitFor(() => !(pm().plots.get(key)?.phaseTraces || []).includes(pair));
+            await nextFrame();
+            app._aiState.lastPanelId = id;
+            const out = { file: pair.fileId, x: pair.x, y: pair.y, ...(pair.z ? { z: pair.z } : {}) };
+            return { result: { plot: id, removed: out, signals: plotSignals(app, pm().plots.get(key)) } };
+        }
+        if (!args.signal) fail('invalid_arguments', 'Name the signal to take off ("signal").');
         const { fileId, name } = resolveSignal(args.signal);
         const trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
         if (!trace) {
             fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
         }
-        const entry = compactAnalysisFor(plot);
-        if (!entry?.removeTrace || !plot.div) {
-            fail('not_available_in_mode', `remove_signal works on a time series and the analyses that list signals; plot ${id} is "${plot.mode}".`);
+        if (plot.mode === 'dashboard') {
+            pm()._removeDashboardCard(key, plot.traces.indexOf(trace));
+        } else {
+            const entry = compactAnalysisFor(plot);
+            if (!entry?.removeTrace || !plot.div) {
+                fail('not_available_in_mode', `remove_signal works on a time series, a dashboard, a plot of pairs and the analyses that list signals; plot ${id} is "${plotType(app, plot).type}".`);
+            }
+            await entry.removeTrace({ pm: pm(), panelId: key, plot }, trace);
         }
-        await entry.removeTrace({ pm: pm(), panelId: key, plot }, trace);
         await waitFor(() => !(pm().plots.get(key)?.traces || []).includes(trace));
         app._aiState.lastPanelId = id;
         return { result: { plot: id, removed: { file: fileId, name }, signals: signalsOf(pm().plots.get(key)) } };
@@ -1592,6 +2089,8 @@ export function createCommandRunner(app, appHooks) {
         if (args.visible !== undefined && args.only !== undefined) fail('invalid_arguments', '"visible" and "only" cannot both be given.');
         const isTime = plot.mode === 'timeseries';
         const isPair = ['phase2d', 'phase2dt', 'phase3d'].includes(plot.mode);
+        const legend = ANALYSIS_VIEW[plot.mode]?.legend;
+        if (legend) return setAnalysisTrace(args, { id, key, plot, legend, signal });
         if (!isTime && !isPair) {
             fail('not_available_in_mode', `set_trace works on a time series and on a 2D, 2D+t or 3D plot; plot ${id} is "${plotType(app, plot).type}".`);
         }
@@ -1643,6 +2142,30 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, signals: plotSignals(app, current(), { detail: 'full' }) };
         if (notes.length) result.note = notes.join(' ');
         return { result };
+    }
+
+    // An analysis' legend: show, hide, only this one (the rest of a signal's
+    // style is the time series' own).
+    async function setAnalysisTrace(args, { id, key, plot, legend, signal }) {
+        const extra = ['color', 'axis', 'line', 'move'].filter(name => args[name] !== undefined);
+        if (extra.length) fail('not_available_in_mode', `${extra.join(', ')}: a time series' (set_analysis "none" first); an analysis' legend shows, hides or isolates a signal.`);
+        if (args.visible === undefined && args.only === undefined) fail('invalid_arguments', 'Give "visible" or "only".');
+        let trace;
+        if (plot.mode === 'correlation') {
+            if (!args.pair) fail('invalid_arguments', `Plot ${id} shows pairs: give "pair", its number from 1.`);
+            trace = (plot.phaseTraces || [])[args.pair - 1];
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`);
+        } else {
+            if (!args.signal) fail('invalid_arguments', `Name the signal ("signal").`);
+            const { fileId, name } = resolveSignal(args.signal);
+            trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
+            if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
+        }
+        const action = args.only ? 'only' : (args.visible === false || args.only === false ? 'hide' : 'show');
+        await pm()[legend](key, plot, trace, action);
+        await settlePlot(key, signal);
+        app._aiState.lastPanelId = id;
+        return { result: { plot: id, signals: plotSignals(app, pm().plots.get(key)) } };
     }
 
     // ─── Framing a plot ────────────────────────────────────────────────
@@ -1820,6 +2343,41 @@ export function createCommandRunner(app, appHooks) {
             if (blocked) fail('not_available_in_mode', blocked);
             const base = args.file_name ? args.file_name.replace(/\.csv$/i, '') : pm()._defaultExportBaseName(plot, 'csv', null, charts.length);
             result = { format: 'csv', baseName: base, fileName: withExtension(base, 'csv'), timeLayout: args.csv_time_layout === 'per-trace' ? 'per-trace' : 'shared' };
+            const fit2d = plot.mode === 'phase2d' && plot.phase2d?.fitEnabled;
+            if (args.csv_table !== undefined) {
+                if (plot.mode !== 'curve-fit' && !fit2d) fail('not_available_in_mode', '"csv_table" is a curve fit\'s or a 2D fit\'s: other plots have one table.');
+                if (args.csv_table === 'displayed' && !fit2d) fail('invalid_arguments', '"displayed" is a 2D fit\'s table: a curve fit has summary and curve.');
+            }
+            if (plot.mode === 'curve-fit' || fit2d) result.table = args.csv_table || 'summary';
+            if (fit2d && pm()._ensurePhase2dState(plot).dirty) {
+                fail('not_available', 'The 2D fit is out of date (the file grew): set_analysis_view "update" first, then export.');
+            }
+        } else if (args.format === 'wav') {
+            const plan = pm()._wavExportPlan(plot);
+            if (plan.blockedReason) fail('not_available_in_mode', plan.blockedReason);
+            const wav = args.wav || {};
+            const stereo = wav.channels === 'stereo';
+            const keyOf = (ref, fallback) => {
+                if (!ref) return fallback;
+                const { fileId, name } = resolveSignal(ref);
+                const playable = pm()._audioSources(plot).filter(entry => entry.status.ok);
+                const source = playable.find(entry => entry.fileId === fileId && entry.varName === name);
+                if (!source) fail('signal_not_in_plot', `"${name}" is not a signal the audio strip can play in plot ${id}.`, { playable: playable.map(entry => ({ file: entry.fileId, name: entry.varName })) });
+                return source.key;
+            };
+            if (!stereo && (wav.left || wav.right)) fail('invalid_arguments', '"left" and "right" are for stereo ("channels": "stereo").');
+            if (stereo && wav.signal) fail('invalid_arguments', 'Stereo takes "left" and "right", not "signal".');
+            const choice = {
+                channels: stereo ? 'stereo' : 'mono',
+                source: keyOf(wav.signal, plan.source),
+                left: keyOf(wav.left, plan.left),
+                right: keyOf(wav.right, plan.right),
+                encoding: wav.encoding === 'float32' ? 'float32' : 'pcm16',
+            };
+            const estimate = pm()._wavEstimate(plot, choice);
+            if (estimate.blockedReason) fail('not_available', estimate.blockedReason);
+            const base = args.file_name ? args.file_name.replace(/\.wav$/i, '') : pm()._wavBaseName(plot, choice);
+            result = { format: 'wav', wav: choice, fileName: withExtension(base, 'wav') };
         } else {
             if (!charts.length) fail('plot_empty', `Plot ${id} has nothing drawn yet.`);
             const chart = args.chart
@@ -1853,6 +2411,7 @@ export function createCommandRunner(app, appHooks) {
             result: {
                 plot: id, format: args.format, file_name: result.fileName,
                 ...(result.chartId ? { chart: result.chartId } : {}),
+                ...(result.table ? { csv_table: result.table } : {}),
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
             },
         };
@@ -2362,6 +2921,10 @@ export function createCommandRunner(app, appHooks) {
     }
 
     const RUN = {
+        set_analysis_view: setAnalysisView,
+        save_fit_as_signal: saveFitAsSignal,
+        set_animation: setAnimation,
+        set_dashboard: setDashboard,
         set_trace: setTrace,
         set_view: setView,
         compare_across_files: compareAcrossFiles,

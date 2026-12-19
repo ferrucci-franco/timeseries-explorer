@@ -1674,7 +1674,8 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             Modal.alert(i18n.t('exportCsv'), i18n.t('phase2dFitCsvDirty'), { icon: false });
             return;
         }
-        const choice = await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
+        // options.table (an AI assistant's export) names the table: no question.
+        const choice = ['summary', 'curve', 'displayed'].includes(options.table) ? options.table : await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
             title: i18n.t('phase2dFitCsvChooseTitle'),
             icon: false,
             choices: [

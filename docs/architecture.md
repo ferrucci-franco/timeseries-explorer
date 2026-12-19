@@ -386,7 +386,17 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   `_setPlotAxisRange` (an axis' range in its own units, as a drag of it),
   `_setCamera` and `_animateRotation`; for `set_plot_options` on a pair
   plot, the View menu's display, marker, 1:1, log and projection setters;
-  `_compareAcrossFiles` for `compare_across_files`). So a command on a lazy
+  `_compareAcrossFiles` for `compare_across_files`; for
+  `set_analysis_view`, each analysis' own bar and drawer setters
+  (`_set…Layout`, `_toggle…TimeSeries`, `_toggle…Options`, `_reset…View`,
+  `_setCurveFitActive`, `_setTrendActive`, `_zoomTrendSegment`,
+  `_invertCorrelationPair`, the FFT's `_applyFftAxisLimits`), the splitter's
+  `_setAnalysisSplit` (`analysis-fit-methods.js`) and `_fitAnalysisPane`;
+  `_saveCurveFitSignal` for `save_fit_as_signal`; the state animation's bar
+  controls for `set_animation`; the dashboard's `_setDashboard…`,
+  `_addDashboardSeparator` and `_moveDashboardItem` for `set_dashboard`; the
+  export dialog's WAV path (`_exportWav`) and the fit CSV's table, given
+  instead of asked, for `export`). So a command on a lazy
   file reads every row, shows the computing pill, and the user's Cancel works.
   One command that changes the app at a time; `get_state`,
   `get_analysis_result`, `cancel_analysis`, `list_variables`,
