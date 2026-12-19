@@ -380,6 +380,7 @@ export function installAiChatMethods(ViewerApp) {
                 field('aiChatTools', toolsSelect, 'ai-chat-tools'), toolsNote,
                 prices,
                 field('aiPrivacyLabel', levelSelect, 'ai-chat-level'), levelNote,
+                this._aiRemovalsRow({ rowClass: 'ai-chat-check', noteClass: 'ai-chat-note' }),
                 setupError, setupButtons,
             );
 

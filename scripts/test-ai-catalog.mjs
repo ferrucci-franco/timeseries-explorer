@@ -15,7 +15,7 @@ import {
     DATA_TOOLS, DATA_TOOL_PARAMS, OUTLIER_REPLACEMENT, DERIVATIVE_METHOD, RUNNING_INTEGRAL_METHOD, INTEGRAL_GAP_POLICY,
     INTERPOLATE_METHOD, INTERPOLATE_EDGES, DETREND_METHOD, FILTER_FAMILY, FILTER_RESPONSE, FILTER_MODE, FILTER_INIT,
     INTERARRIVAL_EDGE, INTERARRIVAL_OUTPUT, INTERARRIVAL_PLACEMENT, INTERARRIVAL_RATE_UNIT,
-    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS,
+    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS,
 } from '../src/ai/command-catalog.js';
 import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES } from '../src/compute/kernels/regrid.js';
 import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION } from '../src/compute/kernels/xcorr.js';
@@ -438,6 +438,11 @@ test('set_app_options and set_tab', () => {
     bad('show_help', { what: 'manual' });
     bad('show_help', { what: 'guide', chapter: 'Curve Fit' });
     assert.equal(commandByName('show_help').confirm, 'never');
+    // What may be allowed in advance only changes the app: never Python, never the disk.
+    for (const name of IN_APP_REMOVALS) assert.ok(commandByName(name), name);
+    for (const name of ['run_python', 'python_panel', 'export', 'export_map', 'save_view', 'open_file', 'convert_to_parquet']) {
+        assert.ok(!IN_APP_REMOVALS.has(name), `${name} always asks`);
+    }
     assert.deepEqual(Object.values(HELP_TOPIC_SECTIONS).sort(), HELP_TOPICS.map(t => t.section).sort(), 'every topic of the Help is named');
     ok('save_view', { kind: 'file', file: 'f2' });
     bad('save_view', { kind: 'file', file: 'data.csv' });

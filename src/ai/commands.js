@@ -11,7 +11,7 @@
 
 import {
     commandByName, privacyAllows, DEFAULT_WAIT_S,
-    PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf, HELP_TOPIC_SECTIONS,
+    PYTHON_OUTPUT_CHARS, PYTHON_DEFAULT_TIMEOUT_S, validationSchemaOf, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS,
 } from './command-catalog.js';
 import { validate, describeErrors } from './validate.js';
 import Modal from '../ui/modal.js';
@@ -210,6 +210,7 @@ function closeNames(name, names) {
  *   args: object, asked: { title: string, answer: 'yes'|'no' }[], answer: object }) => void} [hooks.onActivity]
  *   each call once answered: what came in, what the user was asked, what went back
  * @param {(key: string, values?: object) => string} [hooks.text] the user's language
+ * @param {() => boolean} [hooks.removalsAllowed] the user allowed IN_APP_REMOVALS in advance
  */
 export function createCommandRunner(app, appHooks) {
     // Each question a call asks the user goes to the activity log with the
@@ -219,6 +220,11 @@ export function createCommandRunner(app, appHooks) {
     const hooks = {
         ...appHooks,
         confirm: appHooks.confirm && (async (request) => {
+            // Allowed in advance by the user: no question, and the log says so.
+            if (IN_APP_REMOVALS.has(request.command) && appHooks.removalsAllowed?.()) {
+                questions?.push({ title: request.title, answer: 'yes', in_advance: true });
+                return true;
+            }
             const yes = await appHooks.confirm(request);
             questions?.push({ title: request.title, answer: yes ? 'yes' : 'no' });
             return yes;

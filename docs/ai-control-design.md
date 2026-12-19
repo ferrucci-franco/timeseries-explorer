@@ -759,6 +759,24 @@ Además se declaran las anotaciones MCP (`destructiveHint: true`), para que los
 clientes que lo usan pidan también su aprobación. Son dos capas: la del
 cliente es una cortesía, la de la app es la compuerta.
 
+**Permitido de antemano** (pedido del dueño, 19 de diciembre de 2026: una
+pregunta a cada rato incomoda, y quitar un gráfico no borra ningún archivo).
+Una casilla, en la configuración de IA y en el panel Asistente (las dos
+muestran la misma, guardada en `localStorage` como `omv-ai-allow-removals`),
+deja que los asistentes **quiten cosas de la app** sin preguntar: los comandos
+de `IN_APP_REMOVALS` (`command-catalog.js`): vaciar o cerrar un plot, una
+grilla o un layout restablecido sobre plots con trazas, un cambio de tipo que
+los vacía, cerrar pestañas, borrar una señal creada, cerrar un archivo (sigue
+en el disco), quitar lugares de un mapa. El envoltorio de `hooks.confirm` en
+`commands.js` contesta que sí sin mostrar nada y el registro lo anota como
+"permitido de antemano". **Siguen preguntando siempre** Python (el primer
+`run_python` de cada conexión, reemplazar un script, reiniciar o borrar sus
+variables: el código puede tocar los archivos de la computadora) y todo lo
+que escribe o abre un archivo en el disco (`export`, `export_map`,
+`save_view`, `open_file`, `convert_to_parquet`). Está apagada hasta que el
+usuario la marca; `test-ai-catalog` comprueba que Python y el disco no entren
+en la lista.
+
 ### 7.3 El flujo
 
 ```

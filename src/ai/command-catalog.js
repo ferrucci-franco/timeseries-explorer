@@ -33,6 +33,16 @@ export const MAX_WAIT_S = 300;
 // How long the app waits for the user to answer a confirmation.
 export const CONFIRM_TIMEOUT_MS = 120000;
 
+// What only changes what is in the app — plots, tabs, the layout, signals
+// the user made, files open in it (never on the disk), places of a map. The
+// user may allow these in advance (a box in the AI settings and the chat
+// panel); Python, and whatever writes or opens a file on this computer,
+// always asks.
+export const IN_APP_REMOVALS = new Set([
+    'clear_plot', 'remove_plot', 'create_plot', 'set_layout', 'set_plot_type', 'set_tab',
+    'delete_variable', 'close_file', 'remove_map_places',
+]);
+
 // Python: what goes back to the model of one run's output.
 export const PYTHON_OUTPUT_CHARS = 20000;
 export const PYTHON_DEFAULT_TIMEOUT_S = 120;

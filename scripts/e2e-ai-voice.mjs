@@ -223,6 +223,31 @@ try {
     assert.equal((await ok('list_variables', { file })).total, count, 'in place: no new signal');
     await refused('run_data_tool', { tool: 'movingAverage', signal: { file, name: 'wave' }, params: { window: 5 }, edit: 'ramp' }, 'signal_not_found');
 
+    // ─── Removals allowed in advance ─────────────────────────────────────
+    // The box in the Assistant panel (and in the AI settings): what only
+    // changes the app no longer asks; saving a file still does.
+    await page.evaluate(() => window.app.openAiChat());
+    const box = await page.waitForSelector('.ai-chat .ai-allow-removals-box, .ai-allow-removals-box', { timeout: 10000 });
+    assert.equal(await box.isChecked(), false, 'off unless the user ticks it');
+    await box.check();
+    assert.equal(await page.evaluate(() => window.app._aiRemovalsAllowed()), true);
+    const dialogs = () => page.evaluate(() => document.querySelectorAll('.modal-dialog-ai').length);
+    const removed = await ok('remove_plot', { plot: fitPlot });
+    assert.equal(await dialogs(), 0, 'no question');
+    assert.ok(removed, JSON.stringify(removed));
+    const logged = await page.evaluate(() => window.app._aiLog[0]);
+    assert.equal(logged.command, 'remove_plot');
+    assert.deepEqual(logged.asked.map(q => [q.answer, q.in_advance]), [['yes', true]], 'the log says it was allowed in advance');
+    await ok('delete_variable', { signal: { file, name: 'centred' } });
+    assert.equal(await values(file, 'centred'), null, 'deleted without a question');
+    saving = call('save_view', { kind: 'file', file });
+    await answerConfirm(page, { yes: false, expect: /Voice/ });
+    assert.equal((await saving).error?.code, 'denied_by_user', 'saving a file still asks');
+    await box.uncheck();
+    const clearing = call('clear_plot', { plot });
+    await answerConfirm(page, { yes: false });
+    assert.equal((await clearing).error?.code, 'denied_by_user', 'unticked: it asks again');
+
     assert.deepEqual(errors, []);
     console.log('e2e ai-voice ok');
 } finally {
