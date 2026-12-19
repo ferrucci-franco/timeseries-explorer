@@ -1,0 +1,577 @@
+/**
+ * The AI providers the Assistant panel talks to with the user's own key
+ * (stage 3 of docs/ai-control-design.md, section 9.2): one adapter per
+ * provider, each turning the same conversation and the same command catalog
+ * into that provider's request, and its answer back into text, tool calls and
+ * token counts.
+ *
+ * Plain data in, plain data out: no DOM, no i18n, no network. The page sends
+ * the requests (web), or the desktop main process does (it imports this file
+ * too, to check each request and to add the key the page never sees).
+ *
+ * A conversation's history is kept in the provider's own format and only
+ * ever appended to: what a model answered goes back to it unchanged (the
+ * thinking and reasoning items included), which is what the providers ask.
+ */
+
+// The Claude API version sent with every request. No sampling parameters are
+// sent, so nothing this version removed is used.
+export const ANTHROPIC_VERSION = '2026-10-21';
+// Claude models whose refused requests the API may re-run on another model
+// (server-side fallbacks); the answer names the model that served it.
+const ANTHROPIC_FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+const ANTHROPIC_FALLBACK_MODELS = ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'];
+
+export const DEFAULT_MAX_TOKENS = 16000;
+
+export const AI_PROVIDERS = [
+    {
+        id: 'anthropic',
+        name: 'Anthropic (Claude)',
+        base: 'https://api.anthropic.com',
+        defaultModel: 'claude-opus-5-5',
+        keyPage: 'https://console.anthropic.com/settings/keys',
+        authHeader: 'x-api-key',
+    },
+    {
+        id: 'openai',
+        name: 'OpenAI',
+        base: 'https://api.openai.com',
+        defaultModel: '',
+        keyPage: 'https://platform.openai.com/api-keys',
+        authHeader: 'authorization',
+    },
+    {
+        id: 'google',
+        name: 'Google (Gemini)',
+        base: 'https://generativelanguage.googleapis.com',
+        defaultModel: '',
+        keyPage: 'https://aistudio.google.com/apikey',
+        authHeader: 'x-goog-api-key',
+    },
+];
+
+export function aiProviderById(id) {
+    return AI_PROVIDERS.find(provider => provider.id === id) || null;
+}
+
+// ─── Prices ─────────────────────────────────────────────────────────────────
+//
+// US dollars per million tokens, from the provider's published price list on
+// PRICES_AS_OF. Only Anthropic's are built in; for another provider the user
+// types the prices of the model they use, or the panel shows tokens only.
+// Where the list gives no cache prices, a cache read is a tenth of an input
+// token and a cache write 1.25 input tokens (the usual rates): an estimate.
+
+export const PRICES_AS_OF = '2026-11-03';
+
+const claude = (input, output, cacheRead = input / 10) => ({ input, output, cacheRead, cacheWrite: input * 1.25 });
+
+export const MODEL_PRICES = {
+    anthropic: {
+        'claude-fable-5-2': claude(8, 40, 0.2),
+        'claude-fable-5-1': claude(10, 50),
+        'claude-fable-5': claude(10, 50),
+        'claude-opus-5-5': claude(4, 20, 0.2),
+        'claude-opus-5': claude(5, 25),
+        'claude-opus-4-8': claude(5, 25),
+        'claude-opus-4-7': claude(5, 25),
+        'claude-opus-4-6': claude(5, 25),
+        'claude-sonnet-5-5': claude(2, 10, 0.1),
+        'claude-sonnet-5': claude(2, 10),
+        'claude-sonnet-4-6': claude(3, 15),
+        // Above 100 000 prompt tokens a request costs more.
+        'claude-haiku-5-5': { ...claude(0.1, 0.5), longPrompt: { above: 100000, input: 0.5, output: 2.5 } },
+        'claude-haiku-4-5': claude(1, 5),
+    },
+};
+
+// The models the panel offers before it has asked the provider for its list.
+export const SUGGESTED_MODELS = {
+    anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    openai: [],
+    google: [],
+};
+
+/**
+ * The price of a model: the user's own for it, else the built-in one for its
+ * id, or for the id a dated one adds its date to (claude-haiku-4-5-20251001).
+ */
+export function modelPrices(providerId, model, custom = null) {
+    const own = custom?.[providerId]?.[model];
+    if (own && Number.isFinite(own.input) && Number.isFinite(own.output)) {
+        return { input: own.input, output: own.output, cacheRead: Number.isFinite(own.cacheRead) ? own.cacheRead : own.input, cacheWrite: own.input };
+    }
+    const table = MODEL_PRICES[providerId] || {};
+    if (table[model]) return table[model];
+    const dated = /^(.+)-\d{8}$/.exec(String(model));
+    return (dated && table[dated[1]]) || null;
+}
+
+export function emptyUsage() {
+    return { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+}
+
+export function addUsage(total, usage) {
+    for (const key of Object.keys(total)) total[key] += usage?.[key] || 0;
+    return total;
+}
+
+/** Estimated cost in US dollars of one request's usage; null when the price is unknown. */
+export function estimateCost(providerId, model, usage, custom = null) {
+    const prices = modelPrices(providerId, model, custom);
+    if (!prices || !usage) return null;
+    let { input, output } = prices;
+    const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
+    if (prices.longPrompt && prompt > prices.longPrompt.above) {
+        ({ input, output } = prices.longPrompt);
+    }
+    return (usage.input * input + usage.cacheRead * prices.cacheRead
+        + usage.cacheWrite * prices.cacheWrite + usage.output * output) / 1e6;
+}
+
+// ─── Tools ──────────────────────────────────────────────────────────────────
+
+/** A schema with every `$ref` replaced by what it names, and no `$schema`/`$defs`. */
+export function inlineSchema(schema) {
+    const defs = schema?.$defs || {};
+    const walk = (node, depth) => {
+        if (Array.isArray(node)) return node.map(item => walk(item, depth));
+        if (!node || typeof node !== 'object') return node;
+        if (typeof node.$ref === 'string') {
+            const name = node.$ref.replace('#/$defs/', '');
+            if (!defs[name] || depth > 20) throw new Error(`Cannot inline ${node.$ref}`);
+            const { $ref, ...rest } = node;
+            return walk({ ...defs[name], ...rest }, depth + 1);
+        }
+        const out = {};
+        for (const [key, value] of Object.entries(node)) {
+            if (key === '$schema' || key === '$defs') continue;
+            out[key] = key === 'properties'
+                ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walk(child, depth)]))
+                : walk(value, depth);
+        }
+        return out;
+    };
+    return walk(schema, 0);
+}
+
+// What Gemini's function declarations read of a JSON Schema. Everything else
+// is left out (the app checks every call against the whole schema anyway).
+const GEMINI_KEYS = new Set(['type', 'format', 'title', 'description', 'enum', 'items', 'prefixItems',
+    'minItems', 'maxItems', 'minimum', 'maximum', 'anyOf', 'properties', 'additionalProperties', 'required',
+    'minLength', 'maxLength', 'pattern']);
+
+/** An inlined schema in the subset Gemini reads: `const` as a one-value enum, `oneOf` as `anyOf`, enums of text. */
+export function geminiSchema(schema) {
+    const walk = (node) => {
+        if (Array.isArray(node)) return node.map(walk);
+        if (!node || typeof node !== 'object') return node;
+        const source = { ...node };
+        if ('const' in source) {
+            source.enum = [source.const];
+            delete source.const;
+        }
+        if (source.oneOf) {
+            source.anyOf = source.oneOf;
+            delete source.oneOf;
+        }
+        if (Array.isArray(source.enum) && source.enum.some(value => typeof value !== 'string')) {
+            const allowed = `Allowed: ${source.enum.map(value => JSON.stringify(value)).join(', ')}.`;
+            source.description = source.description ? `${source.description} ${allowed}` : allowed;
+            if (!source.type) {
+                const kinds = [...new Set(source.enum.map(value => (Number.isInteger(value) ? 'integer' : typeof value)))];
+                if (kinds.length === 1) source.type = kinds[0];
+            }
+            delete source.enum;
+        }
+        const out = {};
+        for (const [key, value] of Object.entries(source)) {
+            if (!GEMINI_KEYS.has(key)) continue;
+            if (key === 'properties') out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walk(child)]));
+            else if (key === 'additionalProperties' && typeof value === 'object') out[key] = walk(value);
+            else out[key] = (key === 'items' || key === 'anyOf' || key === 'prefixItems') ? walk(value) : value;
+        }
+        return out;
+    };
+    return walk(schema);
+}
+
+/** The catalog's tools (`toolList()`), each with a schema every provider reads. */
+export function chatTools(toolList) {
+    return toolList.map(tool => ({
+        name: tool.name,
+        description: tool.description,
+        schema: inlineSchema(tool.inputSchema),
+    }));
+}
+
+// ─── What a command answered, as a tool result ──────────────────────────────
+
+/** A call's result for the model: its answer as JSON text, its pictures apart. */
+export function toolResult(call, answer) {
+    const { images = [], ...rest } = answer || {};
+    return {
+        id: call.id,
+        name: call.name,
+        nativeId: call.nativeId,
+        isError: answer?.ok === false,
+        answer: rest,
+        text: JSON.stringify(rest),
+        images: images.filter(image => image?.data && image?.mimeType),
+    };
+}
+
+function parseArgs(text) {
+    if (text && typeof text === 'object') return text;
+    try {
+        const value = JSON.parse(text || '{}');
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : { __invalidArguments: String(text) };
+    } catch (_) {
+        return { __invalidArguments: String(text) };
+    }
+}
+
+// ─── Adapters ───────────────────────────────────────────────────────────────
+//
+// request(): { method, path, headers, body } (no key: the transport adds it)
+// parse(json): { text, calls: [{ id, name, args }], usage, stop, model, raw }
+//   stop: 'end' | 'tools' | 'length' | 'refusal'
+// appendUser / appendAssistant / appendResults: add to the history in place.
+// models(): the request that lists the models; modelIds(json): their ids.
+
+const anthropic = {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+        const fallback = ANTHROPIC_FALLBACK_MODELS.includes(model);
+        const headers = {
+            'content-type': 'application/json',
+            'anthropic-version': ANTHROPIC_VERSION,
+            // Asked by Anthropic of a call made from a web page with the
+            // user's own key (the web app); harmless from the desktop.
+            'anthropic-dangerous-direct-browser-access': 'true',
+        };
+        if (fallback) headers['anthropic-beta'] = ANTHROPIC_FALLBACK_BETA;
+        return {
+            method: 'POST',
+            path: '/v1/messages',
+            headers,
+            body: {
+                model,
+                max_tokens: maxTokens,
+                system: [{ type: 'text', text: system }],
+                tools: tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.schema })),
+                messages: history,
+                // The tools, the instructions and the conversation so far are
+                // read from the cache on the next request.
+                cache_control: { type: 'ephemeral' },
+                ...(fallback ? { fallbacks: 'default' } : {}),
+            },
+        };
+    },
+    parse(json) {
+        const content = Array.isArray(json?.content) ? json.content : [];
+        const usage = json?.usage || {};
+        const stops = { tool_use: 'tools', max_tokens: 'length', refusal: 'refusal' };
+        const calls = content.filter(block => block.type === 'tool_use')
+            .map(block => ({ id: block.id, nativeId: block.id, name: block.name, args: parseArgs(block.input) }));
+        return {
+            text: content.filter(block => block.type === 'text').map(block => block.text).join('\n\n'),
+            calls,
+            usage: {
+                input: usage.input_tokens || 0,
+                cacheRead: usage.cache_read_input_tokens || 0,
+                cacheWrite: usage.cache_creation_input_tokens || 0,
+                output: usage.output_tokens || 0,
+            },
+            stop: stops[json?.stop_reason] || (calls.length ? 'tools' : 'end'),
+            model: json?.model || '',
+            raw: content,
+        };
+    },
+    appendUser(history, text) {
+        history.push({ role: 'user', content: [{ type: 'text', text }] });
+    },
+    appendAssistant(history, reply) {
+        if (reply.raw.length) history.push({ role: 'assistant', content: reply.raw });
+    },
+    appendResults(history, results) {
+        history.push({
+            role: 'user',
+            content: results.map(result => ({
+                type: 'tool_result',
+                tool_use_id: result.nativeId,
+                content: [
+                    { type: 'text', text: result.text },
+                    ...result.images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.data } })),
+                ],
+                ...(result.isError ? { is_error: true } : {}),
+            })),
+        });
+    },
+    models() {
+        return { method: 'GET', path: '/v1/models?limit=100', headers: { 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' } };
+    },
+    modelIds(json) {
+        return (json?.data || []).map(model => model.id).filter(id => typeof id === 'string');
+    },
+    errorMessage(json) {
+        return json?.error?.message || '';
+    },
+};
+
+// OpenAI's Responses API, stateless (store: false): the reasoning comes back
+// encrypted and goes back with the history.
+const OPENAI_SKIP = /(embedding|tts|whisper|dall-e|image|audio|realtime|moderation|transcribe|search|instruct|babbage|davinci)/;
+
+const openai = {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+        return {
+            method: 'POST',
+            path: '/v1/responses',
+            headers: { 'content-type': 'application/json' },
+            body: {
+                model,
+                instructions: system,
+                input: history,
+                tools: tools.map(tool => ({ type: 'function', name: tool.name, description: tool.description, parameters: tool.schema, strict: false })),
+                store: false,
+                include: ['reasoning.encrypted_content'],
+                max_output_tokens: maxTokens,
+            },
+        };
+    },
+    parse(json) {
+        const output = Array.isArray(json?.output) ? json.output : [];
+        const texts = [];
+        for (const item of output.filter(entry => entry.type === 'message')) {
+            for (const part of item.content || []) {
+                if (part.type === 'output_text') texts.push(part.text);
+                else if (part.type === 'refusal') texts.push(part.refusal);
+            }
+        }
+        const calls = output.filter(item => item.type === 'function_call')
+            .map(item => ({ id: item.call_id, nativeId: item.call_id, name: item.name, args: parseArgs(item.arguments) }));
+        const usage = json?.usage || {};
+        const cached = usage.input_tokens_details?.cached_tokens || 0;
+        const refused = output.some(item => item.type === 'message' && (item.content || []).some(part => part.type === 'refusal'));
+        let stop = calls.length ? 'tools' : 'end';
+        if (json?.status === 'incomplete') {
+            stop = json?.incomplete_details?.reason === 'content_filter' ? 'refusal' : 'length';
+        } else if (refused && !calls.length) stop = 'refusal';
+        return {
+            text: texts.join('\n\n'),
+            calls,
+            usage: { input: Math.max(0, (usage.input_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.output_tokens || 0 },
+            stop,
+            model: json?.model || '',
+            raw: output,
+        };
+    },
+    appendUser(history, text) {
+        history.push({ role: 'user', content: text });
+    },
+    appendAssistant(history, reply) {
+        // Items sent back without their ids (nothing is stored), but the
+        // reasoning keeps what reads it again: its id and encrypted content.
+        for (const item of reply.raw) {
+            if (item.type === 'reasoning') {
+                history.push({ type: 'reasoning', id: item.id, summary: item.summary || [], ...(item.encrypted_content ? { encrypted_content: item.encrypted_content } : {}) });
+            } else if (item.type === 'message') {
+                history.push({
+                    type: 'message',
+                    role: 'assistant',
+                    content: (item.content || []).map(part => ({ type: 'output_text', text: part.type === 'refusal' ? part.refusal : part.text || '' })),
+                });
+            } else if (item.type === 'function_call') {
+                history.push({ type: 'function_call', call_id: item.call_id, name: item.name, arguments: item.arguments });
+            }
+        }
+    },
+    appendResults(history, results) {
+        for (const result of results) {
+            history.push({ type: 'function_call_output', call_id: result.nativeId, output: result.text });
+        }
+        // Pictures go in as the user's, after the results that made them.
+        const pictures = results.filter(result => result.images.length);
+        if (pictures.length) {
+            history.push({
+                role: 'user',
+                content: pictures.flatMap(result => [
+                    { type: 'input_text', text: `Image returned by ${result.name} (call ${result.nativeId}):` },
+                    ...result.images.map(image => ({ type: 'input_image', image_url: `data:${image.mimeType};base64,${image.data}` })),
+                ]),
+            });
+        }
+    },
+    models() {
+        return { method: 'GET', path: '/v1/models', headers: {} };
+    },
+    modelIds(json) {
+        return (json?.data || []).map(model => model.id)
+            .filter(id => typeof id === 'string' && /^(gpt|o\d|chatgpt)/.test(id) && !OPENAI_SKIP.test(id));
+    },
+    errorMessage(json) {
+        return json?.error?.message || '';
+    },
+};
+
+const GEMINI_REFUSALS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);
+
+const google = {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+        return {
+            method: 'POST',
+            path: `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+            headers: { 'content-type': 'application/json' },
+            body: {
+                systemInstruction: { parts: [{ text: system }] },
+                contents: history,
+                tools: [{ functionDeclarations: tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: geminiSchema(tool.schema) })) }],
+                generationConfig: { maxOutputTokens: maxTokens },
+            },
+        };
+    },
+    parse(json) {
+        const candidate = json?.candidates?.[0];
+        const parts = candidate?.content?.parts || [];
+        const calls = parts.filter(part => part.functionCall).map((part, index) => ({
+            id: part.functionCall.id || `call_${index + 1}`,
+            nativeId: part.functionCall.id || null,
+            name: part.functionCall.name,
+            args: parseArgs(part.functionCall.args),
+        }));
+        const usage = json?.usageMetadata || {};
+        const cached = usage.cachedContentTokenCount || 0;
+        let stop = calls.length ? 'tools' : 'end';
+        if (candidate?.finishReason === 'MAX_TOKENS') stop = 'length';
+        else if (GEMINI_REFUSALS.has(candidate?.finishReason) || json?.promptFeedback?.blockReason) stop = 'refusal';
+        return {
+            text: parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text).join(''),
+            calls,
+            usage: {
+                input: Math.max(0, (usage.promptTokenCount || 0) + (usage.toolUsePromptTokenCount || 0) - cached),
+                cacheRead: cached,
+                cacheWrite: 0,
+                output: (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),
+            },
+            stop,
+            model: json?.modelVersion || '',
+            raw: parts,
+        };
+    },
+    appendUser(history, text) {
+        history.push({ role: 'user', parts: [{ text }] });
+    },
+    appendAssistant(history, reply) {
+        // The parts as they came, their thought signatures with them.
+        if (reply.raw.length) history.push({ role: 'model', parts: reply.raw });
+    },
+    appendResults(history, results) {
+        history.push({
+            role: 'user',
+            parts: [
+                ...results.map(result => ({
+                    functionResponse: {
+                        name: result.name,
+                        ...(result.nativeId ? { id: result.nativeId } : {}),
+                        response: result.isError ? { error: result.answer } : { output: result.answer },
+                    },
+                })),
+                ...results.flatMap(result => result.images.map(image => ({ inlineData: { mimeType: image.mimeType, data: image.data } }))),
+            ],
+        });
+    },
+    models() {
+        return { method: 'GET', path: '/v1beta/models?pageSize=200', headers: {} };
+    },
+    modelIds(json) {
+        return (json?.models || [])
+            .filter(model => (model.supportedGenerationMethods || []).includes('generateContent'))
+            .map(model => String(model.name || '').replace(/^models\//, ''))
+            .filter(id => /^gemini/.test(id));
+    },
+    errorMessage(json) {
+        return json?.error?.message || '';
+    },
+};
+
+const ADAPTERS = { anthropic, openai, google };
+
+export function providerAdapter(providerId) {
+    return ADAPTERS[providerId] || null;
+}
+
+// ─── Sending ────────────────────────────────────────────────────────────────
+
+/** The header that carries the key, as each provider wants it. */
+export function authHeaders(providerId, key) {
+    const provider = aiProviderById(providerId);
+    if (!provider || !key) return {};
+    if (provider.authHeader === 'authorization') return { authorization: `Bearer ${key}` };
+    return { [provider.authHeader]: key };
+}
+
+// What a request may ask of each provider: its paths, and its headers (never
+// one that carries a key: only the transport adds that).
+const ALLOWED_PATHS = {
+    anthropic: [/^\/v1\/messages$/, /^\/v1\/models(\?limit=\d+)?$/],
+    openai: [/^\/v1\/responses$/, /^\/v1\/models$/],
+    google: [/^\/v1beta\/models\/[A-Za-z0-9._-]+:generateContent$/, /^\/v1beta\/models(\?pageSize=\d+)?$/],
+};
+const ALLOWED_HEADERS = new Set(['content-type', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access']);
+
+/**
+ * Why a request may not go to a provider, or null when it may. The desktop
+ * main process asks this of every request the page hands it.
+ */
+export function checkProviderRequest(providerId, request) {
+    if (!ADAPTERS[providerId]) return 'unknown provider';
+    if (!request || typeof request !== 'object') return 'no request';
+    if (!['GET', 'POST'].includes(request.method)) return 'method not allowed';
+    if (typeof request.path !== 'string' || !ALLOWED_PATHS[providerId].some(pattern => pattern.test(request.path))) return 'path not allowed';
+    for (const name of Object.keys(request.headers || {})) {
+        if (!ALLOWED_HEADERS.has(name.toLowerCase())) return `header not allowed: ${name}`;
+    }
+    if (request.method === 'GET' && request.body != null) return 'a GET has no body';
+    return null;
+}
+
+export class ProviderError extends Error {
+    constructor(message, { status = 0, code = 'provider_error' } = {}) {
+        super(message);
+        this.name = 'ProviderError';
+        this.status = status;
+        this.code = code;
+    }
+}
+
+/**
+ * Sends one request to a provider with the key, and returns { status, text }.
+ * `fetchImpl` is the page's fetch (web) or Node's (desktop main process).
+ */
+export async function sendProviderRequest({ providerId, request, key, fetchImpl = globalThis.fetch, signal }) {
+    const problem = checkProviderRequest(providerId, request);
+    if (problem) throw new ProviderError(`Request refused: ${problem}.`, { code: 'request_refused' });
+    if (!key) throw new ProviderError('No API key for this provider.', { code: 'no_key' });
+    const provider = aiProviderById(providerId);
+    const response = await fetchImpl(`${provider.base}${request.path}`, {
+        method: request.method,
+        headers: { ...(request.headers || {}), ...authHeaders(providerId, key) },
+        body: request.body == null ? undefined : JSON.stringify(request.body),
+        signal,
+    });
+    return { status: response.status, text: await response.text() };
+}
+
+/** A provider's answer as JSON, or a ProviderError that says what it said. */
+export function readProviderResponse(providerId, { status, text }) {
+    let json = null;
+    try { json = JSON.parse(text); } catch (_) { /* not JSON: said below */ }
+    if (status >= 200 && status < 300 && json) return json;
+    const said = (json && providerAdapter(providerId)?.errorMessage(json)) || String(text || '').slice(0, 300);
+    const code = status === 401 || status === 403 ? 'bad_key'
+        : status === 429 ? 'rate_limited'
+            : status >= 500 ? 'provider_down'
+                : 'provider_error';
+    throw new ProviderError(said || `HTTP ${status}`, { status, code });
+}

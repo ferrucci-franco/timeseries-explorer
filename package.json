@@ -261,6 +261,7 @@
     "test:claude-code-setup": "node scripts/test-claude-code-setup.mjs",
     "test:claude-desktop-setup": "node scripts/test-claude-desktop-setup.mjs",
     "test:ai-mcp-server": "node scripts/test-ai-mcp-server.mjs",
+    "test:ai-chat": "node scripts/test-ai-chat.mjs",
     "test:analysis-range": "node scripts/test-analysis-range.mjs",
     "test:analysis-side": "node scripts/test-analysis-side.mjs",
     "test:scrollbars": "node scripts/test-scrollbars.mjs",

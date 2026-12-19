@@ -4,7 +4,7 @@
 
 The Electron renderer loads the packaged application from a loopback-only HTTP server. Requests to any other origin are denied. Popup windows are denied, and intentional HTTP(S) links are handed to the operating system's default browser. The renderer uses context isolation with Node integration disabled.
 
-The application does not require Internet access after installation. There is no automatic updater in the beta channel. Local file reads, Live Update and CSV-to-Parquet conversion are performed on the user's computer.
+The application does not require Internet access after installation; the one exception is the user's choice to give the Assistant panel an AI provider's key ("AI assistants (chat panel)" below). There is no automatic updater in the beta channel. Local file reads, Live Update and CSV-to-Parquet conversion are performed on the user's computer.
 
 ## Python
 
@@ -21,6 +21,14 @@ The app can let an AI application on the same computer (Claude Desktop, Claude C
   - **Claude Desktop** (`electron/claude-desktop-setup.cjs`): the app edits `claude_desktop_config.json` itself (in `%APPDATA%\Claude`, the Store package's own folder first; `~/Library/Application Support/Claude`; `~/.config/Claude`), and only if that folder exists, i.e. Claude Desktop has run. It changes the `time-series-explorer` entry of `mcpServers` and nothing else; a file that is not a JSON object is left untouched and the user told; the file as it was is copied to `.bak` first; the new file is written beside it and renamed over it, so a crash never leaves half a file.
 - **What leaves.** Nothing is sent by the app itself: the client asks, the app answers. The answers are summaries — names, units, sizes, ranges, analysis results such as spectral peaks and histogram bins — never a file and never the values of a signal; how much they may carry is the user's choice (structure, results, or also what Python code prints). What the client then does with them (send them to its provider) is the client's. The renderer's request filter is not changed: the page still reaches no other origin.
 - **What asks first.** Closing a file asks every time, in the app's own dialog, which names the assistant and has the focus on No; running Python asks once per connection, and the code and its output are shown in the Python panel. No answer within two minutes is a No. Pause, in the same dialog, refuses every command until it is lifted.
+
+## AI assistants (chat panel)
+
+The Assistant panel talks to a model provider (Anthropic, OpenAI, Google) with the user's own API key, and runs the model's tool calls through the same commands as an MCP client (`src/ai/chat-loop.js`, `src/ai/providers.js`; `docs/ai-control-design.md`, 9.2). It is a **deliberate change to the runtime boundary**: with a key given, the app sends requests to the internet. Its limits:
+
+- **The page still reaches no other origin.** The renderer's request filter (`onBeforeRequest`, "Runtime boundary") is not changed. The main process sends the panel's requests (`omv:ai-chat-request` in `electron/main.cjs`), and only these: to the provider's own host (`base` in `AI_PROVIDERS`, never a URL from the page), with a method, path and headers `checkProviderRequest` allows (the messages and model-list endpoints; no header that carries a key), and only for a provider the user gave a key for. A request the page asks for anything else is refused before it leaves.
+- **The key.** Typed by the user into the panel and handed to the main process (`electron/ai-keys.cjs`), which never gives it back to the page: the page asks only whether there is one. Kept for this run in the main process' memory; if the user asks to remember it, encrypted with Electron's `safeStorage` (the system's keychain) into `ai-keys.json` in the profile, readable by the user alone. Where `safeStorage` has no real encryption (Linux without a keyring, backend `basic_text`), nothing is remembered. Forgetting a key deletes it from memory and the file.
+- **What leaves.** The user's messages, the app's tool descriptions, and what the commands answer — the same summaries as over MCP, bounded by the same privacy level — go to the chosen provider. Files and signal values do not, except what Python code prints at the Python level. A request ends with its turn's Stop, after 10 minutes, or when the page reloads.
 
 ## Dependency audit
 

@@ -65,5 +65,14 @@ contextBridge.exposeInMainWorld('omvDesktop', {
     onCall: callback => subscribe('omv:ai-call', callback),
     onCancel: callback => subscribe('omv:ai-cancel', callback),
     onStatus: callback => subscribe('omv:ai-status', callback),
+    // The Assistant panel (src/ai/chat-loop.js): the main process keeps the
+    // keys and sends the requests to the provider; no key comes back here.
+    chat: {
+      keys: () => ipcRenderer.invoke('omv:ai-chat-keys'),
+      setKey: (provider, key, remember) => ipcRenderer.invoke('omv:ai-chat-set-key', { provider, key, remember: !!remember }),
+      forgetKey: provider => ipcRenderer.invoke('omv:ai-chat-forget-key', provider),
+      request: (id, provider, request) => ipcRenderer.invoke('omv:ai-chat-request', { id, provider, request }),
+      abort: id => ipcRenderer.send('omv:ai-chat-abort', id),
+    },
   },
 });
