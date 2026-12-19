@@ -1265,8 +1265,10 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   signo ✦ —dos destellos, `src/ui/ai-icon.js`—, igual en la web y en el
   escritorio; en el escritorio el estado del servidor es un punto sobre ese
   botón: verde mientras corre, azul si un cliente llamó en los últimos diez
-  minutos, naranja en pausa. ☰ ▸ AI assistants lleva 🔌, para no confundirse
-  con el chat.)
+  minutos, naranja en pausa. Donde la barra no tiene lugar para él y el logo
+  (1024 px), el botón se aparta (`.top-bar-optional`, `top-bar-scroll.js`):
+  ☰ ▸ Assistant (chat) sigue abriendo el panel. ☰ ▸ AI assistants lleva 🔌,
+  para no confundirse con el chat.)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene
