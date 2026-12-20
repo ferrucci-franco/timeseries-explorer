@@ -103,6 +103,11 @@ try {
         const notice = await page.evaluate(() => document.querySelector('.dismissible-notice-body')?.textContent || '');
         const expected = translations.en.lazyFileNoticeBodyMemory.replace('{file}', 'big.csv').split('.')[0];
         assert.ok(notice.startsWith(expected), `the notice says it did not fit (got: ${notice})`);
+        // Closing the file takes its notice with it: it spoke of a file that is gone.
+        await page.evaluate(async () => {
+            for (const id of [...window.app.files.keys()]) await window.app.removeFile(id);
+        });
+        assert.equal(await page.evaluate(() => document.querySelectorAll('[id^="lazy-file-notice-"]').length), 0, 'no notice left for a closed file');
         assert.deepEqual(errors, [], 'no page error');
         await context.close();
     }

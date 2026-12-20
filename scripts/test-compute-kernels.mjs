@@ -53,6 +53,22 @@ function assertBitEqual(actual, expected, label) {
     checks++;
 }
 
+// Within `tolerance` of the larger of |expected| and the signal's scale: for a
+// kernel that no longer rounds as the legacy one did.
+function assertClose(actual, expected, label, scale, tolerance = 1e-12) {
+    assert.equal(actual.length, expected.length, `${label}: length`);
+    for (let i = 0; i < expected.length; i++) {
+        const a = actual[i];
+        const e = expected[i];
+        if (Number.isNaN(e)) {
+            assert.ok(Number.isNaN(a), `${label}[${i}]: expected NaN, got ${a}`);
+            continue;
+        }
+        assert.ok(Math.abs(a - e) <= tolerance * Math.max(Math.abs(e), scale), `${label}[${i}]: expected ${e}, got ${a} (delta ${a - e})`);
+    }
+    checks++;
+}
+
 function assertIndexesEqual(actual, expected, label) {
     assert.deepEqual(Array.from(actual), Array.from(expected), `${label}: indexes`);
     checks++;
@@ -92,7 +108,12 @@ for (const n of SIZES) {
     for (const window of [2, 3, 21, 50, 51, 1000]) {
         const got = computeMovingAverage(values, { window });
         const want = refMovingAverage(values, { window });
-        assertBitEqual(got, want, `movingAverage n=${n} w=${window}`);
+        // Its running sum is compensated since 2026-12-20 (a spike's lost low
+        // bits used to bias every later window), so it rounds differently from
+        // the legacy loop: the same means to 1e-12 of the signal's size.
+        // Bit-for-bit checks of the kernel are in test-moving-average-chunks.
+        const scale = values.reduce((max, v) => (Number.isFinite(v) ? Math.max(max, Math.abs(v)) : max), 0);
+        assertClose(got, want, `movingAverage n=${n} w=${window}`, scale);
     }
 
     for (const sensitivity of [1, 3, 6, 9, 10]) {
@@ -307,4 +328,4 @@ for (const n of SIZES) {
     assert.deepEqual(Array.from(prop.values).map(v => (Number.isNaN(v) ? 'NaN' : v)), [1, 3, 'NaN', 'NaN', 'NaN'], 'sum/propagate');
 }
 
-console.log(`compute kernels: ${checks} bit-exact comparisons passed`);
+console.log(`compute kernels: ${checks} comparisons passed (bit-exact but the moving average, to 1e-12)`);

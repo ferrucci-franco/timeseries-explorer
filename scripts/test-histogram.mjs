@@ -423,4 +423,49 @@ const runSingle = (values, options = {}) => {
     );
 }
 
+// A value equal to an edge goes to the bin the edge opens, as NumPy counts:
+// the bins are [edge i, edge i+1), the last one closed. The division alone
+// put 0.29 in bin 28 of 100 over [0, 1] (0.29 / 0.01 = 28.999999999999996).
+{
+    const nextUp = (x) => {
+        const b = new Float64Array([x]); const u = new BigInt64Array(b.buffer);
+        if (x === 0) return Number.MIN_VALUE;
+        u[0] += x > 0 ? 1n : -1n; return b[0];
+    };
+    const nextDown = (x) => -nextUp(-x);
+    const reference = (v, edges) => {
+        const k = edges.length - 1;
+        if (v < edges[0] || v > edges[k]) return -1;
+        if (v === edges[k]) return k - 1;
+        let i = 0;
+        while (i < k - 1 && edges[i + 1] <= v) i++;
+        return i;
+    };
+    const range = (lo, hi) => [histogramFiniteStats(Float64Array.from([lo, hi]))];
+    const specs = [
+        resolveHistogramEdges(range(0, 1), { binMode: 'count', binCount: 100 }),
+        resolveHistogramEdges(range(0, 1), { binMode: 'count', binCount: 10 }),
+        resolveHistogramEdges(range(-3.7, 1.3), { binMode: 'count', binCount: 77 }),
+        resolveHistogramEdges(range(-1e-3, -1e-6), { binMode: 'count', binCount: 333 }),
+        resolveHistogramEdges(range(0.1, 0.97), { binMode: 'width', binWidth: 0.03 }),
+    ];
+    for (const spec of specs) {
+        assert.ok(spec.ok, JSON.stringify(spec));
+        const values = [];
+        for (const edge of spec.edges) values.push(edge, nextUp(edge), nextDown(edge));
+        const counted = countHistogramBins(Float64Array.from(values), spec);
+        const expected = new Float64Array(spec.k);
+        let under = 0; let over = 0;
+        for (const v of values) {
+            const i = reference(v, spec.edges);
+            if (i >= 0) expected[i]++;
+            else if (v < spec.edges[0]) under++;
+            else over++;
+        }
+        assert.deepEqual([...counted.counts], [...expected], `${spec.method} k=${spec.k} [${spec.lo}, ${spec.hi}]`);
+        assert.equal(counted.underflow, under);
+        assert.equal(counted.overflow, over);
+    }
+}
+
 console.log('histogram kernel tests passed');

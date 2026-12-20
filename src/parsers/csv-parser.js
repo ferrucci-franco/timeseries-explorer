@@ -1181,7 +1181,15 @@ export default class CsvParser {
                     dataCount++;
                     continue;
                 }
-                if (this._isSparseDataRow(row, delimiter)) {
+                // A reading the logger could not write ("15,ERR", "15,NA" from
+                // R, "15,#VALUE!"): a value of the row reads, a cell does not,
+                // and the next row is data. It is a row of the table with a
+                // missing reading. Without this, in a file of two columns the
+                // run broke there and the score took the row for the header of
+                // the rows below it, losing every row above, unsaid.
+                const readableGap = !this._isSparseDataRow(row, delimiter)
+                    && this._readableRunReachesData(rows, i, width, minWidth, delimiter);
+                if (readableGap || this._isSparseDataRow(row, delimiter)) {
                     if (dataStartIndex >= 0) {
                         dataCount++;
                     } else {
@@ -1358,6 +1366,27 @@ export default class CsvParser {
         }
         close(rows.length);
         return best;
+    }
+
+    // Whether rows[start] and the few after it each have a value that reads,
+    // up to a data-like row: the rows of a table whose readings some cells
+    // could not hold, or whose other columns are words ("ok", "x").
+    _readableRunReachesData(rows, start, width, minWidth, delimiter = ',') {
+        for (let j = start; j < Math.min(rows.length, start + 6); j++) {
+            const row = fitCsvRowToWidth(rows[j] || [], width, { minWidth });
+            if (!row) return false;
+            if (j > start && this._isDataLikeRow(row, delimiter)) return true;
+            if (!this._hasReadableValue(row, delimiter)) return false;
+        }
+        return false;
+    }
+
+    // Whether a cell of the row reads as a number or a date and time.
+    _hasReadableValue(row, delimiter = ',') {
+        return (row || []).some(cell => {
+            const text = String(cell ?? '').trim();
+            return text !== '' && (Number.isFinite(parseCsvNumber(text, delimiter)) || this._looksLikeDateTimeCell(text));
+        });
     }
 
     // A row that holds nothing but values, fewer than a data-like row needs:

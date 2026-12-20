@@ -29,6 +29,12 @@ const sqlValue = (expr, cells) => {
 const show = v => (Number.isNaN(v) ? 'NaN' : new Date(v).toISOString());
 
 const cases = [
+  // An offset no zone has is no instant (it shifted the date by days); +05:30,
+  // -03:30, +14:00 and -12:00 are.
+  [{ strategy: 'iso-datetime', kind: 'datetime' }, ['2024-02-29T12:00:00+99:00', '2024-02-29T12:00:00+02:90', '2024-02-29T12:00:00+15:00',
+      '2024-02-29T12:00:00+14:30', '2024-02-29T12:00:00+05:30', '2024-02-29T12:00:00-03:30', '2024-02-29T12:00:00+14:00', '2024-02-29T12:00:00-12:00',
+      '2024-02-29T12:00:00+0545']],
+  [{ strategy: 'month-name-date', kind: 'datetime' }, ['Mon, 15 Jan 2024 10:00:00 +9900', 'Mon, 15 Jan 2024 10:00:00 +0530']],
   [{ strategy: 'iso-datetime', kind: 'datetime' }, ['2020-08-02T00:00:00+02:00', '2024-01-05 07:05:22,123', '2024-1-5 7:05', '2024-01-05T10:00:00Z', '2024-01-05 10:00:00.5-0330', '2021-02-30 00:00', '% RSD', '', '2024-01-05', '2024-01-05 24:00']],
   [{ strategy: 'slash-date', kind: 'datetime', format: { dateOrder: 'DMY' } }, ['06/09/22 3:00 a', '31/01/2024 13:45:22.25', '31/01/24 1:45 PM', '1/2/85', '30/02/2024', '12/01/2024 12:00 AM', '12/01/2024 13:00 PM', '01/01/2024 24:00', 'x']],
   [{ strategy: 'slash-date', kind: 'datetime', format: { dateOrder: 'MDY' } }, ['01/31/2024 01:45 PM', '02/01/2024 12:00 AM', '10/13/23 01:45:00 PM', '2024/01/31 10:00']],
@@ -71,6 +77,9 @@ const iso = csvDatetimeSql({ strategy: 'iso-datetime', kind: 'datetime' }, ['c0'
 assert.equal(at(iso, '2020-08-02T00:00:00+02:00'), '2020-08-01T22:00:00.000Z', 'an offset is applied');
 assert.equal(at(iso, '2023-11-15T15:38:31.999973780+00:00'), '2023-11-15T15:38:32.000Z', 'a fraction that rounds up carries');
 assert.equal(at(iso, '% RSD'), 'NaN', 'a cell that is no date is no instant, not an error');
+assert.equal(at(iso, '2024-02-29T12:00:00+99:00'), 'NaN', 'an offset of 99 hours is a broken stamp');
+assert.equal(at(iso, '2024-02-29T12:00:00+02:90'), 'NaN', 'and one of 90 minutes');
+assert.equal(at(iso, '2024-02-29T12:00:00+05:30'), '2024-02-29T06:30:00.000Z');
 const month = csvDatetimeSql({ strategy: 'month-name-date', kind: 'datetime' }, ['c0']);
 assert.equal(at(month, '05-Jan-2013 14:32:13.526'), '2013-01-05T14:32:13.526Z', 'the fraction keeps its dot');
 assert.equal(at(month, '10-Fev-2024 07:05:08'), '2024-02-10T07:05:08.000Z', 'Portuguese abbreviations');

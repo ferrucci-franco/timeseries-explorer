@@ -204,7 +204,8 @@ export function resolveHistogramEdges(traceStats, options = {}) {
 }
 
 // Exact counting over the uniform edge spec from resolveHistogramEdges().
-// Mirrors the DuckDB FLOOR((v - lo) / width) + CASE(v = hi -> K-1) convention.
+// A value goes to the bin [edge i, edge i+1) that holds it, the last bin
+// right-inclusive (v === hi lands in it), as NumPy counts.
 export function countHistogramBins(values, edgeSpec) {
     const { lo, hi, width, k } = edgeSpec;
     const counts = new Float64Array(k);
@@ -212,6 +213,7 @@ export function countHistogramBins(values, edgeSpec) {
     let overflow = 0;
     let nBinned = 0;
     const n = values ? values.length : 0;
+    const edgeAt = (i) => (i >= k ? hi : lo + i * width);
     for (let i = 0; i < n; i++) {
         const v = values[i];
         if (!isFiniteNumber(v)) continue;
@@ -220,6 +222,12 @@ export function countHistogramBins(values, edgeSpec) {
         let idx = Math.floor((v - lo) / width);
         if (idx >= k) idx = k - 1; // v === hi lands in the last, right-inclusive bin
         else if (idx < 0) idx = 0;
+        // The division can land a value equal to an edge one bin low
+        // (0.29 / 0.01 = 28.999999999999996): the bins are the intervals
+        // [edge i, edge i+1) the plot draws, so the edges decide, as NumPy's
+        // do. They are computed here as uniformEdges computes them.
+        if (idx < k - 1 && v >= edgeAt(idx + 1)) idx++;
+        else if (idx > 0 && v < edgeAt(idx)) idx--;
         counts[idx]++;
         nBinned++;
     }

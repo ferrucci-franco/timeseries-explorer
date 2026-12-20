@@ -632,3 +632,36 @@ console.log('CSV robust parsing tests passed.');
     assert.deepEqual(parser._makeUniqueHeaders(['Decimal degrees', 'decimal degrees']).map(h => h.name), ['Decimal degrees', 'decimal degrees_2']);
     console.log('DuckDB parity findings tests passed.');
 }
+
+// A reading that is not a number, in a file of two columns: R's NA, a
+// logger's ERR or ?, Excel's #VALUE!, pandas' <NA>. The row is a row of the
+// table with that reading missing. It used to break the table, and the row
+// became the header of the rows below it: the first 16 of 50 rows were lost
+// for one NA at row 15, unsaid.
+{
+    for (const token of ['NA', 'na', 'ERR', '?', '#VALUE!', '<NA>', 'OVF']) {
+        for (const at of [0, 1, 2, 15, 29, 30, 49]) {
+            const lines = ['time,x', ...Array.from({ length: 50 }, (_, t) => `${t},${t === at ? token : t + 2}`)];
+            const data = await parser.parse(utf8(lines.join('\n') + '\n'));
+            const label = `${token} at ${at}`;
+            assert.deepEqual(Object.keys(data.variables).sort(), ['time', 'x'], label);
+            assert.equal(data.metadata.numTimesteps, 50, label);
+            assert.equal(data.metadata.skippedRows, 0, label);
+            const x = data.variables.x.data;
+            assert.ok(Number.isNaN(x[at]), label);
+            assert.equal(x.filter(Number.isNaN).length, 1, label);
+            assert.equal(data.variables.time.data[0], 0, label);
+        }
+    }
+    // Two readings in a row, and words in other columns ("ok"): still the table.
+    const lines = ['time,x,state', ...Array.from({ length: 40 }, (_, t) => `${t},${t === 10 || t === 11 ? 'ERR' : t},ok`)];
+    const data = await parser.parse(utf8(lines.join('\n') + '\n'));
+    assert.equal(data.metadata.numTimesteps, 40);
+    assert.ok(Object.keys(data.variables).includes('x'));
+    // A preamble of settings above the header is still not data.
+    const preamble = ['Instrument,Logger 3', 'Interval,60', '', 'time,x', ...Array.from({ length: 30 }, (_, t) => `${t},${t === 5 ? 'NA' : t}`)];
+    const read = await parser.parse(utf8(preamble.join('\n') + '\n'));
+    assert.deepEqual(Object.keys(read.variables).sort(), ['time', 'x']);
+    assert.equal(read.metadata.numTimesteps, 30);
+    console.log('Unreadable readings in narrow tables tests passed.');
+}
