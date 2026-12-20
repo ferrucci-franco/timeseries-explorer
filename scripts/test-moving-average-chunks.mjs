@@ -6,7 +6,11 @@
 // The incremental form (createMovingAverage) is what the chunked executor runs
 // over a file too large to hold, and what computeMovingAverage runs over an
 // array. Checked here, bit for bit:
-//   · the array function against the loop it replaced, kept below verbatim;
+//   · the array function against the loop it runs, written out below: the
+//     running sum compensated (Neumaier), started again when the window
+//     holds no finite sample;
+//   · its accuracy: after a spike of 1e16 or a netCDF fill value (9.97e36)
+//     leaves the window, the means are those of the window, recomputed;
 //   · chunks of 1, 2, 7, 1000 rows and random sizes against one push, with
 //     windows wider than the series, holes, ±∞ and values whose sum overflows;
 //   · the moving-average detrend, its fit points included, the same way.
@@ -15,7 +19,9 @@ import { computeMovingAverage, createMovingAverage } from '../src/compute/kernel
 import { computeDetrend, createMovingAverageDetrend, normalizeDetrendWindow } from '../src/compute/kernels/detrend.js';
 import { normalizeMovingAverageWindow } from '../src/compute/kernels/shared.js';
 
-// The kernel as it was before the incremental form, verbatim.
+// The kernel's loop, written out plainly (the incremental form below must give
+// its doubles however the series is cut). Before 2026-12-20 the sum was not
+// compensated: a spike's absorbed low bits were lost when it left the window.
 function referenceMovingAverage(values, params = {}) {
     const n = values.length;
     const window = normalizeMovingAverageWindow(params.window, n);
@@ -25,21 +31,51 @@ function referenceMovingAverage(values, params = {}) {
     let start = 0;
     let end = -1;
     let sum = 0;
+    let comp = 0;
     let count = 0;
+    const add = (value) => {
+        const total = sum + value;
+        comp += Math.abs(sum) >= Math.abs(value) ? (sum - total) + value : (value - total) + sum;
+        sum = total;
+    };
     for (let i = 0; i < n; i++) {
         const nextStart = i - left > 0 ? i - left : 0;
         const nextEnd = i + right < n - 1 ? i + right : n - 1;
         while (end < nextEnd) {
             const value = values[++end];
-            if (Number.isFinite(value)) { sum += value; count++; }
+            if (Number.isFinite(value)) { add(value); count++; }
         }
         while (start < nextStart) {
             const value = values[start++];
-            if (Number.isFinite(value)) { sum -= value; count--; }
+            if (Number.isFinite(value)) {
+                add(-value);
+                if (--count === 0) { sum = 0; comp = 0; }
+            }
         }
-        out[i] = count ? sum / count : NaN;
+        out[i] = count ? (sum + comp) / count : NaN;
     }
     return out;
+}
+
+// The mean of each window, summed afresh with the compensation: what every
+// output must be, to 1e-12 of its size.
+function windowMeans(values, requested) {
+    // A window wider than the series shrinks to it, as the kernel's does.
+    const window = normalizeMovingAverageWindow(requested, values.length);
+    const left = Math.floor((window - 1) / 2);
+    const right = window - left - 1;
+    return Float64Array.from(values, (_, i) => {
+        let sum = 0; let comp = 0; let count = 0;
+        for (let j = Math.max(0, i - left); j <= Math.min(values.length - 1, i + right); j++) {
+            const value = values[j];
+            if (!Number.isFinite(value)) continue;
+            const total = sum + value;
+            comp += Math.abs(sum) >= Math.abs(value) ? (sum - total) + value : (value - total) + sum;
+            sum = total;
+            count++;
+        }
+        return count ? (sum + comp) / count : NaN;
+    });
 }
 
 function referenceDetrend(values, windowParam) {
@@ -150,3 +186,44 @@ console.log(`moving average: the incremental form matches the array loop bit for
     assert.throws(() => average.push(new Float64Array([1])), /after flush/, 'a flushed kernel takes nothing more');
 }
 console.log('moving average: outputs trail the input by half a window, and a flush closes it');
+
+// Accuracy: a spike, or a fill value nobody masked, leaves the window and the
+// means after it are those of the window. The plain running sum gave six zeros
+// and -0.5 for a signal of ones after 1e16, in one push and in chunks alike.
+{
+    const cases = [
+        ['spike first', Float64Array.from([1e16, 1, 1, 1, 1, 1, 1, 1, 1])],
+        ['spike last', Float64Array.from([1, 1, 1, 1, 1, 1, 1, 1, 1e16])],
+        ['fill value with holes', Float64Array.from({ length: 400 }, (_, i) => (i === 37 ? 9.96921e36 : i % 23 === 4 ? NaN : Math.sin(i / 7) * 3 + 0.25))],
+        ['alternating spikes', Float64Array.from({ length: 300 }, (_, i) => (i % 50 === 10 ? (i % 100 === 10 ? 1e20 : -1e20) : 1 + (i % 7) * 1e-3))],
+    ];
+    for (const [label, values] of cases) {
+        for (const window of [3, 5, 21]) {
+            const want = windowMeans(values, window);
+            const whole = computeMovingAverage(values, { window });
+            for (const cut of [1, 7, 64]) {
+                const average = createMovingAverage({ window });
+                const parts = [];
+                for (let at = 0; at < values.length; at += cut) parts.push(average.push(values.subarray(at, at + cut)));
+                parts.push(average.flush());
+                const chunked = Float64Array.from(parts.flatMap(part => [...part]));
+                assertBitwise(chunked, whole, `${label}, window ${window}, chunks of ${cut}`);
+            }
+            for (let i = 0; i < values.length; i++) {
+                if (Number.isNaN(want[i])) { assert.ok(Number.isNaN(whole[i]), `${label} [${i}]`); continue; }
+                assert.ok(Math.abs(whole[i] - want[i]) <= 1e-12 * Math.max(Math.abs(want[i]), 1e-300),
+                    `${label}, window ${window} [${i}]: ${whole[i]}, the window's mean is ${want[i]}`);
+            }
+        }
+    }
+    // Saved and loaded between chunks (live update): the same doubles.
+    const values = cases[2][1];
+    const average = createMovingAverage({ window: 21 });
+    const first = average.push(values.subarray(0, 150));
+    const saved = average.save();
+    average.flush();
+    average.load(saved);
+    const rest = [...average.push(values.subarray(150)), ...average.flush()];
+    assertBitwise(Float64Array.from([...first, ...rest]), computeMovingAverage(values, { window: 21 }), 'saved and loaded');
+    console.log('moving average: a spike or a fill value that left the window leaves no trace in the means after it');
+}

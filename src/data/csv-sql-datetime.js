@@ -84,7 +84,9 @@ function fullYearSql(year, digits) {
  */
 export function csvPartsToMsSql({ year, month, day, hour = '0', minute = '0', second = '0', ms = '0', offsetMinutes = '0' }) {
     const parts = `{'y': ${year}, 'mo': ${month}, 'd': ${day}, 'h': coalesce(${hour}, 0), 'mi': coalesce(${minute}, 0),`
-        + ` 'se': coalesce(${second}, 0), 'ms': coalesce(${ms}, 0), 'tz': coalesce(${offsetMinutes}, 0)}`;
+        // The offset is 0 when the cell has none (offsetMinutesSql); NULL is
+        // one no zone has, and the instant is NULL with it.
+        + ` 'se': coalesce(${second}, 0), 'ms': coalesce(${ms}, 0), 'tz': ${offsetMinutes}}`;
     return bind(parts, p => `(CASE WHEN ${p}.h BETWEEN 0 AND 24 AND ${p}.mi BETWEEN 0 AND 59 AND ${p}.se BETWEEN 0 AND 59`
         + ` AND (${p}.h < 24 OR (${p}.mi = 0 AND ${p}.se = 0 AND ${p}.ms = 0))`
         + ` THEN epoch_ms(try_strptime(printf('%04d-%02d-%02d', ${p}.y, ${p}.mo, ${p}.d), '%Y-%m-%d'))::DOUBLE`
@@ -103,14 +105,17 @@ function extractSql(text, pattern) {
     return `regexp_extract(${text}, '${escapeSqlString(plain)}', [${names.join(', ')}])`;
 }
 
-// Minutes east of UTC of "Z", "+02", "+0200" or "-03:30", or NULL.
+// Minutes east of UTC of "Z", "+02", "+0200" or "-03:30", or NULL — NULL too
+// for an offset no zone has ("+99:00", "+02:90"), as parseIsoMs reads NaN.
 function offsetMinutesSql(struct) {
     return bind(`nullif(struct_extract(${struct}, 'tz'), '')`, tz => {
         const digits = `replace(${tz}, ':', '')`;
+        const hours = `TRY_CAST(substr(${digits}, 2, 2) AS BIGINT)`;
+        const minutes = `(CASE WHEN length(${digits}) >= 5 THEN TRY_CAST(substr(${digits}, 4, 2) AS BIGINT) ELSE 0 END)`;
         return `(CASE WHEN ${tz} IS NULL OR upper(${tz}) = 'Z' THEN 0`
+            + ` WHEN ${hours} > 14 OR ${minutes} > 59 OR ${hours} * 60 + ${minutes} > 840 THEN NULL`
             + ` ELSE (CASE WHEN left(${tz}, 1) = '-' THEN -1 ELSE 1 END)`
-            + ` * (TRY_CAST(substr(${digits}, 2, 2) AS BIGINT) * 60`
-            + ` + (CASE WHEN length(${digits}) >= 5 THEN TRY_CAST(substr(${digits}, 4, 2) AS BIGINT) ELSE 0 END))`
+            + ` * (${hours} * 60 + ${minutes})`
             + ' END)';
     });
 }

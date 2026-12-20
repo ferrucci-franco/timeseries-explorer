@@ -180,6 +180,16 @@ try {
         [false, false], 'with no downsampling limit the panels are rebuilt');
     assert.equal((await chart(panels[1])).x[0].length, next, 'every row drawn');
 
+    // ── The indicator speaks the page's language ──
+    const indicator = () => page.evaluate(() => {
+        const node = document.querySelector('.file-entry-live-indicator');
+        return node ? [node.title, node.getAttribute('aria-label')] : null;
+    });
+    assert.deepEqual(await indicator(), ['This file is being polled in real time', 'This file is being polled in real time']);
+    await page.evaluate(() => window.app.setLanguage('fr'));
+    assert.deepEqual(await indicator(), ['Ce fichier est lu en temps réel', 'Ce fichier est lu en temps réel'], 'in French after a change of language');
+    await page.evaluate(() => window.app.setLanguage('en'));
+
     assert.deepEqual(errors, [], 'no page errors');
     console.log('Live Update end-to-end checks passed.');
 } finally {

@@ -100,4 +100,17 @@ write('07_late_text_and_late_codes.csv', [
     }),
 ]);
 
+// Two columns, and a reading that is not a number: R's "NA" at row 15, a
+// logger's "ERR" at row 1 and "?" at row 20. The row is a row of the table
+// with a missing reading. The detection used to break the table there and
+// take the row for the header of the rows below it, losing those above.
+write('08_two_columns_r_missing_na.csv', [
+    'time,x',
+    ...Array.from({ length: 50 }, (_, t) => `${t},${t === 15 ? 'NA' : t + 2}`),
+]);
+write('09_two_columns_logger_error_codes.csv', [
+    'time,flow',
+    ...Array.from({ length: 45 }, (_, t) => `${stamp(t)},${t === 1 ? 'ERR' : t === 20 ? '?' : (1.5 * t).toFixed(1)}`),
+]);
+
 console.log(`wrote ${dir}/`);

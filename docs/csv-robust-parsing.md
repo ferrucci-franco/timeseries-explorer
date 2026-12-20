@@ -133,6 +133,12 @@ These rules come from the real-world corpus (`bench/real-world/README.md`):
 
 - A row that holds only values, too few to look like data on its own (a time
   with no reading yet), counts as data next to the table and is never a header.
+- A row with a value that reads and a cell that does not (`15,NA` from R,
+  `15,ERR` or `15,?` from a logger, `#VALUE!` from Excel), followed within a
+  few such rows by a data row, is a row of the table with a missing reading.
+  In a file of two columns it used to end the table, and the row became the
+  header of the rows below it: every row above was lost, unsaid
+  (`test-files/csv-parity/08_*`, `09_*`).
 - A long run of rows with one number each, under a key/value preamble, is the
   table (chromatographs, oscilloscope channels).
 - Up to three rows above a blank line, with words or gaps where the table below
@@ -147,7 +153,10 @@ These rules come from the real-world corpus (`bench/real-world/README.md`):
   Dutch, with accents, abbreviations and an optional weekday: `Mon, 15 Jan
   2024 10:00:00 +0100`, `lundi 1 janvier 2024 13:05`, `15 de enero de 2024`,
   `Jan 15 10:00:00 2024`.
-- UTC offsets on ISO and month-name dates.
+- UTC offsets on ISO and month-name dates, from −14:00 to +14:00 with minutes
+  under 60. Another (`+99:00`, `+02:90`) is a broken stamp: the cell is no
+  instant, in memory and in DuckDB alike, where it used to move the date by
+  days.
 - A date that carries its own clock ("2022-02-01 01:00") is the time axis even
   with an hour column beside it, unless a real date column and time column
   pair up.
