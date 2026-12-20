@@ -214,7 +214,10 @@ async function waitIdle(page) {
     const offeredNames = posts[0].body.tools.map(tool => tool.name);
     assert.equal(offeredNames.length, COMMANDS.length - 3);
     for (const name of ['run_python', 'capture_plot', 'python_panel']) assert.equal(offeredNames.includes(name), false, name);
-    assert.match(posts[0].body.system.map(block => block.text).join('\n'), /privacy level the user chose in the app \("results"\), these tools are not offered: capture_plot, run_python, python_panel\./);
+    const instructions = posts[0].body.system.map(block => block.text).join('\n');
+    assert.match(instructions, /privacy level the user chose in the app \("results"\), these tools are not offered: capture_plot\. .*settings \(⚙\), "What the AI app can see"\./);
+    // Python: that it is there, what for, and how the user lets it run, in the app's own words.
+    assert.match(instructions, /The app has Python .* for what its own tools cannot do, but the privacy level the user chose does not let you run it\..*tell the user they can allow it in this panel's settings \(⚙\), "What the AI app can see": "Python and pictures too: /);
     assert.deepEqual(posts[0].body.cache_control, { type: 'ephemeral' });
     assert.equal(posts[0].body.model, 'claude-haiku-5-5');
     assert.deepEqual(posts[0].body.output_config, { effort: 'low' }, 'low effort sent');

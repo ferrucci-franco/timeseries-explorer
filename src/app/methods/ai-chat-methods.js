@@ -30,7 +30,7 @@ import {
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
 import {
     ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
-    privacyPrompt, toolsRefusedAt,
+    PYTHON_TOOLS, privacyPrompt, pythonPrompt, toolsRefusedAt,
 } from '../../ai/lean-catalog.js';
 import { createChatTransport } from '../../ai/chat-transport.js';
 
@@ -171,14 +171,16 @@ export function installAiChatMethods(ViewerApp) {
             // Every tool, lean (src/ai/lean-catalog.js): the shared types said
             // once in the instructions, the bounds left to the app's check.
             this._aiChatLeanTools = this._aiChatLeanTools || leanTools(toolList());
-            // Those the user's privacy level refuses are not offered (the
-            // instructions say so), unless the history already names them.
-            const refused = new Set(toolsRefusedAt(level));
+            // Those the user's privacy level refuses, and Python's where the
+            // app offers none, are not offered (the instructions say so),
+            // unless the history already names them.
+            const refused = new Set(this._aiChatUnavailable(level));
             const offered = tool => !refused.has(tool.name) || !!used?.has(tool.name);
             this._aiChatLoadTools = this._aiChatLoadTools || {};
-            this._aiChatLoadTools[level] = this._aiChatLoadTools[level]
+            const key = [...refused].join(',');
+            this._aiChatLoadTools[key] = this._aiChatLoadTools[key]
                 || loadToolsTool(toolList().filter(tool => !refused.has(tool.name)));
-            const loadTool = this._aiChatLoadTools[level];
+            const loadTool = this._aiChatLoadTools[key];
             // A conversation that loaded tools on demand names load_tools in its history.
             const loader = used?.has(LOAD_TOOLS) ? [loadTool] : [];
             if (toolSet === 'lazy') {
@@ -197,9 +199,29 @@ export function installAiChatMethods(ViewerApp) {
             const parts = [CHAT_SYSTEM_PROMPT];
             if (toolSet !== 'few') parts.push(SHARED_TYPES_PROMPT);
             if (toolSet === 'lazy') parts.push(LOAD_TOOLS_PROMPT);
-            const privacy = privacyPrompt(level, toolsRefusedAt(level));
+            // The settings as the user reads them, in their language.
+            const setting = i18n.t('aiPrivacyLabel');
+            // Python: there for what the app cannot do; when the model cannot
+            // run it, what the user would do to let it (its own line, so the
+            // privacy line leaves its tools out).
+            const python = pythonPrompt({
+                offered: !!this._pythonIsOffered?.(),
+                allowed: !toolsRefusedAt(level).includes('run_python'),
+                setting,
+                level: i18n.t('aiPrivacyPython'),
+            });
+            const refused = toolsRefusedAt(level).filter(name => !python || !PYTHON_TOOLS.includes(name));
+            const privacy = privacyPrompt(level, refused, setting);
             if (privacy) parts.push(privacy);
+            if (python) parts.push(python);
             return parts.join('\n\n');
+        },
+
+        /** The tools not offered to the model here: refused by the privacy level, or Python's where there is none. */
+        _aiChatUnavailable(level = this._aiPrivacyLevel()) {
+            const out = new Set(toolsRefusedAt(level));
+            if (!this._pythonIsOffered?.()) PYTHON_TOOLS.forEach(name => out.add(name));
+            return [...out];
         },
 
         /** The conversation and what the panel shows of it, for a reload of the page. */
@@ -1285,7 +1307,7 @@ export function installAiChatMethods(ViewerApp) {
                         workingText.textContent = fill('aiChatRunning', { command: name });
                         if (name === LOAD_TOOLS) {
                             conversation.loaded = conversation.loaded || new Set();
-                            return loadTools(args, conversation.loaded, toolList().map(tool => tool.name), toolsRefusedAt(this._aiPrivacyLevel()));
+                            return loadTools(args, conversation.loaded, toolList().map(tool => tool.name), this._aiChatUnavailable());
                         }
                         return runner.call(name, args, { signal, client, connection: conversation.id });
                     },

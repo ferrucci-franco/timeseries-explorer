@@ -20,7 +20,7 @@ import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.
 import { createChatTransport } from '../src/ai/chat-transport.js';
 import {
     ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
-    privacyPrompt, toolsRefusedAt,
+    PYTHON_TOOLS, privacyPrompt, pythonPrompt, toolsRefusedAt,
 } from '../src/ai/lean-catalog.js';
 
 const require = createRequire(import.meta.url);
@@ -958,10 +958,22 @@ await test('the privacy level: the tools it refuses are not offered, and the ins
     assert.equal(loadToolsTool(allowed).schema.properties.names.items.enum.includes('run_python'), false);
     const loaded = new Set();
     const known = toolList().map(tool => tool.name);
-    assert.equal(loadTools({ names: ['run_python'] }, loaded, known, ['run_python']).error.code, 'privacy_level');
+    assert.equal(loadTools({ names: ['run_python'] }, loaded, known, ['run_python']).error.code, 'not_offered');
     assert.deepEqual(loadTools({ names: ['run_python', 'add_signal'] }, loaded, known, ['run_python']),
         { ok: true, loaded: ['add_signal'], not_allowed: ['run_python'], note: 'They are offered from your next step on: call them now.' });
     assert.deepEqual([...loaded], ['add_signal']);
+});
+
+await test('Python: said to be there for what the app cannot do, and how the user lets it run', () => {
+    assert.equal(pythonPrompt({ offered: true, allowed: true }), '', 'run_python itself says it');
+    const refused = pythonPrompt({ offered: true, allowed: false, setting: 'What the AI app can see', level: 'Python and pictures too' });
+    assert.match(refused, /^The app has Python \(numpy, scipy, pandas, matplotlib, in its Python panel\) for what its own tools cannot do, but the privacy level/);
+    assert.match(refused, /allow it in this panel's settings \(⚙\), "What the AI app can see": "Python and pictures too"\.$/);
+    const phone = pythonPrompt({ offered: false, allowed: true });
+    assert.match(phone, /not in this window \(on a phone.*the app on a computer/);
+    assert.equal(pythonPrompt({ offered: false, allowed: false }), phone, 'no Python here: the level is beside the point');
+    assert.deepEqual(PYTHON_TOOLS, ['run_python', 'python_panel', 'plot_python_variable']);
+    for (const name of PYTHON_TOOLS) assert.ok(toolList().some(tool => tool.name === name), name);
 });
 
 console.log(`${count} tests passed`);

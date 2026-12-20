@@ -1869,8 +1869,19 @@ interfaz todavía (la 3b):
   el nivel elegido rechaza (`toolsRefusedAt`; las que el historial nombra se
   siguen ofreciendo), y las instrucciones dicen cuáles faltan y que el
   usuario puede subir el nivel en ⚙ (`privacyPrompt`); load_tools las deja
-  fuera de su lista y, si se piden, contesta `privacy_level`. Un servidor
+  fuera de su lista y, si se piden, contesta `not_offered`. Un servidor
   MCP las sigue listando todas: el cliente no es de la app.
+- **Python: que existe, para qué, y cómo se activa.** Las instrucciones ya
+  decían "usá Python para lo que la app no hace"; pero si el nivel no deja
+  correrlo, el modelo no sabía que estaba. Ahora lo sabe (`pythonPrompt`):
+  la app tiene Python (numpy, scipy, pandas, matplotlib) para lo que sus
+  herramientas no hacen; primero las herramientas de la app, y cuando un
+  pedido necesita Python, le dice al usuario que puede activarlo con las
+  palabras de la app: ⚙, "Qué puede ver la aplicación de IA": "También
+  Python e imágenes". Donde la app no ofrece Python (un teléfono, un
+  navegador sin workers: `_pythonIsOffered`) sus herramientas no se ofrecen
+  (`PYTHON_TOOLS`, `_aiChatUnavailable`) y el modelo dice que corre en la
+  app en una computadora, no que suba el nivel.
 - **Fórmulas: lo que hay, dicho.** El mismo modelo creía que el lenguaje de
   fórmulas no alcanzaba para una SPWM (la descripción decía "sin, cos, exp,
   pi …"), y por eso fue a Python; después probó `%`. create_formula lista

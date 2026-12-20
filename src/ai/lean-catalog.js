@@ -165,7 +165,7 @@ export function loadTools(args, loaded, known = toolList().map(tool => tool.name
     }
     const blocked = asked.filter(name => refused.includes(name));
     if (blocked.length === asked.length) {
-        return { ok: false, error: { code: 'privacy_level', message: `${blocked.join(', ')}: not allowed at the privacy level the user chose. Say so: the user can raise it in the panel's settings (⚙).` } };
+        return { ok: false, error: { code: 'not_offered', message: `${blocked.join(', ')}: not offered to you here (the instructions say why). Tell the user what would make it possible.` } };
     }
     asked.splice(0, asked.length, ...asked.filter(name => !refused.includes(name)));
     const unknown = asked.filter(name => !known.includes(name));
@@ -197,8 +197,36 @@ export function toolsRefusedAt(level, tools = toolList()) {
 }
 
 /** The instructions' line on them, or '' when every tool is allowed. */
-export function privacyPrompt(level, refused) {
+export function privacyPrompt(level, refused, setting = '') {
     if (!refused.length) return '';
+    const where = setting ? `this panel's settings (⚙), "${setting}"` : 'this panel\'s settings (⚙)';
     return `At the privacy level the user chose in the app ("${level}"), these tools are not offered: ${refused.join(', ')}. `
-        + 'Do what you can with the others; when a request needs one of them, say so: the user can raise the level in the panel\'s settings (⚙).';
+        + `Do what you can with the others; when a request needs one of them, say so: the user can raise the level in ${where}.`;
+}
+
+// ─── Python ─────────────────────────────────────────────────────────────────
+
+/** The tools that run in the app's Python, offered only where the app offers Python. */
+export const PYTHON_TOOLS = ['run_python', 'python_panel', 'plot_python_variable'];
+
+/**
+ * What the instructions say of Python when the model cannot use it: that it
+ * is there, what for, and what the user would do to let it run (the app's
+ * own words for the setting, in the user's language). '' when it can.
+ *   offered: the app offers Python in this window (not on a phone);
+ *   allowed: the privacy level lets the model run it;
+ *   setting, level: the labels of the privacy setting and of its level that allows it.
+ */
+export function pythonPrompt({ offered, allowed, setting = '', level = '' }) {
+    const what = 'The app has Python (numpy, scipy, pandas, matplotlib, in its Python panel) for what its own tools cannot do';
+    if (!offered) {
+        return `${what}, but not in this window (on a phone, or in a browser that cannot run it): its tools are not offered. `
+            + 'Use the app\'s tools; when a request needs Python, tell the user it runs in the app on a computer.';
+    }
+    if (!allowed) {
+        const how = setting && level ? `in this panel's settings (⚙), "${setting}": "${level}"` : 'in this panel\'s settings (⚙)';
+        return `${what}, but the privacy level the user chose does not let you run it. `
+            + `Use the app's tools first; when a request needs Python, tell the user they can allow it ${how}.`;
+    }
+    return '';
 }
