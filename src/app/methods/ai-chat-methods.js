@@ -394,35 +394,54 @@ export function installAiChatMethods(ViewerApp) {
                 option.value = provider.id;
                 providerSelect.append(option);
             }
+            // The model: one list to pick from. Its last entry, "Other", opens
+            // a field for a name the list does not have; with nothing to list
+            // (a local server not asked yet), the field alone. The field holds
+            // the model either way.
+            const MODEL_OTHER = '\u0000other';
             const modelInput = element('input');
             modelInput.type = 'text';
             modelInput.autocomplete = 'off';
             modelInput.spellcheck = false;
-            modelInput.setAttribute('list', 'ai-chat-models');
-            const modelList = element('datalist');
-            modelList.id = 'ai-chat-models';
-            const listModels = element('button', 'modal-btn modal-btn-cancel ai-chat-list-models', i18n.t('aiChatListModels'));
-            listModels.type = 'button';
-            // The models to pick from, as a list that opens: the field's own
-            // suggestions (the datalist) show only what matches what is typed,
-            // so with a model already in it they show nothing else.
+            modelInput.setAttribute('autocapitalize', 'off');
             const modelPick = element('select', 'ai-chat-model-pick');
-            modelPick.setAttribute('aria-label', i18n.t('aiChatPickModel'));
+            const modelPickField = field('aiChatModel', modelPick, 'ai-chat-model-pick');
+            const modelOther = field('aiChatModelName', modelInput, 'ai-chat-model-input');
+            modelOther.classList.add('ai-chat-model-other');
+            const modelOtherLabel = modelOther.querySelector('.ai-chat-field-label');
+            /** The list on the model in the field, or on Other with the field open. */
+            const syncModelPick = () => {
+                const typed = modelInput.value.trim();
+                const listed = [...modelPick.options].some(option => option.value === typed && option.value !== MODEL_OTHER);
+                modelPick.value = listed ? typed : MODEL_OTHER;
+                modelOther.hidden = listed;
+            };
             const fillModelPick = (ids) => {
-                const first = Object.assign(element('option', '', i18n.t('aiChatPickModel')), { value: '' });
-                modelPick.replaceChildren(first, ...ids.map(id => Object.assign(element('option', '', id), { value: id })));
-                modelPick.value = ids.includes(modelInput.value.trim()) ? modelInput.value.trim() : '';
-                modelPick.hidden = !ids.length;
+                const other = Object.assign(element('option', '', i18n.t('aiChatModelOther')), { value: MODEL_OTHER });
+                modelPick.replaceChildren(...ids.map(id => Object.assign(element('option', '', id), { value: id })), other);
+                modelPickField.hidden = !ids.length;
+                modelOtherLabel.textContent = i18n.t(ids.length ? 'aiChatModelName' : 'aiChatModel');
+                syncModelPick();
             };
             modelPick.addEventListener('change', () => {
-                if (!modelPick.value) return;
+                if (modelPick.value === MODEL_OTHER) {
+                    modelOther.hidden = false;
+                    modelInput.select();
+                    modelInput.focus();
+                    return;
+                }
+                modelOther.hidden = true;
                 modelInput.value = modelPick.value;
                 modelInput.dispatchEvent(new Event('input', { bubbles: true }));
             });
+            // Every model of the account (or of the local server), not only
+            // the suggested ones: asked for, as it takes the key.
+            const listModels = element('button', 'ai-chat-link-btn ai-chat-list-models');
+            listModels.type = 'button';
             const modelsLine = element('div', 'ai-chat-note ai-chat-models-line');
             modelsLine.setAttribute('role', 'status');
             const modelRow = element('div', 'ai-chat-model-row');
-            modelRow.append(field('aiChatModel', modelInput, 'ai-chat-model-input'), listModels);
+            modelRow.append(modelPickField, modelOther, listModels, modelsLine);
 
             // A local model: its server's address instead of a key.
             const localBox = element('div', 'ai-chat-local');
@@ -518,7 +537,7 @@ export function installAiChatMethods(ViewerApp) {
                 privacy,
                 field('aiChatProvider', providerSelect, 'ai-chat-provider'),
                 localBox,
-                modelRow, modelList, modelPick, modelsLine,
+                modelRow,
                 keyBox,
                 field('aiChatTools', toolsSelect, 'ai-chat-tools'), toolsNote,
                 effortBox,
@@ -552,7 +571,7 @@ export function installAiChatMethods(ViewerApp) {
 
             const chat = {
                 root, header, setup, body, log, total, input, send, stop, modelLabel,
-                providerSelect, modelInput, modelList, modelsLine, keyInput, keyState, forgetKey, keyLink, back,
+                providerSelect, modelInput, modelPick, modelsLine, keyInput, keyState, forgetKey, keyLink, back,
                 localBox, localInput, toolsSelect, keyBox,
                 remember, rememberText, rememberNote, prices, priceNote, priceIn, priceOut, levelSelect,
                 setupError, start, view: 'setup',
@@ -566,9 +585,9 @@ export function installAiChatMethods(ViewerApp) {
                 const provider = providerSelect.value;
                 const entry = aiProviderById(provider);
                 modelInput.value = settings.models[provider] || '';
-                modelList.replaceChildren(...(SUGGESTED_MODELS[provider] || []).map(id => Object.assign(element('option'), { value: id })));
                 fillModelPick(SUGGESTED_MODELS[provider] || []);
                 modelsLine.textContent = '';
+                listModels.textContent = fill(entry.local ? 'aiChatListModelsLocal' : 'aiChatListModels', { provider: entry.name });
                 toolsSelect.value = this._aiChatToolSet(settings, provider);
                 effortSelect.value = settings.effort;
                 effortBox.hidden = !!entry.local;
@@ -621,11 +640,6 @@ export function installAiChatMethods(ViewerApp) {
             };
             providerSelect.addEventListener('change', showProvider);
             modelInput.addEventListener('input', showPrices);
-            // Typed by hand: the list follows, on that model or on none.
-            modelInput.addEventListener('input', () => {
-                const typed = modelInput.value.trim();
-                modelPick.value = [...modelPick.options].some(option => option.value === typed) ? typed : '';
-            });
             levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
             listModels.addEventListener('click', async () => {
                 const provider = providerSelect.value;
@@ -651,7 +665,11 @@ export function installAiChatMethods(ViewerApp) {
                 modelsLine.textContent = i18n.t('aiChatWorking');
                 try {
                     const ids = await this._aiChatTransport(provider, base).listModels();
-                    modelList.replaceChildren(...ids.map(id => Object.assign(element('option'), { value: id })));
+                    // No model yet (a local server): the first one it has.
+                    if (!modelInput.value.trim() && ids.length) {
+                        modelInput.value = ids[0];
+                        modelInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
                     fillModelPick(ids);
                     modelsLine.textContent = fill('aiChatModelsListed', { count: ids.length });
                 } catch (error) {
@@ -776,7 +794,7 @@ export function installAiChatMethods(ViewerApp) {
             // ── Moving and sizing ──
             let drag = null;
             header.addEventListener('pointerdown', (event) => {
-                if (event.target.closest('button') || root.classList.contains('is-minimized')) return;
+                if (event.target.closest('button') || root.classList.contains('is-minimized') || this._aiChatIsSheet()) return;
                 const box = root.getBoundingClientRect();
                 drag = { x: event.clientX - box.left, y: event.clientY - box.top };
                 header.setPointerCapture(event.pointerId);
@@ -793,6 +811,15 @@ export function installAiChatMethods(ViewerApp) {
             header.addEventListener('pointercancel', () => { drag = null; });
             globalThis.addEventListener('resize', () => this._aiChatKeepInside());
             this._aiChatRestore();
+        },
+
+        /**
+         * On a phone, or in the app's phone layout, the panel is a sheet over
+         * the whole screen (ai.css): not dragged, not sized.
+         */
+        _aiChatIsSheet() {
+            return document.documentElement.classList.contains('compact')
+                || !!globalThis.matchMedia?.('(max-width: 640px)').matches;
         },
 
         /** Where the panel is and how big, when it is open (get_state, set_layout). */

@@ -55,6 +55,11 @@ const GROUPS = [
         ['e2e:outliers-manual', 12],
         ['e2e:load-batch-errors', 12],
         ['e2e:damped-sine-fit', 25],
+        // From group 2 on 2026-12-20: on CI it took 1750 s of its 30-minute
+        // limit (the guide 416 s, create-data-share 196 s) and was cut off,
+        // where this group took 1110 s.
+        ['e2e:create-data-share', 75],
+        ['e2e:python-plot', 50],
     ],
     [
         ['e2e:navigation-log', 6],
@@ -80,8 +85,6 @@ const GROUPS = [
         ['e2e:calendar-periods', 13],
         ['e2e:guide', 240],
         ['e2e:view-undo-modes', 48],
-        ['e2e:create-data-share', 75],
-        ['e2e:python-plot', 50],
         ['e2e:ai-commands', 60],
         ['e2e:ai-voice', 30],
         ['e2e:ai-analyses', 40],
