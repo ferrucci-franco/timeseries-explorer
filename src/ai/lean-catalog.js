@@ -18,7 +18,7 @@
 //
 // A pure module, no DOM.
 
-import { toolList } from './command-catalog.js';
+import { commandByName, privacyAllows, toolList } from './command-catalog.js';
 import { inlineSchema, shortText } from './providers.js';
 
 // The shared argument types: what the instructions say of each, and the shape
@@ -154,12 +154,20 @@ export function loadToolsTool(tools = toolList()) {
     };
 }
 
-/** What a load_tools call answers, and the names it adds to `loaded` (a Set). */
-export function loadTools(args, loaded, known = toolList().map(tool => tool.name)) {
+/**
+ * What a load_tools call answers, and the names it adds to `loaded` (a Set).
+ * `refused`: tools the user's privacy level does not allow, said as such.
+ */
+export function loadTools(args, loaded, known = toolList().map(tool => tool.name), refused = []) {
     const asked = Array.isArray(args?.names) ? args.names.filter(name => typeof name === 'string') : [];
     if (!asked.length) {
         return { ok: false, error: { code: 'invalid_arguments', message: 'Give "names": an array of tool names from the list.' } };
     }
+    const blocked = asked.filter(name => refused.includes(name));
+    if (blocked.length === asked.length) {
+        return { ok: false, error: { code: 'not_offered', message: `${blocked.join(', ')}: not offered to you here (the instructions say why). Tell the user what would make it possible.` } };
+    }
+    asked.splice(0, asked.length, ...asked.filter(name => !refused.includes(name)));
     const unknown = asked.filter(name => !known.includes(name));
     const added = asked.filter(name => known.includes(name));
     for (const name of added) loaded.add(name);
@@ -170,9 +178,55 @@ export function loadTools(args, loaded, known = toolList().map(tool => tool.name
         ok: true,
         loaded: added,
         ...(unknown.length ? { unknown } : {}),
+        ...(blocked.length ? { not_allowed: blocked } : {}),
         note: 'They are offered from your next step on: call them now.',
     };
 }
 
 /** The instructions' part on loading tools. */
 export const LOAD_TOOLS_PROMPT = 'Only get_state and load_tools are offered at first: load the other tools you need with load_tools, then call them.';
+
+// ─── The privacy level ──────────────────────────────────────────────────────
+
+/** The tools the user's privacy level does not allow: not offered, their answer would be a refusal. */
+export function toolsRefusedAt(level, tools = toolList()) {
+    return tools.map(tool => tool.name).filter(name => {
+        const needed = commandByName(name)?.privacy;
+        return needed && !privacyAllows(level, needed);
+    });
+}
+
+/** The instructions' line on them, or '' when every tool is allowed. */
+export function privacyPrompt(level, refused, setting = '') {
+    if (!refused.length) return '';
+    const where = setting ? `this panel's settings (⚙), "${setting}"` : 'this panel\'s settings (⚙)';
+    return `At the privacy level the user chose in the app ("${level}"), these tools are not offered: ${refused.join(', ')}. `
+        + `Do what you can with the others; when a request needs one of them, say so: the user can raise the level in ${where}.`;
+}
+
+// ─── Python ─────────────────────────────────────────────────────────────────
+
+/** The tools that run in the app's Python, offered only where the app offers Python. */
+export const PYTHON_TOOLS = ['run_python', 'python_panel', 'plot_python_variable'];
+
+/**
+ * What the instructions say of Python when the model cannot use it: that it
+ * is there, what for, and what the user would do to let it run (the app's
+ * own words for the setting, in the user's language). '' when it can.
+ *   offered: the app offers Python in this window (not on a phone);
+ *   allowed: the privacy level lets the model run it;
+ *   setting, level: the labels of the privacy setting and of its level that allows it.
+ */
+export function pythonPrompt({ offered, allowed, setting = '', level = '' }) {
+    const what = 'The app has Python (numpy, scipy, pandas, matplotlib, in its Python panel) for what its own tools cannot do';
+    if (!offered) {
+        return `${what}, but not in this window (on a phone, or in a browser that cannot run it): its tools are not offered. `
+            + 'Use the app\'s tools; when a request needs Python, tell the user it runs in the app on a computer.';
+    }
+    if (!allowed) {
+        const how = setting && level ? `in this panel's settings (⚙), "${setting}": "${level}"` : 'in this panel\'s settings (⚙)';
+        return `${what}, but the privacy level the user chose does not let you run it. `
+            + `Use the app's tools first; when a request needs Python, tell the user they can allow it ${how}.`;
+    }
+    return '';
+}

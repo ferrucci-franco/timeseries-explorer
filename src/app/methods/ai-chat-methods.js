@@ -30,10 +30,13 @@ import {
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
 import {
     ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
+    PYTHON_TOOLS, privacyPrompt, pythonPrompt, toolsRefusedAt,
 } from '../../ai/lean-catalog.js';
 import { createChatTransport } from '../../ai/chat-transport.js';
 
 const SETTINGS_KEY = 'omv-ai-chat';
+// Where the minimised panel was dragged to: { right, bottom } in pixels.
+const MINIMIZED_KEY = 'omv-ai-chat-minimized';
 // The sets of tools a conversation offers: every one; every one on demand
 // (load_tools); a few, short, for small models.
 const TOOL_SETS = ['all', 'lazy', 'few'];
@@ -164,30 +167,61 @@ export function installAiChatMethods(ViewerApp) {
          * conversation already called, so that its history names only tools
          * the request defines when the set changes in the middle of it.
          */
-        _aiChatTools(toolSet, used = null, loaded = null) {
+        _aiChatTools(toolSet, used = null, loaded = null, level = this._aiPrivacyLevel()) {
             // Every tool, lean (src/ai/lean-catalog.js): the shared types said
             // once in the instructions, the bounds left to the app's check.
             this._aiChatLeanTools = this._aiChatLeanTools || leanTools(toolList());
-            this._aiChatLoadTool = this._aiChatLoadTool || loadToolsTool(toolList());
+            // Those the user's privacy level refuses, and Python's where the
+            // app offers none, are not offered (the instructions say so),
+            // unless the history already names them.
+            const refused = new Set(this._aiChatUnavailable(level));
+            const offered = tool => !refused.has(tool.name) || !!used?.has(tool.name);
+            this._aiChatLoadTools = this._aiChatLoadTools || {};
+            const key = [...refused].join(',');
+            this._aiChatLoadTools[key] = this._aiChatLoadTools[key]
+                || loadToolsTool(toolList().filter(tool => !refused.has(tool.name)));
+            const loadTool = this._aiChatLoadTools[key];
             // A conversation that loaded tools on demand names load_tools in its history.
-            const loader = used?.has(LOAD_TOOLS) ? [this._aiChatLoadTool] : [];
+            const loader = used?.has(LOAD_TOOLS) ? [loadTool] : [];
             if (toolSet === 'lazy') {
-                return [this._aiChatLoadTool, ...this._aiChatLeanTools.filter(tool => ALWAYS_LOADED.includes(tool.name)
-                    || loaded?.has(tool.name) || used?.has(tool.name))];
+                return [loadTool, ...this._aiChatLeanTools.filter(tool => offered(tool) && (ALWAYS_LOADED.includes(tool.name)
+                    || loaded?.has(tool.name) || used?.has(tool.name)))];
             }
-            if (toolSet !== 'few') return [...this._aiChatLeanTools, ...loader];
+            if (toolSet !== 'few') return [...this._aiChatLeanTools.filter(offered), ...loader];
             // A small model reads them short (the app still checks every call
             // against the whole schema).
             this._aiChatFewTools = this._aiChatFewTools || compactTools(chatTools(toolList()), briefDescriptions());
-            return [...this._aiChatFewTools.filter(tool => FEW_TOOLS.includes(tool.name) || used?.has(tool.name)), ...loader];
+            return [...this._aiChatFewTools.filter(tool => offered(tool) && (FEW_TOOLS.includes(tool.name) || used?.has(tool.name))), ...loader];
         },
 
         /** The instructions for a set of tools: the same from request to request (a provider's cache). */
-        _aiChatSystem(toolSet) {
-            if (toolSet === 'few') return CHAT_SYSTEM_PROMPT;
-            const parts = [CHAT_SYSTEM_PROMPT, SHARED_TYPES_PROMPT];
+        _aiChatSystem(toolSet, level = this._aiPrivacyLevel()) {
+            const parts = [CHAT_SYSTEM_PROMPT];
+            if (toolSet !== 'few') parts.push(SHARED_TYPES_PROMPT);
             if (toolSet === 'lazy') parts.push(LOAD_TOOLS_PROMPT);
+            // The settings as the user reads them, in their language.
+            const setting = i18n.t('aiPrivacyLabel');
+            // Python: there for what the app cannot do; when the model cannot
+            // run it, what the user would do to let it (its own line, so the
+            // privacy line leaves its tools out).
+            const python = pythonPrompt({
+                offered: !!this._pythonIsOffered?.(),
+                allowed: !toolsRefusedAt(level).includes('run_python'),
+                setting,
+                level: i18n.t('aiPrivacyPython'),
+            });
+            const refused = toolsRefusedAt(level).filter(name => !python || !PYTHON_TOOLS.includes(name));
+            const privacy = privacyPrompt(level, refused, setting);
+            if (privacy) parts.push(privacy);
+            if (python) parts.push(python);
             return parts.join('\n\n');
+        },
+
+        /** The tools not offered to the model here: refused by the privacy level, or Python's where there is none. */
+        _aiChatUnavailable(level = this._aiPrivacyLevel()) {
+            const out = new Set(toolsRefusedAt(level));
+            if (!this._pythonIsOffered?.()) PYTHON_TOOLS.forEach(name => out.add(name));
+            return [...out];
         },
 
         /** The conversation and what the panel shows of it, for a reload of the page. */
@@ -418,7 +452,31 @@ export function installAiChatMethods(ViewerApp) {
             if (!chat || chat.root.hidden) return;
             chat.root.classList.add('is-minimized');
             chat.root.querySelector('.ai-chat-btn-minimize')?.setAttribute('aria-pressed', 'true');
+            this._aiChatKeepMinimizedInside();
             this._aiChatSyncTopbar();
+        },
+
+        /**
+         * Minimised, its title bar sits where the user last dragged it (the
+         * bottom right corner until then), kept within the window: on a
+         * phone the corner is over the app's own buttons.
+         */
+        _aiChatPlaceMinimized(right, bottom, { save = false } = {}) {
+            const root = this._aiChat?.root;
+            if (!root) return;
+            const box = root.getBoundingClientRect();
+            const clamp = (value, room) => Math.round(Math.min(Math.max(0, value), Math.max(0, room)));
+            const place = { right: clamp(right, innerWidth - box.width), bottom: clamp(bottom, innerHeight - box.height) };
+            root.style.setProperty('--ai-chat-min-right', `${place.right}px`);
+            root.style.setProperty('--ai-chat-min-bottom', `${place.bottom}px`);
+            if (save) writeJson(MINIMIZED_KEY, place);
+        },
+
+        _aiChatKeepMinimizedInside() {
+            const root = this._aiChat?.root;
+            if (!root || root.hidden || !root.classList.contains('is-minimized')) return;
+            const box = root.getBoundingClientRect();
+            this._aiChatPlaceMinimized(innerWidth - box.right, innerHeight - box.bottom);
         },
 
         closeAiChat() {
@@ -954,8 +1012,14 @@ export function installAiChatMethods(ViewerApp) {
             });
             closeButton.addEventListener('click', () => this.closeAiChat());
             minButton.addEventListener('click', () => (root.classList.contains('is-minimized') ? this.openAiChat() : this.minimizeAiChat()));
-            // Minimised, the title bar is the button that brings it back.
+            // Minimised, the title bar is the button that brings it back (a
+            // click; a drag only moves it).
+            let movedMinimized = false;
             header.addEventListener('click', (event) => {
+                if (movedMinimized) {
+                    movedMinimized = false;
+                    return;
+                }
                 if (root.classList.contains('is-minimized') && !event.target.closest('button')) this.openAiChat();
             });
             root.addEventListener('keydown', (event) => {
@@ -967,13 +1031,32 @@ export function installAiChatMethods(ViewerApp) {
 
             // ── Moving and sizing ──
             let drag = null;
+            // Minimised, by a finger or the mouse, on a phone too.
+            let minimizedDrag = null;
             header.addEventListener('pointerdown', (event) => {
-                if (event.target.closest('button') || root.classList.contains('is-minimized') || this._aiChatIsSheet()) return;
+                if (event.target.closest('button')) return;
+                if (root.classList.contains('is-minimized')) {
+                    const box = root.getBoundingClientRect();
+                    movedMinimized = false;
+                    minimizedDrag = { x: event.clientX, y: event.clientY, right: innerWidth - box.right, bottom: innerHeight - box.bottom, moved: false };
+                    header.setPointerCapture(event.pointerId);
+                    return;
+                }
+                if (this._aiChatIsSheet()) return;
                 const box = root.getBoundingClientRect();
                 drag = { x: event.clientX - box.left, y: event.clientY - box.top };
                 header.setPointerCapture(event.pointerId);
             });
             header.addEventListener('pointermove', (event) => {
+                if (minimizedDrag) {
+                    const dx = event.clientX - minimizedDrag.x;
+                    const dy = event.clientY - minimizedDrag.y;
+                    // A few pixels are still a tap.
+                    if (!minimizedDrag.moved && Math.hypot(dx, dy) < 6) return;
+                    minimizedDrag.moved = true;
+                    this._aiChatPlaceMinimized(minimizedDrag.right - dx, minimizedDrag.bottom - dy);
+                    return;
+                }
                 if (!drag) return;
                 root.style.left = `${event.clientX - drag.x}px`;
                 root.style.top = `${event.clientY - drag.y}px`;
@@ -981,9 +1064,27 @@ export function installAiChatMethods(ViewerApp) {
                 root.style.bottom = 'auto';
                 this._aiChatKeepInside();
             });
-            header.addEventListener('pointerup', () => { drag = null; });
-            header.addEventListener('pointercancel', () => { drag = null; });
-            globalThis.addEventListener('resize', () => this._aiChatKeepInside());
+            const endDrag = () => {
+                if (minimizedDrag?.moved) {
+                    movedMinimized = true;
+                    const box = root.getBoundingClientRect();
+                    this._aiChatPlaceMinimized(innerWidth - box.right, innerHeight - box.bottom, { save: true });
+                }
+                minimizedDrag = null;
+                drag = null;
+            };
+            header.addEventListener('pointerup', endDrag);
+            header.addEventListener('pointercancel', endDrag);
+            globalThis.addEventListener('resize', () => {
+                this._aiChatKeepInside();
+                this._aiChatKeepMinimizedInside();
+            });
+            // Where the user last left it minimised.
+            const minimizedAt = readJson(MINIMIZED_KEY);
+            if (Number.isFinite(minimizedAt?.right) && Number.isFinite(minimizedAt?.bottom)) {
+                root.style.setProperty('--ai-chat-min-right', `${minimizedAt.right}px`);
+                root.style.setProperty('--ai-chat-min-bottom', `${minimizedAt.bottom}px`);
+            }
             this._aiChatRestore();
         },
 
@@ -1238,7 +1339,7 @@ export function installAiChatMethods(ViewerApp) {
                         workingText.textContent = fill('aiChatRunning', { command: name });
                         if (name === LOAD_TOOLS) {
                             conversation.loaded = conversation.loaded || new Set();
-                            return loadTools(args, conversation.loaded, toolList().map(tool => tool.name));
+                            return loadTools(args, conversation.loaded, toolList().map(tool => tool.name), this._aiChatUnavailable());
                         }
                         return runner.call(name, args, { signal, client, connection: conversation.id });
                     },

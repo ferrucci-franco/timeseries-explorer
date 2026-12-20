@@ -488,12 +488,13 @@
 }
 
 /* Minimised: its title bar alone, in the bottom right corner, wherever it
-   was; a click on it brings the panel back as it was. */
+   was, or where the user dragged it (finger or mouse); a click on it brings
+   the panel back as it was. */
 .ai-chat.is-minimized {
     left: auto !important;
     top: auto !important;
-    right: 1rem !important;
-    bottom: 1rem !important;
+    right: var(--ai-chat-min-right, 1rem) !important;
+    bottom: var(--ai-chat-min-bottom, 1rem) !important;
     width: auto !important;
     height: auto !important;
     min-width: 0;
@@ -512,6 +513,8 @@
 .ai-chat.is-minimized .ai-chat-header {
     cursor: pointer;
     border-bottom: none;
+    /* A finger's drag moves it, not the page. */
+    touch-action: none;
 }
 
 /* Still at work while minimised: said on its title bar. */

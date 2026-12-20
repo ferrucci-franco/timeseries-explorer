@@ -39,6 +39,8 @@ function nextNonSpaceChar(text, start) {
     return text[i] || '';
 }
 
+const COMPARE_INSTEAD = ' For a comparison, use step(a - b): 1 where a reaches b, 0 below.';
+
 export function tokenize(formula, variables) {
     const tokens = [];
     let i = 0;
@@ -106,7 +108,9 @@ export function tokenize(formula, variables) {
             i = j;
             continue;
         }
-        throw new Error(`Unexpected "${ch}" at position ${i + 1}.`);
+        // What another language would write here, and how this one says it.
+        const instead = { '%': ' For a remainder, use mod(x, y).', '<': COMPARE_INSTEAD, '>': COMPARE_INSTEAD, '=': COMPARE_INSTEAD, '!': COMPARE_INSTEAD }[ch] || '';
+        throw new Error(`Unexpected "${ch}" at position ${i + 1}.${instead}`);
     }
     return tokens;
 }
