@@ -14,7 +14,7 @@ import { validate } from '../src/ai/validate.js';
 import {
     AI_PROVIDERS, DEFAULT_EFFORT, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, effortParams, SUGGESTED_MODELS, ProviderError, authHeaders,
     chatTools, checkProviderRequest, compactTools, createChatStreamReader, estimateCost, geminiSchema, inlineSchema,
-    customBase, localBase, modelPrices, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
+    customBase, localBase, modelPrices, priceScope, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
 } from '../src/ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
 import { createChatTransport } from '../src/ai/chat-transport.js';
@@ -974,6 +974,53 @@ await test('Python: said to be there for what the app cannot do, and how the use
     assert.equal(pythonPrompt({ offered: false, allowed: false }), phone, 'no Python here: the level is beside the point');
     assert.deepEqual(PYTHON_TOOLS, ['run_python', 'python_panel', 'plot_python_variable']);
     for (const name of PYTHON_TOOLS) assert.ok(toolList().some(tool => tool.name === name), name);
+});
+
+await test('usage the service did not report: no counts, no cost; a reported zero is a zero', () => {
+    const price = { custom: { 'm': { input: 1, output: 1 } } };
+    const compatible = providerAdapter('custom');
+    const answer = (usage) => ({ model: 'm', choices: [{ message: { role: 'assistant', content: 'Hi' }, finish_reason: 'stop' }], ...(usage ? { usage } : {}) });
+    // Omitted: the zeros are no measure.
+    const omitted = compatible.parse(answer(null)).usage;
+    assert.equal(omitted.unreported, true);
+    assert.equal(estimateCost('custom', 'm', omitted, { [priceScope('custom', 'https://a.example')]: price.custom }, 'https://a.example'), null);
+    assert.equal(estimateCost('anthropic', 'claude-opus-5-5', { ...omitted }), null, 'a known price, still no cost');
+    // Partial: the output count missing.
+    assert.equal(compatible.parse(answer({ prompt_tokens: 12 })).usage.unreported, true);
+    // Explicit zeros: a measure.
+    const zero = compatible.parse(answer({ prompt_tokens: 0, completion_tokens: 0 })).usage;
+    assert.equal(zero.unreported, undefined);
+    assert.equal(estimateCost('anthropic', 'claude-opus-5-5', zero), 0);
+    // The other formats.
+    assert.equal(providerAdapter('anthropic').parse({ content: [{ type: 'text', text: 'Hi' }] }).usage.unreported, true);
+    assert.equal(providerAdapter('anthropic').parse({ content: [], usage: { input_tokens: 3, output_tokens: 1 } }).usage.unreported, undefined);
+    assert.equal(providerAdapter('openai').parse({ output: [] }).usage.unreported, true);
+    assert.equal(providerAdapter('openai').parse({ output: [], usage: { input_tokens: 3, output_tokens: 0 } }).usage.unreported, undefined);
+    assert.equal(providerAdapter('google').parse({ candidates: [] }).usage.unreported, true);
+    // Gemini leaves out a zero count: the prompt's alone is enough.
+    assert.equal(providerAdapter('google').parse({ candidates: [], usageMetadata: { promptTokenCount: 5 } }).usage.unreported, undefined);
+    // A streamed reply without its usage chunk.
+    const reader = createChatStreamReader();
+    reader.push('data: {"model":"m","choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    assert.equal(compatible.parse(reader.result()).usage.unreported, true);
+});
+
+await test('"Other": the user\'s own prices are those of its address', () => {
+    assert.equal(priceScope('openai'), 'openai');
+    assert.equal(priceScope('custom', 'https://a.example/v1'), 'custom https://a.example');
+    assert.equal(priceScope('custom', 'https://A.example/v1/chat/completions'), priceScope('custom', 'https://a.example'), 'the same address, written two ways');
+    assert.equal(priceScope('custom', 'http://a.example'), null, 'no address, no prices');
+    const usage = { input: 1e6, cacheRead: 0, cacheWrite: 0, output: 1e6 };
+    const prices = {
+        [priceScope('custom', 'https://a.example')]: { m: { input: 1, output: 2 } },
+        [priceScope('custom', 'https://b.example')]: { m: { input: 5, output: 7 } },
+        // As kept before prices had an address: not used for any.
+        custom: { m: { input: 100, output: 100 } },
+    };
+    assert.equal(estimateCost('custom', 'm', usage, prices, 'https://a.example'), 3);
+    assert.equal(estimateCost('custom', 'm', usage, prices, 'https://b.example/v1'), 12);
+    assert.equal(estimateCost('custom', 'm', usage, prices, 'https://c.example'), null);
+    assert.equal(estimateCost('custom', 'm', usage, prices), null);
 });
 
 console.log(`${count} tests passed`);

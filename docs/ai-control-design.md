@@ -1920,7 +1920,11 @@ interfaz todavía (la 3b):
   ofrecidas sigue la misma conversación desde el mensaje siguiente (el pedido
   ofrece además las herramientas que ya llamó, para que su historial nombre
   sólo herramientas definidas). Sólo otro proveedor —que no puede leer el
-  historial— y ＋ empiezan una nueva, y las dos cosas preguntan antes.
+  historial—, otra dirección del mismo (dos servicios "Otro", dos servidores
+  locales: el nuevo no debe recibir lo que se habló con el anterior) y ＋
+  empiezan una nueva, y las tres cosas preguntan antes. Se pregunta antes de
+  guardar nada: Cancelar deja la conversación, su dirección y su clave como
+  estaban (la clave de otra dirección reemplazaría la de "Otro").
 - **Minimizar y recargar.** – reduce el panel a su barra de título en la
   esquina inferior derecha (la conversación y un turno en curso siguen; un
   clic en la barra o ✦ lo devuelven donde estaba; `set_layout`
@@ -1937,7 +1941,16 @@ interfaz todavía (la 3b):
   de LiteLLM, que cita esas páginas. Para los demás modelos de esos
   proveedores la lista se le pide al proveedor (`GET /v1/models`,
   `GET /v1beta/models`) y el usuario puede escribir el precio del modelo que
-  usa; sin él, el panel muestra los tokens y no un costo.
+  usa; sin él, el panel muestra los tokens y no un costo. Los precios propios
+  de "Otro" son los de su dirección (`priceScope`): dos servicios pueden
+  llamar igual a un modelo y cobrarlo distinto. Los guardados antes, sin
+  dirección, no se usan.
+- **Uso no informado.** Una respuesta sin sus cuentas (sin `usage`, o sin la
+  de entrada o la de salida) no cuenta como cero: el adaptador la marca
+  (`usage.unreported`), el panel dice que el servicio no las informó y no
+  estima costo, y el total de la conversación dice "al menos" esos tokens y
+  ningún costo. Un cero informado es un cero. Gemini omite una cuenta que
+  vale cero, así que le basta la del prompt.
 - `src/ai/chat-loop.js`: el turno. Cada llamada recibe una respuesta, corra o
   no (Stop, una respuesta cortada por largo, argumentos que no son JSON), así
   la historia siempre está completa y el siguiente mensaje sigue la

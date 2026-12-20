@@ -433,13 +433,13 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.5.0",
     "adm-zip": "^0.5.16",
-    "electron": "^42.4.1",
+    "electron": "^42.11.18",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.25.5",
     "playwright": "1.56.1",
     "pyodide": "314.0.8",
     "sharp": "^0.35.2",
-    "vite": "^5.4.19"
+    "vite": "^6.4.6"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.32.0",

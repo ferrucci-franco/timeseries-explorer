@@ -2,10 +2,14 @@ import { asFloat64, cloneKernelState, normalizeMovingAverageWindow } from './sha
 
 // Centred moving average over a sliding window, skipping non-finite samples.
 //
-// The original was already an O(n) running sum — the only changes here are
-// typed input/output and inlining the add/remove closures. The running sum is
-// order-sensitive in floating point, so the add/remove sequence is preserved
-// exactly as it was rather than recomputed per window.
+// An O(n) running sum, compensated (Neumaier): a plain one kept the low bits
+// a large sample had absorbed lost after the sample left the window, so a
+// spike of 1e16 (or an unmasked fill value, 9.97e36) left every later mean
+// wrong — six zeros and a negative mean of a signal of ones. The compensation
+// carries what each addition and subtraction rounds away, and the sum starts
+// again from zero whenever the window holds no finite sample. The running sum
+// is order-sensitive in floating point, so the add/remove sequence is fixed
+// rather than recomputed per window.
 //
 // The array function is a conductor over the incremental form below: one push
 // of the whole series. A file too large to hold is pushed a chunk at a time by
@@ -66,6 +70,8 @@ export function createMovingAverage(params = {}, options = {}) {
     let start = 0;
     let end = -1;
     let sum = 0;
+    // What the additions to `sum` rounded away (Neumaier's compensation).
+    let comp = 0;
     let count = 0;
     let used = 0;
     let done = false;
@@ -109,13 +115,23 @@ export function createMovingAverage(params = {}, options = {}) {
             const nextEnd = i + right < n - 1 ? i + right : n - 1;
             while (end < nextEnd) {
                 const value = work[++end - base];
-                if (Number.isFinite(value)) { sum += value; count++; }
+                if (Number.isFinite(value)) {
+                    const total = sum + value;
+                    comp += Math.abs(sum) >= Math.abs(value) ? (sum - total) + value : (value - total) + sum;
+                    sum = total;
+                    count++;
+                }
             }
             while (start < nextStart) {
                 const value = work[start++ - base];
-                if (Number.isFinite(value)) { sum -= value; count--; }
+                if (Number.isFinite(value)) {
+                    const total = sum - value;
+                    comp += Math.abs(sum) >= Math.abs(value) ? (sum - total) - value : (-value - total) + sum;
+                    sum = total;
+                    if (--count === 0) { sum = 0; comp = 0; }
+                }
             }
-            const mean = count ? sum / count : NaN;
+            const mean = count ? (sum + comp) / count : NaN;
             if (residual) {
                 const value = work[i - base];
                 if (Number.isFinite(value) && Number.isFinite(mean)) {
@@ -143,13 +159,13 @@ export function createMovingAverage(params = {}, options = {}) {
         return out;
     }
 
-    const state = () => ({ held, base, received, window, left, right, next, start, end, sum, count, used, done });
+    const state = () => ({ held, base, received, window, left, right, next, start, end, sum, comp, count, used, done });
     return {
         push,
         flush: () => push(null, true),
         save: () => cloneKernelState(state()),
         load(saved) {
-            ({ held, base, received, window, left, right, next, start, end, sum, count, used, done } = cloneKernelState(saved));
+            ({ held, base, received, window, left, right, next, start, end, sum, comp = 0, count, used, done } = cloneKernelState(saved));
         },
         // Samples whose output is finite in residual mode — the detrend's fit
         // points. Final once flushed.

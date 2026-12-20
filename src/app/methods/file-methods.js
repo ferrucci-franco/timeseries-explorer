@@ -4447,6 +4447,8 @@ proto.removeFile = async function(fileId, options = {}) {
     // rebuilds them all once its own file is gone.
     this.plotManager.removeFile(fileId, { deferRebuild: !!options.cascade, rebuildAll: cascaded });
     this.files.delete(fileId);
+    // Its memory-saving notice, if still open, speaks of a file that is gone.
+    document.getElementById(`lazy-file-notice-${fileId}`)?.remove();
     this.derivedByFile.delete(fileId);
     this._clearDataToolDefinitions?.(fileId);
     this._expandedFileTransforms.delete(fileId);
@@ -5135,9 +5137,9 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
 
         const liveIndicator = document.createElement('span');
         liveIndicator.className = 'file-entry-live-indicator';
-        liveIndicator.title = 'This file is being polled in real time';
+        liveIndicator.title = i18n.t('liveUpdateIndicator');
         liveIndicator.setAttribute('role', 'img');
-        liveIndicator.setAttribute('aria-label', 'This file is being polled in real time');
+        liveIndicator.setAttribute('aria-label', i18n.t('liveUpdateIndicator'));
         liveIndicator.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h8V3l-3.35 3.35Z"/></svg>';
 
         // Phone layout only: the row's small buttons are gathered on one page.
