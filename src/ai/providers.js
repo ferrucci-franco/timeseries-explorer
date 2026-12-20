@@ -248,6 +248,52 @@ export function chatTools(toolList) {
     }));
 }
 
+// What a small local model reads of a schema: the shape (types, names, enums,
+// required) and the top level's descriptions, shortened. Bounds, defaults
+// and the deeper descriptions are left out: the app checks every call against
+// the whole schema anyway, and its error says what was wrong.
+const COMPACT_KEYS = new Set(['type', 'enum', 'const', 'properties', 'required', 'items', 'oneOf', 'anyOf', 'description']);
+
+/** A text cut at the end of a sentence within `max` characters (or at `max`). */
+export function shortText(text, max) {
+    if (typeof text !== 'string' || text.length <= max) return text;
+    const cut = text.lastIndexOf('. ', max - 1);
+    return cut > max / 3 ? text.slice(0, cut + 1) : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** An inlined schema in the compact form above. */
+export function compactSchema(schema) {
+    const walk = (node, depth) => {
+        if (Array.isArray(node)) return node.map(item => walk(item, depth));
+        if (!node || typeof node !== 'object') return node;
+        const out = {};
+        for (const [key, value] of Object.entries(node)) {
+            if (!COMPACT_KEYS.has(key)) continue;
+            if (key === 'description') {
+                if (depth <= 1 && typeof value === 'string') out[key] = shortText(value, 140);
+            } else if (key === 'properties') {
+                out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walk(child, depth + 1)]));
+            } else {
+                out[key] = walk(value, depth + (key === 'items' ? 1 : 0));
+            }
+        }
+        return out;
+    };
+    return walk(schema, 0);
+}
+
+/**
+ * The tools as a small local model reads them (the "few" set): each one's
+ * short description (`briefs`, else its own cut short) and compact schema.
+ */
+export function compactTools(tools, briefs = {}) {
+    return tools.map(tool => ({
+        name: tool.name,
+        description: briefs[tool.name] || shortText(tool.description, 400),
+        schema: compactSchema(tool.schema),
+    }));
+}
+
 // ─── What a command answered, as a tool result ──────────────────────────────
 
 /** A call's result for the model: its answer as JSON text, its pictures apart. */
@@ -537,6 +583,105 @@ const google = {
     },
 };
 
+// ─── A streamed Chat Completions reply ──────────────────────────────────────
+
+// A reasoning model's thoughts, when the server leaves them in the text.
+const THINK_BLOCK = /^\s*<think>[\s\S]*?(<\/think>\s*|$)/;
+
+/**
+ * Puts a streamed Chat Completions reply (server-sent events) back together
+ * as the one JSON answer the same request without streaming gets. A server
+ * that answers with plain JSON (it does not stream) is read as such.
+ * push(text) takes the next piece; progress() says what has come so far:
+ * { text, thinking (characters of reasoning), calling (the tool being
+ * written) }; result() is the whole answer.
+ */
+export function createChatStreamReader() {
+    let raw = '';
+    let pending = '';
+    let streamed = null;
+    const state = { model: '', content: '', reasoning: '', calls: [], finish: null, usage: null, error: null };
+    const take = (data) => {
+        if (data === '[DONE]') return;
+        let json;
+        try { json = JSON.parse(data); } catch (_) { return; }
+        if (json?.error) state.error = json.error;
+        if (typeof json?.model === 'string' && json.model) state.model = json.model;
+        if (json?.usage) state.usage = json.usage;
+        const choice = Array.isArray(json?.choices) ? json.choices[0] : null;
+        if (!choice) return;
+        const delta = choice.delta || choice.message || {};
+        if (typeof delta.content === 'string') state.content += delta.content;
+        const thought = delta.reasoning_content ?? delta.reasoning;
+        if (typeof thought === 'string') state.reasoning += thought;
+        for (const call of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+            const name = call?.function?.name;
+            let slot = state.calls[Number.isInteger(call?.index) ? call.index : state.calls.length];
+            // A server that sends each call whole, all at index 0: a new name is a new call.
+            if (!slot || (name && slot.function.name) || (call.id && slot.id && call.id !== slot.id)) {
+                slot = { id: '', type: 'function', function: { name: '', arguments: '' } };
+                state.calls.push(slot);
+            }
+            if (call.id) slot.id = call.id;
+            if (name) slot.function.name = name;
+            const args = call?.function?.arguments;
+            if (args != null) slot.function.arguments += typeof args === 'string' ? args : JSON.stringify(args);
+        }
+        if (choice.finish_reason) state.finish = choice.finish_reason;
+    };
+    return {
+        push(text) {
+            raw += text;
+            if (streamed === null) {
+                const first = raw.trimStart()[0];
+                if (!first) return;
+                streamed = first !== '{';
+            }
+            if (!streamed) return;
+            pending += text;
+            const lines = pending.split(/\r?\n/);
+            pending = lines.pop();
+            for (const line of lines) if (line.startsWith('data:')) take(line.slice(5).trim());
+        },
+        progress() {
+            const inThought = /^\s*<think>(?![\s\S]*<\/think>)/.test(state.content);
+            const text = inThought ? '' : state.content.replace(THINK_BLOCK, '');
+            const thinking = state.reasoning.length + (inThought ? state.content.length : 0);
+            return { text, thinking, calling: state.calls.at(-1)?.function.name || '' };
+        },
+        result() {
+            if (!streamed) return JSON.parse(raw);
+            if (pending.startsWith('data:')) take(pending.slice(5).trim());
+            pending = '';
+            if (state.error) return { error: state.error };
+            const calls = state.calls.filter(call => call.function.name);
+            const message = { role: 'assistant', content: state.content };
+            if (calls.length) message.tool_calls = calls;
+            const answer = {
+                object: 'chat.completion',
+                model: state.model,
+                choices: [{ index: 0, message, finish_reason: state.finish || (calls.length ? 'tool_calls' : 'stop') }],
+            };
+            if (state.usage) answer.usage = state.usage;
+            return answer;
+        },
+    };
+}
+
+/**
+ * Whether a local server read less of the prompt than was sent: its context
+ * is smaller than the conversation, and it cuts the start off (Ollama's
+ * default is 4096 tokens). `promptTokens` is what it says it read,
+ * `promptChars` what was sent; a token is 3 to 4 characters of this text,
+ * so reading under 0.7 of chars/4 means some was dropped.
+ * Returns { read, sent } (tokens, the second an estimate) or null.
+ */
+export function promptLooksCut(promptTokens, promptChars) {
+    const sent = Math.round(promptChars / 4);
+    if (!(promptTokens > 0) || !(sent > 0) || promptTokens >= 0.7 * sent) return null;
+    return { read: promptTokens, sent };
+}
+
 // OpenAI's Chat Completions format, which local model servers speak (Ollama,
 // llama-server, LM Studio, vLLM). Pictures are not sent: most local models
 // read none, and a server whose model reads none refuses the request.
@@ -551,11 +696,18 @@ const chatCompletions = {
                 messages: [{ role: 'system', content: system }, ...history],
                 tools: tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.schema } })),
                 max_tokens: maxTokens,
-                stream: false,
+                // The reply streams in (sendProviderRequest puts it together),
+                // so the panel shows it as a slow model on a CPU writes it.
+                stream: true,
+                stream_options: { include_usage: true },
             },
         };
     },
     parse(json) {
+        // A streamed reply whose server failed part way (createChatStreamReader).
+        if (json?.error && !Array.isArray(json.choices)) {
+            throw new ProviderError(chatCompletions.errorMessage(json) || 'The model server stopped with an error.', { code: 'provider_error' });
+        }
         const choice = Array.isArray(json?.choices) ? json.choices[0] || {} : {};
         const message = choice.message || {};
         const calls = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
@@ -569,13 +721,14 @@ const chatCompletions = {
         let stop = calls.length ? 'tools' : 'end';
         if (choice.finish_reason === 'length') stop = 'length';
         else if (choice.finish_reason === 'content_filter') stop = 'refusal';
+        const content = typeof message.content === 'string' ? message.content.replace(THINK_BLOCK, '') : '';
         return {
-            text: typeof message.content === 'string' ? message.content : '',
+            text: content,
             calls,
             usage: { input: Math.max(0, (usage.prompt_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.completion_tokens || 0 },
             stop,
             model: json?.model || '',
-            raw: { content: typeof message.content === 'string' ? message.content : '', calls },
+            raw: { content, calls },
         };
     },
     appendUser(history, text) {
@@ -667,7 +820,7 @@ export class ProviderError extends Error {
  * Sends one request to a provider with the key, and returns { status, text }.
  * `fetchImpl` is the page's fetch (web) or Node's (desktop main process).
  */
-export async function sendProviderRequest({ providerId, request, key, base, fetchImpl = globalThis.fetch, signal }) {
+export async function sendProviderRequest({ providerId, request, key, base, fetchImpl = globalThis.fetch, signal, onProgress = null }) {
     const problem = checkProviderRequest(providerId, request);
     if (problem) throw new ProviderError(`Request refused: ${problem}.`, { code: 'request_refused' });
     const provider = aiProviderById(providerId);
@@ -682,7 +835,38 @@ export async function sendProviderRequest({ providerId, request, key, base, fetc
         body: request.body == null ? undefined : JSON.stringify(request.body),
         signal,
     });
-    return { status: response.status, text: await response.text() };
+    if (!request.body?.stream || response.status < 200 || response.status >= 300) {
+        return { status: response.status, text: await response.text() };
+    }
+    return { status: response.status, text: await readStreamedReply(response, onProgress) };
+}
+
+// A streamed reply read as it comes, put back together as one JSON answer;
+// onProgress hears what has come at most every 150 ms.
+async function readStreamedReply(response, onProgress) {
+    const reader = createChatStreamReader();
+    const body = response.body?.getReader?.();
+    if (!body) {
+        reader.push(await response.text());
+    } else {
+        const decoder = new TextDecoder();
+        let told = 0;
+        for (;;) {
+            const { done, value } = await body.read();
+            if (done) break;
+            reader.push(decoder.decode(value, { stream: true }));
+            if (onProgress && Date.now() - told >= 150) {
+                told = Date.now();
+                try { onProgress(reader.progress()); } catch (_) { /* the page's business */ }
+            }
+        }
+        reader.push(decoder.decode());
+    }
+    try {
+        return JSON.stringify(reader.result());
+    } catch (_) {
+        return '';
+    }
 }
 
 /** A provider's answer as JSON, or a ProviderError that says what it said. */

@@ -53,7 +53,9 @@ function notRun(code, message) {
  * provider's error when a request fails.
  *
  * onEvent receives:
- *   { type: 'reply', text, calls, usage, model, stop } after each request,
+ *   { type: 'progress', text, thinking, calling } while a streamed reply comes,
+ *   { type: 'reply', text, calls, usage, model, stop, promptChars } after each
+ *     request (promptChars: the size of what it sent),
  *   { type: 'tool', call, answer, ms } after each tool call.
  */
 export async function runChatTurn({
@@ -78,11 +80,14 @@ export async function runChatTurn({
     for (let step = 1; ; step += 1) {
         if (signal?.aborted) throw abortError();
         const request = adapter.request({ model, system, tools, history, maxTokens });
-        const json = await send(request, signal);
+        const json = await send(request, signal, progress => onEvent({ type: 'progress', ...progress }));
         const reply = adapter.parse(json);
         addUsage(usage, reply.usage);
         adapter.appendAssistant(history, reply);
-        onEvent({ type: 'reply', text: reply.text, calls: reply.calls, usage: reply.usage, model: reply.model || model, stop: reply.stop });
+        onEvent({
+            type: 'reply', text: reply.text, calls: reply.calls, usage: reply.usage, model: reply.model || model, stop: reply.stop,
+            promptChars: JSON.stringify(request.body || {}).length,
+        });
         if (!reply.calls.length) return { stop: reply.stop === 'tools' ? 'end' : reply.stop, usage, steps: step };
 
         // Every call gets an answer, run or not, so the history the next

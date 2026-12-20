@@ -2547,8 +2547,8 @@ export function createCommandRunner(app, appHooks) {
         if (args.assistant_panel) {
             if (!app._aiChatOffered?.()) notes.push('The Assistant panel is not offered in this window.');
             else {
-                const { open, x_px: x, y_px: y, width_px: width, height_px: height } = args.assistant_panel;
-                app._aiChatSetGeometry({ open, x, y, width, height });
+                const { open, minimized, x_px: x, y_px: y, width_px: width, height_px: height } = args.assistant_panel;
+                app._aiChatSetGeometry({ open, minimized, x, y, width, height });
                 done.push('assistant_panel');
             }
         }

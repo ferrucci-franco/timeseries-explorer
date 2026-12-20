@@ -482,7 +482,11 @@ uses the same runner:
   they came). The catalog's tools with their `$ref`s inlined (`chatTools`;
   Gemini's subset in `geminiSchema`), the requests a provider may receive
   (`checkProviderRequest`), the key's header (`authHeaders`), and the
-  built-in Claude prices for the cost estimate (`estimateCost`).
+  built-in Claude prices for the cost estimate (`estimateCost`). For a small
+  local model: the few tools short (`compactTools`, with the catalog's
+  `briefDescriptions`), its streamed reply put back together
+  (`createChatStreamReader`, read in `sendProviderRequest` with an
+  `onProgress`) and a context too small noticed (`promptLooksCut`).
 - `chat-loop.js` — one turn: request, run the calls through the runner,
   return the answers, until the model answers in text, Stop, or
   `MAX_STEPS`; every call gets an answer, run or not, so the history stays
@@ -490,7 +494,8 @@ uses the same runner:
 - `chat-transport.js` — the web sends from the page with the user's key;
   the desktop hands each request to the main process
   (`omvDesktop.ai.chat.request`), which checks it, adds the key kept by
-  `../../electron/ai-keys.cjs` (`safeStorage`) and sends it; see
+  `../../electron/ai-keys.cjs` (`safeStorage`) and sends it (a streamed
+  reply's progress comes back on `omv:ai-chat-progress`); see
   `desktop-security.md`, "AI assistants (chat panel)".
 
 The panel itself is `src/app/methods/ai-chat-methods.js` (the ✦ button of

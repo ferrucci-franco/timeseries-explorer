@@ -9,12 +9,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { toolList } from '../src/ai/command-catalog.js';
+import { briefDescriptions, toolList } from '../src/ai/command-catalog.js';
 import { validate } from '../src/ai/validate.js';
 import {
     AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, SUGGESTED_MODELS, ProviderError, authHeaders,
-    chatTools, checkProviderRequest, estimateCost, geminiSchema, inlineSchema, localBase, modelPrices,
-    providerAdapter, readProviderResponse, sendProviderRequest, toolResult,
+    chatTools, checkProviderRequest, compactTools, createChatStreamReader, estimateCost, geminiSchema, inlineSchema,
+    localBase, modelPrices, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
 } from '../src/ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
 import { createChatTransport } from '../src/ai/chat-transport.js';
@@ -467,7 +467,8 @@ await test('local: Chat Completions request, reply with tool calls, results with
     assert.equal(request.body.tools[0].type, 'function');
     assert.equal(request.body.tools[0].function.name, TOOLS[0].name);
     assert.deepEqual(request.body.tools[0].function.parameters, TOOLS[0].schema);
-    assert.equal(request.body.stream, false);
+    assert.equal(request.body.stream, true, 'streamed, to show it as it comes');
+    assert.deepEqual(request.body.stream_options, { include_usage: true });
     assert.equal(checkProviderRequest('local', request), null);
     // Ollama sends the arguments as a JSON string; some servers as an object.
     const reply = adapter.parse({
@@ -569,6 +570,167 @@ await test('a few tools for small models; a tool not offered does not run', asyn
     const answer = JSON.parse(history.find(message => message.role === 'tool').content);
     assert.equal(answer.error.code, 'unknown_tool');
     assert.match(answer.error.message, /get_state, add_signal/);
+});
+
+await test('small models read the few tools short; the app still checks the whole schema', () => {
+    const briefs = briefDescriptions();
+    assert.deepEqual(Object.keys(briefs).sort(), [...FEW_TOOLS].sort(), 'a short description for each of the few');
+    const few = TOOLS.filter(tool => FEW_TOOLS.includes(tool.name));
+    const compact = compactTools(few, briefs);
+    const size = list => list.reduce((total, tool) => total + tool.description.length + JSON.stringify(tool.schema).length, 0);
+    assert.ok(size(compact) < 10000, `the few tools are short (${size(compact)} characters)`);
+    assert.ok(size(compact) < size(few) / 2, 'less than half the whole');
+    for (const tool of compact) {
+        assert.equal(tool.description, briefs[tool.name]);
+        assert.ok(tool.description.length <= 400, `${tool.name}: a short description`);
+        assert.equal(tool.schema.type, 'object');
+    }
+    // The shape stays: names, enums, required; bounds and defaults go.
+    const analysis = compact.find(tool => tool.name === 'set_analysis').schema;
+    assert.ok(analysis.properties.analysis.enum.includes('fft'));
+    assert.ok(analysis.properties.params.anyOf.some(option => option.properties?.windowType?.enum?.includes('hann')));
+    assert.ok(!JSON.stringify(analysis).includes('"default"'));
+    const python = compact.find(tool => tool.name === 'run_python').schema;
+    assert.deepEqual(Object.keys(python.properties).sort(), Object.keys(few.find(tool => tool.name === 'run_python').schema.properties).sort());
+    // A tool with no brief is cut at a sentence.
+    const [other] = compactTools([TOOLS.find(tool => tool.name === 'create_plot')]);
+    assert.ok(other.description.length <= 400 && /[.…]$/.test(other.description));
+    assert.equal(shortText('One. Two. Three.', 10), 'One. Two.');
+    assert.equal(shortText('short', 10), 'short');
+    // A call the compact schema lets through is still checked against the whole one.
+    const whole = toolList().find(tool => tool.name === 'set_analysis').inputSchema;
+    assert.equal(validate(whole, { plot: 'active', analysis: 'fft', params: { zeroPaddingFactor: 3 } }).ok, false, 'the whole schema refuses it');
+    assert.equal(validate(whole, { plot: 'active', analysis: 'fft', params: { zeroPaddingFactor: 4 } }).ok, true);
+});
+
+// A streamed Chat Completions reply, as Ollama and llama-server send it.
+const sse = chunks => chunks.map(chunk => `data: ${typeof chunk === 'string' ? chunk : JSON.stringify(chunk)}\n\n`).join('');
+
+await test('local: a streamed reply is put back together as the one answer', () => {
+    const reader = createChatStreamReader();
+    const text = sse([
+        { model: 'qwen3:8b', choices: [{ index: 0, delta: { role: 'assistant', reasoning: 'Let me ' } }] },
+        { choices: [{ index: 0, delta: { reasoning: 'think.' } }] },
+        { choices: [{ index: 0, delta: { content: 'Plotting ' } }] },
+        { choices: [{ index: 0, delta: { content: 'it.' } }] },
+        // OpenAI's way: one call in pieces, its name once.
+        { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_a', type: 'function', function: { name: 'add_signal', arguments: '{"plot":' } }] } }] },
+        { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"active"}' } }] } }] },
+        // Ollama's way: each call whole, at index 0.
+        { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_b', type: 'function', function: { name: 'get_state', arguments: '{}' } }] } }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+        { choices: [], usage: { prompt_tokens: 3000, completion_tokens: 40 } },
+        '[DONE]',
+    ]);
+    // In pieces that cut lines and characters anywhere.
+    const progress = [];
+    for (let at = 0; at < text.length; at += 17) {
+        reader.push(text.slice(at, at + 17));
+        progress.push(reader.progress());
+    }
+    assert.ok(progress.some(entry => entry.thinking > 0 && !entry.text), 'thinking first');
+    assert.ok(progress.some(entry => entry.text === 'Plotting it.'));
+    assert.equal(progress.at(-1).calling, 'get_state');
+    const json = reader.result();
+    const reply = providerAdapter('local').parse(json);
+    assert.equal(reply.text, 'Plotting it.');
+    assert.equal(reply.stop, 'tools');
+    assert.deepEqual(reply.calls.map(call => [call.id, call.name, call.args]), [['call_a', 'add_signal', { plot: 'active' }], ['call_b', 'get_state', {}]]);
+    assert.deepEqual(reply.usage, { input: 3000, cacheRead: 0, cacheWrite: 0, output: 40 });
+    assert.equal(reply.model, 'qwen3:8b');
+
+    // Thoughts left in the text, between <think> tags: not shown, not kept.
+    const thinker = createChatStreamReader();
+    thinker.push(sse([{ choices: [{ delta: { content: '<think>Hmm, the user' } }] }]));
+    assert.deepEqual(thinker.progress(), { text: '', thinking: '<think>Hmm, the user'.length, calling: '' });
+    thinker.push(sse([{ choices: [{ delta: { content: ' wants it.</think>\n\nDone.' }, finish_reason: 'stop' }] }]));
+    assert.equal(thinker.progress().text, 'Done.');
+    assert.equal(providerAdapter('local').parse(thinker.result()).text, 'Done.');
+
+    // A server that does not stream answers plain JSON: read as such.
+    const plain = createChatStreamReader();
+    plain.push('  {"choices":[{"finish_reason":"stop","message":{"content":"Hi"}}]}');
+    assert.equal(providerAdapter('local').parse(plain.result()).text, 'Hi');
+
+    // An error part way: said.
+    const broken = createChatStreamReader();
+    broken.push(sse([{ choices: [{ delta: { content: 'Pl' } }] }, { error: { message: 'model ran out of memory' } }]));
+    assert.throws(() => providerAdapter('local').parse(broken.result()), /out of memory/);
+});
+
+await test('local: the stream is read as it comes and told to the page', async () => {
+    const body = sse([
+        { choices: [{ delta: { content: 'Hello ' } }] },
+        { choices: [{ delta: { content: 'there.' }, finish_reason: 'stop' }] },
+        { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } },
+        '[DONE]',
+    ]);
+    const bytes = new TextEncoder().encode(body);
+    const fetchImpl = async () => ({
+        status: 200,
+        body: new ReadableStream({
+            start(controller) {
+                for (let at = 0; at < bytes.length; at += 9) controller.enqueue(bytes.slice(at, at + 9));
+                controller.close();
+            },
+        }),
+        text: async () => { throw new Error('read as a stream'); },
+    });
+    const request = providerAdapter('local').request({ model: 'm', system: 'S', tools: [], history: [{ role: 'user', content: 'hi' }] });
+    const told = [];
+    const answer = await sendProviderRequest({ providerId: 'local', request, fetchImpl, onProgress: progress => told.push(progress) });
+    assert.equal(answer.status, 200);
+    assert.ok(told.length >= 1, 'told at least once');
+    const reply = providerAdapter('local').parse(readProviderResponse('local', answer));
+    assert.equal(reply.text, 'Hello there.');
+    assert.equal(reply.usage.input, 10);
+    // An error status is read whole, not as a stream.
+    const refused = await sendProviderRequest({ providerId: 'local', request, fetchImpl: async () => ({ status: 404, text: async () => '{"error":"model \\"m\\" not found"}' }) });
+    assert.throws(() => readProviderResponse('local', refused), /not found/);
+    // Desktop: the main process tells the page, for this request only.
+    const listeners = new Set();
+    const desktopChat = {
+        request: async (id) => {
+            for (const listener of listeners) {
+                listener({ id: 'another', text: 'not mine' });
+                listener({ id, text: 'Hello', thinking: 0, calling: '' });
+            }
+            return { status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Hello.' } }] }) };
+        },
+        abort() {},
+        onProgress: (callback) => { listeners.add(callback); return () => listeners.delete(callback); },
+    };
+    const heard = [];
+    const transport = createChatTransport({ providerId: 'local', desktopChat });
+    await transport.send(request, undefined, progress => heard.push(progress.text));
+    assert.deepEqual(heard, ['Hello']);
+    assert.equal(listeners.size, 0, 'no longer listening');
+});
+
+await test('local: a context smaller than the conversation is noticed', async () => {
+    // Ollama's default context, 4096 tokens, and 20,000 characters sent.
+    assert.deepEqual(promptLooksCut(2050, 20000), { read: 2050, sent: 5000 });
+    assert.equal(promptLooksCut(5600, 20000), null, 'read whole (3.5 characters a token)');
+    assert.equal(promptLooksCut(4000, 20000), null, 'an efficient tokenizer');
+    assert.equal(promptLooksCut(0, 20000), null, 'no usage reported');
+    // The turn says how much it sent, and passes the stream's progress on.
+    const events = [];
+    await runChatTurn({
+        adapter: providerAdapter('local'),
+        model: 'm',
+        tools: [],
+        history: [],
+        text: 'Hi',
+        send: async (request, signal, onProgress) => {
+            onProgress({ text: 'Hel', thinking: 0, calling: '' });
+            return { choices: [{ finish_reason: 'stop', message: { content: 'Hello' } }], usage: { prompt_tokens: 5, completion_tokens: 1 } };
+        },
+        runTool: async () => ({ ok: true }),
+        onEvent: event => events.push(event),
+    });
+    assert.deepEqual(events.map(event => event.type), ['progress', 'reply']);
+    assert.equal(events[0].text, 'Hel');
+    assert.ok(events[1].promptChars > CHAT_SYSTEM_PROMPT.length);
 });
 
 console.log(`${count} tests passed`);
