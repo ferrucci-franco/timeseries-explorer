@@ -29,7 +29,9 @@ export const AI_PROVIDERS = [
         id: 'anthropic',
         name: 'Anthropic (Claude)',
         base: 'https://api.anthropic.com',
-        defaultModel: 'claude-opus-5-5',
+        // The cheapest of each provider by default: enough to work the app,
+        // and a simple request costs a cent or two (the user picks another).
+        defaultModel: 'claude-haiku-5-5',
         keyPage: 'https://console.anthropic.com/settings/keys',
         authHeader: 'x-api-key',
     },
@@ -37,7 +39,7 @@ export const AI_PROVIDERS = [
         id: 'openai',
         name: 'OpenAI',
         base: 'https://api.openai.com',
-        defaultModel: '',
+        defaultModel: 'gpt-6-luna',
         keyPage: 'https://platform.openai.com/api-keys',
         authHeader: 'authorization',
     },
@@ -45,7 +47,7 @@ export const AI_PROVIDERS = [
         id: 'google',
         name: 'Google (Gemini)',
         base: 'https://generativelanguage.googleapis.com',
-        defaultModel: '',
+        defaultModel: 'gemini-2.5-flash-lite',
         keyPage: 'https://aistudio.google.com/apikey',
         authHeader: 'x-goog-api-key',
     },
@@ -124,13 +126,23 @@ export const MODEL_PRICES = {
         'claude-haiku-5-5': { ...claude(0.1, 0.5), longPrompt: { above: 100000, input: 0.5, output: 2.5 } },
         'claude-haiku-4-5': claude(1, 5),
     },
+    // The cheapest models of OpenAI and Google, the panel's defaults there
+    // (no charge to write the cache). Checked on 2026-12-20 in LiteLLM's
+    // price table, which cites the providers' own pages.
+    openai: {
+        'gpt-6-luna': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.1 },
+    },
+    google: {
+        'gemini-2.5-flash-lite': { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0.1 },
+        'gemini-3.5-flash-lite': { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0.3 },
+    },
 };
 
 // The models the panel offers before it has asked the provider for its list.
 export const SUGGESTED_MODELS = {
-    anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
-    openai: [],
-    google: [],
+    anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
+    openai: ['gpt-6-luna'],
+    google: ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'],
     local: [],
 };
 
@@ -170,6 +182,29 @@ export function estimateCost(providerId, model, usage, custom = null) {
     }
     return (usage.input * input + usage.cacheRead * prices.cacheRead
         + usage.cacheWrite * prices.cacheWrite + usage.output * output) / 1e6;
+}
+
+// ─── How hard the model thinks ──────────────────────────────────────────────
+//
+// Low by default: working the app needs little reasoning, and reasoning is
+// paid as output. Sent only to models known to take it (another refuses the
+// request); "medium" leaves a model's own default where it has no such level.
+
+export const EFFORTS = ['low', 'medium', 'high'];
+export const DEFAULT_EFFORT = 'low';
+
+const ANTHROPIC_EFFORT_MODELS = /^claude-(fable|mythos|opus-(4-[5-9]|5)|sonnet-(4-[6-9]|5)|haiku-5)/;
+const OPENAI_EFFORT_MODELS = /^(gpt-5|gpt-6|o\d)/;
+const GEMINI_LEVEL_MODELS = /^gemini-[3-9]/;
+
+/** What a request adds to its body for an effort, by provider and model ({} when nothing). */
+export function effortParams(providerId, model, effort) {
+    if (!EFFORTS.includes(effort)) return {};
+    const id = String(model || '');
+    if (providerId === 'anthropic' && ANTHROPIC_EFFORT_MODELS.test(id)) return { output_config: { effort } };
+    if (providerId === 'openai' && OPENAI_EFFORT_MODELS.test(id) && !/-chat/.test(id)) return { reasoning: { effort } };
+    if (providerId === 'google' && GEMINI_LEVEL_MODELS.test(id) && effort !== 'medium') return { thinkingConfig: { thinkingLevel: effort } };
+    return {};
 }
 
 // ─── Tools ──────────────────────────────────────────────────────────────────
@@ -329,7 +364,7 @@ function parseArgs(text) {
 // models(): the request that lists the models; modelIds(json): their ids.
 
 const anthropic = {
-    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS, effort }) {
         const fallback = ANTHROPIC_FALLBACK_MODELS.includes(model);
         const headers = {
             'content-type': 'application/json',
@@ -353,6 +388,7 @@ const anthropic = {
                 // read from the cache on the next request.
                 cache_control: { type: 'ephemeral' },
                 ...(fallback ? { fallbacks: 'default' } : {}),
+                ...effortParams('anthropic', model, effort),
             },
         };
     },
@@ -412,7 +448,7 @@ const anthropic = {
 const OPENAI_SKIP = /(embedding|tts|whisper|dall-e|image|audio|realtime|moderation|transcribe|search|instruct|babbage|davinci)/;
 
 const openai = {
-    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS, effort }) {
         return {
             method: 'POST',
             path: '/v1/responses',
@@ -425,6 +461,7 @@ const openai = {
                 store: false,
                 include: ['reasoning.encrypted_content'],
                 max_output_tokens: maxTokens,
+                ...effortParams('openai', model, effort),
             },
         };
     },
@@ -506,7 +543,7 @@ const openai = {
 const GEMINI_REFUSALS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);
 
 const google = {
-    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS }) {
+    request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS, effort }) {
         return {
             method: 'POST',
             path: `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -515,7 +552,7 @@ const google = {
                 systemInstruction: { parts: [{ text: system }] },
                 contents: history,
                 tools: [{ functionDeclarations: tools.map(tool => ({ name: tool.name, description: tool.description, parametersJsonSchema: geminiSchema(tool.schema) })) }],
-                generationConfig: { maxOutputTokens: maxTokens },
+                generationConfig: { maxOutputTokens: maxTokens, ...effortParams('google', model, effort) },
             },
         };
     },

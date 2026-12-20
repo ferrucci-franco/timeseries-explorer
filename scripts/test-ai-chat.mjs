@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { briefDescriptions, toolList } from '../src/ai/command-catalog.js';
 import { validate } from '../src/ai/validate.js';
 import {
-    AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, SUGGESTED_MODELS, ProviderError, authHeaders,
+    AI_PROVIDERS, DEFAULT_EFFORT, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, effortParams, SUGGESTED_MODELS, ProviderError, authHeaders,
     chatTools, checkProviderRequest, compactTools, createChatStreamReader, estimateCost, geminiSchema, inlineSchema,
     localBase, modelPrices, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
 } from '../src/ai/providers.js';
@@ -731,6 +731,42 @@ await test('local: a context smaller than the conversation is noticed', async ()
     assert.deepEqual(events.map(event => event.type), ['progress', 'reply']);
     assert.equal(events[0].text, 'Hel');
     assert.ok(events[1].promptChars > CHAT_SYSTEM_PROMPT.length);
+});
+
+await test('the cheapest model of each provider by default, thinking little', () => {
+    const defaults = Object.fromEntries(AI_PROVIDERS.map(provider => [provider.id, provider.defaultModel]));
+    assert.deepEqual(defaults, { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', google: 'gemini-2.5-flash-lite', local: '' });
+    for (const provider of AI_PROVIDERS.filter(entry => !entry.local)) {
+        assert.equal(SUGGESTED_MODELS[provider.id][0], provider.defaultModel, `${provider.id}: the default first`);
+        for (const id of SUGGESTED_MODELS[provider.id]) assert.ok(MODEL_PRICES[provider.id][id], `${id} has a price`);
+        // The default is the cheapest model with a price.
+        const cheapest = Object.entries(MODEL_PRICES[provider.id]).sort((a, b) => a[1].input + a[1].output - b[1].input - b[1].output)[0][0];
+        assert.equal(provider.defaultModel, cheapest, `${provider.id}: the cheapest`);
+    }
+    assert.equal(DEFAULT_EFFORT, 'low');
+    // Sent only to models that take it; a model without it gets nothing.
+    assert.deepEqual(effortParams('anthropic', 'claude-haiku-5-5', 'low'), { output_config: { effort: 'low' } });
+    assert.deepEqual(effortParams('anthropic', 'claude-opus-5-5', 'high'), { output_config: { effort: 'high' } });
+    assert.deepEqual(effortParams('anthropic', 'claude-sonnet-4-6', 'low'), { output_config: { effort: 'low' } });
+    assert.deepEqual(effortParams('anthropic', 'claude-haiku-4-5', 'low'), {}, 'refused by Haiku 4.5');
+    assert.deepEqual(effortParams('anthropic', 'claude-sonnet-4-5', 'low'), {});
+    assert.deepEqual(effortParams('openai', 'gpt-6-luna', 'low'), { reasoning: { effort: 'low' } });
+    assert.deepEqual(effortParams('openai', 'gpt-4.1-nano', 'low'), {}, 'not a reasoning model');
+    assert.deepEqual(effortParams('google', 'gemini-3.5-flash-lite', 'low'), { thinkingConfig: { thinkingLevel: 'low' } });
+    assert.deepEqual(effortParams('google', 'gemini-3.5-flash-lite', 'medium'), {}, 'its own default');
+    assert.deepEqual(effortParams('google', 'gemini-2.5-flash-lite', 'low'), {}, 'a thinking budget, not a level');
+    assert.deepEqual(effortParams('local', 'qwen3:8b', 'low'), {});
+    assert.deepEqual(effortParams('anthropic', 'claude-haiku-5-5', 'max'), {}, 'only the levels offered');
+    // In each provider's request.
+    const ask = (id, model) => providerAdapter(id).request({ model, system: 'S', tools: TOOLS.slice(0, 1), history: [], effort: 'low' }).body;
+    assert.deepEqual(ask('anthropic', 'claude-haiku-5-5').output_config, { effort: 'low' });
+    assert.deepEqual(ask('openai', 'gpt-6-luna').reasoning, { effort: 'low' });
+    assert.deepEqual(ask('google', 'gemini-3.5-flash-lite').generationConfig, { maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: 'low' } });
+    assert.deepEqual(ask('google', 'gemini-2.5-flash-lite').generationConfig, { maxOutputTokens: 16000 });
+    assert.ok(!('reasoning' in ask('local', 'qwen3:8b')));
+    // Haiku 5.5 for a simple request: about a cent (9,000 tokens written to the cache, then read).
+    const simple = estimateCost('anthropic', 'claude-haiku-5-5', { input: 2000, cacheRead: 36000, cacheWrite: 9000, output: 3000 });
+    assert.ok(simple < 0.01, `a simple request: US$${simple}`);
 });
 
 console.log(`${count} tests passed`);
