@@ -519,24 +519,36 @@
     content: ' …';
 }
 
-.ai-chat-model-pick {
-    width: 100%;
+/* The model: one list; "Other" opens the field under it. */
+.ai-chat-model-row .ai-chat-model-other {
     margin-top: 0.35rem;
 }
 
-.ai-chat-model-pick[hidden] {
-    display: none;
+.ai-chat-field select,
+.ai-chat-field input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
 }
 
-.ai-chat-model-row {
-    display: flex;
-    align-items: flex-end;
-    gap: 0.4rem;
+/* An action said as a link: every model of the account, on request. */
+.ai-chat-link-btn {
+    display: inline-block;
+    margin: 0.3rem 0 0;
+    padding: 0.1rem 0;
+    border: none;
+    background: none;
+    color: var(--primary-color);
+    font: inherit;
+    font-size: 0.82rem;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
 }
 
-.ai-chat-model-row .ai-chat-field {
-    flex: 1;
-    margin-bottom: 0;
+.ai-chat-link-btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
 }
 
 .ai-chat-note {
@@ -562,6 +574,7 @@
     display: inline-block;
     margin: 0.2rem 0 0.4rem;
     font-size: 0.82rem;
+    color: var(--primary-color);
 }
 
 .ai-chat-prices {
@@ -727,7 +740,61 @@
     font: inherit;
 }
 
-.ai-chat-list-models {
-    white-space: nowrap;
-    align-self: flex-end;
+/* A phone, or the app's phone layout: the panel takes the screen, a sheet
+   over the plots, not a window to drag or size; its fields at 16 px so
+   iOS does not zoom into them. Minimised, still its title bar alone. */
+@media (max-width: 640px) {
+    .ai-chat:not(.is-minimized) {
+        left: 0.4rem !important;
+        right: 0.4rem !important;
+        top: calc(env(safe-area-inset-top, 0px) + 0.4rem) !important;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 0.4rem) !important;
+        width: auto !important;
+        height: auto !important;
+        min-width: 0;
+        min-height: 0;
+        max-width: none;
+        max-height: none;
+        resize: none;
+    }
 }
+
+html.compact .ai-chat:not(.is-minimized) {
+    left: calc(env(safe-area-inset-left, 0px) + 0.4rem) !important;
+    right: calc(env(safe-area-inset-right, 0px) + 0.4rem) !important;
+    top: calc(env(safe-area-inset-top, 0px) + 0.4rem) !important;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.4rem) !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    resize: none;
+}
+
+@media (max-width: 640px) {
+    .ai-chat .ai-chat-header { cursor: default; }
+    .ai-chat .ai-chat-icon-btn { width: 2.3rem; height: 2.3rem; }
+    .ai-chat .ai-chat-privacy { font-size: 0.8rem; line-height: 1.4; }
+    .ai-chat-field input,
+    .ai-chat-field select,
+    .ai-chat-price input,
+    .ai-chat-input {
+        font-size: 16px;
+    }
+    .ai-chat-price-inputs { flex-wrap: wrap; }
+    .ai-chat-setup-buttons .modal-btn { flex: 1; }
+}
+
+html.compact .ai-chat .ai-chat-header { cursor: default; }
+html.compact .ai-chat .ai-chat-icon-btn { width: 2.3rem; height: 2.3rem; }
+html.compact .ai-chat .ai-chat-privacy { font-size: 0.8rem; line-height: 1.4; }
+html.compact .ai-chat-field input,
+html.compact .ai-chat-field select,
+html.compact .ai-chat-price input,
+html.compact .ai-chat-input {
+    font-size: 16px;
+}
+html.compact .ai-chat-price-inputs { flex-wrap: wrap; }
+html.compact .ai-chat-setup-buttons .modal-btn { flex: 1; }

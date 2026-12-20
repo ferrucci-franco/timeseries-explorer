@@ -1797,6 +1797,17 @@ interfaz todavía (la 3b):
   (gratis es sólo su chat), Haiku cuesta casi lo mismo, y los datos irían a
   servidores en China; sus modelos abiertos (Qwen, DeepSeek, GLM) se usan
   gratis y en local con Ollama.
+- **Un solo control para el modelo, y el panel en un teléfono.** El modelo
+  se elige en una lista: los sugeridos del proveedor y, al final, "Otro:
+  escribir su nombre…", que abre un campo para un modelo que la lista no
+  tiene. Antes había un campo de texto y debajo una lista con lo mismo, y no
+  se entendía cuál mandaba. "Ver todos los modelos de {proveedor}" (un
+  enlace debajo) reemplaza la lista por todos los que la clave puede usar;
+  con un modelo local, sin nada que listar hasta preguntarle al servidor,
+  queda el campo solo, y al listar se elige el primero. En un teléfono (o en
+  el diseño compacto de la app) el panel es una hoja sobre toda la pantalla,
+  sin arrastrar ni cambiar de tamaño, y sus campos a 16 px para que iOS no
+  haga zoom al tocarlos; minimizado sigue siendo su barra de título abajo.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar

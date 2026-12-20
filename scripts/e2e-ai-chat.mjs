@@ -21,10 +21,13 @@
 //     asks for the server's address (only one on this computer) and no key,
 //     offers a few tools, shows no cost, and says when the server is not
 //     there; on the desktop the address goes to the main process.
+//   - the model is one list (suggested, then every model on request) whose
+//     "Other" opens a field for a name; on a phone the panel takes the
+//     screen, nothing cut at its edge, its fields at 16 px.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-chat`.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
 import { COMMANDS } from '../src/ai/command-catalog.js';
@@ -34,6 +37,7 @@ const lines = ['t,wave,line'];
 for (let i = 0; i < ROWS; i++) lines.push([(i * 0.01).toFixed(2), Math.sin(i / 20).toFixed(6), (i / 10).toFixed(3)].join(','));
 const file = { name: 'chat.csv', mimeType: 'text/csv', buffer: Buffer.from(`${lines.join('\n')}\n`) };
 const KEY = 'sk-ant-test-0123456789';
+const OTHER = 'Other: type its name…';
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
 await server.listen();
@@ -50,8 +54,8 @@ const textReply = text => ({
     usage: { input_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 9500, output_tokens: 25 },
 });
 
-async function openApp({ desktop = false } = {}) {
-    const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+async function openApp({ desktop = false, device = null } = {}) {
+    const context = await browser.newContext(device || { viewport: { width: 1400, height: 900 } });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -154,6 +158,9 @@ async function waitIdle(page) {
     assert.match(privacy, /Nothing is sent until you press Send/);
     assert.equal(await page.inputValue('#ai-chat-provider'), 'anthropic');
     assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-haiku-5-5', 'the cheapest model by default');
+    // One list for the model, no second field beside it.
+    assert.equal(await page.inputValue('#ai-chat-model-pick'), 'claude-haiku-5-5');
+    assert.equal(await page.isVisible('#ai-chat-model-input'), false, 'the field only for a model the list does not have');
     assert.match(await page.textContent('.ai-chat-prices'), /0\.1 input, 0\.5 output/);
     assert.equal(await page.inputValue('#ai-chat-effort'), 'low', 'thinking little by default');
     assert.equal(await page.isVisible('.ai-chat-free-note'), false, 'no free tier said for Claude');
@@ -164,7 +171,8 @@ async function waitIdle(page) {
     assert.match(await page.textContent('.ai-chat-free-note'), /Google AI Studio works without a card.*improve its products/);
     await page.selectOption('#ai-chat-provider', 'anthropic');
     await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'claude-haiku-5-5');
-    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)).then(values => values.slice(1, 3)), ['claude-haiku-5-5', 'claude-sonnet-5-5'], 'the cheapest first');
+    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)).then(values => values.slice(0, 2)), ['claude-haiku-5-5', 'claude-sonnet-5-5'], 'the cheapest first');
+    assert.equal(await page.$eval('.ai-chat-model-pick', select => select.options[select.options.length - 1].textContent), OTHER, 'Other last');
     assert.equal(requests.length, 0, 'nothing sent before Send');
 
     // Start without a key: asked for one.
@@ -260,14 +268,17 @@ async function waitIdle(page) {
     await page.waitForFunction(() => /until this page closes/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
     await page.click('.ai-chat-list-models');
     await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
-    // The listed models, in a list that opens: picking one fills the field.
-    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)), ['', 'claude-haiku-5-5', 'claude-sonnet-5-5']);
-    assert.equal(await page.inputValue('.ai-chat-model-pick'), await page.inputValue('#ai-chat-model-input'), 'on the model in the field');
+    // The listed models in the one list; Other opens the field for a name.
+    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.textContent)), ['claude-haiku-5-5', 'claude-sonnet-5-5', OTHER]);
+    assert.equal(await page.inputValue('.ai-chat-model-pick'), await page.inputValue('#ai-chat-model-input'), 'on the model in use');
     await page.selectOption('.ai-chat-model-pick', 'claude-sonnet-5-5');
     assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-sonnet-5-5');
+    await page.selectOption('.ai-chat-model-pick', { label: OTHER });
+    assert.equal(await page.isVisible('#ai-chat-model-input'), true, 'Other: the field opens');
     await page.fill('#ai-chat-model-input', 'my-own-model');
-    assert.equal(await page.inputValue('.ai-chat-model-pick'), '', 'a model typed by hand: none picked');
+    assert.equal(await page.inputValue('.ai-chat-model-pick') !== 'claude-sonnet-5-5', true, 'a model typed by hand: Other stays');
     await page.selectOption('.ai-chat-model-pick', 'claude-haiku-5-5');
+    assert.equal(await page.isVisible('#ai-chat-model-input'), false, 'a listed model: the field closes');
     await page.fill('#ai-chat-key', KEY);
     await page.check('#ai-chat-remember');
     await page.click('.ai-chat-start');
@@ -280,6 +291,7 @@ async function waitIdle(page) {
 
     // Another provider: no built-in prices, the user's own are kept.
     await page.selectOption('#ai-chat-provider', 'openai');
+    await page.selectOption('.ai-chat-model-pick', { label: OTHER });
     await page.fill('#ai-chat-model-input', 'gpt-test');
     await page.dispatchEvent('#ai-chat-model-input', 'input');
     assert.match(await page.textContent('.ai-chat-prices'), /Your price for gpt-test/);
@@ -340,6 +352,10 @@ async function waitIdle(page) {
     assert.equal(await page.isVisible('.ai-chat-prices'), false, 'no prices');
     assert.equal(await page.inputValue('#ai-chat-local-url'), 'http://127.0.0.1:11434');
     assert.equal(await page.inputValue('#ai-chat-tools'), 'few');
+    // Nothing to pick from before the server is asked: the field alone.
+    assert.equal(await page.isVisible('.ai-chat-model-pick'), false);
+    assert.equal(await page.isVisible('#ai-chat-model-input'), true);
+    assert.match(await page.textContent('.ai-chat-list-models'), /List the models on this server/);
     assert.doesNotMatch(await page.textContent('.ai-chat-local-note'), /OLLAMA_ORIGINS/, 'a page on this computer needs no OLLAMA_ORIGINS');
 
     // Only an address on this computer.
@@ -351,7 +367,8 @@ async function waitIdle(page) {
     await page.fill('#ai-chat-local-url', 'http://127.0.0.1:11434/v1');
     await page.click('.ai-chat-list-models');
     await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
-    await page.fill('#ai-chat-model-input', 'qwen3:8b');
+    assert.equal(await page.inputValue('#ai-chat-model-input'), 'llama3.2', 'no model yet: the first the server has');
+    await page.selectOption('.ai-chat-model-pick', 'qwen3:8b');
     await page.click('.ai-chat-start');
     await page.waitForSelector('.ai-chat-body:not([hidden])');
     assert.match(await page.textContent('.ai-chat-model'), /Local model.*qwen3:8b/);
@@ -518,6 +535,44 @@ async function waitIdle(page) {
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
     console.log('ok - the top bar: the Assistant button, its sign, pressed while open, minimised to its title bar, aside where there is no room; no server dot on the web');
+}
+
+// ─── A phone: the panel is a sheet over the screen ─────────────────────────
+{
+    const { page, context, errors } = await openApp({ device: devices['iPhone 13'] });
+    await page.evaluate(() => window.app.openAiChat());
+    await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
+    const viewport = page.viewportSize();
+    const box = await page.locator('#ai-chat').boundingBox();
+    assert.ok(box.x >= 0 && box.x < 12 && box.x + box.width <= viewport.width && viewport.width - (box.x + box.width) < 12, `the width of the screen (${JSON.stringify(box)})`);
+    assert.ok(box.y >= 0 && box.y < 60 && box.y + box.height <= viewport.height, `its height (${JSON.stringify(box)})`);
+    // Nothing wider than the panel: no control cut at its edge.
+    const overflow = await page.evaluate(() => {
+        const setup = document.querySelector('.ai-chat-setup');
+        const right = setup.getBoundingClientRect().right;
+        const out = [...setup.querySelectorAll('input, select, button, a')]
+            .filter(node => node.offsetParent && node.getBoundingClientRect().right > right + 1)
+            .map(node => node.className || node.id || node.tagName);
+        return { scroll: setup.scrollWidth - setup.clientWidth, out };
+    });
+    assert.deepEqual(overflow, { scroll: 0, out: [] }, 'nothing past the right edge');
+    // Fields at 16 px: iOS does not zoom into them.
+    const sizes = await page.$$eval('#ai-chat-provider, #ai-chat-model-pick, #ai-chat-key', nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
+    assert.ok(sizes.every(size => size >= 16), `fields at 16 px (${sizes})`);
+    // Not dragged by its title.
+    const header = await page.locator('#ai-chat .ai-chat-title').boundingBox();
+    await page.mouse.move(header.x + 5, header.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(header.x + 5, header.y + 200);
+    await page.mouse.up();
+    assert.equal((await page.locator('#ai-chat').boundingBox()).y, box.y, 'it stays');
+    // Minimised: its title bar in the corner, still.
+    await page.click('.ai-chat-btn-minimize');
+    const corner = await page.locator('#ai-chat').boundingBox();
+    assert.ok(corner.height < 80 && viewport.height - (corner.y + corner.height) < 40, 'its title bar at the bottom');
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - a phone: the panel takes the screen, nothing cut at its edge, fields iOS does not zoom into, not dragged');
 }
 
 // ─── Desktop (stubbed main process) ─────────────────────────────────────────
