@@ -25,7 +25,7 @@ import { aiIcon } from '../../ui/ai-icon.js';
 import { briefDescriptions, toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import {
     AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, SUGGESTED_MODELS, addUsage, aiProviderById,
-    chatTools, compactTools, customBase, pricesAsOf, emptyUsage, estimateCost, localBase, modelPrices, promptLooksCut, providerAdapter,
+    chatTools, compactTools, customBase, pricesAsOf, emptyUsage, estimateCost, localBase, modelPrices, priceScope, promptLooksCut, providerAdapter,
 } from '../../ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
 import {
@@ -218,6 +218,8 @@ export function installAiChatMethods(ViewerApp) {
             const conversation = stored?.conversation;
             if (!conversation || !Array.isArray(conversation.history) || !aiProviderById(conversation.provider)) return false;
             chat.conversation = { ...conversation, used: new Set(conversation.used || []), loaded: new Set(conversation.loaded || []) };
+            // One kept before conversations kept their address: the one set then.
+            if (!chat.conversation.base && aiProviderById(conversation.provider)?.local) chat.conversation.base = this._aiChatSettings().localBase;
             // What the panel showed, less what only worked then: a turn at
             // work and its Continue button.
             chat.log.innerHTML = typeof stored.log === 'string' ? stored.log : '';
@@ -768,7 +770,9 @@ export function installAiChatMethods(ViewerApp) {
                 const provider = providerSelect.value;
                 const model = modelInput.value.trim();
                 const settings = this._aiChatSettings();
-                const own = settings.prices?.[provider]?.[model];
+                // "Other"'s own prices are those of the address typed (src/ai/providers.js, priceScope).
+                const scope = priceScope(provider, customInput.value);
+                const own = scope ? settings.prices?.[scope]?.[model] : null;
                 const builtIn = !own && modelPrices(provider, model);
                 // A free key is charged nothing: no prices to show or ask for.
                 prices.hidden = !!aiProviderById(provider)?.local || (!freeRow.hidden && freeTier.checked);
@@ -784,13 +788,14 @@ export function installAiChatMethods(ViewerApp) {
             };
             providerSelect.addEventListener('change', showProvider);
             modelInput.addEventListener('input', showPrices);
+            customInput.addEventListener('change', showPrices);
             freeTier.addEventListener('change', showPrices);
             levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
             /**
              * The server's address (a local one, or "Other"'s), checked, and
              * the key typed, kept: null when one is wrong (said in the panel).
              */
-            const takeBaseAndKey = async (provider) => {
+            const takeBase = (provider) => {
                 const entry = aiProviderById(provider);
                 const local = !!entry?.local;
                 setupError.textContent = '';
@@ -800,6 +805,12 @@ export function installAiChatMethods(ViewerApp) {
                     (local ? localInput : customInput).focus();
                     return null;
                 }
+                return { base, local };
+            };
+            const takeBaseAndKey = async (provider) => {
+                const taken = takeBase(provider);
+                if (!taken) return null;
+                const { base, local } = taken;
                 const typed = local ? '' : keyInput.value.trim();
                 if (typed) {
                     const saved = await this._aiChatSetKey(provider, typed, remember.checked && !remember.disabled, base);
@@ -843,10 +854,13 @@ export function installAiChatMethods(ViewerApp) {
                 const provider = providerSelect.value;
                 const custom = !!aiProviderById(provider)?.custom;
                 const model = modelInput.value.trim();
-                const taken = await takeBaseAndKey(provider);
-                if (!taken) return;
-                const { base, local } = taken;
-                if (!local && !await this._aiChatHasKey(provider, base)) {
+                // Checked before anything is kept: a key typed for another
+                // address replaces the one of this provider, so it waits for
+                // the user's yes below.
+                const checked = takeBase(provider);
+                if (!checked) return;
+                const typed = checked.local ? '' : keyInput.value.trim();
+                if (!checked.local && !typed && !await this._aiChatHasKey(provider, checked.base)) {
                     setupError.textContent = i18n.t('aiChatNeedKey');
                     keyInput.focus();
                     return;
@@ -856,8 +870,26 @@ export function installAiChatMethods(ViewerApp) {
                     modelInput.focus();
                     return;
                 }
+                // Another provider, or another address of one (two "Other"
+                // services, two local servers), cannot read this conversation's
+                // history, and must not be sent it: a new one, after the
+                // user's yes. Cancel keeps the conversation, its address and
+                // its key. Nothing else clears it.
+                const conversation = chat.conversation;
+                const otherProvider = !!conversation && conversation.provider !== provider;
+                const otherAddress = !!conversation && !otherProvider && (checked.local || custom)
+                    && (conversation.base || '') !== checked.base;
+                if (otherProvider && !await this._aiChatMayDrop('aiChatSwitchTitle', 'aiChatSwitchBody', 'aiChatSwitchYes')) return;
+                if (otherAddress && !await this._aiChatMayDrop('aiChatMoveTitle', 'aiChatMoveBody', 'aiChatMoveYes')) return;
+                const taken = await takeBaseAndKey(provider);
+                if (!taken) return;
+                const { base, local } = taken;
+                if (!local && !await this._aiChatHasKey(provider, base)) {
+                    setupError.textContent = i18n.t('aiChatNeedKey');
+                    keyInput.focus();
+                    return;
+                }
                 const settings = this._aiChatSettings();
-                const changed = settings.provider !== provider || settings.models[provider] !== model;
                 settings.on = true;
                 settings.provider = provider;
                 settings.models[provider] = model;
@@ -866,19 +898,16 @@ export function installAiChatMethods(ViewerApp) {
                 if (!local) settings.effort = effortSelect.value;
                 if (local) settings.localBase = base;
                 if (custom) settings.customBase = base;
-                if (!local && !priceInputs.hidden) {
+                const scope = priceScope(provider, base);
+                if (!local && scope && !priceInputs.hidden) {
                     const input = Number.parseFloat(priceIn.value);
                     const output = Number.parseFloat(priceOut.value);
-                    settings.prices[provider] = settings.prices[provider] || {};
-                    if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) settings.prices[provider][model] = { input, output };
-                    else delete settings.prices[provider][model];
+                    settings.prices[scope] = settings.prices[scope] || {};
+                    if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) settings.prices[scope][model] = { input, output };
+                    else delete settings.prices[scope][model];
                 }
-                // Another provider cannot read this conversation's history: a
-                // new one, after the user's yes. Nothing else clears it.
-                const otherProvider = !!chat.conversation && chat.conversation.provider !== provider;
-                if (otherProvider && !await this._aiChatMayDrop('aiChatSwitchTitle', 'aiChatSwitchBody', 'aiChatSwitchYes')) return;
                 this._aiChatSaveSettings(settings);
-                if (otherProvider) {
+                if (otherProvider || otherAddress) {
                     chat.conversation = null;
                     this._aiChatPersist();
                 }
@@ -887,7 +916,6 @@ export function installAiChatMethods(ViewerApp) {
                     // Another set of tools: from the next message on.
                     chat.conversation.toolSet = toolsSelect.value;
                     if (!local) chat.conversation.effort = effortSelect.value;
-                    if (local || custom) chat.conversation.base = base;
                     this._aiChatShowTotal();
                 }
                 this._aiChatShow('chat');
@@ -1119,13 +1147,15 @@ export function installAiChatMethods(ViewerApp) {
             };
         },
 
-        _aiChatUsageText(provider, model, usage) {
+        _aiChatUsageText(provider, model, usage, base = '') {
             const settings = this._aiChatSettings();
+            // The service sent no counts: no tokens and no price to say.
+            if (usage.unreported) return { text: i18n.t('aiChatUsageUnreported'), cost: null };
             const tokensIn = usage.input + usage.cacheRead + usage.cacheWrite;
             let text = usage.cacheRead
                 ? fill('aiChatUsageCached', { input: formatTokens(tokensIn), cached: formatTokens(usage.cacheRead), output: formatTokens(usage.output) })
                 : fill('aiChatUsage', { input: formatTokens(tokensIn), output: formatTokens(usage.output) });
-            const cost = estimateCost(provider, model, usage, settings.prices);
+            const cost = estimateCost(provider, model, usage, settings.prices, base);
             // On a free key nothing is charged: no price beside the tokens.
             if (cost != null && !this._aiChatFree(provider, settings)) text += ` · ${fill('aiChatCost', { cost: formatCost(cost) })}`;
             return { text, cost };
@@ -1137,7 +1167,9 @@ export function installAiChatMethods(ViewerApp) {
             if (!conversation) return;
             const tokens = conversation.usage.input + conversation.usage.cacheRead + conversation.usage.cacheWrite + conversation.usage.output;
             let text = fill('aiChatTotalNoCost', { tokens: formatTokens(tokens) });
-            if (this._aiChatFree(conversation.provider)) text = fill('aiChatTotalFree', { tokens: formatTokens(tokens) });
+            // Some reply came without its counts: the tokens said are a part, and no cost.
+            if (conversation.usageUnreported) text = fill('aiChatTotalPartial', { tokens: formatTokens(tokens) });
+            else if (this._aiChatFree(conversation.provider)) text = fill('aiChatTotalFree', { tokens: formatTokens(tokens) });
             else if (conversation.costKnown) text = fill('aiChatTotal', { tokens: formatTokens(tokens), cost: formatCost(conversation.cost) });
             chat.total.textContent = text;
         },
@@ -1229,16 +1261,17 @@ export function installAiChatMethods(ViewerApp) {
                             live = null;
                             if (event.text) this._aiChatLine('ai-chat-assistant', event.text);
                             const served = event.model || model;
-                            const usage = this._aiChatUsageText(provider, served, event.usage);
+                            const usage = this._aiChatUsageText(provider, served, event.usage, conversation.base);
                             const meta = this._aiChatLine('ai-chat-meta', usage.text);
                             if (served && served !== model) meta.append(element('div', '', fill('aiChatServedBy', { model: served })));
                             addUsage(conversation.usage, event.usage);
+                            if (event.usage.unreported) conversation.usageUnreported = true;
                             if (usage.cost == null) conversation.costKnown = false;
                             else conversation.cost += usage.cost;
                             this._aiChatShowTotal();
                             // A local server whose context is smaller than the conversation
                             // drops its start: said once per conversation.
-                            const cut = aiProviderById(provider)?.local && !conversation.cutWarned
+                            const cut = aiProviderById(provider)?.local && !conversation.cutWarned && !event.usage.unreported
                                 ? promptLooksCut(event.usage.input + event.usage.cacheRead, event.promptChars)
                                 : null;
                             if (cut) {
