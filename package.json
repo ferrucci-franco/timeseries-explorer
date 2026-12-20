@@ -433,7 +433,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.5.0",
     "adm-zip": "^0.5.16",
-    "electron": "^42.4.1",
+    "electron": "^42.11.18",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.25.5",
     "playwright": "1.56.1",
