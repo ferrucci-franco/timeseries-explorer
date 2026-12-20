@@ -1789,6 +1789,14 @@ interfaz todavía (la 3b):
   ofrece además las herramientas que ya llamó, para que su historial nombre
   sólo herramientas definidas). Sólo otro proveedor —que no puede leer el
   historial— y ＋ empiezan una nueva, y las dos cosas preguntan antes.
+- **Minimizar y recargar.** – reduce el panel a su barra de título en la
+  esquina inferior derecha (la conversación y un turno en curso siguen; un
+  clic en la barra o ✦ lo devuelven donde estaba; `set_layout`
+  `assistant_panel.minimized`, y `get_state` lo dice). La conversación —su
+  historial y lo que muestra el panel— se guarda en `sessionStorage` al final
+  de cada turno: sobrevive a una recarga de la página (el panel lo dice, y
+  que los archivos pueden haber cambiado) y se va con la pestaña. Nunca la
+  clave. Si no entra (imágenes de gráficos), sólo una recarga la pierde.
 - **Precios.** Sólo los de Anthropic vienen con la app (su lista del 3 de
   noviembre de 2026). Los de OpenAI y Google no se pudieron verificar en sus
   páginas desde donde se hizo esto, y las fuentes secundarias no coinciden:
@@ -1865,18 +1873,45 @@ web y en desktop (no en la demo):
   inicie con `OLLAMA_ORIGINS` igual a ese origen, y el navegador puede pedir
   permiso para llegar a la red local; el panel lo dice con el origen de la
   página, y un servidor que no contesta se explica en esas palabras.
-- **Herramientas**: un selector "Todas (28)" / "Unas pocas, para modelos
+- **Herramientas**: un selector "Todas (N)" / "Unas pocas, para modelos
   chicos (5)" (`FEW_TOOLS`), por proveedor; el modelo local empieza con las
-  pocas. Cambiarlo empieza una conversación nueva (otro prefijo de pedido).
-  El bucle no corre una herramienta que no se ofreció: le devuelve
-  `unknown_tool` con la lista de las que hay. No se hicieron esquemas "más
-  estrictos": el validador ya rechaza lo que no cumple el esquema, con un
-  mensaje que el modelo puede corregir.
+  pocas. Cambiarlo sigue la misma conversación con las otras herramientas
+  (y una que el modelo ya usó se le sigue ofreciendo). El bucle no corre una
+  herramienta que no se ofreció: le devuelve `unknown_tool` con la lista de
+  las que hay. No se hicieron esquemas "más estrictos": el validador ya
+  rechaza lo que no cumple el esquema, con un mensaje que el modelo puede
+  corregir.
+- **Las pocas, cortas** (`compactTools`, `briefDescriptions`): el modelo
+  chico lee de cada una una descripción breve escrita para él (`brief` en el
+  catálogo) y el esquema compacto (tipos, nombres, enums, `required` y las
+  descripciones del primer nivel, cortadas en una oración; sin cotas ni
+  valores por defecto). Las cinco pasan de unos 20.000 caracteres a menos de
+  10.000 (de ~6.000 a ~2.500 tokens), lo que importa con el contexto de 4096
+  tokens que Ollama usa por defecto. La app sigue validando cada llamada
+  contra el esquema entero, y su error dice qué estaba mal.
+- **La respuesta mientras llega**: al servidor local se le pide en streaming
+  (`stream: true`, `stream_options.include_usage`); `createChatStreamReader`
+  arma los eventos en la misma respuesta JSON que sin streaming (y lee JSON
+  llano si el servidor no hace streaming). En la web lo lee la página; en
+  desktop el proceso principal, que le pasa el progreso a la página
+  (`omv:ai-chat-progress`). El panel muestra el texto a medida que llega,
+  "Pensando… (N caracteres)" mientras el modelo razona (`reasoning`,
+  `reasoning_content` o un bloque `<think>`, que no queda en la respuesta),
+  "Escribiendo una llamada a …" y el tiempo del turno (m:ss). Un modelo en
+  una CPU tarda minutos: así se ve que trabaja.
+- **Un contexto más chico que la conversación** (`promptLooksCut`): si el
+  servidor dice haber leído menos de 0,7 × (caracteres enviados / 4) tokens,
+  cortó el comienzo; el panel lo dice una vez por conversación, con lo leído,
+  lo enviado y cómo darle más contexto (`OLLAMA_CONTEXT_LENGTH=16384`,
+  `llama-server -c 16384`).
 - Pruebas: `test:ai-chat` (la dirección local, el adaptador, el envío sin
   clave y sólo a esta computadora, el subconjunto) y `e2e:ai-chat` (el panel
   con un servidor local simulado: privacidad, dirección rechazada, lista de
-  modelos, un turno con las cinco herramientas, sin costo, servidor caído; en
-  desktop la dirección va al proceso principal).
+  modelos, un turno con las cinco herramientas cortas y una respuesta en
+  streaming, el aviso de contexto chico una sola vez, sin costo, servidor
+  caído; en desktop la dirección va al proceso principal). `test:ai-chat`
+  arma respuestas en streaming cortadas en cualquier lugar (al estilo de
+  OpenAI y de Ollama), las lee de un `ReadableStream` y prueba el aviso.
 
 **La etapa 5a: el layout y los tamaños.** Lo que una persona hace arrastrando
 bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":

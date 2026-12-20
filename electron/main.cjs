@@ -427,7 +427,12 @@ ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request, bas
   try {
     // `base` counts only for the local provider, and only on this computer
     // (providers.localBase); every other provider goes to its own host.
-    return await providers.sendProviderRequest({ providerId: provider, request, key, base: typeof base === 'string' ? base : undefined, fetchImpl: fetch, signal: controller.signal });
+    // A streamed reply (the local server's) is told to the page as it comes.
+    const sender = event.sender;
+    const onProgress = (progress) => {
+      if (!sender.isDestroyed()) sender.send('omv:ai-chat-progress', { id, text: String(progress?.text || ''), thinking: Number(progress?.thinking) || 0, calling: String(progress?.calling || '') });
+    };
+    return await providers.sendProviderRequest({ providerId: provider, request, key, base: typeof base === 'string' ? base : undefined, fetchImpl: fetch, signal: controller.signal, onProgress });
   } catch (error) {
     return {
       error: {

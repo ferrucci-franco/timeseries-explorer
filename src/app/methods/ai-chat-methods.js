@@ -22,16 +22,19 @@ import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
 import { DEMO_MODE } from '../demo-mode.js';
 import { aiIcon } from '../../ui/ai-icon.js';
-import { toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
+import { briefDescriptions, toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import {
     AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById,
-    chatTools, emptyUsage, estimateCost, localBase, modelPrices, providerAdapter,
+    chatTools, compactTools, emptyUsage, estimateCost, localBase, modelPrices, promptLooksCut, providerAdapter,
 } from '../../ai/providers.js';
 import { MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
 import { createChatTransport } from '../../ai/chat-transport.js';
 
 const SETTINGS_KEY = 'omv-ai-chat';
 const PRIVACY_KEY = 'omv-ai-privacy';
+// The conversation, kept for this tab only (sessionStorage): it survives a
+// reload of the page, and goes with the tab. Never the key.
+const CONVERSATION_KEY = 'omv-ai-chat-conversation';
 const WEB_KEY_PREFIX = 'omv-ai-chat-key-';
 const SHOWN_CHARS = 4000; // of a call's arguments or answer, in the panel (the log keeps it all)
 
@@ -135,9 +138,48 @@ export function installAiChatMethods(ViewerApp) {
          */
         _aiChatTools(toolSet, used = null) {
             this._aiChatAllTools = this._aiChatAllTools || chatTools(toolList());
-            return toolSet === 'few'
-                ? this._aiChatAllTools.filter(tool => FEW_TOOLS.includes(tool.name) || used?.has(tool.name))
-                : this._aiChatAllTools;
+            if (toolSet !== 'few') return this._aiChatAllTools;
+            // A small model reads them short (the app still checks every call
+            // against the whole schema).
+            this._aiChatFewTools = this._aiChatFewTools || compactTools(this._aiChatAllTools, briefDescriptions());
+            return this._aiChatFewTools.filter(tool => FEW_TOOLS.includes(tool.name) || used?.has(tool.name));
+        },
+
+        /** The conversation and what the panel shows of it, for a reload of the page. */
+        _aiChatPersist() {
+            const chat = this._aiChat;
+            try {
+                if (!chat?.conversation) {
+                    sessionStorage.removeItem(CONVERSATION_KEY);
+                    return;
+                }
+                const { used, ...conversation } = chat.conversation;
+                sessionStorage.setItem(CONVERSATION_KEY, JSON.stringify({
+                    conversation: { ...conversation, used: [...(used || [])] },
+                    log: chat.log.innerHTML,
+                }));
+            } catch (_) {
+                // Too big for the tab's storage (pictures of plots): the
+                // conversation goes on, only a reload loses it.
+                try { sessionStorage.removeItem(CONVERSATION_KEY); } catch (__) { /* */ }
+            }
+        },
+
+        /** Back after a reload of the page: true when there was one to bring back. */
+        _aiChatRestore() {
+            const chat = this._aiChat;
+            let stored = null;
+            try { stored = JSON.parse(sessionStorage.getItem(CONVERSATION_KEY) || 'null'); } catch (_) { stored = null; }
+            const conversation = stored?.conversation;
+            if (!conversation || !Array.isArray(conversation.history) || !aiProviderById(conversation.provider)) return false;
+            chat.conversation = { ...conversation, used: new Set(conversation.used || []) };
+            // What the panel showed, less what only worked then: a turn at
+            // work and its Continue button.
+            chat.log.innerHTML = typeof stored.log === 'string' ? stored.log : '';
+            chat.log.querySelectorAll('.ai-chat-status, .ai-chat-continue').forEach(node => node.remove());
+            this._aiChatLine('ai-chat-note', i18n.t('aiChatRestored'));
+            this._aiChatShowTotal();
+            return true;
         },
 
         /** Asks before a conversation is cleared; true when there is none to lose. */
@@ -251,7 +293,7 @@ export function installAiChatMethods(ViewerApp) {
                 // The bar weighs its room again (top-bar-scroll.js).
                 button.closest('.top-bar')?.dispatchEvent(new Event('top-bar-content-change'));
             }
-            button.setAttribute('aria-pressed', String(!!this._aiChat?.root && !this._aiChat.root.hidden));
+            button.setAttribute('aria-pressed', String(this._aiChatIsOpen()));
             const server = this._aiTopbarServerState?.() || null;
             button.classList.toggle('ai-server-on', !!server);
             button.classList.toggle('ai-server-active', !!server?.active && !server.paused);
@@ -263,8 +305,27 @@ export function installAiChatMethods(ViewerApp) {
         },
 
         toggleAiChat() {
-            if (this._aiChat?.root.isConnected && !this._aiChat.root.hidden) this.closeAiChat();
+            if (this._aiChatIsOpen()) this.closeAiChat();
             else this.openAiChat();
+        },
+
+        /** Open and not minimised. */
+        _aiChatIsOpen() {
+            const root = this._aiChat?.root;
+            return !!root?.isConnected && !root.hidden && !root.classList.contains('is-minimized');
+        },
+
+        /**
+         * Down to its title bar in the bottom right corner: the conversation
+         * and a turn at work go on; its title bar, or ✦, brings it back where
+         * it was.
+         */
+        minimizeAiChat() {
+            const chat = this._aiChat;
+            if (!chat || chat.root.hidden) return;
+            chat.root.classList.add('is-minimized');
+            chat.root.querySelector('.ai-chat-btn-minimize')?.setAttribute('aria-pressed', 'true');
+            this._aiChatSyncTopbar();
         },
 
         closeAiChat() {
@@ -279,6 +340,8 @@ export function installAiChatMethods(ViewerApp) {
             if (!this._aiChat) this._aiChatBuild();
             const chat = this._aiChat;
             chat.root.hidden = false;
+            chat.root.classList.remove('is-minimized');
+            chat.root.querySelector('.ai-chat-btn-minimize')?.setAttribute('aria-pressed', 'false');
             this._aiChatKeepInside();
             const settings = this._aiChatSettings();
             this._aiChatShow(settings.on ? 'chat' : 'setup');
@@ -310,6 +373,7 @@ export function installAiChatMethods(ViewerApp) {
             const newButton = headerButton('new', '＋', 'aiChatNew');
             const logButton = headerButton('log', '📋', 'aiChatActivity');
             const settingsButton = headerButton('settings', '⚙', 'aiChatSettings');
+            const minButton = headerButton('minimize', '–', 'aiChatMinimize');
             const closeButton = headerButton('close', '✕', 'aiChatClose');
             header.append(aiIcon('ai-chat-title-icon'), title, modelLabel, tools);
 
@@ -632,7 +696,10 @@ export function installAiChatMethods(ViewerApp) {
                 const otherProvider = !!chat.conversation && chat.conversation.provider !== provider;
                 if (otherProvider && !await this._aiChatMayDrop('aiChatSwitchTitle', 'aiChatSwitchBody', 'aiChatSwitchYes')) return;
                 this._aiChatSaveSettings(settings);
-                if (otherProvider) chat.conversation = null;
+                if (otherProvider) {
+                    chat.conversation = null;
+                    this._aiChatPersist();
+                }
                 if (chat.conversation) {
                     chat.conversation.model = model;
                     // Another set of tools: from the next message on.
@@ -662,6 +729,7 @@ export function installAiChatMethods(ViewerApp) {
                 if (!await this._aiChatMayDrop('aiChatNewTitle', 'aiChatNewBody', 'aiChatNewYes')) return;
                 chat.busy?.abort();
                 chat.conversation = null;
+                this._aiChatPersist();
                 this._aiChatShow('chat');
                 input.focus();
             });
@@ -673,6 +741,11 @@ export function installAiChatMethods(ViewerApp) {
                 input.focus();
             });
             closeButton.addEventListener('click', () => this.closeAiChat());
+            minButton.addEventListener('click', () => (root.classList.contains('is-minimized') ? this.openAiChat() : this.minimizeAiChat()));
+            // Minimised, the title bar is the button that brings it back.
+            header.addEventListener('click', (event) => {
+                if (root.classList.contains('is-minimized') && !event.target.closest('button')) this.openAiChat();
+            });
             root.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape' && !document.querySelector('.modal-overlay.show')) {
                     if (chat.busy) chat.busy.abort();
@@ -683,7 +756,7 @@ export function installAiChatMethods(ViewerApp) {
             // ── Moving and sizing ──
             let drag = null;
             header.addEventListener('pointerdown', (event) => {
-                if (event.target.closest('button')) return;
+                if (event.target.closest('button') || root.classList.contains('is-minimized')) return;
                 const box = root.getBoundingClientRect();
                 drag = { x: event.clientX - box.left, y: event.clientY - box.top };
                 header.setPointerCapture(event.pointerId);
@@ -699,12 +772,14 @@ export function installAiChatMethods(ViewerApp) {
             header.addEventListener('pointerup', () => { drag = null; });
             header.addEventListener('pointercancel', () => { drag = null; });
             globalThis.addEventListener('resize', () => this._aiChatKeepInside());
+            this._aiChatRestore();
         },
 
         /** Where the panel is and how big, when it is open (get_state, set_layout). */
         _aiChatGeometry() {
             const root = this._aiChat?.root;
             if (!root || root.hidden) return null;
+            if (root.classList.contains('is-minimized')) return { open: true, minimized: true };
             const box = root.getBoundingClientRect();
             return { open: true, x_px: Math.round(box.left), y_px: Math.round(box.top), width_px: Math.round(box.width), height_px: Math.round(box.height) };
         },
@@ -713,13 +788,19 @@ export function installAiChatMethods(ViewerApp) {
          * The panel opened or closed, moved and sized as a drag of its title
          * and of its corner would: kept within the window.
          */
-        _aiChatSetGeometry({ open, x, y, width, height } = {}) {
+        _aiChatSetGeometry({ open, minimized, x, y, width, height } = {}) {
             if (open === false) {
                 this.closeAiChat();
                 return null;
             }
-            if (open === true || x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
+            if (minimized === true) {
                 if (!this._aiChat?.root || this._aiChat.root.hidden) this.openAiChat();
+                this.minimizeAiChat();
+                return this._aiChatGeometry();
+            }
+            if (minimized === false) open = true;
+            if (open === true || x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
+                if (!this._aiChatIsOpen()) this.openAiChat();
             }
             const root = this._aiChat?.root;
             if (!root || root.hidden) return null;
@@ -739,7 +820,7 @@ export function installAiChatMethods(ViewerApp) {
         /** The panel stays within the window, its title bar always reachable. */
         _aiChatKeepInside() {
             const root = this._aiChat?.root;
-            if (!root || root.hidden || root.style.left === '') return;
+            if (!root || root.hidden || root.style.left === '' || root.classList.contains('is-minimized')) return;
             const box = root.getBoundingClientRect();
             const left = Math.min(Math.max(0, box.left), Math.max(0, innerWidth - box.width));
             const top = Math.min(Math.max(0, box.top), Math.max(0, innerHeight - 40));
@@ -884,9 +965,22 @@ export function installAiChatMethods(ViewerApp) {
             this._aiChatLine('ai-chat-user', text);
             const controller = new AbortController();
             chat.busy = controller;
+            chat.root.classList.add('is-busy');
             chat.send.hidden = true;
             chat.stop.hidden = false;
             const working = this._aiChatLine('ai-chat-status', i18n.t('aiChatWorking'));
+            const workingText = working.querySelector('.ai-chat-text');
+            // How long the turn has run, past a few seconds (a local model on
+            // a CPU can take minutes).
+            const elapsed = element('span', 'ai-chat-elapsed');
+            working.append(elapsed);
+            const started = Date.now();
+            const clock = setInterval(() => {
+                const seconds = Math.floor((Date.now() - started) / 1000);
+                elapsed.textContent = seconds >= 3 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+            }, 1000);
+            // A streamed reply, shown as it comes until the whole one replaces it.
+            let live = null;
             const runner = this._aiRunner();
             const pending = new Map();
             try {
@@ -899,13 +993,26 @@ export function installAiChatMethods(ViewerApp) {
                     send: this._aiChatTransport(provider, conversation.base).send,
                     signal: controller.signal,
                     runTool: (name, args, signal) => {
-                        working.querySelector('.ai-chat-text').textContent = fill('aiChatRunning', { command: name });
+                        workingText.textContent = fill('aiChatRunning', { command: name });
                         return runner.call(name, args, { signal, client, connection: conversation.id });
                     },
                     onEvent: (event) => {
                         // A new conversation started meanwhile: this one is gone from view.
                         if (chat.conversation !== conversation) return;
-                        if (event.type === 'reply') {
+                        if (event.type === 'progress') {
+                            if (event.text) {
+                                if (!live) {
+                                    live = this._aiChatLine('ai-chat-assistant ai-chat-live', '');
+                                    chat.log.append(working);
+                                }
+                                live.querySelector('.ai-chat-text').textContent = event.text;
+                            }
+                            if (event.calling) workingText.textContent = fill('aiChatWriting', { command: event.calling });
+                            else if (event.thinking && !event.text) workingText.textContent = fill('aiChatThinking', { count: formatTokens(event.thinking) });
+                            else workingText.textContent = i18n.t('aiChatWorking');
+                        } else if (event.type === 'reply') {
+                            live?.remove();
+                            live = null;
                             if (event.text) this._aiChatLine('ai-chat-assistant', event.text);
                             const served = event.model || model;
                             const usage = this._aiChatUsageText(provider, served, event.usage);
@@ -915,15 +1022,25 @@ export function installAiChatMethods(ViewerApp) {
                             if (usage.cost == null) conversation.costKnown = false;
                             else conversation.cost += usage.cost;
                             this._aiChatShowTotal();
+                            // A local server whose context is smaller than the conversation
+                            // drops its start: said once per conversation.
+                            const cut = aiProviderById(provider)?.local && !conversation.cutWarned
+                                ? promptLooksCut(event.usage.input + event.usage.cacheRead, event.promptChars)
+                                : null;
+                            if (cut) {
+                                conversation.cutWarned = true;
+                                const number = formatTokens;
+                                this._aiChatLine('ai-chat-note ai-chat-context-cut', fill('aiChatContextCut', { read: number(cut.read), sent: number(cut.sent) }));
+                            }
                             for (const call of event.calls) {
                                 conversation.used.add(call.name);
                                 pending.set(call, this._aiChatToolLine(call));
                             }
                             chat.log.append(working);
-                            working.querySelector('.ai-chat-text').textContent = i18n.t('aiChatWorking');
+                            workingText.textContent = i18n.t('aiChatWorking');
                         } else if (event.type === 'tool') {
                             pending.get(event.call)?.done(event.answer, event.ms);
-                            working.querySelector('.ai-chat-text').textContent = i18n.t('aiChatWorking');
+                            workingText.textContent = i18n.t('aiChatWorking');
                             chat.log.append(working);
                         }
                         chat.log.scrollTop = chat.log.scrollHeight;
@@ -951,7 +1068,11 @@ export function installAiChatMethods(ViewerApp) {
                 if (error?.name === 'AbortError') this._aiChatLine('ai-chat-note', i18n.t('aiChatStopped'));
                 else this._aiChatLine('ai-chat-error', this._aiChatErrorText(provider, error, conversation.base));
             } finally {
+                clearInterval(clock);
+                live?.remove();
                 if (chat.busy === controller) chat.busy = null;
+                chat.root.classList.toggle('is-busy', !!chat.busy);
+                if (chat.conversation === conversation) this._aiChatPersist();
                 chat.send.hidden = false;
                 chat.stop.hidden = true;
                 if (chat.conversation === conversation && !chat.root.hidden) chat.input.focus();

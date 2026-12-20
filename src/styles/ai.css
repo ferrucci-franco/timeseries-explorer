@@ -487,6 +487,38 @@
     font: inherit;
 }
 
+/* Minimised: its title bar alone, in the bottom right corner, wherever it
+   was; a click on it brings the panel back as it was. */
+.ai-chat.is-minimized {
+    left: auto !important;
+    top: auto !important;
+    right: 1rem !important;
+    bottom: 1rem !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0;
+    min-height: 0;
+    max-width: min(22rem, calc(100vw - 2rem));
+    resize: none;
+}
+
+.ai-chat.is-minimized > :not(.ai-chat-header),
+.ai-chat.is-minimized .ai-chat-btn-new,
+.ai-chat.is-minimized .ai-chat-btn-log,
+.ai-chat.is-minimized .ai-chat-btn-settings {
+    display: none !important;
+}
+
+.ai-chat.is-minimized .ai-chat-header {
+    cursor: pointer;
+    border-bottom: none;
+}
+
+/* Still at work while minimised: said on its title bar. */
+.ai-chat.is-minimized.is-busy .ai-chat-title::after {
+    content: ' …';
+}
+
 .ai-chat-model-pick {
     width: 100%;
     margin-top: 0.35rem;
@@ -630,6 +662,23 @@
 .ai-chat-status {
     font-size: 0.75rem;
     color: var(--ai-muted);
+}
+
+/* How long the turn has run (m:ss), on the status line. */
+.ai-chat-elapsed {
+    margin-left: 0.5em;
+    font-variant-numeric: tabular-nums;
+}
+
+.ai-chat-status {
+    display: flex;
+    align-items: baseline;
+}
+
+/* A streamed reply while it comes. */
+.ai-chat-live .ai-chat-text {
+    white-space: pre-wrap;
+    opacity: 0.85;
 }
 
 .ai-chat-note {

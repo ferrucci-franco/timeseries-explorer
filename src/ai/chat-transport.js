@@ -10,8 +10,10 @@
  * this computer (`getBase`), with no key: from the page on the web, through the
  * main process on the desktop.
  *
- * Either way `send(request, signal)` resolves to the provider's JSON answer or
- * throws: an AbortError when stopped, a ProviderError otherwise.
+ * Either way `send(request, signal, onProgress)` resolves to the provider's
+ * JSON answer or throws: an AbortError when stopped, a ProviderError
+ * otherwise. A streamed reply (the local server's) tells `onProgress` what has
+ * come so far ({ text, thinking, calling }) while it comes.
  */
 
 import { ProviderError, providerAdapter, readProviderResponse, sendProviderRequest } from './providers.js';
@@ -25,17 +27,21 @@ function abortError() {
 let requestSeq = 0;
 
 export function createChatTransport({ providerId, desktopChat = null, getKey = () => '', getBase = () => '', fetchImpl = globalThis.fetch }) {
-    async function send(request, signal) {
+    async function send(request, signal, onProgress = null) {
         if (signal?.aborted) throw abortError();
         if (desktopChat) {
             const id = `chat-${Date.now()}-${++requestSeq}`;
             const onAbort = () => desktopChat.abort(id);
             signal?.addEventListener?.('abort', onAbort, { once: true });
+            const stopListening = onProgress && desktopChat.onProgress
+                ? desktopChat.onProgress((progress) => { if (progress?.id === id) onProgress(progress); })
+                : null;
             let answer;
             try {
                 answer = await desktopChat.request(id, providerId, request, getBase() || undefined);
             } finally {
                 signal?.removeEventListener?.('abort', onAbort);
+                stopListening?.();
             }
             if (signal?.aborted) throw abortError();
             if (!answer) throw new ProviderError('The app did not answer.', { code: 'no_answer' });
@@ -47,7 +53,7 @@ export function createChatTransport({ providerId, desktopChat = null, getKey = (
         }
         let answer;
         try {
-            answer = await sendProviderRequest({ providerId, request, key: getKey(), base: getBase() || undefined, fetchImpl, signal });
+            answer = await sendProviderRequest({ providerId, request, key: getKey(), base: getBase() || undefined, fetchImpl, signal, onProgress });
         } catch (error) {
             if (error?.name === 'AbortError' || signal?.aborted) throw abortError();
             if (error instanceof ProviderError) throw error;

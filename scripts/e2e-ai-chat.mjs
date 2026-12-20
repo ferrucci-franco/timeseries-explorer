@@ -282,6 +282,7 @@ async function waitIdle(page) {
     const { page, context, errors } = await openApp();
     const requests = [];
     let down = false;
+    let localPosts = 0;
     await page.route('http://127.0.0.1:11434/**', async (route) => {
         const request = route.request();
         const body = request.postDataJSON?.() || null;
@@ -291,11 +292,29 @@ async function waitIdle(page) {
             return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ object: 'list', data: [{ id: 'llama3.2' }, { id: 'qwen3:8b' }] }) });
         }
         const messages = body.messages;
+        // Ollama's default context (4096 tokens): it reads what fits, far less
+        // than sent once every tool is offered.
+        const read = tokens => (body.tools.length > 10 ? 1500 : tokens);
         let reply;
+        localPosts += 1;
+        if (localPosts === 1) {
+            // The first reply streams, as Ollama sends it: thoughts, text, a call.
+            const add = JSON.stringify({ plot: 'active', signals: [{ name: 'line' }] });
+            const chunks = [
+                { model: 'qwen3:8b', choices: [{ index: 0, delta: { role: 'assistant', reasoning: 'The user wants the line.' } }] },
+                { model: 'qwen3:8b', choices: [{ index: 0, delta: { content: 'Adding ' } }] },
+                { model: 'qwen3:8b', choices: [{ index: 0, delta: { content: 'it.' } }] },
+                { model: 'qwen3:8b', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: add } }] } }] },
+                { model: 'qwen3:8b', choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+                { model: 'qwen3:8b', choices: [], usage: { prompt_tokens: 3000, completion_tokens: 20 } },
+            ];
+            const stream = `${chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('')}data: [DONE]\n\n`;
+            return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' }, body: stream });
+        }
         if (messages.at(-1).role === 'user') {
-            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: JSON.stringify({ plot: 'active', signals: [{ name: 'line' }] }) } }] } }], usage: { prompt_tokens: 1500, completion_tokens: 20 } };
+            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: JSON.stringify({ plot: 'active', signals: [{ name: 'line' }] }) } }] } }], usage: { prompt_tokens: read(3500), completion_tokens: 20 } };
         } else {
-            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **line**.' } }], usage: { prompt_tokens: 1600, completion_tokens: 6 } };
+            reply = { model: 'qwen3:8b', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **line**.' } }], usage: { prompt_tokens: read(3600), completion_tokens: 6 } };
         }
         return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(reply) });
     });
@@ -337,7 +356,12 @@ async function waitIdle(page) {
     assert.equal(posts[0].headers.authorization, undefined, 'no key');
     assert.equal(posts[1].body.messages.at(-1).role, 'tool');
     const meta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
-    assert.match(meta[0], /1,500 tokens in · 20 out$/, 'no cost');
+    assert.match(meta[0], /3,000 tokens in · 20 out$/, 'no cost');
+    assert.equal(posts[0].body.stream, true, 'streamed');
+    assert.match(await page.textContent('.ai-chat-log'), /Adding it\./, 'the streamed reply, put together');
+    assert.equal(await page.$$eval('.ai-chat-live, .ai-chat-status', nodes => nodes.length), 0, 'nothing left of it while it came');
+    assert.ok(JSON.stringify(posts[0].body.tools).length < 10000, 'a few tools, short');
+    assert.equal(await page.$$eval('.ai-chat-context-cut', nodes => nodes.length), 0, 'the model read it all');
     assert.match(await page.textContent('.ai-chat-total'), /tokens$/);
     assert.ok(!requests.some(entry => entry.outside), 'nothing went outside');
 
@@ -364,6 +388,9 @@ async function waitIdle(page) {
     const next = requests.filter(entry => entry.body)[sentBefore];
     assert.equal(next.body.tools.length, COMMANDS.length, 'every tool from then on');
     assert.ok(next.body.messages.some(message => message.role === 'tool'), 'with the history of the conversation');
+    // Every tool is far more than a 4096-token context: said, once.
+    assert.equal(await page.$$eval('.ai-chat-context-cut', nodes => nodes.length), 1, 'a context too small is said once');
+    assert.match(await page.textContent('.ai-chat-context-cut'), /read only 1,500 of about [\d,]+ tokens.*OLLAMA_CONTEXT_LENGTH=16384/);
     // ＋ asks first: No keeps the conversation.
     await page.click('.ai-chat-btn-new');
     await page.waitForSelector('.modal-overlay.show');
@@ -385,6 +412,26 @@ async function waitIdle(page) {
     assert.match(await page.textContent('.ai-chat-log'), /And again/, 'another provider, then No: the conversation stays');
     assert.match(await page.textContent('.ai-chat-model'), /Local model.*qwen3:8b/, 'and its settings');
 
+    // A reload of the page: the conversation comes back, said so, and goes on.
+    await page.reload();
+    await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    await page.evaluate(() => window.app.openAiChat());
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    const restored = await page.textContent('.ai-chat-log');
+    assert.match(restored, /Plot the line/, 'after a reload: the conversation is back');
+    assert.match(restored, /And again/);
+    assert.match(restored, /brought back after the page was reloaded/, 'said so');
+    assert.match(await page.textContent('.ai-chat-total'), /tokens$/, 'with its total');
+    const sentBeforeReload = requests.filter(entry => entry.body).length;
+    await sendMessage(page, 'After the reload');
+    await page.waitForFunction(() => /After the reload/.test(document.querySelector('.ai-chat-log')?.textContent || ''));
+    await waitIdle(page);
+    const afterReload = requests.filter(entry => entry.body)[sentBeforeReload];
+    assert.ok(afterReload.body.messages.filter(message => message.role === 'user').length >= 3, 'the model gets the conversation from before');
+    assert.equal(await page.$$eval('.ai-chat-context-cut', nodes => nodes.length), 1, 'still said once after the reload');
+    await page.setInputFiles('#file-input', [file]);
+    await page.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 60000 });
+
     // The server is not running: said in words.
     down = true;
     await sendMessage(page, 'Again');
@@ -394,7 +441,7 @@ async function waitIdle(page) {
 
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - local model (web): no key, an address on this computer, a few tools, no cost, settings and back keep the conversation, server down');
+    console.log('ok - local model (web): no key, an address on this computer, a few short tools, a streamed reply, a context too small said once, no cost, settings, Back, ＋ and another provider keep the conversation, a reload brings it back, server down');
 }
 
 // ─── The Assistant button of the top bar ───────────────────────────────────
@@ -417,6 +464,26 @@ async function waitIdle(page) {
     assert.ok(ids.length >= 3, `the top bar, the menu and the panel draw it (${ids.length})`);
     assert.equal(new Set(ids).size, ids.length, 'no two share a gradient id');
     assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → Assistant carries the sign');
+    // Minimised: its title bar in the corner; the title bar or ✦ brings it back.
+    await button.click();
+    await page.waitForSelector('#ai-chat:not([hidden])');
+    await page.click('.ai-chat-btn-minimize');
+    assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), true);
+    assert.equal(await page.isVisible('#ai-chat .ai-chat-header'), true, 'the title bar stays');
+    assert.equal(await page.isVisible('#ai-chat .ai-chat-setup') || await page.isVisible('#ai-chat .ai-chat-body'), false, 'the rest is folded');
+    const corner = await page.locator('#ai-chat').boundingBox();
+    const viewport = page.viewportSize();
+    assert.ok(viewport.width - (corner.x + corner.width) < 40 && viewport.height - (corner.y + corner.height) < 40, 'in the bottom right corner');
+    assert.equal(await button.getAttribute('aria-pressed'), 'false', 'minimised: ✦ is not pressed');
+    const minimizedState = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
+    assert.equal(minimizedState.result.layout?.assistant_panel?.minimized ?? minimizedState.result.assistant_panel?.minimized, true, 'get_state says so');
+    await page.click('#ai-chat .ai-chat-title');
+    assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), false, 'its title bar brings it back');
+    await page.click('.ai-chat-btn-minimize');
+    await button.click();
+    assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), false, '✦ brings it back');
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    await page.evaluate(() => window.app.closeAiChat());
     // The web runs no server: no dot.
     assert.equal(await button.evaluate(b => b.classList.contains('ai-server-on')), false);
     await page.evaluate(() => window.app.setLanguage('es'));
@@ -438,7 +505,7 @@ async function waitIdle(page) {
     assert.equal(await button.isVisible(), true, 'room again: the button is back');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - the top bar: the Assistant button, its sign, pressed while open, aside where there is no room; no server dot on the web');
+    console.log('ok - the top bar: the Assistant button, its sign, pressed while open, minimised to its title bar, aside where there is no room; no server dot on the web');
 }
 
 // ─── Desktop (stubbed main process) ─────────────────────────────────────────

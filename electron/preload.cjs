@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('omvDesktop', {
       forgetKey: provider => ipcRenderer.invoke('omv:ai-chat-forget-key', provider),
       request: (id, provider, request, base) => ipcRenderer.invoke('omv:ai-chat-request', { id, provider, request, base }),
       abort: id => ipcRenderer.send('omv:ai-chat-abort', id),
+      onProgress: callback => subscribe('omv:ai-chat-progress', callback),
     },
   },
 });
