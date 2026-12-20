@@ -487,10 +487,18 @@ uses the same runner:
   `briefDescriptions`), its streamed reply put back together
   (`createChatStreamReader`, read in `sendProviderRequest` with an
   `onProgress`) and a context too small noticed (`promptLooksCut`).
+- `lean-catalog.js` — the catalog as the panel sends it: every tool lean
+  (`leanTools`: the argument types many tools share named in each schema and
+  said once in the instructions, `SHARED_TYPES_PROMPT`; keywords that only
+  bound a value left to the runner's check), about a fifth smaller; and the
+  tools on demand (`loadToolsTool`, `loadTools`): get_state and load_tools,
+  whose description lists every tool in a line, the others offered once the
+  model loads them.
 - `chat-loop.js` — one turn: request, run the calls through the runner,
   return the answers, until the model answers in text, Stop, or
   `MAX_STEPS`; every call gets an answer, run or not, so the history stays
-  whole. `CHAT_SYSTEM_PROMPT`, the same in every request (cache).
+  whole. `CHAT_SYSTEM_PROMPT`, the same in every request (cache). The tools
+  may be a function, asked at each step (tools loaded on demand).
 - `chat-transport.js` — the web sends from the page with the user's key;
   the desktop hands each request to the main process
   (`omvDesktop.ai.chat.request`), which checks it, adds the key kept by

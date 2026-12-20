@@ -27,10 +27,16 @@ import {
     AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, SUGGESTED_MODELS, addUsage, aiProviderById,
     chatTools, compactTools, customBase, pricesAsOf, emptyUsage, estimateCost, localBase, modelPrices, promptLooksCut, providerAdapter,
 } from '../../ai/providers.js';
-import { MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
+import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
+import {
+    ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
+} from '../../ai/lean-catalog.js';
 import { createChatTransport } from '../../ai/chat-transport.js';
 
 const SETTINGS_KEY = 'omv-ai-chat';
+// The sets of tools a conversation offers: every one; every one on demand
+// (load_tools); a few, short, for small models.
+const TOOL_SETS = ['all', 'lazy', 'few'];
 const PRIVACY_KEY = 'omv-ai-privacy';
 // The conversation, kept for this tab only (sessionStorage): it survives a
 // reload of the page, and goes with the tab. Never the key.
@@ -140,12 +146,17 @@ export function installAiChatMethods(ViewerApp) {
             return i18n.t(touch ? 'aiChatPlaceholderShort' : 'aiChatPlaceholder');
         },
 
-        /** 'all' or 'few': what the user chose, else few for a local model. */
+        /**
+         * 'all', 'lazy' (on demand) or 'few': what the user chose, else few for
+         * a local model (its context is often too small for more), on demand
+         * for a provider whose free tokens a minute are few (Groq), all else.
+         */
         _aiChatToolSet(settings, provider) {
             const chosen = settings.toolSets?.[provider];
-            if (chosen === 'all' || chosen === 'few') return chosen;
+            if (TOOL_SETS.includes(chosen)) return chosen;
             const entry = aiProviderById(provider);
-            return entry?.local || entry?.fewTools ? 'few' : 'all';
+            if (entry?.local) return 'few';
+            return entry?.fewTools ? 'lazy' : 'all';
         },
 
         /**
@@ -153,13 +164,30 @@ export function installAiChatMethods(ViewerApp) {
          * conversation already called, so that its history names only tools
          * the request defines when the set changes in the middle of it.
          */
-        _aiChatTools(toolSet, used = null) {
-            this._aiChatAllTools = this._aiChatAllTools || chatTools(toolList());
-            if (toolSet !== 'few') return this._aiChatAllTools;
+        _aiChatTools(toolSet, used = null, loaded = null) {
+            // Every tool, lean (src/ai/lean-catalog.js): the shared types said
+            // once in the instructions, the bounds left to the app's check.
+            this._aiChatLeanTools = this._aiChatLeanTools || leanTools(toolList());
+            this._aiChatLoadTool = this._aiChatLoadTool || loadToolsTool(toolList());
+            // A conversation that loaded tools on demand names load_tools in its history.
+            const loader = used?.has(LOAD_TOOLS) ? [this._aiChatLoadTool] : [];
+            if (toolSet === 'lazy') {
+                return [this._aiChatLoadTool, ...this._aiChatLeanTools.filter(tool => ALWAYS_LOADED.includes(tool.name)
+                    || loaded?.has(tool.name) || used?.has(tool.name))];
+            }
+            if (toolSet !== 'few') return [...this._aiChatLeanTools, ...loader];
             // A small model reads them short (the app still checks every call
             // against the whole schema).
-            this._aiChatFewTools = this._aiChatFewTools || compactTools(this._aiChatAllTools, briefDescriptions());
-            return this._aiChatFewTools.filter(tool => FEW_TOOLS.includes(tool.name) || used?.has(tool.name));
+            this._aiChatFewTools = this._aiChatFewTools || compactTools(chatTools(toolList()), briefDescriptions());
+            return [...this._aiChatFewTools.filter(tool => FEW_TOOLS.includes(tool.name) || used?.has(tool.name)), ...loader];
+        },
+
+        /** The instructions for a set of tools: the same from request to request (a provider's cache). */
+        _aiChatSystem(toolSet) {
+            if (toolSet === 'few') return CHAT_SYSTEM_PROMPT;
+            const parts = [CHAT_SYSTEM_PROMPT, SHARED_TYPES_PROMPT];
+            if (toolSet === 'lazy') parts.push(LOAD_TOOLS_PROMPT);
+            return parts.join('\n\n');
         },
 
         /** The conversation and what the panel shows of it, for a reload of the page. */
@@ -172,7 +200,7 @@ export function installAiChatMethods(ViewerApp) {
                 }
                 const { used, ...conversation } = chat.conversation;
                 sessionStorage.setItem(CONVERSATION_KEY, JSON.stringify({
-                    conversation: { ...conversation, used: [...(used || [])] },
+                    conversation: { ...conversation, used: [...(used || [])], loaded: [...(conversation.loaded || [])] },
                     log: chat.log.innerHTML,
                 }));
             } catch (_) {
@@ -189,7 +217,7 @@ export function installAiChatMethods(ViewerApp) {
             try { stored = JSON.parse(sessionStorage.getItem(CONVERSATION_KEY) || 'null'); } catch (_) { stored = null; }
             const conversation = stored?.conversation;
             if (!conversation || !Array.isArray(conversation.history) || !aiProviderById(conversation.provider)) return false;
-            chat.conversation = { ...conversation, used: new Set(conversation.used || []) };
+            chat.conversation = { ...conversation, used: new Set(conversation.used || []), loaded: new Set(conversation.loaded || []) };
             // What the panel showed, less what only worked then: a turn at
             // work and its Continue button.
             chat.log.innerHTML = typeof stored.log === 'string' ? stored.log : '';
@@ -526,12 +554,19 @@ export function installAiChatMethods(ViewerApp) {
             customBox.append(field('aiChatCustomUrl', customInput, 'ai-chat-custom-url'), element('div', 'ai-chat-note', i18n.t('aiChatCustomNote')));
 
             const toolsSelect = element('select');
-            for (const [value, key, count] of [['all', 'aiChatToolsAll', toolList().length], ['few', 'aiChatToolsFew', FEW_TOOLS.length]]) {
+            for (const [value, key, count] of [['all', 'aiChatToolsAll', toolList().length], ['lazy', 'aiChatToolsLazy', toolList().length], ['few', 'aiChatToolsFew', FEW_TOOLS.length]]) {
                 const option = element('option', '', fill(key, { count }));
                 option.value = value;
                 toolsSelect.append(option);
             }
-            const toolsNote = element('div', 'ai-chat-note', fill('aiChatToolsNote', { names: FEW_TOOLS.join(', ') }));
+            const toolsNote = element('div', 'ai-chat-note ai-chat-tools-note');
+            // What the set chosen means.
+            const showToolsNote = () => {
+                const value = toolsSelect.value;
+                toolsNote.textContent = value === 'few' ? fill('aiChatToolsNote', { names: FEW_TOOLS.join(', ') })
+                    : value === 'lazy' ? i18n.t('aiChatToolsNoteLazy') : i18n.t('aiChatToolsNoteAll');
+            };
+            toolsSelect.addEventListener('change', showToolsNote);
 
             // How hard the model thinks: low unless the user asks for more.
             const effortSelect = element('select');
@@ -671,6 +706,7 @@ export function installAiChatMethods(ViewerApp) {
                     : entry.custom ? i18n.t('aiChatListModelsCustom')
                         : fill('aiChatListModels', { provider: entry.name });
                 toolsSelect.value = this._aiChatToolSet(settings, provider);
+                showToolsNote();
                 effortSelect.value = settings.effort;
                 // The compatible services take no setting for it.
                 effortBox.hidden = !!entry.local || !!entry.compatible;
@@ -1124,6 +1160,8 @@ export function installAiChatMethods(ViewerApp) {
                     history: [],
                     usage: emptyUsage(),
                     used: new Set(),
+                    // Tools the model loaded on demand (load_tools).
+                    loaded: new Set(),
                     cost: 0,
                     costKnown: true,
                 };
@@ -1156,7 +1194,9 @@ export function installAiChatMethods(ViewerApp) {
                 const outcome = await runChatTurn({
                     adapter: providerAdapter(provider),
                     model,
-                    tools: this._aiChatTools(conversation.toolSet, conversation.used),
+                    // Asked at each step: a tool loaded on demand is offered from the next.
+                    tools: () => this._aiChatTools(conversation.toolSet, conversation.used, conversation.loaded),
+                    system: this._aiChatSystem(conversation.toolSet),
                     effort: conversation.effort || settings.effort,
                     history: conversation.history,
                     text,
@@ -1164,6 +1204,10 @@ export function installAiChatMethods(ViewerApp) {
                     signal: controller.signal,
                     runTool: (name, args, signal) => {
                         workingText.textContent = fill('aiChatRunning', { command: name });
+                        if (name === LOAD_TOOLS) {
+                            conversation.loaded = conversation.loaded || new Set();
+                            return loadTools(args, conversation.loaded, toolList().map(tool => tool.name));
+                        }
                         return runner.call(name, args, { signal, client, connection: conversation.id });
                     },
                     onEvent: (event) => {

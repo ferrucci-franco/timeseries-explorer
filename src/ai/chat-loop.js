@@ -46,7 +46,8 @@ function notRun(code, message) {
 }
 
 /**
- * Runs one turn. `history` is the provider's own history, appended to in
+ * Runs one turn. `tools` is the list offered, or a function that gives it
+ * at each step. `history` is the provider's own history, appended to in
  * place (only ever appended to). Returns { stop, usage, steps } where stop is
  * 'end' | 'length' | 'refusal' | 'steps'; throws an AbortError when stopped
  * (the history stays well formed: every call it holds has its result) and the
@@ -76,11 +77,14 @@ export async function runChatTurn({
     if (signal?.aborted) throw abortError();
     if (typeof text === 'string' && text) adapter.appendUser(history, text);
     const usage = emptyUsage();
-    // Only the tools offered run (a model may name another one).
-    const offered = Array.isArray(tools) ? new Set(tools.map(tool => tool.name)) : null;
     for (let step = 1; ; step += 1) {
         if (signal?.aborted) throw abortError();
-        const request = adapter.request({ model, system, tools, history, maxTokens, effort });
+        // The tools of this step: a function gives them anew each step (tools
+        // loaded on demand are offered from the step after).
+        const offeredTools = typeof tools === 'function' ? tools() : tools;
+        // Only the tools offered run (a model may name another one).
+        const offered = Array.isArray(offeredTools) ? new Set(offeredTools.map(tool => tool.name)) : null;
+        const request = adapter.request({ model, system, tools: offeredTools, history, maxTokens, effort });
         const json = await send(request, signal, progress => onEvent({ type: 'progress', ...progress }));
         const reply = adapter.parse(json);
         addUsage(usage, reply.usage);

@@ -489,9 +489,14 @@ async function waitIdle(page) {
             return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ object: 'list', data: [{ id: 'model-b' }, { id: 'model-a' }] }) });
         }
         const last = body.messages.at(-1);
-        const reply = last.role === 'tool'
-            ? { model: body.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **wave**.' } }], usage: { prompt_tokens: 3000, completion_tokens: 8 } }
-            : { model: body.model, choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: JSON.stringify({ plot: 'active', signals: [{ name: 'wave' }] }) } }] } }], usage: { prompt_tokens: 2900, completion_tokens: 20 } };
+        const offered = (body.tools || []).map(tool => tool.function?.name);
+        const called = last.role === 'tool' ? body.messages.at(-2).tool_calls?.[0]?.function?.name : null;
+        const call = (name, args) => ({ model: body.model, choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: `call_${body.messages.length}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }], usage: { prompt_tokens: 2900, completion_tokens: 20 } });
+        // With the tools on demand, add_signal is loaded first.
+        let reply;
+        if (called === 'add_signal') reply = { model: body.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **wave**.' } }], usage: { prompt_tokens: 3000, completion_tokens: 8 } };
+        else if (offered.includes('add_signal')) reply = call('add_signal', { plot: 'active', signals: [{ name: 'wave' }] });
+        else reply = call('load_tools', { names: ['add_signal'] });
         return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(reply) });
     };
     await page.route('https://api.mistral.ai/**', serve);
@@ -520,7 +525,8 @@ async function waitIdle(page) {
     await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'openai/gpt-oss-20b');
     assert.equal(await page.isVisible('.ai-chat-free-note'), true);
     assert.match(await page.textContent('.ai-chat-free-note'), /GroqCloud key works without a card/);
-    assert.equal(await page.inputValue('#ai-chat-tools'), 'few');
+    assert.equal(await page.inputValue('#ai-chat-tools'), 'lazy', 'the tools on demand');
+    assert.match(await page.textContent('.ai-chat-tools-note'), /loads those it needs/);
     // DeepSeek: where its servers are.
     await page.selectOption('#ai-chat-provider', 'deepseek');
     await page.waitForFunction(() => /servers in China/.test(document.querySelector('.ai-chat-privacy')?.textContent || ''));
@@ -539,6 +545,9 @@ async function waitIdle(page) {
     assert.equal(posts[0].body.model, 'mistral-small-latest');
     assert.equal(posts[0].body.stream, undefined, 'the whole reply at once');
     assert.ok(posts[0].body.tools.length > 10, 'every tool');
+    // Lean: the shared types said once, in the instructions; no bounds.
+    assert.match(posts[0].body.messages[0].content, /^PlotRef: a plot/m);
+    assert.equal(JSON.stringify(posts[0].body.tools).includes('"pattern"'), false);
     assert.match(await page.textContent('.ai-chat-log'), /3,000|3000/);
     await waitIdle(page);
 
@@ -600,6 +609,15 @@ async function waitIdle(page) {
     await page.waitForFunction(() => /Plotted wave\./.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
     await waitIdle(page);
     assert.equal(requests.at(-1).url, 'https://api.groq.com/openai/v1/chat/completions');
+    // On demand: get_state and load_tools first, add_signal once loaded.
+    const groqPosts = requests.filter(entry => entry.body && entry.url.startsWith('https://api.groq.com/'));
+    assert.equal(groqPosts.length, 3);
+    assert.deepEqual(groqPosts[0].body.tools.map(tool => tool.function.name), ['load_tools', 'get_state']);
+    assert.deepEqual(groqPosts[1].body.tools.map(tool => tool.function.name), ['load_tools', 'get_state', 'add_signal']);
+    assert.match(groqPosts[0].body.messages[0].content, /load the other tools you need with load_tools/);
+    assert.ok(JSON.stringify(groqPosts[0].body.tools).length < 12000, 'a small request');
+    const plottedGroq = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
+    assert.match(JSON.stringify(plottedGroq), /"wave"/, 'the signal is plotted');
     const freeMeta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
     assert.ok(freeMeta.length >= 2 && freeMeta.every(text => /tokens in/.test(text) && !/US\$/.test(text)), `tokens, no price (${freeMeta})`);
     assert.match(await page.textContent('.ai-chat-total'), /This conversation: .* tokens · free tier, no cost$/);
@@ -620,7 +638,7 @@ async function waitIdle(page) {
     assert.equal(await page.isVisible('#ai-chat-free-tier'), false);
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone; a free Groq key shows no price');
+    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone; a free Groq key shows no price; Groq loads its tools on demand');
 }
 
 // ─── The Assistant button of the top bar ───────────────────────────────────
