@@ -92,7 +92,12 @@ jobs:
     # 27 the chain took on 2026-11-25, and the limit went to 55 minutes. Split
     # in three on 2026-11-29, a group takes under 20 minutes: 30 leaves room
     # for checks to come, and a group that outgrows it is rebalanced.
-    timeout-minutes: 30
+    # On 2026-12-20 the groups took 23, 25 and 26 minutes on main (#545), and
+    # on PR #546 group 1 ran on a runner about 1.4 times slower (each check
+    # 35-50 % longer, the same checks) and was cut off at 30 minutes with
+    # nothing failed. A limit is there to stop a hung job, not to fail a slow
+    # runner: 40.
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4

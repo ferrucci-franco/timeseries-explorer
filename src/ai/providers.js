@@ -269,12 +269,24 @@ export const SUGGESTED_MODELS = {
 };
 
 /**
+ * Where the user's own prices of a provider's models are kept in the
+ * settings: under the provider, or for "Other" under the provider and its
+ * address, since two services can name the same model and charge differently.
+ */
+export function priceScope(providerId, base = '') {
+    if (!aiProviderById(providerId)?.custom) return providerId;
+    const address = customBase(base);
+    return address ? `${providerId} ${address}` : null;
+}
+
+/**
  * The price of a model: the user's own for it, else the built-in one for its
  * id, or for the id a dated one adds its date to (claude-haiku-4-5-20251001).
  */
-export function modelPrices(providerId, model, custom = null) {
+export function modelPrices(providerId, model, custom = null, base = '') {
     if (aiProviderById(providerId)?.local) return null; // nothing to pay
-    const own = custom?.[providerId]?.[model];
+    const scope = priceScope(providerId, base);
+    const own = scope ? custom?.[scope]?.[model] : null;
     if (own && Number.isFinite(own.input) && Number.isFinite(own.output)) {
         return { input: own.input, output: own.output, cacheRead: Number.isFinite(own.cacheRead) ? own.cacheRead : own.input, cacheWrite: own.input };
     }
@@ -288,15 +300,31 @@ export function emptyUsage() {
     return { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 }
 
+/**
+ * A reply's usage marked as not reported when the service left out its
+ * counts (`json.usage` absent, or without the input or the output count):
+ * its zeros are not a measure, and no cost is estimated from them.
+ */
+function counted(usage, reported) {
+    return reported ? usage : { ...usage, unreported: true };
+}
+
+const isCount = (value) => Number.isFinite(value);
+
 export function addUsage(total, usage) {
     for (const key of Object.keys(total)) total[key] += usage?.[key] || 0;
     return total;
 }
 
-/** Estimated cost in US dollars of one request's usage; null when the price is unknown. */
-export function estimateCost(providerId, model, usage, custom = null) {
-    const prices = modelPrices(providerId, model, custom);
-    if (!prices || !usage) return null;
+/**
+ * Estimated cost in US dollars of one request's usage; null when the price is
+ * unknown or the service did not report the usage. `base` is the address of
+ * "Other", whose own prices are kept for that address alone.
+ */
+export function estimateCost(providerId, model, usage, custom = null, base = '') {
+    if (!usage || usage.unreported) return null;
+    const prices = modelPrices(providerId, model, custom, base);
+    if (!prices) return null;
     let { input, output } = prices;
     const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
     if (prices.longPrompt && prompt > prices.longPrompt.above) {
@@ -523,12 +551,12 @@ const anthropic = {
         return {
             text: content.filter(block => block.type === 'text').map(block => block.text).join('\n\n'),
             calls,
-            usage: {
+            usage: counted({
                 input: usage.input_tokens || 0,
                 cacheRead: usage.cache_read_input_tokens || 0,
                 cacheWrite: usage.cache_creation_input_tokens || 0,
                 output: usage.output_tokens || 0,
-            },
+            }, isCount(usage.input_tokens) && isCount(usage.output_tokens)),
             stop: stops[json?.stop_reason] || (calls.length ? 'tools' : 'end'),
             model: json?.model || '',
             raw: content,
@@ -608,7 +636,8 @@ const openai = {
         return {
             text: texts.join('\n\n'),
             calls,
-            usage: { input: Math.max(0, (usage.input_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.output_tokens || 0 },
+            usage: counted({ input: Math.max(0, (usage.input_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.output_tokens || 0 },
+                isCount(usage.input_tokens) && isCount(usage.output_tokens)),
             stop,
             model: json?.model || '',
             raw: output,
@@ -695,12 +724,13 @@ const google = {
         return {
             text: parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text).join(''),
             calls,
-            usage: {
+            // Gemini leaves out a count that is zero (no output): only the prompt's is required.
+            usage: counted({
                 input: Math.max(0, (usage.promptTokenCount || 0) + (usage.toolUsePromptTokenCount || 0) - cached),
                 cacheRead: cached,
                 cacheWrite: 0,
                 output: (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0),
-            },
+            }, isCount(usage.promptTokenCount)),
             stop,
             model: json?.modelVersion || '',
             raw: parts,
@@ -884,7 +914,8 @@ const chatCompletions = {
         return {
             text: content,
             calls,
-            usage: { input: Math.max(0, (usage.prompt_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.completion_tokens || 0 },
+            usage: counted({ input: Math.max(0, (usage.prompt_tokens || 0) - cached), cacheRead: cached, cacheWrite: 0, output: usage.completion_tokens || 0 },
+                isCount(usage.prompt_tokens) && isCount(usage.completion_tokens)),
             stop,
             model: json?.model || '',
             raw: { content, calls },

@@ -21,6 +21,10 @@
 //     asks for the server's address (only one on this computer) and no key,
 //     offers a few tools, shows no cost, and says when the server is not
 //     there; on the desktop the address goes to the main process.
+//   - "Other" at another address: asked first, and Cancel keeps the
+//     conversation, its address and its key; on yes, nothing of the old
+//     conversation goes to the new service; prices are per address; a reply
+//     without usage says so and estimates no cost;
 //   - the model is one list (suggested, then every model on request) whose
 //     "Other" opens a field for a name; on a phone the panel takes the
 //     screen, nothing cut at its edge, its fields at 16 px.
@@ -497,12 +501,15 @@ async function waitIdle(page) {
         if (called === 'add_signal') reply = { model: body.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **wave**.' } }], usage: { prompt_tokens: 3000, completion_tokens: 8 } };
         else if (offered.includes('add_signal')) reply = call('add_signal', { plot: 'active', signals: [{ name: 'wave' }] });
         else reply = call('load_tools', { names: ['add_signal'] });
+        // A service that reports no usage.
+        if (request.url().startsWith('https://gw.example.com/')) delete reply.usage;
         return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(reply) });
     };
     await page.route('https://api.mistral.ai/**', serve);
     await page.route('https://api.together.xyz/**', serve);
     await page.route('https://api.groq.com/**', serve);
-    await page.route('https://**', route => (/api\.(mistral\.ai|together\.xyz|groq\.com)/.test(route.request().url()) ? route.fallback() : route.abort()));
+    await page.route('https://gw.example.com/**', serve);
+    await page.route('https://**', route => (/(api\.(mistral\.ai|together\.xyz|groq\.com)|gw\.example\.com)/.test(route.request().url()) ? route.fallback() : route.abort()));
 
     await page.evaluate(() => window.app.openAiChat());
     await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
@@ -590,6 +597,59 @@ async function waitIdle(page) {
     assert.equal(requests.at(-1).headers.authorization, 'Bearer together-key-0123');
     await waitIdle(page);
 
+    // Another "Other" address: its own key, its own prices, and a new
+    // conversation, after the user's yes. Cancel keeps all as it was.
+    const togetherHistory = await page.evaluate(() => window.app._aiChat.conversation.history.length);
+    assert.ok(togetherHistory >= 4, 'a conversation with tool results');
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.fill('#ai-chat-custom-url', 'https://gw.example.com/v1');
+    await page.dispatchEvent('#ai-chat-custom-url', 'change');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-price-in')?.value === '');
+    await page.fill('#ai-chat-key', 'gw-key-0123');
+    await page.fill('#ai-chat-price-in', '1');
+    await page.fill('#ai-chat-price-out', '2');
+    const beforeMove = requests.length;
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.modal-overlay.show');
+    assert.match(await page.textContent('.modal-overlay.show'), /Change the address\?/);
+    await page.click('.modal-overlay.show .modal-btn-cancel');
+    await page.waitForSelector('.modal-overlay.show', { state: 'detached' }).catch(() => {});
+    const kept = await page.evaluate(async () => ({
+        history: window.app._aiChat.conversation?.history.length,
+        base: window.app._aiChat.conversation?.base,
+        together: await window.app._aiChatHasKey('custom', 'https://api.together.xyz'),
+        gw: await window.app._aiChatHasKey('custom', 'https://gw.example.com'),
+        settings: window.app._aiChatSettings().customBase,
+    }));
+    assert.deepEqual(kept, { history: togetherHistory, base: 'https://api.together.xyz', together: true, gw: false, settings: 'https://api.together.xyz' },
+        'Cancel: the conversation, its address and its key as they were');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.modal-overlay.show');
+    await page.click('.modal-overlay.show .modal-btn-confirm');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    await sendMessage(page, 'Plot the wave at the gateway');
+    await page.waitForFunction(() => /Plotted wave\./.test(document.querySelector('.ai-chat-log')?.textContent || '') && !document.querySelector('.ai-chat-stop:not([hidden])'), null, { timeout: 30000 });
+    await waitIdle(page);
+    const gwPosts = requests.slice(beforeMove).filter(entry => entry.body);
+    assert.ok(gwPosts.length >= 1 && gwPosts.every(entry => entry.url.startsWith('https://gw.example.com/v1/')), 'all to the new address');
+    assert.equal(gwPosts[0].headers.authorization, 'Bearer gw-key-0123');
+    const firstMessages = gwPosts[0].body.messages;
+    assert.deepEqual(firstMessages.map(message => message.role), ['system', 'user'], 'nothing of the other service\'s conversation');
+    assert.equal(firstMessages[1].content, 'Plot the wave at the gateway');
+    // No usage reported: said, and no cost, though a price is set.
+    const gwMeta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
+    assert.ok(gwMeta.length >= 1 && gwMeta.every(text => /did not report/.test(text) && !/US\$/.test(text)), `no usage, no cost (${gwMeta})`);
+    assert.match(await page.textContent('.ai-chat-total'), /at least .* tokens; some replies came without their count/);
+    // The price is the gateway's alone.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-price-in')?.value === '1');
+    await page.fill('#ai-chat-custom-url', 'https://api.together.xyz/v1');
+    await page.dispatchEvent('#ai-chat-custom-url', 'change');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-price-in')?.value === '', null, { timeout: 5000 });
+    await page.click('.ai-chat-back');
+
     // Groq on its free tier, in the user's word: tokens, and no price.
     await page.click('.ai-chat-btn-settings');
     await page.waitForSelector('.ai-chat-setup:not([hidden])');
@@ -638,7 +698,7 @@ async function waitIdle(page) {
     assert.equal(await page.isVisible('#ai-chat-free-tier'), false);
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone; a free Groq key shows no price; Groq loads its tools on demand');
+    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone; another address asks before a new conversation (Cancel keeps all), sends none of the old one, has its own prices, and a reply without usage shows no cost; a free Groq key shows no price; Groq loads its tools on demand');
 }
 
 // ─── The Assistant button of the top bar ───────────────────────────────────
