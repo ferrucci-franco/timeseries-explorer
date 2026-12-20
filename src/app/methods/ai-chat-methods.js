@@ -24,7 +24,7 @@ import { DEMO_MODE } from '../demo-mode.js';
 import { aiIcon } from '../../ui/ai-icon.js';
 import { briefDescriptions, toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import {
-    AI_PROVIDERS, FEW_TOOLS, LOCAL_DEFAULT_BASE, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById,
+    AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById,
     chatTools, compactTools, emptyUsage, estimateCost, localBase, modelPrices, promptLooksCut, providerAdapter,
 } from '../../ai/providers.js';
 import { MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
@@ -121,6 +121,7 @@ export function installAiChatMethods(ViewerApp) {
                 prices: stored.prices || {},
                 localBase: localBase(stored.localBase) || LOCAL_DEFAULT_BASE,
                 toolSets: stored.toolSets || {},
+                effort: EFFORTS.includes(stored.effort) ? stored.effort : DEFAULT_EFFORT,
             };
         },
 
@@ -441,6 +442,16 @@ export function installAiChatMethods(ViewerApp) {
             }
             const toolsNote = element('div', 'ai-chat-note', fill('aiChatToolsNote', { names: FEW_TOOLS.join(', ') }));
 
+            // How hard the model thinks: low unless the user asks for more.
+            const effortSelect = element('select');
+            for (const value of EFFORTS) {
+                const option = element('option', '', i18n.t(`aiChatEffort_${value}`));
+                option.value = value;
+                effortSelect.append(option);
+            }
+            const effortBox = element('div', 'ai-chat-effort');
+            effortBox.append(field('aiChatEffort', effortSelect, 'ai-chat-effort'), element('div', 'ai-chat-note', i18n.t('aiChatEffortNote')));
+
             const keyInput = element('input');
             keyInput.type = 'password';
             keyInput.autocomplete = 'off';
@@ -507,6 +518,7 @@ export function installAiChatMethods(ViewerApp) {
                 modelRow, modelList, modelPick, modelsLine,
                 keyBox,
                 field('aiChatTools', toolsSelect, 'ai-chat-tools'), toolsNote,
+                effortBox,
                 prices,
                 field('aiPrivacyLabel', levelSelect, 'ai-chat-level'), levelNote,
                 this._aiRemovalsRow({ rowClass: 'ai-chat-check', noteClass: 'ai-chat-note' }),
@@ -555,6 +567,8 @@ export function installAiChatMethods(ViewerApp) {
                 fillModelPick(SUGGESTED_MODELS[provider] || []);
                 modelsLine.textContent = '';
                 toolsSelect.value = this._aiChatToolSet(settings, provider);
+                effortSelect.value = settings.effort;
+                effortBox.hidden = !!entry.local;
                 privacy.textContent = i18n.t(entry.local ? 'aiChatPrivacyLocal' : 'aiChatPrivacy');
                 localBox.hidden = !entry.local;
                 keyBox.hidden = !!entry.local;
@@ -683,6 +697,7 @@ export function installAiChatMethods(ViewerApp) {
                 settings.provider = provider;
                 settings.models[provider] = model;
                 settings.toolSets = { ...settings.toolSets, [provider]: toolsSelect.value };
+                if (!local) settings.effort = effortSelect.value;
                 if (local) settings.localBase = base;
                 if (!local && !priceInputs.hidden) {
                     const input = Number.parseFloat(priceIn.value);
@@ -704,6 +719,7 @@ export function installAiChatMethods(ViewerApp) {
                     chat.conversation.model = model;
                     // Another set of tools: from the next message on.
                     chat.conversation.toolSet = toolsSelect.value;
+                    if (!local) chat.conversation.effort = effortSelect.value;
                     if (local) chat.conversation.base = base;
                 }
                 this._aiChatShow('chat');
@@ -951,6 +967,7 @@ export function installAiChatMethods(ViewerApp) {
                     provider: settings.provider,
                     model: settings.models[settings.provider],
                     toolSet: this._aiChatToolSet(settings, settings.provider),
+                    effort: settings.effort,
                     base: aiProviderById(settings.provider)?.local ? settings.localBase : '',
                     history: [],
                     usage: emptyUsage(),
@@ -988,6 +1005,7 @@ export function installAiChatMethods(ViewerApp) {
                     adapter: providerAdapter(provider),
                     model,
                     tools: this._aiChatTools(conversation.toolSet, conversation.used),
+                    effort: conversation.effort || settings.effort,
                     history: conversation.history,
                     text,
                     send: this._aiChatTransport(provider, conversation.base).send,

@@ -71,6 +71,7 @@ export async function runChatTurn({
     onEvent = () => {},
     maxSteps = MAX_STEPS,
     maxTokens,
+    effort,
 }) {
     if (signal?.aborted) throw abortError();
     if (typeof text === 'string' && text) adapter.appendUser(history, text);
@@ -79,7 +80,7 @@ export async function runChatTurn({
     const offered = Array.isArray(tools) ? new Set(tools.map(tool => tool.name)) : null;
     for (let step = 1; ; step += 1) {
         if (signal?.aborted) throw abortError();
-        const request = adapter.request({ model, system, tools, history, maxTokens });
+        const request = adapter.request({ model, system, tools, history, maxTokens, effort });
         const json = await send(request, signal, progress => onEvent({ type: 'progress', ...progress }));
         const reply = adapter.parse(json);
         addUsage(usage, reply.usage);

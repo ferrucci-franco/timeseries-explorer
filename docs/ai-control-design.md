@@ -1770,8 +1770,22 @@ interfaz todavía (la 3b):
   (`cache_control` de nivel superior), y en los modelos que lo admiten el
   respaldo del servidor (`fallbacks: "default"`), que vuelve a correr en otro
   modelo un pedido que el primero rechaza; la respuesta dice qué modelo
-  contestó y el costo se calcula con ese. Modelo por defecto:
-  `claude-opus-5-5`.
+  contestó y el costo se calcula con ese.
+- **El modelo más barato y poco esfuerzo, por defecto.** La primera prueba
+  real con Opus 5.5 costó unos 0,40 USD por una manipulación simple: las 49
+  herramientas (~30.000 tokens) se escriben en la caché en el primer pedido,
+  un turno son 4 a 6 pedidos, y el razonamiento se paga como salida. Por eso
+  cada proveedor empieza con su modelo más barato —`claude-haiku-5-5`,
+  `gpt-6-luna`, `gemini-2.5-flash-lite`, primeros también en la lista
+  sugerida— y con esfuerzo **bajo**: la misma tarea cuesta uno o dos
+  centavos. El usuario elige otro modelo o más esfuerzo ("Cuánto piensa el
+  modelo": bajo, medio, alto) para una tarea difícil; lo que ya eligió se
+  respeta. `effortParams` lo manda sólo a los modelos que lo aceptan (otro
+  rechazaría el pedido): Anthropic `output_config.effort` (Opus 4.5 y
+  posteriores, Sonnet 4.6 y posteriores, Haiku 5, Fable), OpenAI
+  `reasoning.effort` (`gpt-5*`, `gpt-6*`, `o*`), Gemini 3 en adelante
+  `thinkingConfig.thinkingLevel` (bajo o alto; "medio" deja el del modelo).
+  Gemini 2.5 Flash-Lite no razona salvo que se le pida, y no recibe nada.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar
@@ -1797,13 +1811,15 @@ interfaz todavía (la 3b):
   de cada turno: sobrevive a una recarga de la página (el panel lo dice, y
   que los archivos pueden haber cambiado) y se va con la pestaña. Nunca la
   clave. Si no entra (imágenes de gráficos), sólo una recarga la pierde.
-- **Precios.** Sólo los de Anthropic vienen con la app (su lista del 3 de
-  noviembre de 2026). Los de OpenAI y Google no se pudieron verificar en sus
-  páginas desde donde se hizo esto, y las fuentes secundarias no coinciden:
-  la app no inventa números. Para esos proveedores la lista de modelos se le
-  pide al proveedor (`GET /v1/models`, `GET /v1beta/models`) y el usuario
-  puede escribir el precio del modelo que usa; sin él, el panel muestra los
-  tokens y no un costo.
+- **Precios.** Los de Anthropic vienen con la app (su lista del 3 de
+  noviembre de 2026). De OpenAI y Google, sólo los de los modelos que el
+  panel sugiere (`gpt-6-luna`, `gemini-2.5-flash-lite`,
+  `gemini-3.5-flash-lite`): sus páginas no se pudieron leer desde donde se
+  hizo esto, y se tomaron el 20 de diciembre de 2026 de la tabla de precios
+  de LiteLLM, que cita esas páginas. Para los demás modelos de esos
+  proveedores la lista se le pide al proveedor (`GET /v1/models`,
+  `GET /v1beta/models`) y el usuario puede escribir el precio del modelo que
+  usa; sin él, el panel muestra los tokens y no un costo.
 - `src/ai/chat-loop.js`: el turno. Cada llamada recibe una respuesta, corra o
   no (Stop, una respuesta cortada por largo, argumentos que no son JSON), así
   la historia siempre está completa y el siguiente mensaje sigue la

@@ -40,12 +40,12 @@ await server.listen();
 const browser = await chromium.launch();
 
 const toolUse = (id, name, input) => ({
-    id: `msg_${id}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use',
+    id: `msg_${id}`, type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'tool_use',
     content: [{ type: 'tool_use', id, name, input }],
     usage: { input_tokens: 120, cache_creation_input_tokens: 9000, cache_read_input_tokens: 0, output_tokens: 40 },
 });
 const textReply = text => ({
-    id: 'msg_text', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn',
+    id: 'msg_text', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
     content: [{ type: 'text', text }],
     usage: { input_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 9500, output_tokens: 25 },
 });
@@ -121,7 +121,7 @@ async function waitIdle(page) {
         const body = request.postDataJSON?.() || null;
         requests.push({ url: request.url(), headers: request.headers(), body });
         if (request.method() === 'GET') {
-            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] }) });
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'claude-haiku-5-5' }, { id: 'claude-sonnet-5-5' }] }) });
         }
         if (mode === 'hang') {
             await new Promise((resolve) => { release = resolve; });
@@ -153,8 +153,10 @@ async function waitIdle(page) {
     assert.match(privacy, /go to the provider you choose/);
     assert.match(privacy, /Nothing is sent until you press Send/);
     assert.equal(await page.inputValue('#ai-chat-provider'), 'anthropic');
-    assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-opus-5-5');
-    assert.match(await page.textContent('.ai-chat-prices'), /\$?4.*input.*20.*output|4 input, 20 output/);
+    assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-haiku-5-5', 'the cheapest model by default');
+    assert.match(await page.textContent('.ai-chat-prices'), /0\.1 input, 0\.5 output/);
+    assert.equal(await page.inputValue('#ai-chat-effort'), 'low', 'thinking little by default');
+    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)).then(values => values.slice(1, 3)), ['claude-haiku-5-5', 'claude-sonnet-5-5'], 'the cheapest first');
     assert.equal(requests.length, 0, 'nothing sent before Send');
 
     // Start without a key: asked for one.
@@ -178,8 +180,8 @@ async function waitIdle(page) {
     assert.match(toolLines[1], /add_signal · done/);
     const meta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
     assert.equal(meta.length, 3);
-    // 120 + 9000 cache write in, 40 out, at $4 / $5 (write) / $20 per million.
-    assert.match(meta[0], /9,120 tokens in · 40 out · ≈ US\$0\.046/);
+    // 120 + 9000 cache write in, 40 out, at $0.10 / $0.125 (write) / $0.50 per million.
+    assert.match(meta[0], /9,120 tokens in · 40 out · ≈ US\$0\.0012/);
     assert.match(meta[2], /9,580 tokens in \(9,500 from the cache\) · 25 out/);
     assert.match(await page.textContent('.ai-chat-total'), /This conversation: .* tokens · ≈ US\$/);
     assert.equal(await page.$eval('.ai-chat-assistant strong', node => node.textContent), 'wave');
@@ -191,6 +193,8 @@ async function waitIdle(page) {
     assert.equal(posts[0].headers['anthropic-dangerous-direct-browser-access'], 'true');
     assert.equal(posts[0].body.tools.length, COMMANDS.length);
     assert.deepEqual(posts[0].body.cache_control, { type: 'ephemeral' });
+    assert.equal(posts[0].body.model, 'claude-haiku-5-5');
+    assert.deepEqual(posts[0].body.output_config, { effort: 'low' }, 'low effort sent');
     const result = posts[1].body.messages[2].content[0];
     assert.equal(result.type, 'tool_result');
     assert.equal(result.tool_use_id, 'toolu_1');
@@ -249,13 +253,13 @@ async function waitIdle(page) {
     await page.click('.ai-chat-list-models');
     await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
     // The listed models, in a list that opens: picking one fills the field.
-    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)), ['', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+    assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)), ['', 'claude-haiku-5-5', 'claude-sonnet-5-5']);
     assert.equal(await page.inputValue('.ai-chat-model-pick'), await page.inputValue('#ai-chat-model-input'), 'on the model in the field');
     await page.selectOption('.ai-chat-model-pick', 'claude-sonnet-5-5');
     assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-sonnet-5-5');
     await page.fill('#ai-chat-model-input', 'my-own-model');
     assert.equal(await page.inputValue('.ai-chat-model-pick'), '', 'a model typed by hand: none picked');
-    await page.selectOption('.ai-chat-model-pick', 'claude-opus-5-5');
+    await page.selectOption('.ai-chat-model-pick', 'claude-haiku-5-5');
     await page.fill('#ai-chat-key', KEY);
     await page.check('#ai-chat-remember');
     await page.click('.ai-chat-start');
