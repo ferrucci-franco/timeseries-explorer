@@ -24,8 +24,8 @@ import { DEMO_MODE } from '../demo-mode.js';
 import { aiIcon } from '../../ui/ai-icon.js';
 import { briefDescriptions, toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import {
-    AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, PRICES_AS_OF, SUGGESTED_MODELS, addUsage, aiProviderById,
-    chatTools, compactTools, emptyUsage, estimateCost, localBase, modelPrices, promptLooksCut, providerAdapter,
+    AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, SUGGESTED_MODELS, addUsage, aiProviderById,
+    chatTools, compactTools, customBase, pricesAsOf, emptyUsage, estimateCost, localBase, modelPrices, promptLooksCut, providerAdapter,
 } from '../../ai/providers.js';
 import { MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
 import { createChatTransport } from '../../ai/chat-transport.js';
@@ -120,6 +120,8 @@ export function installAiChatMethods(ViewerApp) {
                 models: { ...Object.fromEntries(AI_PROVIDERS.map(entry => [entry.id, entry.defaultModel])), ...(stored.models || {}) },
                 prices: stored.prices || {},
                 localBase: localBase(stored.localBase) || LOCAL_DEFAULT_BASE,
+                // The address of "Other" (an OpenAI-compatible service).
+                customBase: customBase(stored.customBase) || '',
                 toolSets: stored.toolSets || {},
                 effort: EFFORTS.includes(stored.effort) ? stored.effort : DEFAULT_EFFORT,
             };
@@ -208,32 +210,59 @@ export function installAiChatMethods(ViewerApp) {
             return globalThis.omvDesktop?.ai?.chat || null;
         },
 
+        // The key of "Other" is kept with the address it was given for
+        // (`base`), and goes to that address alone.
+
         async _aiChatKeyState(provider) {
             const desktop = this._aiChatDesktop();
             if (desktop) {
                 const status = await desktop.keys().catch(() => null);
-                return { state: status?.keys?.[provider] || null, canRemember: !!status?.canRemember };
+                return { state: status?.keys?.[provider] || null, base: status?.bases?.[provider] || '', canRemember: !!status?.canRemember };
             }
-            if (this._aiChatMemoryKeys?.[provider]) return { state: 'memory', canRemember: true };
+            if (this._aiChatMemoryKeys?.[provider]) return { state: 'memory', base: this._aiChatMemoryBases?.[provider] || '', canRemember: true };
             let stored = '';
-            try { stored = localStorage.getItem(WEB_KEY_PREFIX + provider) || ''; } catch (_) { /* private mode */ }
-            return { state: stored ? 'browser' : null, canRemember: true };
+            let base = '';
+            try {
+                stored = localStorage.getItem(WEB_KEY_PREFIX + provider) || '';
+                base = localStorage.getItem(`${WEB_KEY_PREFIX}${provider}-base`) || '';
+            } catch (_) { /* private mode */ }
+            return { state: stored ? 'browser' : null, base: stored ? base : '', canRemember: true };
         },
 
-        async _aiChatSetKey(provider, key, remember) {
+        /** Whether the provider has a key for this request: for "Other", one given for `base`. */
+        async _aiChatHasKey(provider, base = '') {
+            const { state, base: keyBase } = await this._aiChatKeyState(provider);
+            if (!state) return false;
+            return !aiProviderById(provider)?.custom || (!!keyBase && keyBase === customBase(base));
+        },
+
+        async _aiChatSetKey(provider, key, remember, base = '') {
+            const bound = aiProviderById(provider)?.custom ? customBase(base) : '';
+            if (aiProviderById(provider)?.custom && !bound) return { ok: false, reason: 'invalid-base' };
             const desktop = this._aiChatDesktop();
-            if (desktop) return desktop.setKey(provider, key, remember);
+            if (desktop) return desktop.setKey(provider, key, remember, bound || '');
             this._aiChatMemoryKeys = this._aiChatMemoryKeys || {};
+            this._aiChatMemoryBases = this._aiChatMemoryBases || {};
+            const keepBase = (value) => {
+                if (value) this._aiChatMemoryBases[provider] = value;
+                else delete this._aiChatMemoryBases[provider];
+            };
             try {
                 if (remember) {
                     localStorage.setItem(WEB_KEY_PREFIX + provider, key);
+                    if (bound) localStorage.setItem(`${WEB_KEY_PREFIX}${provider}-base`, bound);
+                    else localStorage.removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
                     delete this._aiChatMemoryKeys[provider];
+                    keepBase('');
                 } else {
                     this._aiChatMemoryKeys[provider] = key;
+                    keepBase(bound);
                     localStorage.removeItem(WEB_KEY_PREFIX + provider);
+                    localStorage.removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
                 }
             } catch (_) {
                 this._aiChatMemoryKeys[provider] = key;
+                keepBase(bound);
             }
             return { ok: true };
         },
@@ -242,21 +271,39 @@ export function installAiChatMethods(ViewerApp) {
             const desktop = this._aiChatDesktop();
             if (desktop) return desktop.forgetKey(provider);
             if (this._aiChatMemoryKeys) delete this._aiChatMemoryKeys[provider];
-            try { localStorage.removeItem(WEB_KEY_PREFIX + provider); } catch (_) { /* private mode */ }
+            if (this._aiChatMemoryBases) delete this._aiChatMemoryBases[provider];
+            try {
+                localStorage.removeItem(WEB_KEY_PREFIX + provider);
+                localStorage.removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
+            } catch (_) { /* private mode */ }
             return { ok: true };
         },
 
-        _aiChatWebKey(provider) {
-            if (this._aiChatMemoryKeys?.[provider]) return this._aiChatMemoryKeys[provider];
-            try { return localStorage.getItem(WEB_KEY_PREFIX + provider) || ''; } catch (_) { return ''; }
+        /** The key a request on the web carries: for "Other", only to the address it was given for. */
+        _aiChatWebKey(provider, base = '') {
+            let key = this._aiChatMemoryKeys?.[provider] || '';
+            let keyBase = key ? this._aiChatMemoryBases?.[provider] || '' : '';
+            if (!key) {
+                try {
+                    key = localStorage.getItem(WEB_KEY_PREFIX + provider) || '';
+                    keyBase = localStorage.getItem(`${WEB_KEY_PREFIX}${provider}-base`) || '';
+                } catch (_) { return ''; }
+            }
+            if (!aiProviderById(provider)?.custom) return key;
+            return keyBase && keyBase === customBase(base) ? key : '';
         },
 
         _aiChatTransport(provider, base = '') {
+            const entry = aiProviderById(provider);
+            const settings = () => this._aiChatSettings();
+            const getBase = () => (entry?.local ? base || settings().localBase
+                : entry?.custom ? base || settings().customBase
+                    : '');
             return createChatTransport({
                 providerId: provider,
                 desktopChat: this._aiChatDesktop(),
-                getKey: () => this._aiChatWebKey(provider),
-                getBase: () => (aiProviderById(provider)?.local ? base || this._aiChatSettings().localBase : ''),
+                getKey: () => this._aiChatWebKey(provider, getBase()),
+                getBase,
             });
         },
 
@@ -264,7 +311,8 @@ export function installAiChatMethods(ViewerApp) {
         _aiChatProviderName(provider) {
             const entry = aiProviderById(provider);
             if (!entry) return provider;
-            return entry.local ? i18n.t('aiChatLocalName') : entry.name;
+            if (entry.local) return i18n.t('aiChatLocalName');
+            return entry.custom ? i18n.t('aiChatCustomName') : entry.name;
         },
 
         _aiChatClientName(provider) {
@@ -453,6 +501,16 @@ export function installAiChatMethods(ViewerApp) {
             const localNote = element('div', 'ai-chat-note ai-chat-local-note');
             localBox.append(field('aiChatLocalUrl', localInput, 'ai-chat-local-url'), localNote);
 
+            // "Other": an OpenAI-compatible service at the user's address.
+            const customBox = element('div', 'ai-chat-custom');
+            const customInput = element('input');
+            customInput.type = 'url';
+            customInput.autocomplete = 'off';
+            customInput.spellcheck = false;
+            customInput.setAttribute('autocapitalize', 'off');
+            customInput.placeholder = 'https://api.example.com/v1';
+            customBox.append(field('aiChatCustomUrl', customInput, 'ai-chat-custom-url'), element('div', 'ai-chat-note', i18n.t('aiChatCustomNote')));
+
             const toolsSelect = element('select');
             for (const [value, key, count] of [['all', 'aiChatToolsAll', toolList().length], ['few', 'aiChatToolsFew', FEW_TOOLS.length]]) {
                 const option = element('option', '', fill(key, { count }));
@@ -537,6 +595,7 @@ export function installAiChatMethods(ViewerApp) {
                 privacy,
                 field('aiChatProvider', providerSelect, 'ai-chat-provider'),
                 localBox,
+                customBox,
                 modelRow,
                 keyBox,
                 field('aiChatTools', toolsSelect, 'ai-chat-tools'), toolsNote,
@@ -572,7 +631,7 @@ export function installAiChatMethods(ViewerApp) {
             const chat = {
                 root, header, setup, body, log, total, input, send, stop, modelLabel,
                 providerSelect, modelInput, modelPick, modelsLine, keyInput, keyState, forgetKey, keyLink, back,
-                localBox, localInput, toolsSelect, keyBox,
+                localBox, localInput, customInput, toolsSelect, keyBox,
                 remember, rememberText, rememberNote, prices, priceNote, priceIn, priceOut, levelSelect,
                 setupError, start, view: 'setup',
                 conversation: null, busy: null,
@@ -587,12 +646,23 @@ export function installAiChatMethods(ViewerApp) {
                 modelInput.value = settings.models[provider] || '';
                 fillModelPick(SUGGESTED_MODELS[provider] || []);
                 modelsLine.textContent = '';
-                listModels.textContent = fill(entry.local ? 'aiChatListModelsLocal' : 'aiChatListModels', { provider: entry.name });
+                listModels.textContent = entry.local ? i18n.t('aiChatListModelsLocal')
+                    : entry.custom ? i18n.t('aiChatListModelsCustom')
+                        : fill('aiChatListModels', { provider: entry.name });
                 toolsSelect.value = this._aiChatToolSet(settings, provider);
                 effortSelect.value = settings.effort;
-                effortBox.hidden = !!entry.local;
-                privacy.textContent = i18n.t(entry.local ? 'aiChatPrivacyLocal' : 'aiChatPrivacy');
+                // The compatible services take no setting for it.
+                effortBox.hidden = !!entry.local || !!entry.compatible;
+                if (entry.local) privacy.textContent = i18n.t('aiChatPrivacyLocal');
+                else if (!entry.compatible) privacy.textContent = i18n.t('aiChatPrivacy');
+                else {
+                    // A service whose terms the app does not know: said so.
+                    const text = entry.custom ? i18n.t('aiChatPrivacyCustom') : fill('aiChatPrivacyOther', { provider: entry.name });
+                    privacy.textContent = entry.inChina ? `${text} ${fill('aiChatPrivacyChina', { provider: entry.name })}` : text;
+                }
                 localBox.hidden = !entry.local;
+                customBox.hidden = !entry.custom;
+                if (entry.custom) customInput.value = settings.customBase;
                 keyBox.hidden = !!entry.local;
                 prices.hidden = !!entry.local;
                 setupError.textContent = '';
@@ -604,24 +674,34 @@ export function installAiChatMethods(ViewerApp) {
                         : i18n.t('aiChatLocalNote');
                     return;
                 }
-                keyLink.href = entry.keyPage;
+                keyLink.href = entry.keyPage || '#';
+                keyLink.hidden = !entry.keyPage;
                 keyLink.textContent = fill('aiChatKeyGet', { provider: entry.name });
                 freeNote.hidden = provider !== 'google';
                 keyInput.value = '';
                 setupError.textContent = '';
-                const { state, canRemember } = await this._aiChatKeyState(provider);
+                await showKeyState();
+                showPrices();
+            };
+            /** Whether there is a key, and where it is kept; for "Other", for which address. */
+            const showKeyState = async () => {
+                const provider = providerSelect.value;
+                const entry = aiProviderById(provider);
+                if (!entry || entry.local) return;
+                const { state, base: keyBase, canRemember } = await this._aiChatKeyState(provider);
                 if (providerSelect.value !== provider) return;
                 const stateKeys = { saved: 'aiChatKeySaved', session: 'aiChatKeySession', browser: 'aiChatKeyBrowser', memory: 'aiChatKeyMemory' };
-                keyState.textContent = i18n.t(stateKeys[state] || 'aiChatKeyNone');
-                keyState.classList.toggle('set', !!state);
+                const elsewhere = !!state && !!entry.custom && keyBase !== customBase(customInput.value);
+                keyState.textContent = elsewhere ? fill('aiChatKeyOtherBase', { base: keyBase }) : i18n.t(stateKeys[state] || 'aiChatKeyNone');
+                keyState.classList.toggle('set', !!state && !elsewhere);
                 forgetKey.hidden = !state;
                 const desktop = !!this._aiChatDesktop();
                 rememberText.textContent = i18n.t(desktop ? 'aiChatRememberDesktop' : 'aiChatRememberWeb');
                 remember.disabled = !canRemember;
                 remember.checked = canRemember && (state === 'saved' || state === 'browser');
                 rememberNote.textContent = !canRemember ? i18n.t('aiChatNoEncryption') : desktop ? '' : i18n.t('aiChatRememberWebWarning');
-                showPrices();
             };
+            customInput.addEventListener('change', showKeyState);
             const showPrices = () => {
                 const provider = providerSelect.value;
                 const model = modelInput.value.trim();
@@ -630,7 +710,7 @@ export function installAiChatMethods(ViewerApp) {
                 const builtIn = !own && modelPrices(provider, model);
                 priceInputs.hidden = !!builtIn;
                 if (builtIn) {
-                    priceNote.textContent = fill('aiChatPrices', { model, date: PRICES_AS_OF, input: builtIn.input, output: builtIn.output });
+                    priceNote.textContent = fill('aiChatPrices', { model, date: pricesAsOf(provider), input: builtIn.input, output: builtIn.output });
                 } else {
                     priceNote.textContent = model ? fill('aiChatPricesOwn', { model }) : '';
                     priceInputs.hidden = !model;
@@ -641,26 +721,38 @@ export function installAiChatMethods(ViewerApp) {
             providerSelect.addEventListener('change', showProvider);
             modelInput.addEventListener('input', showPrices);
             levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
-            listModels.addEventListener('click', async () => {
-                const provider = providerSelect.value;
-                const local = !!aiProviderById(provider)?.local;
+            /**
+             * The server's address (a local one, or "Other"'s), checked, and
+             * the key typed, kept: null when one is wrong (said in the panel).
+             */
+            const takeBaseAndKey = async (provider) => {
+                const entry = aiProviderById(provider);
+                const local = !!entry?.local;
                 setupError.textContent = '';
-                const base = local ? localBase(localInput.value) : '';
-                if (local && !base) {
-                    setupError.textContent = i18n.t('aiChatLocalInvalid');
-                    localInput.focus();
-                    return;
+                const base = local ? localBase(localInput.value) : entry?.custom ? customBase(customInput.value) : '';
+                if ((local || entry?.custom) && !base) {
+                    setupError.textContent = i18n.t(local ? 'aiChatLocalInvalid' : 'aiChatCustomInvalid');
+                    (local ? localInput : customInput).focus();
+                    return null;
                 }
                 const typed = local ? '' : keyInput.value.trim();
                 if (typed) {
-                    const saved = await this._aiChatSetKey(provider, typed, remember.checked && !remember.disabled);
+                    const saved = await this._aiChatSetKey(provider, typed, remember.checked && !remember.disabled, base);
                     if (saved && saved.ok === false) {
-                        setupError.textContent = i18n.t(saved.reason === 'invalid-key' ? 'aiChatKeyInvalid' : 'aiChatNoEncryption');
-                        return;
+                        setupError.textContent = i18n.t(saved.reason === 'invalid-key' ? 'aiChatKeyInvalid'
+                            : saved.reason === 'invalid-base' ? 'aiChatCustomInvalid' : 'aiChatNoEncryption');
+                        return null;
                     }
-                    await showProvider();
                     keyInput.value = '';
+                    await showKeyState();
                 }
+                return { base, local };
+            };
+            listModels.addEventListener('click', async () => {
+                const provider = providerSelect.value;
+                const taken = await takeBaseAndKey(provider);
+                if (!taken) return;
+                const { base, local } = taken;
                 listModels.disabled = true;
                 modelsLine.textContent = i18n.t('aiChatWorking');
                 try {
@@ -684,26 +776,12 @@ export function installAiChatMethods(ViewerApp) {
             });
             start.addEventListener('click', async () => {
                 const provider = providerSelect.value;
-                const local = !!aiProviderById(provider)?.local;
+                const custom = !!aiProviderById(provider)?.custom;
                 const model = modelInput.value.trim();
-                setupError.textContent = '';
-                const base = local ? localBase(localInput.value) : '';
-                if (local && !base) {
-                    setupError.textContent = i18n.t('aiChatLocalInvalid');
-                    localInput.focus();
-                    return;
-                }
-                const typed = local ? '' : keyInput.value.trim();
-                if (typed) {
-                    const saved = await this._aiChatSetKey(provider, typed, remember.checked && !remember.disabled);
-                    if (saved && saved.ok === false) {
-                        setupError.textContent = i18n.t(saved.reason === 'invalid-key' ? 'aiChatKeyInvalid' : 'aiChatNoEncryption');
-                        return;
-                    }
-                    keyInput.value = '';
-                }
-                const { state } = local ? { state: 'none-needed' } : await this._aiChatKeyState(provider);
-                if (!state) {
+                const taken = await takeBaseAndKey(provider);
+                if (!taken) return;
+                const { base, local } = taken;
+                if (!local && !await this._aiChatHasKey(provider, base)) {
                     setupError.textContent = i18n.t('aiChatNeedKey');
                     keyInput.focus();
                     return;
@@ -721,6 +799,7 @@ export function installAiChatMethods(ViewerApp) {
                 settings.toolSets = { ...settings.toolSets, [provider]: toolsSelect.value };
                 if (!local) settings.effort = effortSelect.value;
                 if (local) settings.localBase = base;
+                if (custom) settings.customBase = base;
                 if (!local && !priceInputs.hidden) {
                     const input = Number.parseFloat(priceIn.value);
                     const output = Number.parseFloat(priceOut.value);
@@ -742,7 +821,7 @@ export function installAiChatMethods(ViewerApp) {
                     // Another set of tools: from the next message on.
                     chat.conversation.toolSet = toolsSelect.value;
                     if (!local) chat.conversation.effort = effortSelect.value;
-                    if (local) chat.conversation.base = base;
+                    if (local || custom) chat.conversation.base = base;
                 }
                 this._aiChatShow('chat');
                 input.focus();
@@ -916,6 +995,7 @@ export function installAiChatMethods(ViewerApp) {
             switch (error?.code) {
             case 'bad_key': return fill('aiChatErrorKey', { provider: name });
             case 'no_key': return i18n.t('aiChatNeedKey');
+            case 'key_elsewhere': return i18n.t('aiChatKeyElsewhere');
             case 'rate_limited': {
                 const text = fill('aiChatErrorRate', { provider: name });
                 return provider === 'google' ? `${text} ${i18n.t('aiChatErrorRateFree')}` : text;
@@ -1002,7 +1082,8 @@ export function installAiChatMethods(ViewerApp) {
                     model: settings.models[settings.provider],
                     toolSet: this._aiChatToolSet(settings, settings.provider),
                     effort: settings.effort,
-                    base: aiProviderById(settings.provider)?.local ? settings.localBase : '',
+                    base: aiProviderById(settings.provider)?.local ? settings.localBase
+                        : aiProviderById(settings.provider)?.custom ? settings.customBase : '',
                     history: [],
                     usage: emptyUsage(),
                     used: new Set(),

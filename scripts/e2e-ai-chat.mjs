@@ -473,6 +473,105 @@ async function waitIdle(page) {
     console.log('ok - local model (web): no key, an address on this computer, a few short tools, a streamed reply, a context too small said once, no cost, settings, Back, ＋ and another provider keep the conversation, a reload brings it back, server down');
 }
 
+// ─── OpenAI-compatible services (web) ───────────────────────────────────────
+{
+    const { page, context, errors } = await openApp();
+    const requests = [];
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    const serve = async (route) => {
+        const request = route.request();
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const body = request.postDataJSON?.() || null;
+        requests.push({ url: request.url(), headers: request.headers(), body });
+        if (request.method() === 'GET') {
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ object: 'list', data: [{ id: 'model-b' }, { id: 'model-a' }] }) });
+        }
+        const last = body.messages.at(-1);
+        const reply = last.role === 'tool'
+            ? { model: body.model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Plotted **wave**.' } }], usage: { prompt_tokens: 3000, completion_tokens: 8 } }
+            : { model: body.model, choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'add_signal', arguments: JSON.stringify({ plot: 'active', signals: [{ name: 'wave' }] }) } }] } }], usage: { prompt_tokens: 2900, completion_tokens: 20 } };
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(reply) });
+    };
+    await page.route('https://api.mistral.ai/**', serve);
+    await page.route('https://api.together.xyz/**', serve);
+    await page.route('https://**', route => (/api\.(mistral\.ai|together\.xyz)/.test(route.request().url()) ? route.fallback() : route.abort()));
+
+    await page.evaluate(() => window.app.openAiChat());
+    await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
+    const providers = await page.$$eval('#ai-chat-provider option', options => options.map(o => o.value));
+    assert.deepEqual(providers, ['anthropic', 'openai', 'google', 'mistral', 'openrouter', 'groq', 'deepseek', 'xai', 'custom', 'local']);
+
+    // Mistral: its name in what leaves, its key page, its price; no effort.
+    await page.selectOption('#ai-chat-provider', 'mistral');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'mistral-small-latest');
+    assert.match(await page.textContent('.ai-chat-privacy'), /go to Mistral, with your API key.*does not know this service's terms/);
+    assert.equal(await page.getAttribute('.ai-chat-key-link', 'href'), 'https://console.mistral.ai/api-keys');
+    assert.equal(await page.isVisible('#ai-chat-effort'), false, 'no effort setting');
+    assert.match(await page.textContent('.ai-chat-prices'), /0\.15 input, 0\.6 output/);
+    assert.equal(await page.isVisible('#ai-chat-custom-url'), false);
+    // DeepSeek: where its servers are.
+    await page.selectOption('#ai-chat-provider', 'deepseek');
+    await page.waitForFunction(() => /servers in China/.test(document.querySelector('.ai-chat-privacy')?.textContent || ''));
+    await page.selectOption('#ai-chat-provider', 'mistral');
+    await page.waitForFunction(() => !/China/.test(document.querySelector('.ai-chat-privacy')?.textContent || ''));
+
+    await page.fill('#ai-chat-key', 'mistral-key-0123');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    await sendMessage(page, 'Plot the wave');
+    await page.waitForFunction(() => /Plotted wave\./.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
+    const posts = requests.filter(entry => entry.body);
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].url, 'https://api.mistral.ai/v1/chat/completions');
+    assert.equal(posts[0].headers.authorization, 'Bearer mistral-key-0123');
+    assert.equal(posts[0].body.model, 'mistral-small-latest');
+    assert.equal(posts[0].body.stream, undefined, 'the whole reply at once');
+    assert.ok(posts[0].body.tools.length > 10, 'every tool');
+    assert.match(await page.textContent('.ai-chat-log'), /3,000|3000/);
+    await waitIdle(page);
+
+    // "Other": an https address, and its key only for it.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'custom');
+    await page.waitForSelector('#ai-chat-custom-url', { state: 'visible' });
+    assert.match(await page.textContent('.ai-chat-privacy'), /go to the service at the address below/);
+    assert.equal(await page.isVisible('.ai-chat-key-link'), false, 'no key page');
+    assert.equal(await page.isVisible('.ai-chat-model-pick'), false, 'no model known: the field alone');
+    await page.fill('#ai-chat-custom-url', 'http://api.together.xyz/v1');
+    await page.fill('#ai-chat-key', 'together-key-0123');
+    await page.click('.ai-chat-list-models');
+    await page.waitForFunction(() => /https address/.test(document.querySelector('.ai-chat-setup-error')?.textContent || ''));
+    const before = requests.length;
+    await page.fill('#ai-chat-custom-url', 'https://api.together.xyz/v1');
+    await page.click('.ai-chat-list-models');
+    await page.waitForFunction(() => /2 models/.test(document.querySelector('.ai-chat-models-line')?.textContent || ''));
+    assert.equal(requests.length, before + 1);
+    assert.equal(requests.at(-1).url, 'https://api.together.xyz/v1/models');
+    assert.equal(requests.at(-1).headers.authorization, 'Bearer together-key-0123');
+    assert.equal(await page.inputValue('#ai-chat-model-input'), 'model-a', 'the first it has');
+    // Another address: the key is not for it.
+    await page.fill('#ai-chat-custom-url', 'https://gw.example.com/v1');
+    await page.dispatchEvent('#ai-chat-custom-url', 'change');
+    await page.waitForFunction(() => /for https:\/\/api\.together\.xyz/.test(document.querySelector('.ai-chat-key-state')?.textContent || ''));
+    await page.click('.ai-chat-start');
+    await page.waitForFunction(() => /Paste an API key/.test(document.querySelector('.ai-chat-setup-error')?.textContent || ''));
+    assert.equal(requests.length, before + 1, 'nothing sent to the other address');
+    await page.fill('#ai-chat-custom-url', 'https://api.together.xyz/v1');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.modal-overlay.show');
+    await page.click('.modal-overlay.show .modal-btn-confirm');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.match(await page.textContent('.ai-chat-model'), /Other \(OpenAI-compatible\).*model-a/);
+    await sendMessage(page, 'Plot the wave');
+    await page.waitForFunction(() => (document.querySelector('.ai-chat-log')?.textContent.match(/Plotted wave\./g) || []).length >= 1 && !document.querySelector('.ai-chat-stop:not([hidden])'), null, { timeout: 30000 });
+    assert.equal(requests.at(-1).url, 'https://api.together.xyz/v1/chat/completions');
+    assert.equal(requests.at(-1).headers.authorization, 'Bearer together-key-0123');
+    assert.deepEqual(errors, [], errors.join('\n'));
+    await context.close();
+    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone');
+}
+
 // ─── The Assistant button of the top bar ───────────────────────────────────
 {
     const { page, context, errors } = await openApp();
