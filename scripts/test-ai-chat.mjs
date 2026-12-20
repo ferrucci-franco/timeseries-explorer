@@ -20,6 +20,7 @@ import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.
 import { createChatTransport } from '../src/ai/chat-transport.js';
 import {
     ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
+    privacyPrompt, toolsRefusedAt,
 } from '../src/ai/lean-catalog.js';
 
 const require = createRequire(import.meta.url);
@@ -944,6 +945,23 @@ await test('a turn offers the tools a function gives, anew at each step', async 
     assert.deepEqual(ran, [LOAD_TOOLS, 'add_signal'], 'add_signal ran once loaded');
     assert.deepEqual(provider.requests[0].body.tools.map(tool => tool.name), [LOAD_TOOLS, 'get_state']);
     assert.deepEqual(provider.requests[1].body.tools.map(tool => tool.name), [LOAD_TOOLS, 'get_state', 'add_signal']);
+});
+
+await test('the privacy level: the tools it refuses are not offered, and the instructions say which', () => {
+    assert.deepEqual(toolsRefusedAt('python'), []);
+    assert.deepEqual(toolsRefusedAt('results'), ['capture_plot', 'run_python', 'python_panel']);
+    assert.deepEqual(toolsRefusedAt('structure'), ['get_cursors', 'set_cursors', 'capture_plot', 'set_analysis', 'get_analysis_result', 'run_python', 'python_panel']);
+    assert.equal(privacyPrompt('python', []), '');
+    assert.match(privacyPrompt('results', toolsRefusedAt('results')), /\("results"\), these tools are not offered: capture_plot, run_python, python_panel\. .*raise the level/);
+    // On demand: the list leaves them out, and loading one is refused as such.
+    const allowed = toolList().filter(tool => !toolsRefusedAt('results').includes(tool.name));
+    assert.equal(loadToolsTool(allowed).schema.properties.names.items.enum.includes('run_python'), false);
+    const loaded = new Set();
+    const known = toolList().map(tool => tool.name);
+    assert.equal(loadTools({ names: ['run_python'] }, loaded, known, ['run_python']).error.code, 'privacy_level');
+    assert.deepEqual(loadTools({ names: ['run_python', 'add_signal'] }, loaded, known, ['run_python']),
+        { ok: true, loaded: ['add_signal'], not_allowed: ['run_python'], note: 'They are offered from your next step on: call them now.' });
+    assert.deepEqual([...loaded], ['add_signal']);
 });
 
 console.log(`${count} tests passed`);

@@ -18,7 +18,7 @@
 //
 // A pure module, no DOM.
 
-import { toolList } from './command-catalog.js';
+import { commandByName, privacyAllows, toolList } from './command-catalog.js';
 import { inlineSchema, shortText } from './providers.js';
 
 // The shared argument types: what the instructions say of each, and the shape
@@ -154,12 +154,20 @@ export function loadToolsTool(tools = toolList()) {
     };
 }
 
-/** What a load_tools call answers, and the names it adds to `loaded` (a Set). */
-export function loadTools(args, loaded, known = toolList().map(tool => tool.name)) {
+/**
+ * What a load_tools call answers, and the names it adds to `loaded` (a Set).
+ * `refused`: tools the user's privacy level does not allow, said as such.
+ */
+export function loadTools(args, loaded, known = toolList().map(tool => tool.name), refused = []) {
     const asked = Array.isArray(args?.names) ? args.names.filter(name => typeof name === 'string') : [];
     if (!asked.length) {
         return { ok: false, error: { code: 'invalid_arguments', message: 'Give "names": an array of tool names from the list.' } };
     }
+    const blocked = asked.filter(name => refused.includes(name));
+    if (blocked.length === asked.length) {
+        return { ok: false, error: { code: 'privacy_level', message: `${blocked.join(', ')}: not allowed at the privacy level the user chose. Say so: the user can raise it in the panel's settings (⚙).` } };
+    }
+    asked.splice(0, asked.length, ...asked.filter(name => !refused.includes(name)));
     const unknown = asked.filter(name => !known.includes(name));
     const added = asked.filter(name => known.includes(name));
     for (const name of added) loaded.add(name);
@@ -170,9 +178,27 @@ export function loadTools(args, loaded, known = toolList().map(tool => tool.name
         ok: true,
         loaded: added,
         ...(unknown.length ? { unknown } : {}),
+        ...(blocked.length ? { not_allowed: blocked } : {}),
         note: 'They are offered from your next step on: call them now.',
     };
 }
 
 /** The instructions' part on loading tools. */
 export const LOAD_TOOLS_PROMPT = 'Only get_state and load_tools are offered at first: load the other tools you need with load_tools, then call them.';
+
+// ─── The privacy level ──────────────────────────────────────────────────────
+
+/** The tools the user's privacy level does not allow: not offered, their answer would be a refusal. */
+export function toolsRefusedAt(level, tools = toolList()) {
+    return tools.map(tool => tool.name).filter(name => {
+        const needed = commandByName(name)?.privacy;
+        return needed && !privacyAllows(level, needed);
+    });
+}
+
+/** The instructions' line on them, or '' when every tool is allowed. */
+export function privacyPrompt(level, refused) {
+    if (!refused.length) return '';
+    return `At the privacy level the user chose in the app ("${level}"), these tools are not offered: ${refused.join(', ')}. `
+        + 'Do what you can with the others; when a request needs one of them, say so: the user can raise the level in the panel\'s settings (⚙).';
+}

@@ -1862,6 +1862,29 @@ interfaz todavía (la 3b):
     da menos tokens por minuto que un pedido con todas). El modelo local
     sigue con "Unas pocas": el contexto de un modelo local suele ser de pocos
     miles de tokens, y el índice solo ya ocupa más de dos mil.
+- **Las herramientas según el nivel de privacidad.** En una prueba real
+  (Gemini, nivel "resultados", "generá una SPWM") el modelo intentó primero
+  run_python y al final capture_plot, y los dos se rechazaron por el nivel:
+  llamadas perdidas, y un desvío. El panel ya no ofrece las herramientas que
+  el nivel elegido rechaza (`toolsRefusedAt`; las que el historial nombra se
+  siguen ofreciendo), y las instrucciones dicen cuáles faltan y que el
+  usuario puede subir el nivel en ⚙ (`privacyPrompt`); load_tools las deja
+  fuera de su lista y, si se piden, contesta `privacy_level`. Un servidor
+  MCP las sigue listando todas: el cliente no es de la app.
+- **Fórmulas: lo que hay, dicho.** El mismo modelo creía que el lenguaje de
+  fórmulas no alcanzaba para una SPWM (la descripción decía "sin, cos, exp,
+  pi …"), y por eso fue a Python; después probó `%`. create_formula lista
+  ahora todas las funciones y dice que no hay `%` ni comparaciones (mod(x, y);
+  step(a - b)); create_dataset da las ondas (cuadrada, diente de sierra,
+  triangular, SPWM como step(m - c)) y pide 20 muestras por período de la
+  onda más rápida, como avisa la página de crear datos, o decirle al usuario
+  que sus valores dan menos. El error de `%` o de una comparación dice qué
+  escribir en su lugar. El nivel "python" se llama ahora "También Python e
+  imágenes": capture_plot también lo necesita.
+- **El panel minimizado se arrastra.** En el teléfono, su barra quedaba sobre
+  los botones de abajo de la app. Con el dedo o el mouse se lleva a otro
+  lugar (unos píxeles siguen siendo un toque, que lo abre), dentro de la
+  pantalla, y se recuerda (`omv-ai-chat-minimized`).
 - **Sin precios en una clave gratis.** El panel mostraba el costo estimado
   con la tarifa paga aunque la clave fuera gratis, y confundía. La app no
   puede saber si una clave de Gemini o de Groq tiene facturación, así que lo

@@ -88,6 +88,18 @@ for (const n of [1, 2, 3, 25, 1000, 20_000]) {
     }
 }
 
+// A symbol another language has: the message says how this one writes it.
+{
+    const data = makeDataset(100, 7);
+    for (const [formula, pattern] of [
+        ['x % 2', /Unexpected "%" at position 3\. For a remainder, use mod\(x, y\)\./],
+        ['x > y', /Unexpected ">" at position 3\. For a comparison, use step\(a - b\)/],
+        ['x <= y', /Unexpected "<" at position 3\. For a comparison, use step\(a - b\)/],
+    ]) {
+        assert.throws(() => evaluate(formula, data), pattern, formula);
+    }
+}
+
 // Errors must match too — they are shown verbatim in the derived-variable form.
 {
     const data = makeDataset(100, 7);

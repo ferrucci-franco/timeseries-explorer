@@ -209,7 +209,12 @@ async function waitIdle(page) {
     assert.equal(posts.length, 3);
     assert.equal(posts[0].headers['x-api-key'], KEY);
     assert.equal(posts[0].headers['anthropic-dangerous-direct-browser-access'], 'true');
-    assert.equal(posts[0].body.tools.length, COMMANDS.length);
+    // At the privacy level "results" (the default), the tools that need
+    // "python" are not offered, and the instructions say so.
+    const offeredNames = posts[0].body.tools.map(tool => tool.name);
+    assert.equal(offeredNames.length, COMMANDS.length - 3);
+    for (const name of ['run_python', 'capture_plot', 'python_panel']) assert.equal(offeredNames.includes(name), false, name);
+    assert.match(posts[0].body.system.map(block => block.text).join('\n'), /privacy level the user chose in the app \("results"\), these tools are not offered: capture_plot, run_python, python_panel\./);
     assert.deepEqual(posts[0].body.cache_control, { type: 'ephemeral' });
     assert.equal(posts[0].body.model, 'claude-haiku-5-5');
     assert.deepEqual(posts[0].body.output_config, { effort: 'low' }, 'low effort sent');
@@ -383,7 +388,8 @@ async function waitIdle(page) {
     const posts = requests.filter(entry => entry.body);
     assert.equal(posts.length, 2);
     assert.equal(posts[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
-    assert.deepEqual(posts[0].body.tools.map(tool => tool.function.name), ['get_state', 'add_signal', 'set_analysis', 'get_analysis_result', 'run_python']);
+    // run_python needs the privacy level "python": not offered at "results".
+    assert.deepEqual(posts[0].body.tools.map(tool => tool.function.name), ['get_state', 'add_signal', 'set_analysis', 'get_analysis_result']);
     assert.equal(posts[0].headers.authorization, undefined, 'no key');
     assert.equal(posts[1].body.messages.at(-1).role, 'tool');
     const meta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
@@ -417,7 +423,7 @@ async function waitIdle(page) {
     await page.waitForFunction(() => document.querySelectorAll('.ai-chat-log .ai-chat-tool').length === 2, null, { timeout: 30000 });
     await waitIdle(page);
     const next = requests.filter(entry => entry.body)[sentBefore];
-    assert.equal(next.body.tools.length, COMMANDS.length, 'every tool from then on');
+    assert.equal(next.body.tools.length, COMMANDS.length - 3, 'every tool the privacy level allows, from then on');
     assert.ok(next.body.messages.some(message => message.role === 'tool'), 'with the history of the conversation');
     // Every tool is far more than a 4096-token context: said, once.
     assert.equal(await page.$$eval('.ai-chat-context-cut', nodes => nodes.length), 1, 'a context too small is said once');
@@ -740,9 +746,37 @@ async function waitIdle(page) {
     await page.click('.ai-chat-btn-minimize');
     const corner = await page.locator('#ai-chat').boundingBox();
     assert.ok(corner.height < 80 && viewport.height - (corner.y + corner.height) < 40, 'its title bar at the bottom');
+    // Minimised, dragged off the app's buttons: it moves, and stays minimised.
+    const grab = { x: corner.x + 30, y: corner.y + corner.height / 2 };
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x - 60, grab.y - 100, { steps: 5 });
+    await page.mouse.move(grab.x - 100, grab.y - 220, { steps: 5 });
+    await page.mouse.up();
+    const moved = await page.locator('#ai-chat').boundingBox();
+    assert.ok(Math.abs(moved.y - (corner.y - 220)) < 3 && Math.abs(moved.x - (corner.x - 100)) < 3, `moved with the pointer (${JSON.stringify({ corner, moved })})`);
+    assert.equal(await page.$eval('#ai-chat', node => node.classList.contains('is-minimized')), true, 'a drag does not open it');
+    // Never past the screen's edge.
+    await page.mouse.move(moved.x + 30, moved.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(moved.x + 30, moved.y + 10 + viewport.height, { steps: 4 });
+    await page.mouse.up();
+    const low = await page.locator('#ai-chat').boundingBox();
+    assert.ok(low.y + low.height <= viewport.height + 0.5, `within the screen (${JSON.stringify(low)})`);
+    await page.mouse.move(low.x + 30, low.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(moved.x + 30, moved.y + 10, { steps: 4 });
+    await page.mouse.up();
+    // A tap opens it; minimised again, where it was dragged.
+    await page.click('#ai-chat .ai-chat-title');
+    await page.waitForFunction(() => !document.querySelector('#ai-chat').classList.contains('is-minimized'));
+    await page.click('.ai-chat-btn-minimize');
+    const again = await page.locator('#ai-chat').boundingBox();
+    assert.ok(Math.abs(again.y - moved.y) < 3 && Math.abs(again.x - moved.x) < 3, 'minimised where it was dragged');
+    assert.match(await page.evaluate(() => localStorage.getItem('omv-ai-chat-minimized')), /"bottom":\d+/, 'remembered');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - a phone: the panel takes the screen, nothing cut at its edge, fields iOS does not zoom into, not dragged');
+    console.log('ok - a phone: the panel takes the screen, nothing cut at its edge, fields iOS does not zoom into, not dragged; minimised, dragged off the app\'s buttons');
 }
 
 // ─── Desktop (stubbed main process) ─────────────────────────────────────────
