@@ -407,9 +407,11 @@ const AI_CHAT_TIMEOUT_MS = 10 * 60 * 1000;
 
 ipcMain.handle('omv:ai-chat-keys', (event) => (fromMainWindow(event) ? aiKeys().status() : null));
 
-ipcMain.handle('omv:ai-chat-set-key', (event, { provider, key, remember } = {}) => {
+ipcMain.handle('omv:ai-chat-set-key', async (event, { provider, key, remember, base } = {}) => {
   if (!fromMainWindow(event)) return null;
-  return aiKeys().set(String(provider || ''), key, !!remember);
+  // The key of "Other" is kept with the address it is given for.
+  const keyBase = provider === 'custom' ? (await aiProviders()).customBase(base) || '' : '';
+  return aiKeys().set(String(provider || ''), key, !!remember, keyBase);
 });
 
 ipcMain.handle('omv:ai-chat-forget-key', (event, provider) => {
@@ -426,13 +428,22 @@ ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request, bas
   if (id != null) aiChatRequests.set(id, controller);
   try {
     // `base` counts only for the local provider, and only on this computer
-    // (providers.localBase); every other provider goes to its own host.
+    // (providers.localBase), and for "Other", where it must be the address
+    // its key was given for; every other provider goes to its own host.
+    let sendBase = typeof base === 'string' ? base : undefined;
+    if (provider === 'custom') {
+      const keyBase = aiKeys().base('custom');
+      if (!keyBase || providers.customBase(base) !== keyBase) {
+        return { error: { name: 'ProviderError', code: 'key_elsewhere', message: `The key was given for ${keyBase || 'another address'}: give it again for this one.` } };
+      }
+      sendBase = keyBase;
+    }
     // A streamed reply (the local server's) is told to the page as it comes.
     const sender = event.sender;
     const onProgress = (progress) => {
       if (!sender.isDestroyed()) sender.send('omv:ai-chat-progress', { id, text: String(progress?.text || ''), thinking: Number(progress?.thinking) || 0, calling: String(progress?.calling || '') });
     };
-    return await providers.sendProviderRequest({ providerId: provider, request, key, base: typeof base === 'string' ? base : undefined, fetchImpl: fetch, signal: controller.signal, onProgress });
+    return await providers.sendProviderRequest({ providerId: provider, request, key, base: sendBase, fetchImpl: fetch, signal: controller.signal, onProgress });
   } catch (error) {
     return {
       error: {

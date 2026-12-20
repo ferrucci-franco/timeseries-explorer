@@ -14,7 +14,7 @@ import { validate } from '../src/ai/validate.js';
 import {
     AI_PROVIDERS, DEFAULT_EFFORT, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, effortParams, SUGGESTED_MODELS, ProviderError, authHeaders,
     chatTools, checkProviderRequest, compactTools, createChatStreamReader, estimateCost, geminiSchema, inlineSchema,
-    localBase, modelPrices, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
+    customBase, localBase, modelPrices, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
 } from '../src/ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
 import { createChatTransport } from '../src/ai/chat-transport.js';
@@ -411,7 +411,8 @@ await test('desktop keys: encrypted when remembered, in memory otherwise, never 
         decryptString: buffer => [...buffer.toString().slice(4)].reverse().join(''),
     };
     const store = createKeyStore({ file, safeStorage });
-    assert.deepEqual(store.status(), { keys: { anthropic: null, openai: null, google: null }, canRemember: true });
+    const none = Object.fromEntries(['anthropic', 'openai', 'google', 'mistral', 'openrouter', 'groq', 'deepseek', 'xai', 'custom'].map(id => [id, null]));
+    assert.deepEqual(store.status(), { keys: none, bases: {}, canRemember: true });
     assert.equal(store.set('anthropic', 'sk-ant-secret-1', true).ok, true);
     const onDisk = fs.readFileSync(file, 'utf8');
     assert.ok(!onDisk.includes('sk-ant-secret-1'));
@@ -419,7 +420,7 @@ await test('desktop keys: encrypted when remembered, in memory otherwise, never 
     assert.equal(store.get('anthropic'), 'sk-ant-secret-1');
     assert.equal(store.set('openai', 'sk-openai-2', false).ok, true);
     const status = store.status();
-    assert.deepEqual(status.keys, { anthropic: 'saved', openai: 'session', google: null });
+    assert.deepEqual(status.keys, { ...none, anthropic: 'saved', openai: 'session' });
     assert.ok(!JSON.stringify(status).includes('secret'));
     assert.ok(!fs.readFileSync(file, 'utf8').includes('openai'));
     // A second store (the next run) has the saved key, not the session one.
@@ -735,8 +736,13 @@ await test('local: a context smaller than the conversation is noticed', async ()
 
 await test('the cheapest model of each provider by default, thinking little', () => {
     const defaults = Object.fromEntries(AI_PROVIDERS.map(provider => [provider.id, provider.defaultModel]));
-    assert.deepEqual(defaults, { anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', google: 'gemini-2.5-flash-lite', local: '' });
-    for (const provider of AI_PROVIDERS.filter(entry => !entry.local)) {
+    assert.deepEqual(defaults, {
+        anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', google: 'gemini-2.5-flash-lite',
+        mistral: 'mistral-small-latest', openrouter: 'openrouter/auto', groq: 'openai/gpt-oss-20b', deepseek: 'deepseek-flash', xai: 'grok-4.3',
+        custom: '', local: '',
+    });
+    // OpenRouter's router has no fixed price; "Other" no known model.
+    for (const provider of AI_PROVIDERS.filter(entry => MODEL_PRICES[entry.id])) {
         assert.equal(SUGGESTED_MODELS[provider.id][0], provider.defaultModel, `${provider.id}: the default first`);
         for (const id of SUGGESTED_MODELS[provider.id]) assert.ok(MODEL_PRICES[provider.id][id], `${id} has a price`);
         // The default is the cheapest model with a price.
@@ -767,6 +773,80 @@ await test('the cheapest model of each provider by default, thinking little', ()
     // Haiku 5.5 for a simple request: about a cent (9,000 tokens written to the cache, then read).
     const simple = estimateCost('anthropic', 'claude-haiku-5-5', { input: 2000, cacheRead: 36000, cacheWrite: 9000, output: 3000 });
     assert.ok(simple < 0.01, `a simple request: US$${simple}`);
+});
+
+await test('OpenAI-compatible services: their own host, a Bearer key, the whole reply at once', async () => {
+    const fixed = { mistral: 'https://api.mistral.ai', openrouter: 'https://openrouter.ai/api', groq: 'https://api.groq.com/openai', deepseek: 'https://api.deepseek.com', xai: 'https://api.x.ai' };
+    const sent = [];
+    const fetchImpl = async (url, init) => {
+        sent.push({ url, headers: init.headers, body: init.body && JSON.parse(init.body) });
+        return { status: 200, text: async () => '{"data":[{"id":"m"}]}' };
+    };
+    for (const [id, base] of Object.entries(fixed)) {
+        const adapter = providerAdapter(id);
+        const request = adapter.request({ model: 'm', system: 'S', tools: TOOLS.slice(0, 1), history: [], effort: 'low' });
+        assert.equal(checkProviderRequest(id, request), null);
+        assert.ok(!('stream' in request.body) && !('stream_options' in request.body), `${id}: not streamed`);
+        assert.ok(request.body.max_tokens <= 8192, `${id}: a length every service takes`);
+        assert.ok(!('reasoning' in request.body), `${id}: no effort`);
+        // The page's base never counts for them.
+        await sendProviderRequest({ providerId: id, request, key: 'key-12345678', base: 'https://evil.example', fetchImpl });
+        assert.equal(sent.at(-1).url, `${base}/v1/chat/completions`);
+        assert.equal(sent.at(-1).headers.authorization, 'Bearer key-12345678');
+        await sendProviderRequest({ providerId: id, request: adapter.models(), key: 'key-12345678', fetchImpl });
+        assert.equal(sent.at(-1).url, `${base}/v1/models`);
+        await assert.rejects(sendProviderRequest({ providerId: id, request, key: '', fetchImpl }), { code: 'no_key' });
+    }
+    // Larger than a free key may send (Groq's tokens a minute): said as such.
+    assert.throws(() => readProviderResponse('groq', { status: 413, text: '{"error":{"message":"Request too large for model on tokens per minute (TPM): Limit 8000, Requested 30000"}}' }),
+        error => error.code === 'too_large' && /Limit 8000/.test(error.message));
+    assert.equal(AI_PROVIDERS.find(provider => provider.id === 'groq').fewTools, true, 'Groq starts with a few tools');
+    // A reply in the same format as a local server's, read the same way.
+    const reply = providerAdapter('mistral').parse({ model: 'm', choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_state', arguments: '{}' } }] } }], usage: { prompt_tokens: 100, completion_tokens: 5 } });
+    assert.deepEqual(reply.calls.map(call => call.name), ['get_state']);
+    assert.deepEqual(reply.usage, { input: 100, cacheRead: 0, cacheWrite: 0, output: 5 });
+    assert.ok(Math.abs(estimateCost('mistral', 'mistral-small-latest', reply.usage) - (100 * 0.15 + 5 * 0.6) / 1e6) < 1e-15);
+});
+
+await test('"Other": the address the user gives, https only, and its key goes there alone', async () => {
+    assert.equal(customBase('https://api.together.xyz/v1'), 'https://api.together.xyz');
+    assert.equal(customBase(' https://API.Example.com/openai/v1/chat/completions '), 'https://api.example.com/openai');
+    assert.equal(customBase('https://gw.example.com:8443/llm/'), 'https://gw.example.com:8443/llm');
+    for (const bad of ['http://api.example.com', 'https://user:pw@api.example.com', 'https://api.example.com/v1?x=1', 'https://api.example.com/#a', 'ftp://x', '', 'not a url']) {
+        assert.equal(customBase(bad), null, bad);
+    }
+    const sent = [];
+    const fetchImpl = async (url, init) => { sent.push({ url, headers: init.headers }); return { status: 200, text: async () => '{"data":[]}' }; };
+    const request = providerAdapter('custom').models();
+    await sendProviderRequest({ providerId: 'custom', request, key: 'key-12345678', base: 'https://api.together.xyz/v1', fetchImpl });
+    assert.equal(sent[0].url, 'https://api.together.xyz/v1/models');
+    assert.equal(sent[0].headers.authorization, 'Bearer key-12345678');
+    await assert.rejects(sendProviderRequest({ providerId: 'custom', request, key: 'key-12345678', base: 'http://api.together.xyz', fetchImpl }), { code: 'request_refused' });
+    await assert.rejects(sendProviderRequest({ providerId: 'custom', request, key: 'key-12345678', fetchImpl }), { code: 'request_refused' });
+    assert.equal(sent.length, 1);
+    // Desktop: its key is kept with the address it was given for.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omv-ai-keys-'));
+    const file = path.join(dir, 'ai-keys.json');
+    const safeStorage = {
+        isEncryptionAvailable: () => true,
+        getSelectedStorageBackend: () => 'gnome_libsecret',
+        encryptString: text => Buffer.from(`enc:${text}`),
+        decryptString: buffer => buffer.toString().slice(4),
+    };
+    const store = createKeyStore({ file, safeStorage });
+    assert.equal(store.set('custom', 'key-12345678', false).reason, 'invalid-base', 'no address, no key');
+    assert.equal(store.set('custom', 'key-12345678', false, 'http://x.example').reason, 'invalid-base');
+    assert.equal(store.set('custom', 'key-12345678', false, 'https://api.together.xyz').ok, true);
+    assert.equal(store.base('custom'), 'https://api.together.xyz');
+    assert.deepEqual(store.status().bases, { custom: 'https://api.together.xyz' });
+    assert.equal(store.set('custom', 'key-87654321', true, 'https://gw.example.com/llm').ok, true);
+    const next = createKeyStore({ file, safeStorage });
+    assert.equal(next.get('custom'), 'key-87654321');
+    assert.equal(next.base('custom'), 'https://gw.example.com/llm');
+    assert.equal(next.base('mistral'), '', 'only "Other" is bound');
+    next.forget('custom');
+    assert.equal(fs.existsSync(file), false, 'nothing left on disk');
+    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 console.log(`${count} tests passed`);

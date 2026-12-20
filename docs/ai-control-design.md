@@ -1808,6 +1808,36 @@ interfaz todavía (la 3b):
   el diseño compacto de la app) el panel es una hoja sobre toda la pantalla,
   sin arrastrar ni cambiar de tamaño, y sus campos a 16 px para que iOS no
   haga zoom al tocarlos; minimizado sigue siendo su barra de título abajo.
+- **Servicios compatibles con OpenAI.** Mistral, OpenRouter, Groq, DeepSeek y
+  xAI hablan el formato Chat Completions de OpenAI; están en la lista de
+  proveedores con su host fijo (`AI_PROVIDERS`, `compatible: true`) y usan el
+  adaptador del modelo local sin streaming (`compatibleChat`: no todos
+  aceptan `stream_options`, y alguno rechaza un campo que no conoce;
+  `max_tokens` a lo sumo 8192, lo que acepta DeepSeek). "Otro (compatible
+  con OpenAI)" (`custom`) toma una dirección https del usuario (`customBase`)
+  para cualquier otro (Together, Fireworks, un gateway propio). La clave sola
+  no alcanza: no dice a qué servidor mandarla (las de Mistral o Groq no
+  tienen un formato reconocible). La clave de "Otro" queda atada a su
+  dirección, en el escritorio y en la web, y no se manda a otra. Modelo por
+  defecto: el más barato con herramientas de cada uno según la tabla de
+  LiteLLM del 2026-12-20 (`mistral-small-latest`, `openai/gpt-oss-20b`,
+  `deepseek-flash`, `grok-4.3`; en OpenRouter su router `openrouter/auto`,
+  sin precio fijo), con sus precios. No reciben el ajuste de esfuerzo. El
+  panel dice que la app no conoce las condiciones del servicio, y de DeepSeek
+  que guarda lo que recibe en China. En la web, un servicio que no acepte
+  pedidos desde una página (CORS) no responde; el error lo dice y la versión
+  de escritorio sí llega (no se pudo probar cuáles lo aceptan desde acá).
+- **La clave gratuita de Groq.** GroqCloud da una clave sin tarjeta, con
+  límites por minuto y por día (desde el 14 de diciembre de 2026, unos 10
+  pedidos por minuto y 100 por día por modelo, según guías de terceros; la
+  consola de cada cuenta dice los suyos). Sus tokens por minuto (unos 8000)
+  son menos que un pedido con las 49 herramientas (~30 000), así que Groq
+  empieza con las pocas (`fewTools`), y un 413 ("request too large") se dice
+  como tal (`too_large`) y sugiere elegir pocas. El panel lo explica al
+  elegir Groq, como la capa gratuita de Gemini; un 429 agrega el límite
+  diario. Lo de xAI (créditos por compartir datos para entrenamiento,
+  irreversible, después de gastar US$5) no se anuncia: las fuentes de 2026
+  dicen que terminó en 2025.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar

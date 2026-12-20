@@ -51,6 +51,77 @@ export const AI_PROVIDERS = [
         keyPage: 'https://aistudio.google.com/apikey',
         authHeader: 'x-goog-api-key',
     },
+    // Services that speak OpenAI's Chat Completions format at their own host,
+    // the key as a Bearer token: the same adapter as a local server's
+    // (chatCompletions), without streaming. Their hosts are fixed here, as
+    // the three above; only "Other" takes an address, and its key goes to
+    // that address alone (customBase, and the key stores).
+    {
+        id: 'mistral',
+        name: 'Mistral',
+        base: 'https://api.mistral.ai',
+        defaultModel: 'mistral-small-latest',
+        keyPage: 'https://console.mistral.ai/api-keys',
+        authHeader: 'authorization',
+        compatible: true,
+    },
+    {
+        id: 'openrouter',
+        name: 'OpenRouter',
+        base: 'https://openrouter.ai/api',
+        // OpenRouter's own router: it picks a model for each request.
+        defaultModel: 'openrouter/auto',
+        keyPage: 'https://openrouter.ai/settings/keys',
+        authHeader: 'authorization',
+        compatible: true,
+    },
+    {
+        id: 'groq',
+        name: 'Groq',
+        base: 'https://api.groq.com/openai',
+        defaultModel: 'openai/gpt-oss-20b',
+        keyPage: 'https://console.groq.com/keys',
+        authHeader: 'authorization',
+        compatible: true,
+        // A free key without a card, within limits per minute and per day:
+        // its tokens a minute are fewer than one request with every tool
+        // (~30 000), so it starts with a few (the user picks all).
+        fewTools: true,
+    },
+    {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        base: 'https://api.deepseek.com',
+        defaultModel: 'deepseek-flash',
+        keyPage: 'https://platform.deepseek.com/api_keys',
+        authHeader: 'authorization',
+        compatible: true,
+        // Its privacy policy: what it receives is stored in the People's
+        // Republic of China. The panel says so.
+        inChina: true,
+    },
+    {
+        id: 'xai',
+        name: 'xAI (Grok)',
+        base: 'https://api.x.ai',
+        defaultModel: 'grok-4.3',
+        keyPage: 'https://console.x.ai',
+        authHeader: 'authorization',
+        compatible: true,
+    },
+    {
+        // Any other service that speaks the same format, at the address the
+        // user gives (customBase): Together, Fireworks, Cerebras, a company's
+        // own gateway... The app knows neither its models nor its prices.
+        id: 'custom',
+        name: 'Other (OpenAI-compatible)',
+        base: '',
+        defaultModel: '',
+        keyPage: '',
+        authHeader: 'authorization',
+        compatible: true,
+        custom: true,
+    },
     {
         // A model server on this computer (Ollama, llama.cpp's llama-server,
         // or another that speaks OpenAI's /v1/chat/completions): no key, no
@@ -87,6 +158,22 @@ export function localBase(text) {
 }
 
 /**
+ * The address of an OpenAI-compatible service the user names ("Other"), as
+ * `https://host[/path]` without the `/v1` the adapter adds, or null when it is
+ * not one: https only, no user, password, query or fragment. A pasted
+ * `/v1/chat/completions` or `/v1` is dropped.
+ */
+export function customBase(text) {
+    let url;
+    try { url = new URL(String(text || '').trim()); } catch (_) { return null; }
+    if (url.protocol !== 'https:' || !url.hostname) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    const path = url.pathname.replace(/\/+$/, '').replace(/\/v1(\/chat\/completions|\/models)?$/, '');
+    if (!/^(\/[A-Za-z0-9._~-]+)*$/.test(path)) return null;
+    return `https://${url.host.toLowerCase()}${path}`;
+}
+
+/**
  * The tools a small model is offered by default: it chooses badly among all
  * of them. With these it can see what is open, plot, run an analysis, read
  * its result and run Python.
@@ -106,8 +193,16 @@ export function aiProviderById(id) {
 // token and a cache write 1.25 input tokens (the usual rates): an estimate.
 
 export const PRICES_AS_OF = '2026-11-03';
+// The other providers' prices were checked later.
+const PRICES_CHECKED = { openai: '2026-12-20', google: '2026-12-20', mistral: '2026-12-20', groq: '2026-12-20', deepseek: '2026-12-20', xai: '2026-12-20' };
+
+/** The date of a provider's built-in prices. */
+export function pricesAsOf(providerId) {
+    return PRICES_CHECKED[providerId] || PRICES_AS_OF;
+}
 
 const claude = (input, output, cacheRead = input / 10) => ({ input, output, cacheRead, cacheWrite: input * 1.25 });
+const plain = (input, output) => ({ input, output, cacheRead: input, cacheWrite: input });
 
 export const MODEL_PRICES = {
     anthropic: {
@@ -136,6 +231,24 @@ export const MODEL_PRICES = {
         'gemini-2.5-flash-lite': { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0.1 },
         'gemini-3.5-flash-lite': { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0.3 },
     },
+    // The suggested models of the OpenAI-compatible services, from the same
+    // table on 2026-12-20 (it gives no cache prices: a cached token is
+    // counted as an input token). OpenRouter's router has no fixed price.
+    mistral: {
+        'mistral-small-latest': plain(0.15, 0.6),
+        'mistral-large-latest': plain(0.7, 2.1),
+    },
+    groq: {
+        'openai/gpt-oss-20b': plain(0.17, 0.36),
+        'openai/gpt-oss-120b': plain(0.33, 0.71),
+    },
+    deepseek: {
+        'deepseek-flash': plain(0.3, 1.2),
+    },
+    xai: {
+        'grok-4.3': plain(1.25, 2.5),
+        'grok-4.7': plain(2, 6),
+    },
 };
 
 // The models the panel offers before it has asked the provider for its list.
@@ -143,6 +256,12 @@ export const SUGGESTED_MODELS = {
     anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
     openai: ['gpt-6-luna'],
     google: ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'],
+    mistral: ['mistral-small-latest', 'mistral-large-latest'],
+    openrouter: ['openrouter/auto'],
+    groq: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
+    deepseek: ['deepseek-flash'],
+    xai: ['grok-4.3', 'grok-4.7'],
+    custom: [],
     local: [],
 };
 
@@ -802,7 +921,23 @@ const chatCompletions = {
     },
 };
 
-const ADAPTERS = { anthropic, openai, google, local: chatCompletions };
+// The same format at an online service: the whole reply at once (not every
+// service takes stream_options, and some refuse a field they do not know).
+const compatibleChat = {
+    ...chatCompletions,
+    request(options) {
+        const request = chatCompletions.request(options);
+        const { stream: _stream, stream_options: _options, ...body } = request.body;
+        // 8192: the most a few of them take (DeepSeek); a reply here is short.
+        body.max_tokens = Math.min(body.max_tokens, 8192);
+        return { ...request, body };
+    },
+};
+
+const ADAPTERS = {
+    anthropic, openai, google, local: chatCompletions,
+    ...Object.fromEntries(AI_PROVIDERS.filter(provider => provider.compatible).map(provider => [provider.id, compatibleChat])),
+};
 
 export function providerAdapter(providerId) {
     return ADAPTERS[providerId] || null;
@@ -826,6 +961,7 @@ const ALLOWED_PATHS = {
     google: [/^\/v1beta\/models\/[A-Za-z0-9._-]+:generateContent$/, /^\/v1beta\/models(\?pageSize=\d+)?$/],
     local: [/^\/v1\/chat\/completions$/, /^\/v1\/models$/],
 };
+for (const provider of AI_PROVIDERS) if (provider.compatible) ALLOWED_PATHS[provider.id] = ALLOWED_PATHS.local;
 const ALLOWED_HEADERS = new Set(['content-type', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access']);
 
 /**
@@ -862,9 +998,17 @@ export async function sendProviderRequest({ providerId, request, key, base, fetc
     if (problem) throw new ProviderError(`Request refused: ${problem}.`, { code: 'request_refused' });
     const provider = aiProviderById(providerId);
     // A local server: the user's address, on this computer only, no key.
-    // Any other provider: its own host, never one from the request.
-    const origin = provider.local ? localBase(base || provider.base) : provider.base;
-    if (!origin) throw new ProviderError('Request refused: a local model server must be on this computer (127.0.0.1, localhost or [::1]).', { code: 'request_refused' });
+    // "Other": the address the user gave, https only (the desktop sends it
+    // only to the one its key was given for). Any other provider: its own
+    // host, never one from the request.
+    const origin = provider.local ? localBase(base || provider.base)
+        : provider.custom ? customBase(base)
+            : provider.base;
+    if (!origin) {
+        throw new ProviderError(provider.custom
+            ? 'Request refused: the address of the service must be an https address.'
+            : 'Request refused: a local model server must be on this computer (127.0.0.1, localhost or [::1]).', { code: 'request_refused' });
+    }
     if (!key && !provider.local) throw new ProviderError('No API key for this provider.', { code: 'no_key' });
     const response = await fetchImpl(`${origin}${request.path}`, {
         method: request.method,
@@ -914,6 +1058,8 @@ export function readProviderResponse(providerId, { status, text }) {
     const said = (json && providerAdapter(providerId)?.errorMessage(json)) || String(text || '').slice(0, 300);
     const code = status === 401 || status === 403 ? 'bad_key'
         : status === 429 ? 'rate_limited'
+            // Larger than the key may send (Groq: tokens a minute on a free key).
+            : status === 413 ? 'too_large'
             : status >= 500 ? 'provider_down'
                 : 'provider_error';
     throw new ProviderError(said || `HTTP ${status}`, { status, code });

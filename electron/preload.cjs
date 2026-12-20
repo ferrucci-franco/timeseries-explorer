@@ -69,7 +69,7 @@ contextBridge.exposeInMainWorld('omvDesktop', {
     // keys and sends the requests to the provider; no key comes back here.
     chat: {
       keys: () => ipcRenderer.invoke('omv:ai-chat-keys'),
-      setKey: (provider, key, remember) => ipcRenderer.invoke('omv:ai-chat-set-key', { provider, key, remember: !!remember }),
+      setKey: (provider, key, remember, base) => ipcRenderer.invoke('omv:ai-chat-set-key', { provider, key, remember: !!remember, base: typeof base === 'string' ? base : '' }),
       forgetKey: provider => ipcRenderer.invoke('omv:ai-chat-forget-key', provider),
       request: (id, provider, request, base) => ipcRenderer.invoke('omv:ai-chat-request', { id, provider, request, base }),
       abort: id => ipcRenderer.send('omv:ai-chat-abort', id),
