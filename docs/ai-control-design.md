@@ -1786,6 +1786,17 @@ interfaz todavía (la 3b):
   `reasoning.effort` (`gpt-5*`, `gpt-6*`, `o*`), Gemini 3 en adelante
   `thinkingConfig.thinkingLevel` (bajo o alto; "medio" deja el del modelo).
   Gemini 2.5 Flash-Lite no razona salvo que se le pida, y no recibe nada.
+- **La capa gratuita de Gemini.** Lo único gratis por API desde el
+  navegador: una clave de Google AI Studio sin tarjeta, con pocos pedidos por
+  minuto y por día. El panel lo dice al elegir Gemini, con lo que implica:
+  en esa capa Google puede usar lo que se envía (nombres de señales,
+  resultados, salida de Python) para mejorar sus productos, y puede leerlo
+  una persona; con la facturación activada no. Un "demasiados pedidos" de
+  Gemini agrega que con clave gratuita el límite es por minuto y por día.
+  DeepSeek y los demás proveedores chinos no se agregaron: su API se paga
+  (gratis es sólo su chat), Haiku cuesta casi lo mismo, y los datos irían a
+  servidores en China; sus modelos abiertos (Qwen, DeepSeek, GLM) se usan
+  gratis y en local con Ollama.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar

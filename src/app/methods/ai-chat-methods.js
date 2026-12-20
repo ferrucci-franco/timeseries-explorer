@@ -509,8 +509,11 @@ export function installAiChatMethods(ViewerApp) {
             back.type = 'button';
             const setupButtons = element('div', 'ai-chat-setup-buttons');
             setupButtons.append(back, start);
+            // Gemini's free tier: a key without a card, within limits, and what
+            // Google may do with what is sent on it.
+            const freeNote = element('div', 'ai-chat-note ai-chat-free-note', i18n.t('aiChatGeminiFree'));
             const keyBox = element('div', 'ai-chat-keybox');
-            keyBox.append(field('aiChatKey', keyInput, 'ai-chat-key'), keyState, forgetKey, rememberRow, rememberNote, keyLink);
+            keyBox.append(field('aiChatKey', keyInput, 'ai-chat-key'), keyState, forgetKey, rememberRow, rememberNote, keyLink, freeNote);
             setup.append(
                 privacy,
                 field('aiChatProvider', providerSelect, 'ai-chat-provider'),
@@ -584,6 +587,7 @@ export function installAiChatMethods(ViewerApp) {
                 }
                 keyLink.href = entry.keyPage;
                 keyLink.textContent = fill('aiChatKeyGet', { provider: entry.name });
+                freeNote.hidden = provider !== 'google';
                 keyInput.value = '';
                 setupError.textContent = '';
                 const { state, canRemember } = await this._aiChatKeyState(provider);
@@ -885,7 +889,10 @@ export function installAiChatMethods(ViewerApp) {
             switch (error?.code) {
             case 'bad_key': return fill('aiChatErrorKey', { provider: name });
             case 'no_key': return i18n.t('aiChatNeedKey');
-            case 'rate_limited': return fill('aiChatErrorRate', { provider: name });
+            case 'rate_limited': {
+                const text = fill('aiChatErrorRate', { provider: name });
+                return provider === 'google' ? `${text} ${i18n.t('aiChatErrorRateFree')}` : text;
+            }
             case 'provider_down': return fill('aiChatErrorDown', { provider: name, error: said });
             case 'network': {
                 const text = fill('aiChatErrorNetwork', { provider: name, error: said });

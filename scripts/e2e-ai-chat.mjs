@@ -156,6 +156,14 @@ async function waitIdle(page) {
     assert.equal(await page.inputValue('#ai-chat-model-input'), 'claude-haiku-5-5', 'the cheapest model by default');
     assert.match(await page.textContent('.ai-chat-prices'), /0\.1 input, 0\.5 output/);
     assert.equal(await page.inputValue('#ai-chat-effort'), 'low', 'thinking little by default');
+    assert.equal(await page.isVisible('.ai-chat-free-note'), false, 'no free tier said for Claude');
+    // Gemini: its cheapest model, and its free tier said with what it implies.
+    await page.selectOption('#ai-chat-provider', 'google');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'gemini-2.5-flash-lite');
+    assert.equal(await page.isVisible('.ai-chat-free-note'), true);
+    assert.match(await page.textContent('.ai-chat-free-note'), /Google AI Studio works without a card.*improve its products/);
+    await page.selectOption('#ai-chat-provider', 'anthropic');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'claude-haiku-5-5');
     assert.deepEqual(await page.$$eval('.ai-chat-model-pick option', options => options.map(o => o.value)).then(values => values.slice(1, 3)), ['claude-haiku-5-5', 'claude-sonnet-5-5'], 'the cheapest first');
     assert.equal(requests.length, 0, 'nothing sent before Send');
 
