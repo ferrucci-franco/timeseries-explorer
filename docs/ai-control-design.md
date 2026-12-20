@@ -1827,6 +1827,17 @@ interfaz todavía (la 3b):
   que guarda lo que recibe en China. En la web, un servicio que no acepte
   pedidos desde una página (CORS) no responde; el error lo dice y la versión
   de escritorio sí llega (no se pudo probar cuáles lo aceptan desde acá).
+- **La clave gratuita de Groq.** GroqCloud da una clave sin tarjeta, con
+  límites por minuto y por día (desde el 14 de diciembre de 2026, unos 10
+  pedidos por minuto y 100 por día por modelo, según guías de terceros; la
+  consola de cada cuenta dice los suyos). Sus tokens por minuto (unos 8000)
+  son menos que un pedido con las 49 herramientas (~30 000), así que Groq
+  empieza con las pocas (`fewTools`), y un 413 ("request too large") se dice
+  como tal (`too_large`) y sugiere elegir pocas. El panel lo explica al
+  elegir Groq, como la capa gratuita de Gemini; un 429 agrega el límite
+  diario. Lo de xAI (créditos por compartir datos para entrenamiento,
+  irreversible, después de gastar US$5) no se anuncia: las fuentes de 2026
+  dicen que terminó en 2025.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar

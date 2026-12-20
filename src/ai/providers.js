@@ -83,6 +83,10 @@ export const AI_PROVIDERS = [
         keyPage: 'https://console.groq.com/keys',
         authHeader: 'authorization',
         compatible: true,
+        // A free key without a card, within limits per minute and per day:
+        // its tokens a minute are fewer than one request with every tool
+        // (~30 000), so it starts with a few (the user picks all).
+        fewTools: true,
     },
     {
         id: 'deepseek',
@@ -1054,6 +1058,8 @@ export function readProviderResponse(providerId, { status, text }) {
     const said = (json && providerAdapter(providerId)?.errorMessage(json)) || String(text || '').slice(0, 300);
     const code = status === 401 || status === 403 ? 'bad_key'
         : status === 429 ? 'rate_limited'
+            // Larger than the key may send (Groq: tokens a minute on a free key).
+            : status === 413 ? 'too_large'
             : status >= 500 ? 'provider_down'
                 : 'provider_error';
     throw new ProviderError(said || `HTTP ${status}`, { status, code });

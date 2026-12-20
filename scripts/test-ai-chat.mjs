@@ -797,6 +797,10 @@ await test('OpenAI-compatible services: their own host, a Bearer key, the whole 
         assert.equal(sent.at(-1).url, `${base}/v1/models`);
         await assert.rejects(sendProviderRequest({ providerId: id, request, key: '', fetchImpl }), { code: 'no_key' });
     }
+    // Larger than a free key may send (Groq's tokens a minute): said as such.
+    assert.throws(() => readProviderResponse('groq', { status: 413, text: '{"error":{"message":"Request too large for model on tokens per minute (TPM): Limit 8000, Requested 30000"}}' }),
+        error => error.code === 'too_large' && /Limit 8000/.test(error.message));
+    assert.equal(AI_PROVIDERS.find(provider => provider.id === 'groq').fewTools, true, 'Groq starts with a few tools');
     // A reply in the same format as a local server's, read the same way.
     const reply = providerAdapter('mistral').parse({ model: 'm', choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_state', arguments: '{}' } }] } }], usage: { prompt_tokens: 100, completion_tokens: 5 } });
     assert.deepEqual(reply.calls.map(call => call.name), ['get_state']);

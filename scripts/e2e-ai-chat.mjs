@@ -509,6 +509,15 @@ async function waitIdle(page) {
     assert.equal(await page.isVisible('#ai-chat-effort'), false, 'no effort setting');
     assert.match(await page.textContent('.ai-chat-prices'), /0\.15 input, 0\.6 output/);
     assert.equal(await page.isVisible('#ai-chat-custom-url'), false);
+    assert.equal(await page.inputValue('#ai-chat-tools'), 'all');
+    assert.equal(await page.isVisible('.ai-chat-free-note'), false);
+    // Groq: its free key said, and a few tools to start with (a free key's
+    // tokens a minute are fewer than every tool).
+    await page.selectOption('#ai-chat-provider', 'groq');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'openai/gpt-oss-20b');
+    assert.equal(await page.isVisible('.ai-chat-free-note'), true);
+    assert.match(await page.textContent('.ai-chat-free-note'), /GroqCloud key works without a card/);
+    assert.equal(await page.inputValue('#ai-chat-tools'), 'few');
     // DeepSeek: where its servers are.
     await page.selectOption('#ai-chat-provider', 'deepseek');
     await page.waitForFunction(() => /servers in China/.test(document.querySelector('.ai-chat-privacy')?.textContent || ''));

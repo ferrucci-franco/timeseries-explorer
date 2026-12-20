@@ -131,7 +131,8 @@ export function installAiChatMethods(ViewerApp) {
         _aiChatToolSet(settings, provider) {
             const chosen = settings.toolSets?.[provider];
             if (chosen === 'all' || chosen === 'few') return chosen;
-            return aiProviderById(provider)?.local ? 'few' : 'all';
+            const entry = aiProviderById(provider);
+            return entry?.local || entry?.fewTools ? 'few' : 'all';
         },
 
         /**
@@ -588,7 +589,7 @@ export function installAiChatMethods(ViewerApp) {
             setupButtons.append(back, start);
             // Gemini's free tier: a key without a card, within limits, and what
             // Google may do with what is sent on it.
-            const freeNote = element('div', 'ai-chat-note ai-chat-free-note', i18n.t('aiChatGeminiFree'));
+            const freeNote = element('div', 'ai-chat-note ai-chat-free-note');
             const keyBox = element('div', 'ai-chat-keybox');
             keyBox.append(field('aiChatKey', keyInput, 'ai-chat-key'), keyState, forgetKey, rememberRow, rememberNote, keyLink, freeNote);
             setup.append(
@@ -677,7 +678,10 @@ export function installAiChatMethods(ViewerApp) {
                 keyLink.href = entry.keyPage || '#';
                 keyLink.hidden = !entry.keyPage;
                 keyLink.textContent = fill('aiChatKeyGet', { provider: entry.name });
-                freeNote.hidden = provider !== 'google';
+                // A free key, and what it implies (Gemini, Groq).
+                const free = { google: 'aiChatGeminiFree', groq: 'aiChatGroqFree' }[provider];
+                freeNote.hidden = !free;
+                freeNote.textContent = free ? i18n.t(free) : '';
                 keyInput.value = '';
                 setupError.textContent = '';
                 await showKeyState();
@@ -995,10 +999,12 @@ export function installAiChatMethods(ViewerApp) {
             switch (error?.code) {
             case 'bad_key': return fill('aiChatErrorKey', { provider: name });
             case 'no_key': return i18n.t('aiChatNeedKey');
+            case 'too_large': return fill('aiChatErrorTooLarge', { provider: name, error: said });
             case 'key_elsewhere': return i18n.t('aiChatKeyElsewhere');
             case 'rate_limited': {
                 const text = fill('aiChatErrorRate', { provider: name });
-                return provider === 'google' ? `${text} ${i18n.t('aiChatErrorRateFree')}` : text;
+                const free = { google: 'aiChatErrorRateFree', groq: 'aiChatErrorRateFreeGroq' }[provider];
+                return free ? `${text} ${i18n.t(free)}` : text;
             }
             case 'provider_down': return fill('aiChatErrorDown', { provider: name, error: said });
             case 'network': {
