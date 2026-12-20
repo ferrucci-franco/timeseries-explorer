@@ -256,16 +256,16 @@ Recommended smoke tests:
   the helper honest.
 
 CI runs both on every pull request and on every push to `main`: the unit
-suite and the build in one job, the browser checks in three jobs side by side
-("Browser checks (1/3)", "(2/3)", "(3/3)"), because one after the other they
-no longer fit in an hour. The three lists are in `scripts/e2e-groups.mjs`,
-each check with the seconds it takes, balanced so that the jobs last about the
-same; `npm run e2e` still runs every check locally, and
+suite and the build in one job, the browser checks in eight jobs side by side
+("Browser checks (1/8)" to "(8/8)"), because one after the other they take
+over an hour. `scripts/e2e-groups.mjs` lists every check with the seconds it
+takes on CI and deals them out to the eight groups, longest first, each to the
+group with the least time so far, so that the jobs last about the same (some
+nine minutes); `npm run e2e` still runs every check locally, and
 `npm run e2e:group -- 2` runs one group. **A new `e2e:*` script has to be
-added to a group** — the one with the smallest total — or
-`npm run test:e2e-groups` (in the release suite) fails: a check that is in no
-group would never run in CI. The runner prints how long each check took, which
-is what to rebalance the groups with.
+added to that list with its seconds**, or `npm run test:e2e-groups` (in the
+release suite) fails: a check that is in no group would never run in CI. Each
+job prints how long each check took, which is what to update the seconds with.
 
 ## Build check
 

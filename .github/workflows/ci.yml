@@ -6,7 +6,7 @@ name: CI
 # bisect. The suite is offline and fixture-based, so it runs here as-is.
 #
 # Side by side: the test suite and the build in one job, the browser checks
-# in three more (see the `e2e` job). In one job they ran one after the other,
+# in eight more (see the `e2e` job). In one job they ran one after the other,
 # about 10 and 15 minutes, and a green tree ran past the job's 30 minutes once
 # the suite had grown; a browser check that failed on the runner alone (a 15 s
 # wait on a mock server) also meant running the whole suite again. Apart they
@@ -60,23 +60,24 @@ jobs:
         run: npm run build
 
   e2e:
-    # Three jobs side by side, one per group of scripts/e2e-groups.mjs. As one
-    # job the chain took 53 of its 55 minutes on 2026-11-29 (PR #452): the
-    # next check added would have failed by the clock, and a job cut off by
-    # the clock reports nothing about the checks it did not reach. The groups
-    # are balanced on measured durations (about 15 minutes each on one
-    # machine, some 18 on a runner; the numbers are in that file), and
-    # `npm run test:e2e-groups`, in the release suite, fails for a check that
-    # is in no group. `npm run e2e` still runs them all locally.
+    # Eight jobs side by side, one per group of scripts/e2e-groups.mjs. As one
+    # job the chain took 53 of its 55 minutes on 2026-11-29 (PR #452), and was
+    # split in three. Those three took 21, 19 and 29 minutes on 2026-12-20, so
+    # every pull request waited half an hour for the slowest. The checks are
+    # now dealt out to eight groups on their measured CI durations (the
+    # numbers are in that file): about 9 minutes a group, plus one to set the
+    # job up. `npm run test:e2e-groups`, in the release suite, fails for a
+    # check that is in no group and for a matrix that does not run every
+    # group. `npm run e2e` still runs them all locally.
     #
-    # The check names are now "Browser checks (1/3)", "(2/3)" and "(3/3)": a
-    # branch protection rule that required "Browser checks" has to name these.
-    name: Browser checks (${{ matrix.group }}/3)
+    # The check names are "Browser checks (1/8)" to "(8/8)": a branch
+    # protection rule that requires them has to name these.
+    name: Browser checks (${{ matrix.group }}/8)
     strategy:
       # One group failing says nothing about the others: let them finish.
       fail-fast: false
       matrix:
-        group: [1, 2, 3]
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
     # Pinned, not `ubuntu-latest`: the hosted image rolled to Ubuntu 26.04 and
     # `playwright install --with-deps` refuses an OS its pinned version does not
     # know ("Playwright does not support chromium on ubuntu26.04-x64"), which
@@ -85,19 +86,11 @@ jobs:
     # under the end-to-end checks; the runner the suite has been passing on is
     # the smaller change. Lift the pin when Playwright supports 26.04.
     runs-on: ubuntu-24.04
-    # The chain took 29 of its 30 minutes on 2026-11-15 (PR #377), before the
-    # audio-window, WAV-export and legend-style checks joined it. A job cut off
-    # by the clock reports nothing about the checks it did not reach. The
-    # analysis responsiveness check (#389) added about seven minutes to the
-    # 27 the chain took on 2026-11-25, and the limit went to 55 minutes. Split
-    # in three on 2026-11-29, a group takes under 20 minutes: 30 leaves room
-    # for checks to come, and a group that outgrows it is rebalanced.
-    # On 2026-12-20 the groups took 23, 25 and 26 minutes on main (#545), and
-    # on PR #546 group 1 ran on a runner about 1.4 times slower (each check
-    # 35-50 % longer, the same checks) and was cut off at 30 minutes with
-    # nothing failed. A limit is there to stop a hung job, not to fail a slow
-    # runner: 40.
-    timeout-minutes: 40
+    # The limit is there to stop a hung job, not to fail a slow runner: on
+    # PR #546 a runner about 1.4 times slower than usual ran each check 35-50 %
+    # longer. A group takes about 9 minutes; 20 leaves room for that and for
+    # checks to come. A group that outgrows it means more groups.
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -137,7 +130,7 @@ jobs:
         run: npm run fetch:pyodide
 
       # Each group prints how long every check took, slowest first: the
-      # numbers to rebalance scripts/e2e-groups.mjs with.
+      # seconds scripts/e2e-groups.mjs deals the checks out with.
       - name: Run browser end-to-end checks, group ${{ matrix.group }}
         env:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
