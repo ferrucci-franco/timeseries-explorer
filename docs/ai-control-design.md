@@ -1445,7 +1445,7 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   `binCount` hasta 500, el tope del campo de la app.
 - **Las pruebas** son tres y no seis: el validador se prueba en
   `test:ai-catalog`; memoria y lazy, Cancelar, la confirmación y Python, en un
-  solo `e2e:ai-commands` (grupo 2 de `scripts/e2e-groups.mjs`).
+  solo `e2e:ai-commands` (en `scripts/e2e-groups.mjs`).
 
 - **La 2d, primera parte** (`get_analysis_result`, `cancel_analysis`):
   - `get_analysis_result {plot, wait_s}` responde lo mismo que `set_analysis`
