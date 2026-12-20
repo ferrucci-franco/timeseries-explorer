@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { briefDescriptions, toolList } from '../src/ai/command-catalog.js';
+import { briefDescriptions, commandByName, toolList, validationSchemaOf } from '../src/ai/command-catalog.js';
 import { validate } from '../src/ai/validate.js';
 import {
     AI_PROVIDERS, DEFAULT_EFFORT, FEW_TOOLS, LOCAL_DEFAULT_BASE, MODEL_PRICES, effortParams, SUGGESTED_MODELS, ProviderError, authHeaders,
@@ -18,6 +18,9 @@ import {
 } from '../src/ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
 import { createChatTransport } from '../src/ai/chat-transport.js';
+import {
+    ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
+} from '../src/ai/lean-catalog.js';
 
 const require = createRequire(import.meta.url);
 const { createKeyStore } = require('../electron/ai-keys.cjs');
@@ -847,6 +850,100 @@ await test('"Other": the address the user gives, https only, and its key goes th
     next.forget('custom');
     assert.equal(fs.existsSync(file), false, 'nothing left on disk');
     fs.rmSync(dir, { recursive: true, force: true });
+});
+
+await test('the lean catalog: every tool, a fifth smaller, nothing the model needs left out', () => {
+    const lean = leanTools(toolList());
+    assert.deepEqual(lean.map(tool => tool.name), TOOLS.map(tool => tool.name));
+    const leanSize = JSON.stringify(lean).length + SHARED_TYPES_PROMPT.length;
+    const fullSize = JSON.stringify(TOOLS).length;
+    assert.ok(leanSize < fullSize * 0.85, `lean ${leanSize} of ${fullSize}`);
+    for (const [index, tool] of lean.entries()) {
+        const full = TOOLS[index];
+        assert.equal(tool.description, full.description, `${tool.name}: its description whole`);
+        assert.equal(tool.schema.type, 'object', tool.name);
+        assert.deepEqual(Object.keys(tool.schema.properties || {}), Object.keys(full.schema.properties || {}), `${tool.name}: every argument`);
+        assert.deepEqual(tool.schema.required || [], full.schema.required || [], `${tool.name}: what is required`);
+        const keys = new Set();
+        const enums = [];
+        walk(tool.schema, node => { Object.keys(node).forEach(key => keys.add(key)); if (node.enum) enums.push(node.enum); });
+        for (const gone of ['$ref', '$defs', 'pattern', 'minLength', 'maxLength', 'additionalProperties', 'minItems', 'maxItems']) {
+            assert.equal(keys.has(gone), false, `${tool.name}: no ${gone}`);
+        }
+        const fullEnums = [];
+        walk(full.schema, node => { if (node.enum) fullEnums.push(node.enum); });
+        assert.deepEqual(enums, fullEnums, `${tool.name}: every enum`);
+        // Every provider reads it.
+        geminiSchema(tool.schema);
+    }
+    // A shared type: named, with its shape; its text said once, in the instructions.
+    const addSignal = lean.find(tool => tool.name === 'add_signal').schema;
+    assert.match(addSignal.properties.plot.description, /PlotRef/);
+    assert.ok(addSignal.properties.plot.anyOf);
+    assert.equal(addSignal.properties.signals.items.description, 'SignalRef');
+    for (const name of ['PlotRef', 'FileRef', 'SignalRef', 'AxisValue', 'Range', 'NumberRange', 'Wait']) {
+        assert.match(SHARED_TYPES_PROMPT, new RegExp(`^${name}: `, 'm'), name);
+    }
+    // The same each time (a provider's cache).
+    assert.equal(JSON.stringify(leanTools(toolList())), JSON.stringify(lean));
+    for (const provider of AI_PROVIDERS) {
+        assert.equal(checkProviderRequest(provider.id, providerAdapter(provider.id).request({ model: 'm', system: 'S', tools: lean, history: [] })), null, provider.id);
+    }
+});
+
+await test('the lean schemas accept what the catalog accepts', () => {
+    const lean = leanTools(toolList());
+    const call = (name, args) => {
+        assert.equal(validate(validationSchemaOf(commandByName(name)), args).ok, true, `${name}: the catalog accepts it`);
+        const schema = lean.find(tool => tool.name === name).schema;
+        assert.equal(validate(schema, args).ok, true, `${name}: so does the lean schema`);
+    };
+    call('add_signal', { plot: 'active', signals: [{ file: 'f1', name: 'wave' }] });
+    call('set_x_range', { plot: { index: 1 }, range: { start: 0, end: 2 } });
+    call('set_analysis', { plot: 'p_ab12', analysis: 'fft' });
+});
+
+await test('on demand: get_state and load_tools, the list in its description', () => {
+    const tool = loadToolsTool(toolList());
+    assert.equal(tool.name, LOAD_TOOLS);
+    const names = toolList().map(entry => entry.name).filter(name => !ALWAYS_LOADED.includes(name));
+    assert.deepEqual(tool.schema.properties.names.items.enum, names);
+    for (const name of names) assert.match(tool.description, new RegExp(`^- ${name}: .+`, 'm'), name);
+    const size = JSON.stringify(tool).length;
+    assert.ok(size < 12000, `about 3,000 tokens (${size} characters)`);
+    assert.match(LOAD_TOOLS_PROMPT, /load_tools/);
+    geminiSchema(tool.schema);
+    // Loading: the names known are added; the others said.
+    const loaded = new Set();
+    const known = toolList().map(entry => entry.name);
+    assert.deepEqual(loadTools({ names: ['add_signal', 'set_analysis', 'no_such'] }, loaded, known),
+        { ok: true, loaded: ['add_signal', 'set_analysis'], unknown: ['no_such'], note: 'They are offered from your next step on: call them now.' });
+    assert.deepEqual([...loaded], ['add_signal', 'set_analysis']);
+    assert.equal(loadTools({ names: ['no_such'] }, loaded, known).error.code, 'unknown_tool');
+    assert.equal(loadTools({}, loaded, known).error.code, 'invalid_arguments');
+});
+
+await test('a turn offers the tools a function gives, anew at each step', async () => {
+    const provider = scripted([toolUse('t1', LOAD_TOOLS, { names: ['add_signal'] }), toolUse('t2', 'add_signal', { plot: 'active' }), textReply('Done.')]);
+    const lean = leanTools(toolList());
+    const loaded = new Set();
+    const ran = [];
+    const outcome = await runChatTurn({
+        adapter: providerAdapter('anthropic'),
+        model: 'claude-opus-5-5',
+        tools: () => [loadToolsTool(toolList()), ...lean.filter(tool => ALWAYS_LOADED.includes(tool.name) || loaded.has(tool.name))],
+        history: [],
+        text: 'Plot it',
+        send: provider.send,
+        runTool: async (name, args) => {
+            ran.push(name);
+            return name === LOAD_TOOLS ? loadTools(args, loaded) : { ok: true };
+        },
+    });
+    assert.equal(outcome.stop, 'end');
+    assert.deepEqual(ran, [LOAD_TOOLS, 'add_signal'], 'add_signal ran once loaded');
+    assert.deepEqual(provider.requests[0].body.tools.map(tool => tool.name), [LOAD_TOOLS, 'get_state']);
+    assert.deepEqual(provider.requests[1].body.tools.map(tool => tool.name), [LOAD_TOOLS, 'get_state', 'add_signal']);
 });
 
 console.log(`${count} tests passed`);

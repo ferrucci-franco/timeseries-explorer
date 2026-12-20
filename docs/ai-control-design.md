@@ -1838,6 +1838,38 @@ interfaz todavía (la 3b):
   diario. Lo de xAI (créditos por compartir datos para entrenamiento,
   irreversible, después de gastar US$5) no se anuncia: las fuentes de 2026
   dicen que terminó en 2025.
+- **El catálogo compacto y bajo demanda.** Cada pedido lleva las
+  definiciones de todas las herramientas: 95.829 caracteres (~24.000 tokens)
+  para las 49, pagados en cada paso de cada turno (con la caché de un
+  proveedor, a un décimo del precio). Dos cambios (`src/ai/lean-catalog.js`):
+  - **"Todas" va compacta** (`leanTools`). Los tipos que muchas herramientas
+    comparten (PlotRef en 28, FileRef en 23, SignalRef en 20, AxisValue,
+    Range, NumberRange, Wait) se explican una vez en las instrucciones
+    (`SHARED_TYPES_PROMPT`) y cada esquema los nombra con su forma; las
+    palabras que sólo acotan un valor (pattern, largos, cantidades,
+    `additionalProperties: false`) se dejan al validador, que revisa cada
+    llamada contra el esquema completo y dice qué estuvo mal. Las
+    descripciones, los enums, los valores por defecto y los límites numéricos
+    quedan: el modelo los necesita. Resultado: unos 76.600 caracteres (−20 %;
+    ~19.000 tokens). No baja más sin recortar descripciones, que son lo que
+    el modelo usa para elegir y llamar bien.
+  - **"Todas, bajo demanda"** (`lazy`): se ofrecen get_state y load_tools,
+    cuya descripción lista cada herramienta en una línea (unos 9.000
+    caracteres, ~2.300 tokens); el modelo carga las que necesita y desde su
+    paso siguiente se le ofrecen completas (el bucle pide la lista en cada
+    paso). Las cargadas se guardan en la conversación; una que el historial
+    nombra se sigue ofreciendo. Es lo que usa Groq de entrada (su capa gratis
+    da menos tokens por minuto que un pedido con todas). El modelo local
+    sigue con "Unas pocas": el contexto de un modelo local suele ser de pocos
+    miles de tokens, y el índice solo ya ocupa más de dos mil.
+- **Sin precios en una clave gratis.** El panel mostraba el costo estimado
+  con la tarifa paga aunque la clave fuera gratis, y confundía. La app no
+  puede saber si una clave de Gemini o de Groq tiene facturación, así que lo
+  dice el usuario: la casilla "Mi clave es de la capa gratis" (`freeTier` en
+  el proveedor, `freeTiers` en los ajustes), desmarcada salvo que la marque,
+  oculta los precios en la configuración y en cada respuesta, y el total dice
+  "capa gratis, sin costo". En el teléfono, el texto del campo de escribir
+  no nombra Mayús+Enter (no hay esa tecla) y cabe en dos líneas.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar
@@ -1941,9 +1973,10 @@ web y en desktop (no en la demo):
   inicie con `OLLAMA_ORIGINS` igual a ese origen, y el navegador puede pedir
   permiso para llegar a la red local; el panel lo dice con el origen de la
   página, y un servidor que no contesta se explica en esas palabras.
-- **Herramientas**: un selector "Todas (N)" / "Unas pocas, para modelos
-  chicos (5)" (`FEW_TOOLS`), por proveedor; el modelo local empieza con las
-  pocas. Cambiarlo sigue la misma conversación con las otras herramientas
+- **Herramientas**: un selector "Todas (N)" / "Todas, bajo demanda" /
+  "Unas pocas, para modelos chicos (5)" (`FEW_TOOLS`), por proveedor; el
+  modelo local empieza con las pocas, Groq bajo demanda (ver "El catálogo
+  compacto y bajo demanda"). Cambiarlo sigue la misma conversación con las otras herramientas
   (y una que el modelo ya usó se le sigue ofreciendo). El bucle no corre una
   herramienta que no se ofreció: le devuelve `unknown_tool` con la lista de
   las que hay. No se hicieron esquemas "más estrictos": el validador ya
