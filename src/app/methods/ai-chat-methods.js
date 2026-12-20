@@ -123,8 +123,21 @@ export function installAiChatMethods(ViewerApp) {
                 // The address of "Other" (an OpenAI-compatible service).
                 customBase: customBase(stored.customBase) || '',
                 toolSets: stored.toolSets || {},
+                // Providers whose key the user said is on the free tier: no price shown.
+                freeTiers: stored.freeTiers || {},
                 effort: EFFORTS.includes(stored.effort) ? stored.effort : DEFAULT_EFFORT,
             };
+        },
+
+        /** Whether the user said their key for `provider` is on its free tier (Gemini, Groq). */
+        _aiChatFree(provider, settings = this._aiChatSettings()) {
+            return !!aiProviderById(provider)?.freeTier && !!settings.freeTiers?.[provider];
+        },
+
+        /** The text field's hint: the keys to press only where there is a keyboard with Shift. */
+        _aiChatPlaceholder() {
+            const touch = this._aiChatIsSheet() || !!globalThis.matchMedia?.('(pointer: coarse)').matches;
+            return i18n.t(touch ? 'aiChatPlaceholderShort' : 'aiChatPlaceholder');
         },
 
         /** 'all' or 'few': what the user chose, else few for a local model. */
@@ -590,8 +603,15 @@ export function installAiChatMethods(ViewerApp) {
             // Gemini's free tier: a key without a card, within limits, and what
             // Google may do with what is sent on it.
             const freeNote = element('div', 'ai-chat-note ai-chat-free-note');
+            // The user's word that their key is on that free tier: then no
+            // price is shown, since none is charged (the app cannot tell).
+            const freeRow = element('label', 'ai-chat-check ai-chat-free-row');
+            const freeTier = element('input');
+            freeTier.type = 'checkbox';
+            freeTier.id = 'ai-chat-free-tier';
+            freeRow.append(freeTier, element('span', '', i18n.t('aiChatFreeTier')));
             const keyBox = element('div', 'ai-chat-keybox');
-            keyBox.append(field('aiChatKey', keyInput, 'ai-chat-key'), keyState, forgetKey, rememberRow, rememberNote, keyLink, freeNote);
+            keyBox.append(field('aiChatKey', keyInput, 'ai-chat-key'), keyState, forgetKey, rememberRow, rememberNote, keyLink, freeNote, freeRow);
             setup.append(
                 privacy,
                 field('aiChatProvider', providerSelect, 'ai-chat-provider'),
@@ -616,7 +636,7 @@ export function installAiChatMethods(ViewerApp) {
             const form = element('div', 'ai-chat-form');
             const input = element('textarea', 'ai-chat-input');
             input.rows = 2;
-            input.placeholder = i18n.t('aiChatPlaceholder');
+            input.placeholder = this._aiChatPlaceholder();
             input.setAttribute('aria-label', i18n.t('aiChatPlaceholder'));
             const send = element('button', 'modal-btn modal-btn-confirm ai-chat-send', i18n.t('aiChatSend'));
             send.type = 'button';
@@ -682,6 +702,8 @@ export function installAiChatMethods(ViewerApp) {
                 const free = { google: 'aiChatGeminiFree', groq: 'aiChatGroqFree' }[provider];
                 freeNote.hidden = !free;
                 freeNote.textContent = free ? i18n.t(free) : '';
+                freeRow.hidden = !entry.freeTier;
+                freeTier.checked = this._aiChatFree(provider, settings);
                 keyInput.value = '';
                 setupError.textContent = '';
                 await showKeyState();
@@ -712,6 +734,8 @@ export function installAiChatMethods(ViewerApp) {
                 const settings = this._aiChatSettings();
                 const own = settings.prices?.[provider]?.[model];
                 const builtIn = !own && modelPrices(provider, model);
+                // A free key is charged nothing: no prices to show or ask for.
+                prices.hidden = !!aiProviderById(provider)?.local || (!freeRow.hidden && freeTier.checked);
                 priceInputs.hidden = !!builtIn;
                 if (builtIn) {
                     priceNote.textContent = fill('aiChatPrices', { model, date: pricesAsOf(provider), input: builtIn.input, output: builtIn.output });
@@ -724,6 +748,7 @@ export function installAiChatMethods(ViewerApp) {
             };
             providerSelect.addEventListener('change', showProvider);
             modelInput.addEventListener('input', showPrices);
+            freeTier.addEventListener('change', showPrices);
             levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
             /**
              * The server's address (a local one, or "Other"'s), checked, and
@@ -801,6 +826,7 @@ export function installAiChatMethods(ViewerApp) {
                 settings.provider = provider;
                 settings.models[provider] = model;
                 settings.toolSets = { ...settings.toolSets, [provider]: toolsSelect.value };
+                if (aiProviderById(provider)?.freeTier) settings.freeTiers = { ...settings.freeTiers, [provider]: freeTier.checked };
                 if (!local) settings.effort = effortSelect.value;
                 if (local) settings.localBase = base;
                 if (custom) settings.customBase = base;
@@ -826,6 +852,7 @@ export function installAiChatMethods(ViewerApp) {
                     chat.conversation.toolSet = toolsSelect.value;
                     if (!local) chat.conversation.effort = effortSelect.value;
                     if (local || custom) chat.conversation.base = base;
+                    this._aiChatShowTotal();
                 }
                 this._aiChatShow('chat');
                 input.focus();
@@ -962,6 +989,8 @@ export function installAiChatMethods(ViewerApp) {
             const chat = this._aiChat;
             const settings = this._aiChatSettings();
             chat.view = view;
+            // The window may have changed size since: a phone has no Shift key to name.
+            chat.input.placeholder = this._aiChatPlaceholder();
             chat.setup.hidden = view !== 'setup';
             chat.body.hidden = view !== 'chat';
             const provider = chat.conversation?.provider || settings.provider;
@@ -1061,7 +1090,8 @@ export function installAiChatMethods(ViewerApp) {
                 ? fill('aiChatUsageCached', { input: formatTokens(tokensIn), cached: formatTokens(usage.cacheRead), output: formatTokens(usage.output) })
                 : fill('aiChatUsage', { input: formatTokens(tokensIn), output: formatTokens(usage.output) });
             const cost = estimateCost(provider, model, usage, settings.prices);
-            if (cost != null) text += ` · ${fill('aiChatCost', { cost: formatCost(cost) })}`;
+            // On a free key nothing is charged: no price beside the tokens.
+            if (cost != null && !this._aiChatFree(provider, settings)) text += ` · ${fill('aiChatCost', { cost: formatCost(cost) })}`;
             return { text, cost };
         },
 
@@ -1070,9 +1100,10 @@ export function installAiChatMethods(ViewerApp) {
             const conversation = chat.conversation;
             if (!conversation) return;
             const tokens = conversation.usage.input + conversation.usage.cacheRead + conversation.usage.cacheWrite + conversation.usage.output;
-            chat.total.textContent = conversation.costKnown
-                ? fill('aiChatTotal', { tokens: formatTokens(tokens), cost: formatCost(conversation.cost) })
-                : fill('aiChatTotalNoCost', { tokens: formatTokens(tokens) });
+            let text = fill('aiChatTotalNoCost', { tokens: formatTokens(tokens) });
+            if (this._aiChatFree(conversation.provider)) text = fill('aiChatTotalFree', { tokens: formatTokens(tokens) });
+            else if (conversation.costKnown) text = fill('aiChatTotal', { tokens: formatTokens(tokens), cost: formatCost(conversation.cost) });
+            chat.total.textContent = text;
         },
 
         /** One turn: the user's text, the model's calls run here, its answer. */

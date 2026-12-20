@@ -200,6 +200,8 @@ async function waitIdle(page) {
     assert.match(meta[0], /9,120 tokens in · 40 out · ≈ US\$0\.0012/);
     assert.match(meta[2], /9,580 tokens in \(9,500 from the cache\) · 25 out/);
     assert.match(await page.textContent('.ai-chat-total'), /This conversation: .* tokens · ≈ US\$/);
+    assert.match(await page.getAttribute('.ai-chat-input', 'placeholder'), /Shift\+Enter/, 'the keys named where there is a keyboard');
+    assert.equal(await page.isVisible('#ai-chat-free-tier'), false, 'no free tier for Claude');
     assert.equal(await page.$eval('.ai-chat-assistant strong', node => node.textContent), 'wave');
 
     // What went out.
@@ -494,7 +496,8 @@ async function waitIdle(page) {
     };
     await page.route('https://api.mistral.ai/**', serve);
     await page.route('https://api.together.xyz/**', serve);
-    await page.route('https://**', route => (/api\.(mistral\.ai|together\.xyz)/.test(route.request().url()) ? route.fallback() : route.abort()));
+    await page.route('https://api.groq.com/**', serve);
+    await page.route('https://**', route => (/api\.(mistral\.ai|together\.xyz|groq\.com)/.test(route.request().url()) ? route.fallback() : route.abort()));
 
     await page.evaluate(() => window.app.openAiChat());
     await page.waitForSelector('#ai-chat .ai-chat-setup:not([hidden])');
@@ -576,9 +579,48 @@ async function waitIdle(page) {
     await page.waitForFunction(() => (document.querySelector('.ai-chat-log')?.textContent.match(/Plotted wave\./g) || []).length >= 1 && !document.querySelector('.ai-chat-stop:not([hidden])'), null, { timeout: 30000 });
     assert.equal(requests.at(-1).url, 'https://api.together.xyz/v1/chat/completions');
     assert.equal(requests.at(-1).headers.authorization, 'Bearer together-key-0123');
+    await waitIdle(page);
+
+    // Groq on its free tier, in the user's word: tokens, and no price.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'groq');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'openai/gpt-oss-20b');
+    assert.equal(await page.isVisible('#ai-chat-free-tier'), true);
+    assert.equal(await page.isChecked('#ai-chat-free-tier'), false, 'prices unless the user says the key is free');
+    assert.equal(await page.isVisible('.ai-chat-prices'), true);
+    await page.check('#ai-chat-free-tier');
+    assert.equal(await page.isVisible('.ai-chat-prices'), false, 'no prices for a free key');
+    await page.fill('#ai-chat-key', 'groq-key-0123');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.modal-overlay.show');
+    await page.click('.modal-overlay.show .modal-btn-confirm');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    await sendMessage(page, 'Plot the wave');
+    await page.waitForFunction(() => /Plotted wave\./.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 30000 });
+    await waitIdle(page);
+    assert.equal(requests.at(-1).url, 'https://api.groq.com/openai/v1/chat/completions');
+    const freeMeta = await page.$$eval('.ai-chat-meta', nodes => nodes.map(node => node.textContent));
+    assert.ok(freeMeta.length >= 2 && freeMeta.every(text => /tokens in/.test(text) && !/US\$/.test(text)), `tokens, no price (${freeMeta})`);
+    assert.match(await page.textContent('.ai-chat-total'), /This conversation: .* tokens · free tier, no cost$/);
+    // The box unticked: the estimate is back.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    assert.equal(await page.isChecked('#ai-chat-free-tier'), true, 'kept');
+    assert.equal(await page.isVisible('#ai-chat-free-tier'), true);
+    await page.uncheck('#ai-chat-free-tier');
+    await page.click('.ai-chat-start');
+    await page.waitForSelector('.ai-chat-body:not([hidden])');
+    assert.match(await page.textContent('.ai-chat-total'), /tokens · ≈ US\$/);
+    // Not for a service without a free tier.
+    await page.click('.ai-chat-btn-settings');
+    await page.waitForSelector('.ai-chat-setup:not([hidden])');
+    await page.selectOption('#ai-chat-provider', 'mistral');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'mistral-small-latest');
+    assert.equal(await page.isVisible('#ai-chat-free-tier'), false);
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone');
+    console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone; a free Groq key shows no price');
 }
 
 // ─── The Assistant button of the top bar ───────────────────────────────────
@@ -667,6 +709,8 @@ async function waitIdle(page) {
     // Fields at 16 px: iOS does not zoom into them.
     const sizes = await page.$$eval('#ai-chat-provider, #ai-chat-model-pick, #ai-chat-key', nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
     assert.ok(sizes.every(size => size >= 16), `fields at 16 px (${sizes})`);
+    // The text field's hint names no Shift key a phone does not have, and fits.
+    assert.equal(await page.getAttribute('.ai-chat-input', 'placeholder'), 'Ask the assistant…');
     // Not dragged by its title.
     const header = await page.locator('#ai-chat .ai-chat-title').boundingBox();
     await page.mouse.move(header.x + 5, header.y + 5);

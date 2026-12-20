@@ -49,6 +49,8 @@ export const AI_PROVIDERS = [
         base: 'https://generativelanguage.googleapis.com',
         defaultModel: 'gemini-2.5-flash-lite',
         keyPage: 'https://aistudio.google.com/apikey',
+        // A key without billing costs nothing (the chat can say so instead of a price).
+        freeTier: true,
         authHeader: 'x-goog-api-key',
     },
     // Services that speak OpenAI's Chat Completions format at their own host,
@@ -87,6 +89,7 @@ export const AI_PROVIDERS = [
         // its tokens a minute are fewer than one request with every tool
         // (~30 000), so it starts with a few (the user picks all).
         fewTools: true,
+        freeTier: true,
     },
     {
         id: 'deepseek',

@@ -1838,6 +1838,14 @@ interfaz todavía (la 3b):
   diario. Lo de xAI (créditos por compartir datos para entrenamiento,
   irreversible, después de gastar US$5) no se anuncia: las fuentes de 2026
   dicen que terminó en 2025.
+- **Sin precios en una clave gratis.** El panel mostraba el costo estimado
+  con la tarifa paga aunque la clave fuera gratis, y confundía. La app no
+  puede saber si una clave de Gemini o de Groq tiene facturación, así que lo
+  dice el usuario: la casilla "Mi clave es de la capa gratis" (`freeTier` en
+  el proveedor, `freeTiers` en los ajustes), desmarcada salvo que la marque,
+  oculta los precios en la configuración y en cada respuesta, y el total dice
+  "capa gratis, sin costo". En el teléfono, el texto del campo de escribir
+  no nombra Mayús+Enter (no hay esa tecla) y cabe en dos líneas.
 - **Conservar el trabajo del usuario.** En la primera prueba con un modelo
   real (el ejemplo del péndulo, "mostrá el espectro de omega"), el modelo
   reinició el layout —cerrando los cuatro gráficos del ejemplo— para empezar
