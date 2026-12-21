@@ -345,7 +345,36 @@ export function createCommandRunner(app, appHooks) {
         const result = { plot: id, added, already_there: already, skipped };
         if (args.axis === 'y2' && axis !== 'y2') result.note = 'The plot has no right axis turned on: the signals went on the left one.';
         result.signals = (now?.traces || []).map(t => ({ file: t.fileId, name: t.varName }));
+        const flat = flattenedOnLeftAxis(now);
+        if (flat.length) {
+            result.flattened = flat;
+            result.flattened_note = 'These span under 5% of the left axis, next to a signal far larger: they look flat. Put one on the right axis (set_trace "axis": "y2") or in a plot of its own (create_plot), unless the user wants them on one scale.';
+        }
         return { result };
+    }
+
+    // The signals a time series draws on its left axis that a far larger one
+    // flattens (each spans under 5% of the axis), as drawn. None when stacked:
+    // each has its own lane there.
+    function flattenedOnLeftAxis(plot) {
+        if (!plot?.div?.data || plot.mode !== 'timeseries' || plot.timeseriesStacked) return [];
+        const drawn = [];
+        for (const trace of plot.div.data) {
+            if (String(trace.name || '').startsWith('__') || (trace.yaxis || 'y') !== 'y') continue;
+            if (trace.visible === false || trace.visible === 'legendonly' || !trace.y?.length) continue;
+            let min = Infinity, max = -Infinity;
+            for (const v of trace.y) {
+                const n = typeof v === 'number' ? v : Number(v);
+                if (!Number.isFinite(n)) continue;
+                if (n < min) min = n;
+                if (n > max) max = n;
+            }
+            if (min <= max) drawn.push({ name: trace.name, min, max });
+        }
+        if (drawn.length < 2) return [];
+        const span = Math.max(...drawn.map(d => d.max)) - Math.min(...drawn.map(d => d.min));
+        if (!(span > 0)) return [];
+        return drawn.filter(d => d.max - d.min < 0.05 * span).map(d => d.name);
     }
 
     // Pairs on a 2D, 2D+t or 3D plot (or its Correlation), as dropping their

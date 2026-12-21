@@ -2,13 +2,14 @@
 // elapsed seconds) in plots of their own. An empty plot used to be checked
 // against the file active in the list, so a command naming another file was
 // refused on every plot, even a new one ("its time is of another kind. Use
-// another plot"), and the model cleared and closed plots trying.
+// another plot"), and the model cleared and closed plots trying. And a signal
+// drawn flat beside a far larger one on the same axis is named in the answer.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
 
-const dated = ['timestamp,load_kW', ...Array.from({ length: 48 }, (_, h) => `2025-01-${String(1 + Math.floor(h / 24)).padStart(2, '0')} ${String(h % 24).padStart(2, '0')}:00:00,${50 + (h % 24)}`)];
+const dated = ['timestamp,load_kW,flag', ...Array.from({ length: 48 }, (_, h) => `2025-01-${String(1 + Math.floor(h / 24)).padStart(2, '0')} ${String(h % 24).padStart(2, '0')}:00:00,${50 + (h % 24)},${h % 2}`)];
 const timed = ['time_s,level_cm', ...Array.from({ length: 60 }, (_, i) => `${i * 5},${120 - i * 0.1}`)];
 const csv = (name, lines) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n') + '\n') });
 
@@ -49,6 +50,17 @@ try {
     const axes = await page.evaluate((plots) => plots.map(id => window.app.plotManager.plots.get(id)?.div?._fullLayout?.xaxis?.type || null), [first, below, third]);
     assert.deepEqual(axes.map(type => type === 'date'), [true, false, true], `each plot has its own kind of axis: ${axes}`);
     console.log('ok - files with a date and with seconds go in plots of their own, an empty plot takes either');
+
+    // Signals far apart in size on one axis: the answer says which look flat.
+    answer = await call('add_signal', { plot: third, signals: [{ file: ids['building.csv'], name: 'flag' }] });
+    assert.equal(answer.ok, true, JSON.stringify(answer.error));
+    assert.equal(answer.result.flattened?.length, 1, `flag (0–1) beside load (50–73) is flat: ${JSON.stringify(answer.result)}`);
+    assert.match(answer.result.flattened[0], /flag/);
+    assert.match(answer.result.flattened_note, /right axis/);
+    assert.ok((await call('set_trace', { plot: third, signal: { file: ids['building.csv'], name: 'flag' }, axis: 'y2' })).ok);
+    answer = await call('add_signal', { plot: below, signals: [{ file: ids['tank.csv'], name: 'level_cm' }] });
+    assert.equal(answer.result.flattened, undefined, 'one signal alone is never flat');
+    console.log('ok - a signal flattened by a far larger one on the same axis is named in the answer');
     console.log('AI mixed time e2e passed.');
 } finally {
     await browser.close();
