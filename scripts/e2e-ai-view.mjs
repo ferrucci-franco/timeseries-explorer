@@ -265,6 +265,7 @@ async function scenario(mode) {
     got = await asked(page, call, 'export', { plot, format: 'csv', file_name: 'lines' }, { yes: true, expect: /lines\.csv/ });
     assert.ok(got.answer.ok, JSON.stringify(got.answer));
     assert.equal(got.answer.result.file_name, 'lines.csv');
+    assert.match(got.answer.result.content || '', /whatever the zoom/, 'the answer says the zoom does not cut the table');
     assert.equal(got.name, 'lines.csv');
     const rows = got.bytes.toString('utf8').trim().split(/\r?\n/);
     assert.equal(rows.length, ROWS + 1, `${mode}: the CSV has every row and its header`);

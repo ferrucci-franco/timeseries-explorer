@@ -1099,7 +1099,8 @@ export const COMMANDS = [
         description: [
             'Opens an empty plot next to one, as the ▶ ▼ ◀ ▲ buttons of a plot do: "direction" "below"',
             '(default), "right", "left" or "above" "plot" (default "active"): the way to show something new',
-            'beside what is on screen. Or, with "grid", replaces the whole layout with rows × cols empty plots:',
+            'beside what is on screen (an empty active plot takes the signals itself: add_signal). Or, with',
+            '"grid", replaces the whole layout with rows × cols empty plots:',
             'every plot is cleared, so only when the user asks for it, and the user is asked first when one',
             'shows signals. The answer gives the new plots\' ids; the new one is "active" from then on.',
         ].join(' '),
@@ -1890,8 +1891,9 @@ export const COMMANDS = [
         title: 'Save a plot to a file',
         description: [
             'Saves a plot as the export dialog does: an image (png, svg) of one of its panes ("chart", as',
-            'capture_plot names them; left out: the pane the user works in), its data as CSV (every row of a',
-            'file in memory-saving mode, as the dialog writes it; of a curve fit or a 2D fit, "csv_table" names',
+            'capture_plot names them; left out: the pane the user works in), its data as CSV (every row of the',
+            'file\'s crop, whatever the zoom: for one month, crop with set_file_transform, export, then uncrop;',
+            'a file in memory-saving mode read from the file, as the dialog writes it; of a curve fit or a 2D fit, "csv_table" names',
             'the table: summary, curve or, for the 2D fit, displayed; of a time series over several files in',
             'one time column, "csv_boundary" keeps, averages or takes the first or last row where one file ends',
             'and the next begins, and "csv_source_column" names the file of each row) or a sound as WAV (a time series, FFT,',

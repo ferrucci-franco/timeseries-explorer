@@ -2585,9 +2585,13 @@ export function createCommandRunner(app, appHooks) {
             app._aiState.lastPanelId = ids[0] || null;
             return { result: { created: ids, plots: ids, cleared: withSignals } };
         }
-        const { id } = resolvePlot(args.plot ?? 'active');
+        const { id, plot: beside } = resolvePlot(args.plot ?? 'active');
         const direction = args.direction || 'below';
         const before = panelIds(app);
+        // An empty plot beside the new one is left on screen with nothing in
+        // it: said, so the model fills it or closes it (a month exported from
+        // a new plot left the first one empty above it).
+        const besideEmpty = !pm()._hasContent(beside);
         // ▶ ◀ side by side, ▼ ▲ stacked; ◀ ▲ put the new plot first.
         layout.splitPanel(id, direction === 'right' || direction === 'left' ? 'v' : 'h',
             direction === 'left' || direction === 'above');
@@ -2595,7 +2599,9 @@ export function createCommandRunner(app, appHooks) {
         const created = panelIds(app).find(panelId => !before.includes(panelId));
         if (!created) fail('internal_error', 'The new plot could not be opened.');
         app._aiState.lastPanelId = created;
-        return { result: { created: [created], next_to: id, direction, plots: panelIds(app) } };
+        const result = { created: [created], next_to: id, direction, plots: panelIds(app) };
+        if (besideEmpty) result.note = `Plot ${id}, beside it, is empty too: put signals in it, or close it (remove_plot) unless the user asked for empty plots.`;
+        return { result };
     }
 
     // The window's layout, as dragging its edges and pressing its layout
@@ -3643,6 +3649,11 @@ export function createCommandRunner(app, appHooks) {
                 ...(result.chartId ? { chart: result.chartId } : {}),
                 ...(result.table ? { csv_table: result.table } : {}),
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
+                // The zoom is a view: the table holds every row, and a model
+                // that zoomed to a month told the user the CSV held that month.
+                ...(args.format === 'csv' && plot.mode === 'timeseries'
+                    ? { content: 'Every row of each signal over its file\'s crop, whatever the zoom. Part of the time only: crop the file (set_file_transform), export, then uncrop.' }
+                    : {}),
                 ...(args.format === 'png' || args.format === 'svg'
                     ? { content: 'The plot as drawn: no annotation, text or cursor of yours is in it (the app has none to add). If marks were asked for, tell the user they are not in the image.' }
                     : {}),
