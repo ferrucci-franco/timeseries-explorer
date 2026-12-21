@@ -132,9 +132,13 @@ Una tanda completa: todos.
 ### E14 — Modo de ahorro de memoria (lazy)
 - **Modo**: ambos
 - **Preparación**: en Opciones, bajar el límite de carga completa de CSV a
-  1 MB; abrir `test-files/csv/Campbell_Total_10minutes.txt` (4,6 MB): queda
-  en modo de ahorro de memoria (el trébol junto al nombre). Hacer después el
-  mismo pedido con el límite normal (archivo en memoria).
+  1 MB; abrir `test-files/csv/Campbell_Total_10minutes_comma.csv` (4,5 MB):
+  queda en modo de ahorro de memoria (`get_state` dice `mode: "lazy"`). Hacer
+  después el mismo pedido con el límite normal (archivo en memoria). No usar
+  `Campbell_Total_10minutes.txt`: sus columnas están alineadas con espacios y
+  ese formato siempre abre en memoria (la app lo avisa).
+  Hecho a mano (#587): son los mismos datos que el `.txt`, con comas y la
+  fecha escrita.
 - **Pedido**: «Dame media, mínimo y máximo de las tres primeras señales, y un
   histograma de la primera.»
 - **Verificar**: los números son **idénticos** en lazy y en memoria (CLAUDE.md

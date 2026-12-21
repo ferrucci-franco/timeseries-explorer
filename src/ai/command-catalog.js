@@ -423,7 +423,11 @@ const DEFS = {
             },
             removeMean: { type: 'boolean' },
             zeroPaddingFactor: { enum: FFT_ZERO_PADDING },
-            amplitudeScale: { enum: FFT_AMPLITUDE_SCALES },
+            amplitudeScale: {
+                enum: FFT_AMPLITUDE_SCALES,
+                description: 'The amplitude axis: "normal" (linear, in the signal\'s unit), "db" (20·log10 of the amplitude: '
+                    + 'the logarithmic scale, what "log scale" asks for) or "dbRelative" (dB below the highest peak, 0 dB at it).',
+            },
             xAxisMode: { enum: FFT_X_AXIS },
             showWindowed: { type: 'boolean', description: 'Draw the windowed signal in the time pane.' },
         },

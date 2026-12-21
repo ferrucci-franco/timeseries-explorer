@@ -111,6 +111,26 @@ try {
         assert.deepEqual(errors, [], 'no page error');
         await context.close();
     }
+    {
+        // Over the limit, but aligned with spaces: the memory-saving mode
+        // cannot read it, so it opens whole, and says so (issue #587), to the
+        // user and in get_state.
+        const { context, page, errors } = await openApp({ csvFullLoadMb: 1 });
+        const lines = ['time a b'];
+        for (let i = 0; i < 90000; i++) lines.push(`${(i * 0.01).toFixed(2)}  ${(i % 97).toString().padStart(3)}  ${(i % 13).toString().padStart(3)}`);
+        const spaced = Buffer.from(lines.join('\n') + '\n');
+        assert.ok(spaced.length > 1024 * 1024, 'over the 1 MB limit');
+        const r = await load(page, 'aligned.txt', spaced);
+        assert.ok(r.loaded && !r.lazy, `it opens whole (${JSON.stringify({ ...r, notice: undefined })})`);
+        await page.waitForFunction(() => !!document.querySelector('.dismissible-notice-body'), null, { timeout: 10000 });
+        const notice = await page.evaluate(() => document.querySelector('.dismissible-notice-body')?.textContent || '');
+        assert.ok(notice.startsWith(translations.en.wholeFileNoticeBodyFormat.replace('{file}', 'aligned.txt').split(',')[0]), `the notice says why (got: ${notice})`);
+        const state = await page.evaluate(() => window.app._aiRunner().call('get_state', {}, { client: 'Test', connection: 'c' }));
+        assert.equal(state.result.files[0].mode, 'memory');
+        assert.match(state.result.files[0].memory_reason || '', /over the memory-saving limit/, JSON.stringify(state.result.files[0]));
+        assert.deepEqual(errors, [], 'no page error');
+        await context.close();
+    }
     console.log('e2e full-load fallback: 300 MB default, 0 loads whole, and a file that does not fit opens in memory-saving mode');
 } finally {
     await browser.close();
