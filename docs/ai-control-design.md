@@ -1776,8 +1776,9 @@ interfaz todavía (la 3b):
   herramientas (~30.000 tokens) se escriben en la caché en el primer pedido,
   un turno son 4 a 6 pedidos, y el razonamiento se paga como salida. Por eso
   cada proveedor empieza con su modelo más barato —`claude-haiku-5-5`,
-  `gpt-6-luna`, `gemini-2.5-flash-lite`, primeros también en la lista
-  sugerida— y con esfuerzo **bajo**: la misma tarea cuesta uno o dos
+  `gpt-6-luna`, `gemini-3.5-flash-lite` (el `gemini-2.5-flash-lite`, más
+  barato, ya no se abre a claves nuevas: Google contesta 404), primeros
+  también en la lista sugerida— y con esfuerzo **bajo**: la misma tarea cuesta uno o dos
   centavos. El usuario elige otro modelo o más esfuerzo ("Cuánto piensa el
   modelo": bajo, medio, alto) para una tarea difícil; lo que ya eligió se
   respeta. `effortParams` lo manda sólo a los modelos que lo aceptan (otro

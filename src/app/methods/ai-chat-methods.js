@@ -23,6 +23,7 @@ import Modal from '../../ui/modal.js';
 import { DEMO_MODE } from '../demo-mode.js';
 import { aiIcon } from '../../ui/ai-icon.js';
 import { briefDescriptions, toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
+import { parseChatText } from '../../ai/chat-text.js';
 import {
     AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, SUGGESTED_MODELS, addUsage, aiProviderById,
     chatTools, compactTools, customBase, pricesAsOf, emptyUsage, estimateCost, localBase, modelPrices, priceScope, promptLooksCut, providerAdapter,
@@ -78,38 +79,61 @@ function formatCost(cost) {
     return cost.toFixed(cost < 1 ? 3 : 2);
 }
 
+function appendInline(node, parts) {
+    for (const part of parts) {
+        if (part.type === 'code') node.append(element('code', '', part.text));
+        else if (part.type === 'strong' || part.type === 'em') {
+            const inner = element(part.type);
+            appendInline(inner, part.parts);
+            node.append(inner);
+        } else node.append(document.createTextNode(part.text));
+    }
+}
+
 /**
- * A model's text as the panel shows it: paragraphs and lines kept, `code`
- * and **bold** marked; everything else as text (never HTML).
+ * A model's text as the panel shows it (src/ai/chat-text.js): paragraphs and
+ * lines kept, lists, tables, `code`, **bold**, *italic*, formulas as Unicode;
+ * everything as text (never HTML).
  */
 export function renderChatText(text) {
     const box = document.createElement('div');
     box.className = 'ai-chat-text';
-    const blocks = String(text || '').split(/```/);
-    blocks.forEach((block, index) => {
-        if (index % 2 === 1) {
-            const pre = element('pre', 'ai-chat-code', block.replace(/^[\w+-]*\n/, ''));
-            box.append(pre);
-            return;
-        }
-        for (const paragraph of block.split(/\n{2,}/)) {
-            if (!paragraph.trim()) continue;
-            const p = element('p');
-            const lines = paragraph.split('\n');
-            lines.forEach((line, lineIndex) => {
-                const plain = line.replace(/^#{1,6}\s+/, '');
-                const parts = plain.split(/(`[^`]+`|\*\*[^*]+\*\*)/);
-                for (const part of parts) {
-                    if (!part) continue;
-                    if (/^`[^`]+`$/.test(part)) p.append(element('code', '', part.slice(1, -1)));
-                    else if (/^\*\*[^*]+\*\*$/.test(part)) p.append(element('strong', '', part.slice(2, -2)));
-                    else p.append(document.createTextNode(part));
+    for (const block of parseChatText(text)) {
+        if (block.type === 'code') {
+            box.append(element('pre', 'ai-chat-code', block.text));
+        } else if (block.type === 'table') {
+            const wrap = element('div', 'ai-chat-table-wrap');
+            const table = element('table', 'ai-chat-table');
+            block.rows.forEach((row, index) => {
+                const tr = element('tr');
+                for (const cell of row) {
+                    const td = element(index === 0 ? 'th' : 'td');
+                    appendInline(td, cell);
+                    tr.append(td);
                 }
-                if (lineIndex < lines.length - 1) p.append(document.createElement('br'));
+                table.append(tr);
+            });
+            wrap.append(table);
+            box.append(wrap);
+        } else {
+            const p = element('p');
+            block.lines.forEach((line, index) => {
+                if (line.marker) {
+                    const item = element('span', 'ai-chat-li');
+                    item.style.setProperty('--ai-chat-indent', String(line.indent));
+                    item.append(element('span', 'ai-chat-li-marker', line.marker));
+                    const body = element('span', 'ai-chat-li-body');
+                    appendInline(body, line.parts);
+                    item.append(body);
+                    p.append(item);
+                } else {
+                    appendInline(p, line.parts);
+                    if (index < block.lines.length - 1 && !block.lines[index + 1].marker) p.append(document.createElement('br'));
+                }
             });
             box.append(p);
         }
-    });
+    }
     return box;
 }
 
@@ -1276,7 +1300,12 @@ export function installAiChatMethods(ViewerApp) {
         },
 
         /** One turn: the user's text, the model's calls run here, its answer. */
-        async _aiChatSend(text) {
+        /**
+         * Sends the user's text and runs the turn. With `again`, sends the
+         * conversation as it stands once more (after a busy provider), with
+         * no new text: the history already ends with the last request's.
+         */
+        async _aiChatSend(text, { again = false } = {}) {
             const chat = this._aiChat;
             const settings = this._aiChatSettings();
             if (!chat.conversation) {
@@ -1302,7 +1331,7 @@ export function installAiChatMethods(ViewerApp) {
             const conversation = chat.conversation;
             const { provider, model } = conversation;
             const client = this._aiChatClientName(provider);
-            this._aiChatLine('ai-chat-user', text);
+            if (!again) this._aiChatLine('ai-chat-user', text);
             const controller = new AbortController();
             chat.busy = controller;
             chat.root.classList.add('is-busy');
@@ -1332,9 +1361,11 @@ export function installAiChatMethods(ViewerApp) {
                     system: this._aiChatSystem(conversation.toolSet),
                     effort: conversation.effort || settings.effort,
                     history: conversation.history,
-                    text,
+                    text: again ? '' : text,
                     send: this._aiChatTransport(provider, conversation.base).send,
                     signal: controller.signal,
+                    // The waits before asking a busy provider again (the e2e shortens them).
+                    ...(this._aiChatRetryDelays ? { retryDelays: this._aiChatRetryDelays } : {}),
                     runTool: (name, args, signal) => {
                         workingText.textContent = fill('aiChatRunning', { command: name });
                         if (name === LOAD_TOOLS) {
@@ -1386,6 +1417,12 @@ export function installAiChatMethods(ViewerApp) {
                             }
                             chat.log.append(working);
                             workingText.textContent = i18n.t('aiChatWorking');
+                        } else if (event.type === 'retry') {
+                            // The provider was busy: said while the turn waits to ask again.
+                            workingText.textContent = fill(event.code === 'malformed' ? 'aiChatMalformedRetry' : 'aiChatRetrying', {
+                                provider: this._aiChatProviderName(provider),
+                                seconds: Math.round(event.ms / 1000), attempt: event.attempt, total: event.total,
+                            });
                         } else if (event.type === 'tool') {
                             pending.get(event.call)?.done(event.answer, event.ms);
                             workingText.textContent = i18n.t('aiChatWorking');
@@ -1409,12 +1446,29 @@ export function installAiChatMethods(ViewerApp) {
                     this._aiChatLine('ai-chat-note', i18n.t('aiChatRefusal'));
                 } else if (outcome.stop === 'length') {
                     this._aiChatLine('ai-chat-note', i18n.t('aiChatLength'));
+                } else if (outcome.stop === 'malformed') {
+                    this._aiChatLine('ai-chat-note', i18n.t('aiChatMalformed'));
+                } else if (outcome.stop === 'empty') {
+                    this._aiChatLine('ai-chat-note', i18n.t('aiChatNoAnswer'));
                 }
             } catch (error) {
                 working.remove();
                 if (chat.conversation !== conversation) return;
                 if (error?.name === 'AbortError') this._aiChatLine('ai-chat-note', i18n.t('aiChatStopped'));
-                else this._aiChatLine('ai-chat-error', this._aiChatErrorText(provider, error, conversation.base));
+                else {
+                    const line = this._aiChatLine('ai-chat-error', this._aiChatErrorText(provider, error, conversation.base));
+                    // Busy, a limit or the network: the conversation is kept, and
+                    // the same request can go again without retyping anything.
+                    if (['provider_down', 'rate_limited', 'network', 'no_answer'].includes(error?.code)) {
+                        const again = element('button', 'modal-btn modal-btn-cancel ai-chat-continue ai-chat-try-again', i18n.t('aiChatTryAgain'));
+                        again.type = 'button';
+                        again.addEventListener('click', () => {
+                            again.disabled = true;
+                            if (!chat.busy && chat.conversation === conversation) this._aiChatSend('', { again: true });
+                        });
+                        line.append(again);
+                    }
+                }
             } finally {
                 clearInterval(clock);
                 live?.remove();

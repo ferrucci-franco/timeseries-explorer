@@ -11,8 +11,9 @@
 //     header, every command as a tool, the cache setting, and the tool results;
 //   - a command that asks first (close_file) asks in the app's dialog, naming
 //     the assistant; No reaches the model as the user's no;
-//   - Stop ends a turn that is waiting for the provider; a refused key is said
-//     in words; New conversation starts again;
+//   - Stop ends a turn that is waiting for the provider; a busy one (503) is
+//     asked again after a wait, said in the panel, and Try again sends the
+//     same request once more; a refused key is said in words; New conversation starts again;
 //   - the key is forgotten with the page unless "remember" is ticked;
 //   - the calls are in the activity log (📋);
 //   - on the desktop (omvDesktop stubbed), the key goes to the main process
@@ -135,6 +136,13 @@ async function waitIdle(page) {
             await new Promise((resolve) => { release = resolve; });
             return route.abort().catch(() => {});
         }
+        if (mode === 'busy' || mode === 'busy-always') {
+            if (mode === 'busy') mode = 'turn-text';
+            return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }) });
+        }
+        if (mode === 'turn-text') {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(textReply('Answered after a busy moment.')) });
+        }
         if (mode === 'badkey') {
             return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) });
         }
@@ -170,7 +178,7 @@ async function waitIdle(page) {
     assert.equal(await page.isVisible('.ai-chat-free-note'), false, 'no free tier said for Claude');
     // Gemini: its cheapest model, and its free tier said with what it implies.
     await page.selectOption('#ai-chat-provider', 'google');
-    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'gemini-2.5-flash-lite');
+    await page.waitForFunction(() => document.querySelector('#ai-chat-model-input')?.value === 'gemini-3.5-flash-lite');
     assert.equal(await page.isVisible('.ai-chat-free-note'), true);
     assert.match(await page.textContent('.ai-chat-free-note'), /Google AI Studio works without a card.*improve its products/);
     await page.selectOption('#ai-chat-provider', 'anthropic');
@@ -261,11 +269,39 @@ async function waitIdle(page) {
     release?.();
     await waitIdle(page);
 
+    // A busy provider (503, "high demand" on a free key): asked again after a
+    // wait, said while it waits, and the turn goes on.
+    await page.evaluate(() => { window.app._aiChatRetryDelays = [1500, 50]; });
+    mode = 'busy';
+    await sendMessage(page, 'Are you there?');
+    await page.waitForFunction(() => /is busy: asking again in 2 s \(1 of 2\)/.test(document.querySelector('.ai-chat-status')?.textContent || ''), null, { timeout: 10000 });
+    await page.waitForFunction(() => /Answered after a busy moment/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 20000 });
+    await waitIdle(page);
+    // Busy every time: the error, and Try again sends the same request.
+    mode = 'busy-always';
+    const before = requests.filter(entry => entry.body).length;
+    await sendMessage(page, 'Still there?');
+    await page.waitForSelector('.ai-chat-log .ai-chat-try-again', { timeout: 20000 });
+    await waitIdle(page);
+    assert.equal(requests.filter(entry => entry.body).length - before, 3, 'asked, then asked again twice');
+    const lastSent = requests.filter(entry => entry.body).at(-1).body.messages;
+    mode = 'turn-text';
+    const userLines = await page.$$eval('.ai-chat-log .ai-chat-user', nodes => nodes.length);
+    await page.click('.ai-chat-log .ai-chat-try-again');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-chat-log .ai-chat-assistant').length >= 1 && /Answered after a busy moment[\s\S]*Answered after a busy moment/.test(document.querySelector('.ai-chat-log')?.textContent || ''), null, { timeout: 20000 });
+    await waitIdle(page);
+    assert.equal(await page.$$eval('.ai-chat-log .ai-chat-user', nodes => nodes.length), userLines, 'nothing retyped');
+    assert.deepEqual(requests.filter(entry => entry.body).at(-1).body.messages, lastSent, 'the same request again');
+    await page.evaluate(() => { window.app._aiChatRetryDelays = null; });
+
     // A refused key, in words.
     mode = 'badkey';
+    const errorsBefore = await page.$$eval('.ai-chat-log .ai-chat-error', nodes => nodes.length);
     await sendMessage(page, 'Hello');
-    await page.waitForSelector('.ai-chat-log .ai-chat-error');
-    assert.match(await page.textContent('.ai-chat-log .ai-chat-error'), /refused the key: check it in Settings/);
+    await page.waitForFunction(n => document.querySelectorAll('.ai-chat-log .ai-chat-error').length > n, errorsBefore);
+    const refused = await page.$$eval('.ai-chat-log .ai-chat-error', nodes => nodes.at(-1).textContent);
+    assert.match(refused, /refused the key: check it in Settings/);
+    assert.doesNotMatch(refused, /Try again/, 'a refused key is not tried again');
     await waitIdle(page);
 
     // New conversation: asked first, then empty again.

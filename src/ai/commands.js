@@ -1138,6 +1138,14 @@ export function createCommandRunner(app, appHooks) {
             fail('not_available_in_mode', `${args.analysis} needs signals on a calendar time axis (dates, shown as dates); plot ${id} has none.`);
         }
         const range = args.range ? rangeIn(plot, args.range) : null;
+        // Everything that can refuse is checked before the plot changes: a
+        // refused call leaves the analysis on screen as it was.
+        const setters = target === 'timeseries' ? null : ANALYSIS_SETTERS[target];
+        if (range && setters && !setters.range) {
+            fail('invalid_arguments', `${args.analysis} has a range per ${target === 'trend' ? 'segment' : 'fit'}: give it there, not as "range".`);
+        }
+        const params = target === 'timeseries' ? {}
+            : LIST_PARAMS[target] ? LIST_PARAMS[target](id, plot, args.params || {}) : (args.params || {});
         app._aiState.lastPanelId = id;
         if (plot.mode !== target) {
             pm()._requestModeChange(key, target);
@@ -1150,8 +1158,6 @@ export function createCommandRunner(app, appHooks) {
         if (target === 'timeseries') {
             return { result: { plot: id, analysis: 'none', signals: (now.traces || []).map(t => ({ file: t.fileId, name: t.varName })) } };
         }
-        const params = LIST_PARAMS[target] ? LIST_PARAMS[target](id, plot, args.params || {}) : (args.params || {});
-        const setters = ANALYSIS_SETTERS[target];
         if (Object.keys(params).length) {
             pm()[setters.options](key, params);
             // The panel as the user would have left it (a typed field is not
@@ -1159,10 +1165,7 @@ export function createCommandRunner(app, appHooks) {
             const shown = pm().plots.get(key);
             if (shown) pm()[setters.panel]?.(key, shown);
         }
-        if (range) {
-            if (!setters.range) fail('invalid_arguments', `${args.analysis} has a range per ${target === 'trend' ? 'segment' : 'fit'}: give it there, not as "range".`);
-            pm()[setters.range](key, range);
-        }
+        if (range) pm()[setters.range](key, range);
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         const settled = await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 });
         return { result: settledAnswer(id, key, args.analysis, settled, waitS) };

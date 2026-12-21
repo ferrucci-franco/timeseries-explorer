@@ -47,7 +47,9 @@ export const AI_PROVIDERS = [
         id: 'google',
         name: 'Google (Gemini)',
         base: 'https://generativelanguage.googleapis.com',
-        defaultModel: 'gemini-2.5-flash-lite',
+        // gemini-2.5-flash-lite is cheaper but no longer open to new keys
+        // (404 "no longer available to new users", December 2026).
+        defaultModel: 'gemini-3.5-flash-lite',
         keyPage: 'https://aistudio.google.com/apikey',
         // A key without billing costs nothing (the chat can say so instead of a price).
         freeTier: true,
@@ -258,7 +260,7 @@ export const MODEL_PRICES = {
 export const SUGGESTED_MODELS = {
     anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
     openai: ['gpt-6-luna'],
-    google: ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'],
+    google: ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'],
     mistral: ['mistral-small-latest', 'mistral-large-latest'],
     openrouter: ['openrouter/auto'],
     groq: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
@@ -692,6 +694,9 @@ const openai = {
 };
 
 const GEMINI_REFUSALS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);
+// A call Gemini began but could not write as one (its arguments not valid):
+// no call and no text come back, only the reason. The turn asks again.
+const GEMINI_MALFORMED = new Set(['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL']);
 
 const google = {
     request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS, effort }) {
@@ -721,6 +726,7 @@ const google = {
         let stop = calls.length ? 'tools' : 'end';
         if (candidate?.finishReason === 'MAX_TOKENS') stop = 'length';
         else if (GEMINI_REFUSALS.has(candidate?.finishReason) || json?.promptFeedback?.blockReason) stop = 'refusal';
+        else if (!calls.length && GEMINI_MALFORMED.has(candidate?.finishReason)) stop = 'malformed';
         return {
             text: parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text).join(''),
             calls,

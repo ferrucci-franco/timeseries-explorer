@@ -645,6 +645,45 @@
     padding: 0 0.2rem;
 }
 
+/* A list item of a model's answer: its marker hangs left of the text. */
+.ai-chat-li {
+    display: flex;
+    gap: 0.4rem;
+    padding-left: calc(var(--ai-chat-indent, 0) * 1rem);
+}
+
+.ai-chat-li-marker {
+    flex: 0 0 auto;
+    min-width: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.ai-chat-li-body {
+    min-width: 0;
+}
+
+.ai-chat-table-wrap {
+    overflow-x: auto;
+    margin: 0 0 0.45rem;
+}
+
+.ai-chat-table {
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.ai-chat-table th,
+.ai-chat-table td {
+    border: 1px solid var(--border-color);
+    padding: 0.15rem 0.45rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+.ai-chat-table th {
+    background: var(--bg-secondary);
+}
+
 .ai-chat-code {
     padding: 0.4rem 0.5rem;
     margin: 0 0 0.45rem;
