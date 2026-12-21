@@ -1030,15 +1030,17 @@ async function waitIdle(page) {
     assert.equal(await state().innerText(), 'Off');
     assert.doesNotMatch(await page.locator('#ai-menu').innerText(), /Desktop version only/, 'the desktop has it');
     await page.locator('#ai-menu [data-ai-action="connect"]').click();
-    await page.waitForSelector('.ai-settings-dialog');
+    // Escape closes the dialog on top once it is shown (.show, a frame later).
+    await page.waitForSelector('.modal-overlay.show .ai-settings-dialog');
     assert.equal(await page.textContent('#ai-settings-title'), 'Connect your AI app', 'its settings');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.ai-settings-dialog'));
     await page.click('#extra-menu-btn');
     assert.doesNotMatch(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Desktop version only/);
     await page.locator('#extra-menu [data-action="extraAiAssistants"]').click();
-    await page.waitForSelector('.ai-settings-dialog');
+    await page.waitForSelector('.modal-overlay.show .ai-settings-dialog');
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ai-settings-dialog'));
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
     console.log('ok - desktop: the key goes to the main process, the requests carry none; a local model\'s address too');
