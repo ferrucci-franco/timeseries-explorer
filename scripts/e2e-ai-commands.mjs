@@ -441,6 +441,8 @@ async function scenario(mode) {
     answer = await call('set_plot_options', { plot: 'active', y2: true, log_y: true, show_gaps: true });
     assert.ok(answer.ok, JSON.stringify(answer));
     assert.deepEqual([answer.result.options.y2, answer.result.options.log_y, answer.result.options.show_gaps], [true, true, true], JSON.stringify(answer.result));
+    // "a" swings below 0: the log axis drops those values, and the answer says so.
+    assert.match(answer.result.note || '', /value\(s\) ≤ 0 are not drawn on the log axis/, JSON.stringify(answer.result));
     answer = await call('set_plot_options', { plot: 'active', stacked: true });
     assert.equal(answer.result.options.stacked, true);
     assert.equal(answer.result.options.y2, false, 'stacking turns the right axis off, as in the menu');

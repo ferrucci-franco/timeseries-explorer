@@ -3165,6 +3165,12 @@ export function createCommandRunner(app, appHooks) {
             }
         }
         app._aiState.lastPanelId = id;
+        // A log axis drops what is ≤ 0: the plot says so in a pill, and the
+        // user who asked for the log axis should hear it too.
+        const logNotice = pm().plots.get(key)?._logAxisNotice;
+        if ((args.log_x || args.log_y || args.log_y2) && logNotice?.hidden) {
+            notes.push(`${logNotice.approximate ? 'About ' : ''}${logNotice.hidden} value(s) ≤ 0 are not drawn on the log axis (the plot says so): tell the user.`);
+        }
         const result = { plot: id, options: plotOptions(pm().plots.get(key)) };
         if (notes.length) result.note = notes.join(' ');
         return { result };
