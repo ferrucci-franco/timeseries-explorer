@@ -34,7 +34,8 @@ carpeta para entender en qué está.
 
 ## Prueba desktop (Codex es el asistente, por MCP)
 
-Hacen falta **dos terminales**.
+Hacen falta una terminal para la app y Codex (su app de escritorio o una
+segunda terminal).
 
 **Terminal 1: la app.**
 
@@ -57,23 +58,29 @@ Se abre Time Series Explorer. Dejá esta terminal abierta.
 5. Abrí `C:\Users\<vos>\.codex\config.toml` con el Bloc de notas (si no
    existe, crealo), pegá el fragmento al final y guardá.
 
-**Terminal 2: Codex.**
+**Codex: la app de escritorio o la terminal.**
 
-```powershell
-cd C:\tse-qa
-codex
-```
+- *App de escritorio de Codex* (Windows, macOS): cerrala y volvé a abrirla
+  después de guardar `config.toml`, para que lea el servidor nuevo. Empezá
+  una conversación nueva eligiendo como carpeta (proyecto) `C:\tse-qa`, no la
+  del repositorio. Para comprobar la conexión, preguntale: «¿Qué herramientas
+  MCP de timeseries-explorer tenés?». Si la app tiene una página de
+  servidores MCP en su configuración, `timeseries-explorer` tiene que figurar
+  ahí.
+- *Terminal (Codex CLI)*: una segunda terminal con `cd C:\tse-qa` y `codex`;
+  dentro, `/mcp` tiene que listar `timeseries-explorer`.
 
-Dentro de Codex, escribí `/mcp`: tiene que aparecer `timeseries-explorer`
-con sus herramientas. Si no aparece, revisá que la app esté abierta, que los
-asistentes estén permitidos y que el fragmento esté en `config.toml`, y
-reiniciá Codex.
+Si no aparece, revisá que la app esté abierta, que los asistentes estén
+permitidos y que el fragmento esté en `config.toml`, y reiniciá Codex.
 
 Después pegá el mensaje de [`prompt-codex-desktop.md`](prompt-codex-desktop.md),
 con dos reemplazos:
 
 - `<RUTA_DEL_REPO>` → `C:\Users\<vos>\timeseries-explorer`
 - `<SHA>` → lo que da `git rev-parse --short HEAD` en la terminal 1.
+
+(La app de escritorio de *ChatGPT* no sirve: en su chat común las
+herramientas MCP locales no aparecen de forma confiable. La de *Codex* sí.)
 
 **Mientras trabaja**:
 
@@ -100,7 +107,10 @@ codex
 ```
 
 La clave queda sólo en esa terminal y Codex la lee de ahí; no se la pegues
-en el chat. Pegá el mensaje de [`prompt-codex-web.md`](prompt-codex-web.md).
+en el chat. Con la app de escritorio de Codex, en lugar de la terminal:
+guardá la clave como variable de entorno de usuario de Windows
+(`setx GEMINI_API_KEY "<tu clave>"` en PowerShell), reiniciá la app de Codex
+y empezá una conversación con la carpeta del repositorio como proyecto. Pegá el mensaje de [`prompt-codex-web.md`](prompt-codex-web.md).
 
 Codex levanta la app, instala el navegador de Playwright si falta (te pide
 permiso) y abre una ventana de Chromium que podés mirar. No hace falta que
