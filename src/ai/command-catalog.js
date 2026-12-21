@@ -1128,7 +1128,8 @@ export const COMMANDS = [
             'normal/minimised/maximised, editor shown, panes "columns" or "stacked", their shares),',
             '"assistant_panel" (the app\'s chat panel: open, minimized to its title bar, position and size in px). "reset": back to one',
             'empty plot, closing every other: only when the user asks to start over (to show something new, use',
-            'a plot on screen or create_plot); the user is asked first when a plot shows signals. The answer',
+            'a plot on screen or create_plot); the user is asked first when a plot shows signals. Files stay',
+            'open: to start from nothing, close them too (close_file), or tell the user they are still open. The answer',
             'gives the layout as it is then.',
         ].join(' '),
         inputSchema: objectSchema({
