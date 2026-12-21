@@ -3608,6 +3608,9 @@ export function createCommandRunner(app, appHooks) {
                 ...(result.chartId ? { chart: result.chartId } : {}),
                 ...(result.table ? { csv_table: result.table } : {}),
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
+                ...(args.format === 'png' || args.format === 'svg'
+                    ? { content: 'The plot as drawn: no annotation, text or cursor of yours is in it (the app has none to add). If marks were asked for, tell the user they are not in the image.' }
+                    : {}),
             },
         };
     }

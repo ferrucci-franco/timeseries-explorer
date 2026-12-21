@@ -1880,7 +1880,9 @@ export const COMMANDS = [
             'histogram or integral whose signal the audio strip can play: "wav" names the signal, or left and',
             'right for stereo, and the encoding; the range is the one the strip plays). The file goes where the app saves downloads',
             '(the desktop may ask the user where); nothing of it is sent to you. The user is asked in the app',
-            'first. Answers the file name.',
+            'first. Answers the file name. An image holds the traces, axes and legend as drawn, nothing more:',
+            'the app writes no annotation, text or arrow on a plot, and the A|B cursors are not in it. Asked',
+            'to mark a figure, say so; a level (a final value, a band) can be drawn as a signal of create_formula.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
