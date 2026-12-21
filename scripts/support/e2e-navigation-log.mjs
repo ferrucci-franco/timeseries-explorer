@@ -76,21 +76,81 @@ function watchPage(page) {
     // itself, which commits after the call has returned.
     const NAVIGATES = /location\s*\.\s*(?:reload|replace|assign|href)|\blocation\s*=|\.submit\s*\(/;
     const NAVIGATION_GRACE_MS = 2000;
+    const LOST = /Execution context was destroyed|Target crashed|Target page, context or browser has been closed/;
+    let rootFrameId = '';
     for (const name of ['evaluate', 'evaluateHandle']) {
         const original = page[name]?.bind(page);
         if (!original) continue;
+        const guarded = async (body, rest) => {
+            try {
+                return await original(body, ...rest);
+            } catch (error) {
+                if (LOST.test(error?.message || '')) await explainLoss(error);
+                throw error;
+            }
+        };
         page[name] = async (body, ...rest) => {
             if (!NAVIGATES.test(typeof body === 'function' ? String(body) : String(body ?? ''))) {
-                return original(body, ...rest);
+                return guarded(body, rest);
             }
             asked += 1;
             try {
-                return await original(body, ...rest);
+                return await guarded(body, rest);
             } finally {
                 setTimeout(() => { asked = Math.max(0, asked - 1); }, NAVIGATION_GRACE_MS).unref?.();
             }
         };
     }
+    // The page went while the script was talking to it. Everything above is
+    // printed as it happens, but the events of the navigation that destroyed
+    // the context can reach Node after the rejection, and a script that dies
+    // on it never prints them. So: wait for them, then say what is known.
+    const recent = [];
+    const remember = (line) => {
+        recent.push(`${at()} ${line}`);
+        if (recent.length > 40) recent.shift();
+    };
+    let crashed = false;
+    let explained = false;
+    async function explainLoss(error) {
+        if (explained) return;
+        explained = true;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        say('page lost', String(error?.message || error).split('\n')[0]);
+        let url = '?';
+        try { url = page.url(); } catch { /* closed */ }
+        console.log(`  url now: ${url}${crashed ? ' (the page crashed)' : ''}${page.isClosed?.() ? ' (the page is closed)' : ''}`);
+        console.log('  last events (navigations, navigation requests and their initiator, console):');
+        for (const line of recent) console.log(`    ${line}`);
+    }
+    // Who started a navigation: Chromium says, before the navigation commits,
+    // why (a script, a reload, a form, a link) and, through the request's
+    // initiator, the stack of the script that asked for it.
+    (async () => {
+        try {
+            const cdp = await page.context().newCDPSession(page);
+            cdp.on('Page.frameRequestedNavigation', (event) => {
+                if (event.frameId !== rootFrameId) return;
+                const line = `navigation requested (${event.reason}${event.disposition ? `, ${event.disposition}` : ''}): ${event.url}`;
+                remember(line);
+                if (asked === 0) say(line);
+            });
+            cdp.on('Network.requestWillBeSent', (event) => {
+                if (event.type !== 'Document' || event.frameId !== rootFrameId) return;
+                const frames = (event.initiator?.stack?.callFrames || []).slice(0, 12)
+                    .map(f => `${f.functionName || '(anonymous)'} ${f.url.replace(/^https?:\/\/[^/]+/, '')}:${f.lineNumber + 1}`);
+                const line = `document request: ${event.request.url} (initiator ${event.initiator?.type || '?'}${frames.length ? `; ${frames.join(' <- ')}` : ''})`;
+                remember(line);
+                if (asked === 0) say(line);
+            });
+            const tree = await cdp.send('Page.getFrameTree');
+            rootFrameId = tree.frameTree.frame.id;
+            await cdp.send('Page.enable');
+            await cdp.send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
+        } catch {
+            // Not Chromium, or the page went first: the rest of the log stands.
+        }
+    })();
     // Chromium raises this twice for one navigation of its own (the
     // same-document hop and the commit), and a line repeated is a line that
     // reads as two incidents.
@@ -106,13 +166,17 @@ function watchPage(page) {
         lastAt = now;
         say('main frame navigated on its own', url);
     });
+    page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) remember(`main frame navigated${asked > 0 ? ' (asked)' : ''}: ${frame.url()}`);
+    });
     page.on('console', (message) => {
         const text = message.text() || '';
+        if (/^\[vite\]|error/i.test(text) || message.type() === 'error') remember(`console ${message.type()}: ${text.slice(0, 300)}`);
         if (REASON.test(text)) say('page says', text.slice(0, 300));
     });
     // A renderer that goes down reads as a destroyed context too. Its workers
     // closing is not a signal: the app ends them whenever a file is released.
-    page.on('crash', () => say('page crashed'));
+    page.on('crash', () => { crashed = true; remember('page crashed'); say('page crashed'); });
     return page;
 }
 

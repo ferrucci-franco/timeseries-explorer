@@ -1,0 +1,38 @@
+name: TEMP flake hunt
+on:
+  push:
+    branches:
+      - claude/loving-keller-v9kbk9
+permissions:
+  contents: read
+jobs:
+  hunt:
+    name: hunt ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: loop
+        run: |
+          fails=0
+          for i in 1 2 3 4 5; do
+            for s in ai-data-tools lazy-mat; do
+              echo "===== $s round $i"
+              node scripts/e2e-$s.mjs > out.log 2>&1 || { fails=$((fails+1)); echo "FAILED $s round $i"; }
+              grep -vE "^(e2e ai-data-tools|Lazy MAT)" out.log | head -n 80
+            done
+          done
+          echo "failures: $fails"
