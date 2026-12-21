@@ -1939,6 +1939,7 @@ export function installPlotTrendMethods(TargetClass) {
             'insufficient-n': i18n.t('phase2dFitInsufficientN'),
             'x-constant': i18n.t('phase2dFitNoData'),
             'y-constant': i18n.t('phase2dFitYConstant'),
+            'out-of-range': i18n.t('fitOutOfRange'),
             singular: i18n.t('phase2dFitSingular'),
             'coefficient-overflow': i18n.t('fitCoefficientOverflow'),
         };

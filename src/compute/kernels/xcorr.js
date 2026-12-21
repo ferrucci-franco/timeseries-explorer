@@ -44,6 +44,7 @@
 
 import { DataToolError, asFloat64 } from './shared.js';
 import { fftRadix2, nextPowerOfTwo } from '../../utils/fft.js';
+import { MIN_NORMAL_DOUBLE } from '../../utils/correlation.js';
 
 export const XCORR_NORMALIZATIONS = new Set(['none', 'biased', 'unbiased', 'coeff']);
 export const XCORR_DEFAULT_NORMALIZATION = 'coeff';
@@ -178,7 +179,8 @@ function correlateFft(x, y, xMask, yMask, maxLag) {
  *   length: number, maxLag: number, normalization: string, removeMean: boolean,
  *   finitePairs: number, route: 'direct'|'fft',
  * }}
- * @throws {DataToolError} dataToolXcorrLengthMismatch, dataToolXcorrTooShort, dataToolXcorrNoOverlap
+ * @throws {DataToolError} dataToolXcorrLengthMismatch, dataToolXcorrTooShort, dataToolXcorrNoOverlap,
+ *   dataToolXcorrOutOfRange
  */
 export function computeCrossCorrelation(xValues, yValues, params = {}) {
     const x = asFloat64(xValues);
@@ -203,6 +205,12 @@ export function computeCrossCorrelation(xValues, yValues, params = {}) {
     const values = new Float64Array(lagCount);
     for (let i = 0; i < lagCount; i++) lags[i] = i - maxLag;
 
+    // A series with a finite non-zero sample, whose energy cannot be zero
+    // unless its squares underflowed.
+    const hasNonZero = (p) => {
+        for (let i = 0; i < n; i++) if (p.mask[i] && p.clean[i] !== 0) return true;
+        return false;
+    };
     // Lag-0 energies for `coeff`, over the finite samples of each series.
     let xx = 0;
     let yy = 0;
@@ -210,7 +218,17 @@ export function computeCrossCorrelation(xValues, yValues, params = {}) {
         if (px.mask[i]) xx += px.clean[i] * px.clean[i];
         if (py.mask[i]) yy += py.clean[i] * py.clean[i];
     }
-    const coeffScale = Math.sqrt(xx * yy);
+    // Each energy rooted on its own: xx·yy overflows for values past about
+    // 1e77, and the coefficient came out 0 (Codex audit M1). An energy that
+    // is itself out of the double range (values past about 1e±150) has no
+    // coefficient to give: said, rather than a curve of zeros or NaN.
+    if (normalization === 'coeff'
+        && (!Number.isFinite(xx) || !Number.isFinite(yy)
+            || (xx > 0 && xx < MIN_NORMAL_DOUBLE) || (yy > 0 && yy < MIN_NORMAL_DOUBLE)
+            || (xx === 0 && hasNonZero(px)) || (yy === 0 && hasNonZero(py)))) {
+        throw new DataToolError('dataToolXcorrOutOfRange');
+    }
+    const coeffScale = Math.sqrt(xx) * Math.sqrt(yy);
 
     let finitePairs = 0;
     for (let i = 0; i < lagCount; i++) {

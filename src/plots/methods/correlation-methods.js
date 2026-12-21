@@ -846,7 +846,7 @@ export function installPlotCorrelationMethods(TargetClass) {
         const warnings = state.autoRangeWarning ? [state.autoRangeWarning] : [];
         for (const r of results) {
             if (!r || r.status === 'ok') continue;
-            if (r.status === 'undefined') warnings.push(`${r.label}: ${i18n.t('correlationUndefined')}`);
+            if (r.status === 'undefined') warnings.push(`${r.label}: ${i18n.t(r.reason === 'out-of-range' ? 'correlationOutOfRange' : 'correlationUndefined')}`);
             else if (r.status === 'noSql' || r.status === 'noCorr') warnings.push(`${r.label}: ${i18n.t('correlationNoSql')}`);
             else warnings.push(`${r.label}: ${i18n.t('correlationLazyError')}`);
         }

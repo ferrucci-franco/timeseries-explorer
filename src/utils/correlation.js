@@ -29,7 +29,7 @@ const toFinite = (v) => {
 // with a small spread (e.g. ~1e9 ± 1).
 //
 // Returns { n, nRowsSeen, nExcluded, meanX, meanY, m2x, m2y, cMoment,
-// minX, maxX }. A row participates only when BOTH x[i] and y[i] are finite.
+// minX, maxX, minY, maxY }. A row participates only when BOTH x[i] and y[i] are finite.
 export function pairwiseMoments(x, y) {
     return createPairwiseMoments().chunk(x, y).result();
 }
@@ -49,6 +49,8 @@ export function createPairwiseMoments() {
     let cMoment = 0;
     let minX = Infinity;
     let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
     const acc = {
         chunk(x, y) {
             const count = Math.min(x?.length || 0, y?.length || 0);
@@ -57,6 +59,7 @@ export function createPairwiseMoments() {
             // are slower to reach), written back after: the same operations
             // in the same order.
             let cn = n, cMeanX = meanX, cMeanY = meanY, cM2x = m2x, cM2y = m2y, cC = cMoment, cMin = minX, cMax = maxX;
+            let cMinY = minY, cMaxY = maxY;
             for (let i = 0; i < count; i++) {
                 const xi = toFinite(x[i]);
                 const yi = toFinite(y[i]);
@@ -73,8 +76,11 @@ export function createPairwiseMoments() {
                 cM2y += dy * (yi - cMeanY);
                 if (xi < cMin) cMin = xi;
                 if (xi > cMax) cMax = xi;
+                if (yi < cMinY) cMinY = yi;
+                if (yi > cMaxY) cMaxY = yi;
             }
             n = cn; meanX = cMeanX; meanY = cMeanY; m2x = cM2x; m2y = cM2y; cMoment = cC; minX = cMin; maxX = cMax;
+            minY = cMinY; maxY = cMaxY;
             return acc;
         },
         result() {
@@ -91,10 +97,44 @@ export function createPairwiseMoments() {
                 cMoment,
                 minX: n ? minX : NaN,
                 maxX: n ? maxX : NaN,
+                minY: n ? minY : NaN,
+                maxY: n ? maxY : NaN,
             };
         },
     };
     return acc;
+}
+
+// The smallest positive normal double. A second moment below it has lost
+// its precision (subnormal), and one above Number.MAX_VALUE is Infinity.
+export const MIN_NORMAL_DOUBLE = 2.2250738585072014e-308;
+
+// Whether second moments can still give r and R²: finite, and each variance
+// either zero or a normal number. Values beyond about 1e±150 square past the
+// range of a double; reading r from such moments gave 0 or 1 in place of 0.8,
+// with nothing to say so (Codex audit M1/M2, 2026-12). Such a pair is
+// reported 'undefined' with the reason, not given a made-up number.
+//
+// A variance of exactly zero over values that differ (minX < maxX) has
+// underflowed too: values below about 1e-162 square to zero.
+export function momentsInRange(m2x, m2y, cMoment, m = null) {
+    if (!Number.isFinite(m2x) || !Number.isFinite(m2y) || !Number.isFinite(cMoment)) return false;
+    if (m2x === 0 && m && m.minX < m.maxX) return false;
+    if (m2y === 0 && m && m.minY < m.maxY) return false;
+    if (m2x > 0 && m2x < MIN_NORMAL_DOUBLE) return false;
+    if (m2y > 0 && m2y < MIN_NORMAL_DOUBLE) return false;
+    return true;
+}
+
+// r from the moments, each variance rooted on its own: the product m2x·m2y
+// overflows (or underflows) for values beyond about 1e±77 although either
+// moment alone is far within range.
+export function correlationFromMoments(m2x, m2y, cMoment) {
+    let r = cMoment / Math.sqrt(m2x) / Math.sqrt(m2y);
+    // Absorb floating-point drift just outside the mathematical range.
+    if (r > 1) r = 1;
+    else if (r < -1) r = -1;
+    return r;
 }
 
 // Pearson r over the aligned rows of x and y.
@@ -106,7 +146,8 @@ export function createPairwiseMoments() {
 // fewer than two valid rows remain or when either variable has zero variance;
 // undefined is never coerced to 0.
 export function pearsonCorrelation(x, y) {
-    const { n, nExcluded, meanX, meanY, m2x, m2y, cMoment } = pairwiseMoments(x, y);
+    const moments = pairwiseMoments(x, y);
+    const { n, nExcluded, meanX, meanY, m2x, m2y, cMoment } = moments;
 
     const base = {
         n,
@@ -118,15 +159,14 @@ export function pearsonCorrelation(x, y) {
         stdY: n >= 2 ? Math.sqrt(m2y / (n - 1)) : NaN,
     };
 
+    if (n >= 2 && !momentsInRange(m2x, m2y, cMoment, moments)) {
+        return { ...base, r: NaN, r2: NaN, status: 'undefined', reason: 'out-of-range' };
+    }
     if (n < 2 || m2x === 0 || m2y === 0) {
         return { ...base, r: NaN, r2: NaN, status: 'undefined' };
     }
 
-    let r = cMoment / Math.sqrt(m2x * m2y);
-    // Absorb floating-point drift just outside the mathematical range.
-    if (r > 1) r = 1;
-    else if (r < -1) r = -1;
-
+    const r = correlationFromMoments(m2x, m2y, cMoment);
     return { ...base, r, r2: r * r, status: 'ok' };
 }
 
