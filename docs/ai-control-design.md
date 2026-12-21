@@ -2357,9 +2357,8 @@ quizás buscar un archivo en las carpetas. Se revisó cada botón, menú y diál
   asistente hizo sobre ella abre con su fuente y su nombre (antes mostraba
   "No numeric variables" y un nombre vacío: el comando corría sobre una
   fuente que el panel no ofrecía, y la edición quedaba sin nada que
-  actualizar). En modo lazy el motor todavía no lee columnas booleanas: el
-  panel no la ofrece y el comando contesta `not_available` diciéndolo
-  (`docs/any-size-files.md`). Un argumento que un `not` del esquema excluye
+  actualizar). En modo lazy también, desde que el motor las lee como
+  números (`docs/any-size-files.md`, "las señales 0/1 en lazy"). Un argumento que un `not` del esquema excluye
   se nombra en el error (`has "file", which does not apply here: leave it
   out`): Gemini repitió dos veces `file` junto a `signal` con el mensaje
   anterior, que no decía cuál sobraba.

@@ -67,8 +67,7 @@ anotadas acá. Un límite dicho es parte del producto.
 | **La copia de un `.mat` lazy** | ocupa disco del orden de `data_2`, y recargar copia de nuevo; un archivo corto y muy ancho ahorra poca memoria | "Implementado: resultados `.mat` en lazy" |
 | **Cargar señales en Python** | Python guarda en memoria lo que recibe: una carga lleva como mucho 50 millones de números (filas × (señales + el tiempo), 400 MB). El cuadro lo dice y no deja cargar más cuando las filas se conocen; con un recorte sobre un archivo lazy avisa, y la carga se detiene al pasarlo, con un mensaje. Por debajo del límite se cargan todas las filas del archivo, las mismas que en memoria (`npm run test:lazy-python-load`, `npm run e2e:python-load`) | `docs/python-scripting-engine.md`, sección 7 |
 | **Dibujar variables de Python** | Lo que se dibuja de Python vive en memoria en la app (un conjunto "Python · eje"), venga o no de un archivo lazy: un arrastre lleva como mucho 50 millones de números (filas × (variables del conjunto + el eje)). Más allá no se dibuja y la consola lo dice (`npm run e2e:python-plot` cubre el camino; el límite es el de la carga). Cuando el eje X es **el tiempo de un archivo abierto**, la app lo lee del archivo — todas las filas, como se ven, el mismo código en memoria y lazy, bit a bit (`npm run test:lazy-python-load`, `npm run e2e:python-plot`) — con avance y Detener; las filas de un archivo lazy con recorte se cuentan al leerlo, y el cuadro lo dice | `docs/python-scripting-engine.md`, sección 8 |
-| **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto o booleana, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
-| **Una señal 0/1 (booleana) en las herramientas de datos** | en memoria, las herramientas la toman como cualquier número (un PWM se filtra, y su ✎ la vuelve a encontrar); en modo lazy el motor no lee columnas booleanas, así que el panel no la ofrece como fuente y el asistente (`run_data_tool`) se niega diciéndolo. Cerrarlo es leer la columna como DOUBLE en el SQL de las herramientas, con su prueba de paridad | `src/app/methods/data-tools-methods.js`, `_getDataToolSourceEntries` |
+| **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
 
 ### Formatos que no haremos por ahora
 
@@ -2855,7 +2854,8 @@ con un `diff()` adentro, y solo lo paga la mención que de otro modo se
 escribiría dos veces.
 
 **Lo que sigue sin forma SQL**, y queda como límite declarado: un nombre que no
-resuelve —una columna de texto o booleana, el resultado de una herramienta
+resuelve —una columna de texto (una 0/1 sí la tiene: "las señales 0/1 en
+lazy"), el resultado de una herramienta
 cuya tabla se borró, una variable de índice independiente— y el tope de 20 000
 caracteres como red, ahora a 62 pasos de profundidad en vez de 11.
 
@@ -2925,6 +2925,22 @@ valores, puntos × señales) está por debajo de donde el modo de ahorro de
 memoria empieza a hacer falta. Por eso `t` —los segundos desde el inicio del
 conjunto, el operando de sus fórmulas— no tiene ni necesita forma SQL; `exp()`,
 añadida con él, sí la tiene (y está en `scripts/test-formula-sql.mjs`).
+
+### Implementado: las señales 0/1 en lazy, como en memoria
+
+Una serie que sólo vale 0 y 1 (el estado de una llave en un resultado de
+Modelica, un `step()` de fórmula) es "booleana" para la app: se dibuja en
+escalones. En lazy quedaba afuera de tres caminos, aunque en el motor es una
+columna DOUBLE (la copia de `columnar-ingest.js`) o una expresión numérica:
+el panel de herramientas no la ofrecía como fuente (y el asistente se negaba
+a correr una), una fórmula que la leía no tenía forma SQL y vivía sólo sobre
+el resumen, y `refreshOverview` no la volvía a leer, así que su resumen
+quedaba con los instantes viejos mientras el eje de tiempo tomaba los
+nuevos. Ahora entra en los tres como cualquier número (`castDouble`); sólo
+el texto queda afuera. `npm run e2e:lazy-mat` abre el mismo resultado en
+memoria y en lazy y compara, fila por fila sobre una ventana del archivo,
+la serie 0/1, un filtro y una fórmula sobre ella (bit a bit) y una media
+móvil (a 1e-12: SQL suma en otro orden), y que su resumen sigue al eje.
 
 ### Implementado: outliers elegidos a mano, y la sensibilidad de los picos hasta 20
 

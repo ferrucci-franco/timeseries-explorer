@@ -4315,12 +4315,6 @@ export function createCommandRunner(app, appHooks) {
         const { fileId, name, variable } = resolveSignal(args.signal);
         const params = args.params || {};
         if (variable.dataType === 'string') fail('not_plottable', `"${name}" holds text: no data tool runs on it.`);
-        // As the panel offers its sources (_getDataToolSourceEntries): a 0/1
-        // signal in memory, not yet in memory-saving mode — what the panel
-        // would not offer, its ✎ could not edit.
-        if (variable.dataType === 'boolean' && pm().files.get(fileId)?.data?._duckdb) {
-            fail('not_available', `"${name}" is a 0/1 (boolean) signal of a file in memory-saving mode: the data tools do not read those yet. Opened in memory, the file's 0/1 signals go through every data tool.`);
-        }
         if (args.tool === 'filter') {
             if (!!params.design === !!params.manual) fail('invalid_arguments', 'A filter takes "design" or "manual", one of them.');
             if (params.design && ['bandpass', 'bandstop'].includes(params.design.response) && params.design.cutoff_high === undefined) {

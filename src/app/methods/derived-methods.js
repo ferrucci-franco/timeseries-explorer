@@ -329,7 +329,9 @@ proto._derivedFormulaSql = function(formula, data, out = null, options = {}) {
             if (!variable) return null;
             if (variable.kind === 'parameter') return { scalar: Number(variable.data?.[0]) };
             if (variable.independentIndex) return null;
-            if (variable.dataType === 'string' || variable.dataType === 'boolean') return null;
+            // A 0/1 signal is numbers in the engine too: its column or
+            // expression reads as DOUBLE (castDouble below). Text has no SQL value.
+            if (variable.dataType === 'string') return null;
             if (name === timeName || variable.kind === 'abscissa') {
                 // A generated axis is the row number: a window, carried along.
                 return source.timeSqlWithWindows?.(data) || null;
