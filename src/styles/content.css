@@ -3669,6 +3669,19 @@
     pointer-events: none;
 }
 
+/* A lazy cursor's value read from the drawn curve while the file's rows
+   come (cursor-lazy-methods.js). */
+.cursor-value-approx {
+    cursor: help;
+    margin-right: 1px;
+}
+
+.cursor-provisional-note {
+    font-size: 0.85em;
+    opacity: 0.75;
+    margin-top: 2px;
+}
+
 .cursor-info-hint {
     margin: -1px 0 6px;
     color: var(--text-secondary);

@@ -5,8 +5,8 @@
 //     turns the cursors on; A and B placed on the axis read the signal there,
 //     with Δx, Δy, the slope and 1/Δx as the box shows them; a position past
 //     the signal's end is moved to it, as a drag is; a signal not drawn is
-//     refused; on a lazy file the answer says the cursors read the curve as
-//     drawn; in an FFT plot the spectrum's cursors read frequency and period;
+//     refused; on a lazy file the cursors read the file's rows (the answer
+//     says so), the same at any zoom; in an FFT plot the spectrum's cursors read frequency and period;
 //     enabled false turns them off.
 //   - export asks the user first (No: nothing is written), then hands the
 //     file to the download: a PNG of the plot, its CSV with every row (a lazy
@@ -170,8 +170,9 @@ async function scenario(mode) {
     close(r.inverse_dx, 0.1, '1/Δx');
     assert.equal(r.inverse_dx_unit, '', 'an axis with no unit: none, as the box shows');
     if (mode === 'lazy') {
-        assert.equal(r.values_from, 'drawn');
-        assert.match(r.note, /as drawn/);
+        // The rows around each cursor, read from the file.
+        assert.equal(r.values_from, 'file');
+        assert.equal(r.note, undefined);
     } else {
         assert.equal(r.values_from, undefined);
     }
@@ -180,13 +181,47 @@ async function scenario(mode) {
     assert.match(box, /21/);
     out.cursors = { a: r.a, b: r.b, dx: r.dx, dy: r.dy, slope: r.slope };
 
+    // The readings do not depend on the zoom (Codex re-audit M4): on "wave"
+    // (5 Hz, thinned to the screen on a lazy file seen whole), between rows,
+    // read whole, zoomed in on A and zoomed back out, they are the file's.
+    {
+        const csvValue = (i) => Number(Math.sin(2 * Math.PI * 5 * i * DT).toFixed(6));
+        const expected = (x) => {
+            const i = Math.floor(x / DT + 1e-9);
+            return csvValue(i) + (csvValue(i + 1) - csvValue(i)) * ((x - i * DT) / DT);
+        };
+        const aX = 100.013;
+        const bX = 233.377;
+        answer = await call('create_plot', {});
+        const wavePlot = answer.result?.created?.[0];
+        assert.ok(wavePlot, JSON.stringify(answer));
+        answer = await call('add_signal', { plot: wavePlot, signals: [{ name: 'wave' }] });
+        assert.ok(answer.ok, JSON.stringify(answer));
+        const readings = [];
+        for (const range of [{ full: true }, { start: aX - 0.05, end: aX + 0.05 }, { full: true }]) {
+            answer = await call('set_x_range', { plot: wavePlot, range });
+            assert.ok(answer.ok, JSON.stringify(answer));
+            answer = await call('set_cursors', { plot: wavePlot, a: aX, b: bX, trace_a: { name: 'wave' }, trace_b: { name: 'wave' } });
+            assert.ok(answer.ok, JSON.stringify(answer));
+            const reading = answer.result;
+            if (mode === 'lazy') assert.equal(reading.values_from, 'file', 'the file\'s rows');
+            close(reading.a.y, expected(aX), `A on wave, ${JSON.stringify(range)}`, 1e-9);
+            close(reading.b.y, expected(bX), `B on wave, ${JSON.stringify(range)}`, 1e-9);
+            readings.push([reading.a.y, reading.b.y, reading.dy]);
+        }
+        assert.deepEqual(readings[1], readings[0], 'zoomed in: the same A, B and Δy');
+        assert.deepEqual(readings[2], readings[0], 'zoomed back out: the same A, B and Δy');
+        const removing = call('remove_plot', { plot: wavePlot });
+        await answerConfirm(page, { yes: true });
+        answer = await removing;
+        assert.ok(answer.ok, JSON.stringify(answer));
+    }
+
     // B on another signal; A past the end is moved to it.
     answer = await call('set_cursors', { plot, a: 1e6, trace_b: { name: 'flat' } });
     r = answer.result;
-    // To the last row drawn: the file's last on a file in memory; on a lazy
-    // file the overview's (a known gap, docs/any-size-files.md, "Cursores").
-    if (mode === 'memory') close(r.a.x, (ROWS - 1) * DT, 'A clamped to the end');
-    else assert.ok(r.a.x <= (ROWS - 1) * DT && r.a.x > (ROWS - 1) * DT - 1, `A clamped near the end: ${r.a.x}`);
+    // To the file's last row, in memory and on a lazy file alike.
+    close(r.a.x, (ROWS - 1) * DT, 'A clamped to the end');
     assert.equal(r.b.signal.name, 'flat');
     close(r.b.y, 3, 'B reads flat');
     answer = await call('get_cursors', { plot });

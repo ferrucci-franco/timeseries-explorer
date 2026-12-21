@@ -86,7 +86,7 @@ const SECONDS = [
     ['e2e:lazy-project-view', 24],
     ['e2e:lazy-sample-markers', 23],
     ['e2e:python-engine', 22],
-    ['e2e:ai-view', 21],
+    ['e2e:ai-view', 26],
     ['e2e:feedback-send', 20],
     ['e2e:ai-file-variables', 19],
     ['e2e:audio-window', 19],

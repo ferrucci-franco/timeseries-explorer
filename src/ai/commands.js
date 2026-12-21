@@ -3719,19 +3719,23 @@ export function createCommandRunner(app, appHooks) {
             if (readout[keyName] === undefined) continue;
             out[keyName] = typeof readout[keyName] === 'number' ? round(readout[keyName]) : readout[keyName];
         }
-        // On a file in memory-saving mode the box reads the curve as drawn at
-        // this zoom (rows thinned to the screen when zoomed out): said, not hidden.
-        const lazy = [readout.a, readout.b].some(c => c.file && pm().files.get(c.file)?.data?._duckdb);
-        if (lazy && viewName === 'time') {
-            out.values_from = 'drawn';
-            out.note = 'On a file in memory-saving mode the cursors read the curve as drawn at this zoom: zoomed out, its rows are thinned to the screen. Zoom in around the cursors (set_x_range) to read every row, or use describe_signal / an analysis for exact figures.';
+        // On a file in memory-saving mode the cursors read the file's rows
+        // around them; where those could not be read, the curve as drawn at
+        // this zoom: said, not hidden.
+        if (readout.values_from && viewName === 'time') {
+            out.values_from = readout.values_from;
+            if (readout.values_from === 'drawn') {
+                out.note = 'On this file in memory-saving mode the rows around the cursors could not be read, so the values are read from the curve as drawn at this zoom (zoomed out, its rows are thinned to the screen). Zoom in around the cursors (set_x_range), or use describe_signal / an analysis for exact figures.';
+            }
         }
         return out;
     }
 
-    function getCursors(args) {
+    async function getCursors(args, { signal } = {}) {
         const { id, key, plot } = resolvePlot(args.plot);
         const viewName = args.view || 'time';
+        // A lazy file's cursors: the file's rows, not a provisional value.
+        await pm()._settleLazyCursorRows?.(key, viewName, { signal });
         const out = cursorsOut(id, key, plot, viewName);
         const view = pm()._cursorViewFor(key, viewName);
         if (out.enabled && view && !view.isSpectrum) out.secant = !!pm()._viewCursors(view).showSecant;
@@ -3787,6 +3791,7 @@ export function createCommandRunner(app, appHooks) {
             await nextFrame();
         }
         await viewSettled(signal);
+        await pm()._settleLazyCursorRows?.(key, viewName, { signal });
         app._aiState.lastPanelId = id;
         const out = cursorsOut(id, key, pm().plots.get(key), viewName);
         if (out.enabled && view && !view.isSpectrum) out.secant = !!pm()._viewCursors(view).showSecant;
