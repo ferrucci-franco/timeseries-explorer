@@ -3857,7 +3857,8 @@ class PlotManager {
                 ? this._getTransformedTimeDataForVariable(firstFid, plot.traces[0]?.varName)
                 : [];
             const timeUnit = firstFid ? this._timeUnitLabel(firstFid) : (timeVar ? this._extractUnit(timeVar.description) : 's');
-            headers.push(csvTextCell(this._isCalendarTime(firstFid) ? 'time [datetime UTC]' : `time [${timeUnit}]`));
+            // A time without a unit is "time", not "time []".
+            headers.push(csvTextCell(this._isCalendarTime(firstFid) ? 'time [datetime UTC]' : (timeUnit ? `time [${timeUnit}]` : 'time')));
             columns.push(this._formatTimeColumnForExport(firstFid, times));
         }
         for (const t of plot.traces) {

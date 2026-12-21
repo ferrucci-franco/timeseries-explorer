@@ -109,7 +109,14 @@ function check(schema, value, path, root, errors) {
         }
     }
     if (schema.not && collect(schema.not, value, path, root).length === 0) {
-        errors.push({ path: pathText(path), message: 'has arguments that do not apply here' });
+        // Name the arguments the forbidden form is made of, where it says.
+        const named = [...new Set([schema.not, ...(schema.not.anyOf || [])].flatMap(sub => sub.required || []))]
+            .filter(key => value && typeof value === 'object' && key in value);
+        errors.push({
+            path: pathText(path),
+            message: named.length ? `has arguments that do not apply here: ${named.join(', ')}` : 'has arguments that do not apply here',
+            ...(named.length ? { remove: named } : {}),
+        });
     }
     if (schema.if) {
         const holds = collect(schema.if, value, path, root).length === 0;

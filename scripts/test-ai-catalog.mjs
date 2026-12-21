@@ -861,6 +861,13 @@ test('text caps and fingerprints', () => {
     assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
 });
 
+test('an argument that does not apply is named (Gemini sent "file" with a signal three times)', () => {
+    const result = check('run_data_tool', { tool: 'xcorr', file: 'f1', signal: { file: 'f1', name: 'x' }, params: { second: 'y' } });
+    assert.equal(result.ok, false);
+    assert.match(describeErrors(result.errors), /do not apply here: file/);
+    assert.equal(check('run_data_tool', { tool: 'xcorr', signal: { file: 'f1', name: 'x' }, params: { second: 'y' } }).ok, true);
+});
+
 if (failures) {
     console.error(`\n${failures} test(s) failed`);
     process.exit(1);

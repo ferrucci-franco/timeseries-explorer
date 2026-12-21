@@ -2950,9 +2950,12 @@ export function createCommandRunner(app, appHooks) {
         const shown = signalsOf(plot);
         const clears = !keeps && pm()._hasContent(plot);
         if (clears) {
+            // A plot whose content is not a list of signals (an animation's
+            // states) is said as its content, not as "signals ()".
+            const names = signalNames(plot);
             const yes = await ask('set_plot_type', context,
-                { title: 'aiConfirmPlotTypeTitle', body: 'aiConfirmPlotTypeBody', allow: 'aiConfirmPlotTypeAllow' },
-                { index: panelIds(app).indexOf(id) + 1, type: text(target.labelKey), signals: signalNames(plot) });
+                { title: 'aiConfirmPlotTypeTitle', body: names ? 'aiConfirmPlotTypeBody' : 'aiConfirmPlotTypeBodyContent', allow: 'aiConfirmPlotTypeAllow' },
+                { index: panelIds(app).indexOf(id) + 1, type: text(target.labelKey), signals: names });
             if (!yes) fail('denied_by_user', `The user kept plot ${id} as "${previous}".`);
             if (!panelIds(app).includes(id)) fail('plot_not_found', `Plot ${id} was closed meanwhile.`);
         }
