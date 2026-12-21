@@ -2037,7 +2037,8 @@ export const COMMANDS = [
             'the app: a formula or a data tool\'s; whatever reads it follows the name) and "formula" (a formula',
             'signal\'s new formula, as its ✎ edit: what is built on it is computed again); "transpose" swaps the',
             'rows and columns of the MATLAB matrix the signal is a column of. A file\'s own signals',
-            'keep their names. Answers the signal as it is now.',
+            'keep their names. A y axis is titled by its signal\'s name and unit: the app has no free axis',
+            'title, so asked for one, say so (a unit shows as "name [unit]"). Answers the signal as it is now.',
         ].join(' '),
         inputSchema: objectSchema({
             signal: { $ref: '#/$defs/SignalRef' },
