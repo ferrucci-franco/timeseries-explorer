@@ -1138,6 +1138,14 @@ export function createCommandRunner(app, appHooks) {
             fail('not_available_in_mode', `${args.analysis} needs signals on a calendar time axis (dates, shown as dates); plot ${id} has none.`);
         }
         const range = args.range ? rangeIn(plot, args.range) : null;
+        // Everything that can refuse is checked before the plot changes: a
+        // refused call leaves the analysis on screen as it was.
+        const setters = target === 'timeseries' ? null : ANALYSIS_SETTERS[target];
+        if (range && setters && !setters.range) {
+            fail('invalid_arguments', `${args.analysis} has a range per ${target === 'trend' ? 'segment' : 'fit'}: give it there, not as "range".`);
+        }
+        const params = target === 'timeseries' ? {}
+            : LIST_PARAMS[target] ? LIST_PARAMS[target](id, plot, args.params || {}) : (args.params || {});
         app._aiState.lastPanelId = id;
         if (plot.mode !== target) {
             pm()._requestModeChange(key, target);
@@ -1150,8 +1158,6 @@ export function createCommandRunner(app, appHooks) {
         if (target === 'timeseries') {
             return { result: { plot: id, analysis: 'none', signals: (now.traces || []).map(t => ({ file: t.fileId, name: t.varName })) } };
         }
-        const params = LIST_PARAMS[target] ? LIST_PARAMS[target](id, plot, args.params || {}) : (args.params || {});
-        const setters = ANALYSIS_SETTERS[target];
         if (Object.keys(params).length) {
             pm()[setters.options](key, params);
             // The panel as the user would have left it (a typed field is not
@@ -1159,10 +1165,7 @@ export function createCommandRunner(app, appHooks) {
             const shown = pm().plots.get(key);
             if (shown) pm()[setters.panel]?.(key, shown);
         }
-        if (range) {
-            if (!setters.range) fail('invalid_arguments', `${args.analysis} has a range per ${target === 'trend' ? 'segment' : 'fit'}: give it there, not as "range".`);
-            pm()[setters.range](key, range);
-        }
+        if (range) pm()[setters.range](key, range);
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         const settled = await pm().whenAnalysisSettled(key, { signal, timeoutMs: waitS * 1000 });
         return { result: settledAnswer(id, key, args.analysis, settled, waitS) };
@@ -2398,7 +2401,8 @@ export function createCommandRunner(app, appHooks) {
         };
         const option = args.x === undefined ? options.find(option => option.id === choice.preselected) : byX(args.x);
         if (!option) {
-            fail('invalid_x', `"${args.x}" cannot be the X axis of ${expression} (${item.length ?? '?'} values): an X axis has as many values.`, {
+            fail('invalid_x', `"${args.x}" is not an X axis ${expression} (${item.length ?? '?'} values) can be drawn over: `
+                + 'take one of x_choices (a variable or a file with as many values, "loaded-time", the rows).', {
                 x_choices: options.map(xChoice),
             });
         }
@@ -2947,9 +2951,12 @@ export function createCommandRunner(app, appHooks) {
         const shown = signalsOf(plot);
         const clears = !keeps && pm()._hasContent(plot);
         if (clears) {
+            // A plot whose content is not a list of signals (an animation's
+            // states) is said as its content, not as "signals ()".
+            const names = signalNames(plot);
             const yes = await ask('set_plot_type', context,
-                { title: 'aiConfirmPlotTypeTitle', body: 'aiConfirmPlotTypeBody', allow: 'aiConfirmPlotTypeAllow' },
-                { index: panelIds(app).indexOf(id) + 1, type: text(target.labelKey), signals: signalNames(plot) });
+                { title: 'aiConfirmPlotTypeTitle', body: names ? 'aiConfirmPlotTypeBody' : 'aiConfirmPlotTypeBodyContent', allow: 'aiConfirmPlotTypeAllow' },
+                { index: panelIds(app).indexOf(id) + 1, type: text(target.labelKey), signals: names });
             if (!yes) fail('denied_by_user', `The user kept plot ${id} as "${previous}".`);
             if (!panelIds(app).includes(id)) fail('plot_not_found', `Plot ${id} was closed meanwhile.`);
         }
@@ -3601,6 +3608,9 @@ export function createCommandRunner(app, appHooks) {
                 ...(result.chartId ? { chart: result.chartId } : {}),
                 ...(result.table ? { csv_table: result.table } : {}),
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
+                ...(args.format === 'png' || args.format === 'svg'
+                    ? { content: 'The plot as drawn: no annotation, text or cursor of yours is in it (the app has none to add). If marks were asked for, tell the user they are not in the image.' }
+                    : {}),
             },
         };
     }

@@ -16,7 +16,7 @@ import {
     chatTools, checkProviderRequest, compactTools, createChatStreamReader, estimateCost, geminiSchema, inlineSchema,
     customBase, localBase, modelPrices, priceScope, promptLooksCut, providerAdapter, readProviderResponse, sendProviderRequest, shortText, toolResult,
 } from '../src/ai/providers.js';
-import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../src/ai/chat-loop.js';
+import { CHAT_SYSTEM_PROMPT, MALFORMED_NUDGE, MAX_STEPS, retryWait, runChatTurn } from '../src/ai/chat-loop.js';
 import { createChatTransport } from '../src/ai/chat-transport.js';
 import {
     ALWAYS_LOADED, LOAD_TOOLS, LOAD_TOOLS_PROMPT, SHARED_TYPES_PROMPT, leanTools, loadTools, loadToolsTool,
@@ -750,7 +750,7 @@ await test('local: a context smaller than the conversation is noticed', async ()
 await test('the cheapest model of each provider by default, thinking little', () => {
     const defaults = Object.fromEntries(AI_PROVIDERS.map(provider => [provider.id, provider.defaultModel]));
     assert.deepEqual(defaults, {
-        anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', google: 'gemini-2.5-flash-lite',
+        anthropic: 'claude-haiku-5-5', openai: 'gpt-6-luna', google: 'gemini-3.5-flash-lite',
         mistral: 'mistral-small-latest', openrouter: 'openrouter/auto', groq: 'openai/gpt-oss-20b', deepseek: 'deepseek-flash', xai: 'grok-4.3',
         custom: '', local: '',
     });
@@ -758,8 +758,11 @@ await test('the cheapest model of each provider by default, thinking little', ()
     for (const provider of AI_PROVIDERS.filter(entry => MODEL_PRICES[entry.id])) {
         assert.equal(SUGGESTED_MODELS[provider.id][0], provider.defaultModel, `${provider.id}: the default first`);
         for (const id of SUGGESTED_MODELS[provider.id]) assert.ok(MODEL_PRICES[provider.id][id], `${id} has a price`);
-        // The default is the cheapest model with a price.
-        const cheapest = Object.entries(MODEL_PRICES[provider.id]).sort((a, b) => a[1].input + a[1].output - b[1].input - b[1].output)[0][0];
+        // The default is the cheapest model with a price that a new key can
+        // use (Google answers 404 for gemini-2.5-flash-lite to new keys).
+        const closed = new Set(['gemini-2.5-flash-lite']);
+        const cheapest = Object.entries(MODEL_PRICES[provider.id]).filter(([id]) => !closed.has(id))
+            .sort((a, b) => a[1].input + a[1].output - b[1].input - b[1].output)[0][0];
         assert.equal(provider.defaultModel, cheapest, `${provider.id}: the cheapest`);
     }
     assert.equal(DEFAULT_EFFORT, 'low');
@@ -1030,6 +1033,96 @@ await test('"Other": the user\'s own prices are those of its address', () => {
     assert.equal(estimateCost('custom', 'm', usage, prices, 'https://b.example/v1'), 12);
     assert.equal(estimateCost('custom', 'm', usage, prices, 'https://c.example'), null);
     assert.equal(estimateCost('custom', 'm', usage, prices), null);
+});
+
+
+// Found with a real Gemini key on the free tier (21 Dec 2026): "high demand"
+// (503) and per-minute limits (429) came every few requests, and each one
+// ended the turn between two tool calls.
+await test('a busy provider (5xx, 429 within a minute) is asked again after a wait; the turn goes on', async () => {
+    const busy = new ProviderError('This model is currently experiencing high demand.', { status: 503, code: 'provider_down' });
+    const limited = new ProviderError('Quota exceeded for metric: generate_content_free_tier_requests. Please retry in 0.2s.', { status: 429, code: 'rate_limited' });
+    const provider = scripted([() => { throw busy; }, toolUse('t1', 'get_state', {}), () => { throw limited; }, textReply('Done.')]);
+    const events = [];
+    const ran = [];
+    const outcome = await runChatTurn({
+        adapter: providerAdapter('anthropic'), model: 'm', tools: TOOLS, history: [], text: 'go', send: provider.send,
+        runTool: async (name) => { ran.push(name); return { ok: true }; },
+        onEvent: event => events.push(event.type === 'retry' ? `retry:${event.code}:${event.attempt}/${event.total}` : event.type),
+        retryDelays: [1, 1, 1],
+    });
+    assert.equal(outcome.stop, 'end');
+    assert.deepEqual(ran, ['get_state']);
+    assert.deepEqual(events, ['retry:provider_down:1/3', 'reply', 'tool', 'retry:rate_limited:1/3', 'reply']);
+    // The same request went again, unchanged.
+    assert.deepEqual(provider.requests[0], provider.requests[1]);
+    assert.deepEqual(provider.requests[2], provider.requests[3]);
+});
+
+await test('asking again stops after the waits run out, at a daily quota, and at errors that are not busy', async () => {
+    const busy = () => { throw new ProviderError('overloaded', { status: 503, code: 'provider_down' }); };
+    const provider = scripted([busy, busy, busy]);
+    await assert.rejects(runChatTurn({
+        adapter: providerAdapter('anthropic'), model: 'm', tools: TOOLS, history: [], text: 'go', send: provider.send,
+        runTool: async () => ({ ok: true }), retryDelays: [1, 1],
+    }), error => error.code === 'provider_down');
+    assert.equal(provider.requests.length, 3);
+    const err = (code, message) => ({ code, message });
+    assert.equal(retryWait(err('provider_down', 'x'), 0), 5000);
+    assert.equal(retryWait(err('provider_down', 'x'), 3), null);
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 34.2s.'), 0), 34700, "the provider's own wait");
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 600s.'), 0), null, 'not past a minute');
+    // Gemini's per-minute token quota, as it answered in the session: the
+    // half second of margin must not push a wait of nearly a minute out.
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 59.516693268s.'), 0), 60017, 'a per-minute quota is waited for');
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 60s.'), 0), 60500, 'a whole minute too');
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 61s.'), 0), null, 'past it, not');
+    assert.equal(retryWait(err('rate_limited', 'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier'), 0), null, 'a daily quota');
+    for (const code of ['bad_key', 'too_large', 'provider_error', 'network']) assert.equal(retryWait(err(code, 'x'), 0), null, code);
+    // Stop during the wait ends the turn at once.
+    const controller = new AbortController();
+    const slow = scripted([busy]);
+    const turn = runChatTurn({
+        adapter: providerAdapter('anthropic'), model: 'm', tools: TOOLS, history: [], text: 'go', send: slow.send,
+        runTool: async () => ({ ok: true }), signal: controller.signal, retryDelays: [60000],
+    });
+    setTimeout(() => controller.abort(), 10);
+    await assert.rejects(turn, error => error.name === 'AbortError');
+});
+
+await test('Gemini: a call it could not write (MALFORMED_FUNCTION_CALL) is asked for again; the turn never ends blank', async () => {
+    const malformed = {
+        candidates: [{ content: { role: 'model', parts: [{ text: '', thoughtSignature: 'sig' }] }, finishReason: 'MALFORMED_FUNCTION_CALL', finishMessage: 'Malformed function call: call:default_api:run_python{code: ...' }],
+        usageMetadata: { promptTokenCount: 100 },
+    };
+    const call = { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'get_state', args: {} } }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 5 } };
+    const text = t => ({ candidates: [{ content: { role: 'model', parts: [{ text: t }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 5 } });
+    assert.equal(providerAdapter('google').parse(malformed).stop, 'malformed');
+    const provider = scripted([malformed, call, text('Done.')]);
+    const events = [];
+    const history = [];
+    const outcome = await runChatTurn({
+        adapter: providerAdapter('google'), model: 'gemini', tools: TOOLS, history, text: 'go', send: provider.send,
+        runTool: async () => ({ ok: true }), onEvent: event => events.push(event.type === 'retry' ? `retry:${event.code}` : event.type),
+    });
+    assert.equal(outcome.stop, 'end');
+    assert.deepEqual(events, ['reply', 'retry:malformed', 'reply', 'tool', 'reply']);
+    // The empty reply is not kept; the model is told what went wrong.
+    assert.deepEqual(provider.requests[1].body.contents.map(c => c.role), ['user', 'user']);
+    assert.equal(provider.requests[1].body.contents[1].parts[0].text, MALFORMED_NUDGE);
+    // Malformed every time: the turn says so after asking again twice.
+    const stubborn = scripted([malformed, malformed, malformed]);
+    const given = await runChatTurn({
+        adapter: providerAdapter('google'), model: 'gemini', tools: TOOLS, history: [], text: 'go', send: stubborn.send, runTool: async () => ({ ok: true }),
+    });
+    assert.equal(given.stop, 'malformed');
+    assert.equal(stubborn.requests.length, 3);
+    // Neither text nor a call: 'empty', not a silent end.
+    const blank = scripted([text('')]);
+    const nothing = await runChatTurn({
+        adapter: providerAdapter('google'), model: 'gemini', tools: TOOLS, history: [], text: 'go', send: blank.send, runTool: async () => ({ ok: true }),
+    });
+    assert.equal(nothing.stop, 'empty');
 });
 
 console.log(`${count} tests passed`);

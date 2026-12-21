@@ -499,8 +499,11 @@ try {
     // check could pass on a closed list — and the Escape below then closed
     // the page instead (seen once in CI).
     const list = page.locator('#create-data-suggestions:not([hidden])');
+    // And for its first name: the list can be shown a frame before its
+    // names are in it, which read [] (seen in CI).
     const options = async () => {
         await list.waitFor();
+        await list.locator('.create-data-suggestion .derived-suggestion-name').first().waitFor();
         return list.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts();
     };
     assert.deepEqual(await options(), ['x'], 'autocomplete offers the signal above, by name');

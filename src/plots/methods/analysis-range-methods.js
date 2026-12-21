@@ -33,11 +33,26 @@ export const ANALYSIS_RANGE_BOUNDS = [
     { key: 'x2', labelKey: 'fftRangeEnd', tooltipKey: 'analysisRangeEndTooltip' },
 ];
 
+// No value at all: Number(null) is 0, which a calendar field showed as
+// 1970-01-01 and a number field as 0.
+const isBlank = value => value === null || value === undefined || value === '';
+
+/**
+ * The value a bound's field and slider show. A bound the state leaves unset
+ * (an analysis on its Full range keeps none) shows the edge of the data it
+ * reads, its domain, or nothing.
+ */
+export function analysisRangeShownValue(value, domainEdge) {
+    if (!isBlank(value) && Number.isFinite(Number(value))) return Number(value);
+    return Number.isFinite(domainEdge) ? domainEdge : null;
+}
+
 /**
  * What the number field shows: a rounded value, since it is read at a glance
  * and the state keeps the full precision either way.
  */
 export function formatAnalysisRangeValue(value) {
+    if (isBlank(value)) return '';
     const n = Number(value);
     if (!Number.isFinite(n)) return '';
     if (n !== 0 && Math.abs(n) < 0.01) return n.toExponential(2);
@@ -47,6 +62,7 @@ export function formatAnalysisRangeValue(value) {
 // A calendar axis stores epoch ms read as naive UTC, and the datetime-local
 // pickers use the same convention, so a bound reads as its own tick label.
 export function analysisRangeMsToInput(ms) {
+    if (isBlank(ms)) return '';
     const n = Number(ms);
     if (!Number.isFinite(n)) return '';
     const d = new Date(n);
@@ -88,7 +104,7 @@ export function installPlotAnalysisRangeMethods(TargetClass) {
             onCommit = () => {},
         } = spec;
         if (!prefix) throw new Error('_buildAnalysisRangeSection needs a prefix');
-        const value = (key) => (key === 'x1' ? lo : hi);
+        const value = (key) => analysisRangeShownValue(key === 'x1' ? lo : hi, key === 'x1' ? domain?.min : domain?.max);
 
         const fragment = document.createDocumentFragment();
 
@@ -161,7 +177,7 @@ export function installPlotAnalysisRangeMethods(TargetClass) {
                 slider.max = String(domain.max);
                 slider.step = 'any';
             }
-            if (Number.isFinite(Number(value(key)))) slider.value = String(Number(value(key)));
+            if (value(key) !== null) slider.value = String(value(key));
             slider.addEventListener('input', () => {
                 onSlide(key, finiteOrNull(Number(slider.value)));
             });
@@ -193,7 +209,7 @@ export function installPlotAnalysisRangeMethods(TargetClass) {
             skipRole = null,
         } = spec;
         if (!prefix) throw new Error('_syncAnalysisRangeSection needs a prefix');
-        const value = (key) => (key === 'x1' ? lo : hi);
+        const value = (key) => analysisRangeShownValue(key === 'x1' ? lo : hi, key === 'x1' ? domain?.min : domain?.max);
         root.querySelectorAll('[data-analysis-range-full]').forEach((button) => {
             const isFull = button.dataset.analysisRangeFull === 'true';
             const active = !!rangeFull === isFull;
@@ -210,7 +226,7 @@ export function installPlotAnalysisRangeMethods(TargetClass) {
                 input.max = String(domain.max);
             }
             if (!force && document.activeElement === input) return;
-            const current = Number(value(key));
+            const current = value(key);
             if (slider) {
                 if (Number.isFinite(current)) input.value = String(current);
             } else {

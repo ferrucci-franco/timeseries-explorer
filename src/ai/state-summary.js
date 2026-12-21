@@ -244,7 +244,10 @@ export function analysisSummary(app, panelId, plot) {
     const busy = !!pm._analysisBusy?.(plot);
     out.status = busy ? 'computing' : (plot._analysisLastStatus === 'error' ? 'error' : 'done');
     const panel = panelElement(panelId);
-    const statusText = panel?.querySelector('.fft-status, .hist-status, .heatmap-status')?.textContent;
+    // The line shown may only point at the side panel ("Warning: see message
+    // in the … side panel"); the message itself is in its title.
+    const statusEl = panel?.querySelector('.fft-status, .hist-status, .heatmap-status');
+    const statusText = statusEl?.title?.trim() || statusEl?.textContent;
     if (statusText && statusText.trim()) out.status_text = clip(statusText);
     return out;
 }

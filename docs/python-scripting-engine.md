@@ -711,6 +711,11 @@ Límites, dichos:
   — lo que micropip imprime es la salida de la ejecución, como la de pip — y
   responde qué instaló o por qué no (`no-wheel`, `not-found`, `network`,
   `failed`).
+- **`micropip` en el código** (un guion, el asistente): `execute()` de
+  `python-runtime.js` agrega las mismas entradas del catálogo antes de correr
+  un código que nombra `micropip`, así `await micropip.install("statsmodels")`
+  encuentra los paquetes que Pyodide compila como `pip install`. Sin eso,
+  micropip los buscaba solo en el índice («Can't find a pure Python 3 wheel»).
 - **Un `import` nunca descarga nada.** El mapa de módulos a paquetes de Pyodide
   no se toca: lo del catálogo solo se baja cuando se instala.
 - «No existe» y «no hay red» le llegan a micropip como el mismo error: el

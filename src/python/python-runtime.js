@@ -165,6 +165,11 @@ export function createPythonRuntime({ loadPyodide, indexURL, post }) {
         }
         currentId = id;
         try {
+            // Code that installs with micropip itself (a script, the
+            // assistant) finds the packages Pyodide builds as `pip install`
+            // does: the list is added before micropip first reads the lock,
+            // which the import just below may be.
+            if (/\bmicropip\b/.test(code)) await readCatalogue().catch(() => {});
             await pyodide.loadPackagesFromImports(code, {
                 messageCallback: text => post({ type: 'package', id, text: String(text) }),
                 errorCallback: text => post({ type: 'stderr', id, text: `${text}\n` }),

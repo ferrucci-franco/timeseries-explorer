@@ -3516,9 +3516,11 @@ class PlotManager {
         const headers = [];
         if (plan.sharedTime) {
             const firstFid = plot.traces[0]?.fileId;
+            const timeUnit = this._timeUnitLabel(firstFid);
+            // As the in-memory export writes it: "time", not "time []".
             headers.push(csvTextCell(this._isCalendarTime(firstFid)
                 ? 'time [datetime UTC]'
-                : `time [${this._timeUnitLabel(firstFid)}]`));
+                : (timeUnit ? `time [${timeUnit}]` : 'time')));
         }
         for (const trace of traces) {
             const variable = this.files.get(trace.fileId).data.variables[trace.varName];
@@ -3913,7 +3915,8 @@ class PlotManager {
                 ? this._getTransformedTimeDataForVariable(firstFid, plot.traces[0]?.varName)
                 : [];
             const timeUnit = firstFid ? this._timeUnitLabel(firstFid) : (timeVar ? this._extractUnit(timeVar.description) : 's');
-            headers.push(csvTextCell(this._isCalendarTime(firstFid) ? 'time [datetime UTC]' : `time [${timeUnit}]`));
+            // A time without a unit is "time", not "time []".
+            headers.push(csvTextCell(this._isCalendarTime(firstFid) ? 'time [datetime UTC]' : (timeUnit ? `time [${timeUnit}]` : 'time')));
             columns.push(this._formatTimeColumnForExport(firstFid, times));
         }
         for (const t of plot.traces) {

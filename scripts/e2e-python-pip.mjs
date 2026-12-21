@@ -343,6 +343,23 @@ try {
     await page.keyboard.press('Escape');
     console.log('Stop stops a download; a restart leaves what the app ships');
 
+    // ── micropip in code, as a script or the assistant writes it ──
+    // Only `pip install` read the app's list, before micropip first read
+    // the lock: `await micropip.install("statsmodels")` in code looked for a
+    // Pyodide build on the index alone ("Can't find a pure Python 3 wheel").
+    {
+        const fetched = others().length;
+        said = await say('import micropip; await micropip.install("omv-built"); import omvbuilt; omvbuilt.total()', '10');
+        assert.match(said, /\n10\n/, 'a package Pyodide builds, installed by micropip in code');
+        assert.doesNotMatch(said, /pure Python 3 wheel/);
+        assert.deepEqual(others().slice(fetched), [`${remote}/${built.file}`], 'from the folder Pyodide publishes, by the app\'s list');
+        // A new Python for what follows, without it.
+        await page.click('.python-btn-restart');
+        await page.waitForFunction(() => /^Starting Python…[^\n]*\nPython [\d.]+ ready/.test(document.querySelector('.python-console-out').innerText), null, { timeout: 180000 });
+        await idle(page);
+    }
+    console.log('micropip in code finds the packages Pyodide builds');
+
     // ── The desktop app works without the internet ──
     const asked = others().length;
     await page.evaluate(() => { window.app.capabilities = { ...window.app.capabilities, isDesktop: true }; });

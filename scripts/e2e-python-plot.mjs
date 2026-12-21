@@ -287,6 +287,10 @@ try {
         assert.deepEqual({ ...sets['Python · tsim'], id: null }, {
             id: null, key: 'variable:tsim:x', stale: false, variables: ['ysim'], timeName: 'tsim', timeKind: 'numeric', timeUnit: '', independent: true, rows: 400, first: 0, last: 4,
         }, 'an axis of its own, named after the variable');
+        // Its title is its name: not seconds ("tsim [s]"), as a frequency drawn
+        // from Python was labelled "f [s]" (found with the Assistant).
+        const ownTitle = await page.evaluate((id) => window.app.plotManager._timeAxisTitleForVar(id, window.app.plotManager._getTimeVar(id), 'Time', 'seconds'), sets['Python · tsim'].id);
+        assert.equal(ownTitle, 'tsim');
         // The same variable over the same array, said to be seconds: another dataset, a time.
         await dragOver(page, 'ysim', 'tsim', { seconds: true });
         sets = await datasets(page);

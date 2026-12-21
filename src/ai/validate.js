@@ -109,9 +109,11 @@ function check(schema, value, path, root, errors) {
         }
     }
     if (schema.not && collect(schema.not, value, path, root).length === 0) {
-        // Name the arguments that are not wanted, when the schema says which.
-        const unwanted = Array.isArray(schema.not.required) && value && typeof value === 'object'
-            ? schema.not.required.filter(key => key in value)
+        // Name the arguments that are not wanted, when the schema says which
+        // (its required list, or those of the forms it lists in anyOf).
+        const unwanted = value && typeof value === 'object'
+            ? [...new Set([schema.not, ...(schema.not.anyOf || [])].flatMap(sub => (Array.isArray(sub.required) ? sub.required : [])))]
+                .filter(key => key in value)
             : [];
         errors.push({
             path: pathText(path),

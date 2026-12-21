@@ -41,6 +41,7 @@ const HEATMAP_PREFERRED_PLOT_HEIGHT_DAY_HOUR = 360;
 const HEATMAP_PREFERRED_PLOT_HEIGHT_WEEK_DAY = 180;
 const HEATMAP_MIN_PLOT_HEIGHT_DAY_HOUR = 230;
 const HEATMAP_MIN_PLOT_HEIGHT_WEEK_DAY = 110;
+const isAxisScalingError = error => /axis scaling/i.test(error?.message || '');
 // Half of the vertical room left between two stacked small multiples: the title
 // of the lower one is drawn inside that room.
 const HEATMAP_SUBPLOT_GAP_PX = 20;
@@ -621,7 +622,10 @@ proto._createCalendarHeatmapChart = function(panelId, panelEl) {
                 timer = setTimeout(() => {
                     this._applyCalendarHeatmapMinHeight(plot);
                     if (plot.div) this._resizePlotlyDiv(plot.div);
-                    if (plot.heatmapDiv) this._resizePlotlyDiv(plot.heatmapDiv);
+                    if (!plot.heatmapDiv || plot.mode !== 'heatmap') return;
+                    // Cells that found no room are drawn anew at the new size.
+                    if (plot._calendarHeatmapAwaitingRoom) this._drawCalendarHeatmapIfRoom(panelId, plot);
+                    else this._resizeCalendarHeatmapDiv(panelId, plot);
                 }, 50);
             });
             observer.observe(panelEl);
@@ -1314,13 +1318,7 @@ proto._recomputeCalendarHeatmap = function(panelId, plot = this.plots.get(panelI
         this._renderCalendarHeatmapModels(panelId, plot, { preserveView: false }).then((rendered) => {
             if (!rendered) return;
             if (plot._calendarHeatmapToken !== token || this.plots.get(panelId) !== plot || plot.mode !== 'heatmap') return;
-            plot.heatmapContainer?.setAttribute('aria-busy', 'false');
-            const cells = models.reduce((total, model) => total + gridCellCount(model.grid), 0);
-            const ready = `${text('heatmapReady')} · ${models.length} × ${i18n.formatNumber(cells)} cells`;
-            this._setCalendarHeatmapStatus(plot, warnings.length ? `${ready} — ${warnings.join(' | ')}` : ready, warnings.length ? 'warning' : 'ready');
-            this._syncCalendarHeatmapSummary(plot);
-            // An automatic row height is only known once it has been counted.
-            this._syncCalendarHeatmapRowStepControl(plot, state);
+            this._noteCalendarHeatmapReady(plot);
         });
     }).catch((error) => {
         // Stopped: Cancel, or a newer run that takes over.
@@ -1813,6 +1811,62 @@ proto._applyCalendarHeatmapMinHeight = function(plot) {
     plot.heatmapDiv.style.minHeight = fits ? '' : `${visibleCount * preferred}px`;
 };
 
+// The cells found no room in their pane: said, and drawn once it grows.
+proto._awaitCalendarHeatmapRoom = function(plot) {
+    const message = text('heatmapNeedsRoom');
+    // Said again after a recompute, whose 'loading' replaced it.
+    if (plot._calendarHeatmapAwaitingRoom && plot._calendarHeatmapStatusMessage === message) return;
+    plot._calendarHeatmapAwaitingRoom = true;
+    plot.heatmapContainer?.setAttribute('aria-busy', 'false');
+    this._setCalendarHeatmapStatus(plot, message, 'warning');
+};
+
+// The status of a drawn heatmap: its signals, its cells and the warnings.
+proto._noteCalendarHeatmapReady = function(plot) {
+    const state = this._ensureCalendarHeatmapState(plot);
+    const models = plot._calendarHeatmapModels || [];
+    const warnings = state.warnings || [];
+    plot.heatmapContainer?.setAttribute('aria-busy', 'false');
+    const cells = models.reduce((total, model) => total + gridCellCount(model.grid), 0);
+    const ready = `${text('heatmapReady')} · ${text('heatmapCells')
+        .replace('{signals}', String(models.length))
+        .replace('{cells}', i18n.formatNumber(cells))}`;
+    this._setCalendarHeatmapStatus(plot, warnings.length ? `${ready} — ${warnings.join(' | ')}` : ready, warnings.length ? 'warning' : 'ready');
+    this._syncCalendarHeatmapSummary(plot);
+    // An automatic row height is only known once it has been counted.
+    this._syncCalendarHeatmapRowStepControl(plot, state);
+};
+
+// Resized to its pane; a size Plotly cannot draw at is drawn anew, which
+// waits for room if there is none. What Plotly.Plots.resize does, but called
+// here: it relayouts from a timer of its own, where "Something went wrong
+// with axis scaling" is thrown to nobody and its promise never settles.
+proto._resizeCalendarHeatmapDiv = function(panelId, plot) {
+    const div = plot?.heatmapDiv;
+    if (!div?.isConnected || div.offsetParent === null || !div._fullLayout) return;
+    let resized;
+    try {
+        if (div.layout) {
+            delete div.layout.width;
+            delete div.layout.height;
+        }
+        resized = Promise.resolve(Plotly.relayout(div, { autosize: true }));
+    } catch (error) {
+        resized = Promise.reject(error);
+    }
+    resized.catch((error) => {
+        if (!isAxisScalingError(error) || !plot._calendarHeatmapModels?.length) return;
+        if (this.plots.get(panelId) !== plot || plot.mode !== 'heatmap') return;
+        this._renderCalendarHeatmapModels(panelId, plot, { preserveView: true });
+    });
+};
+
+// Cells that found no room: drawn anew, and waiting again if still none.
+proto._drawCalendarHeatmapIfRoom = function(panelId, plot) {
+    if (!plot?._calendarHeatmapAwaitingRoom || plot.mode !== 'heatmap' || this.plots.get(panelId) !== plot) return;
+    this._renderCalendarHeatmapModels(panelId, plot, { preserveView: false });
+};
+
 proto._renderCalendarHeatmapModels = function(panelId, plot = this.plots.get(panelId), options = {}) {
     if (!plot?.heatmapDiv || plot.mode !== 'heatmap') return Promise.resolve();
     const previousRange = options.preserveView ? plot.heatmapDiv._fullLayout?.xaxis?.range : null;
@@ -1820,6 +1874,8 @@ proto._renderCalendarHeatmapModels = function(panelId, plot = this.plots.get(pan
     // fractions, which needs the height the div is about to have.
     this._applyCalendarHeatmapMinHeight(plot);
     const built = this._buildCalendarHeatmapPlot(plot, plot._calendarHeatmapModels || []);
+    const wasAwaitingRoom = plot._calendarHeatmapAwaitingRoom;
+    plot._calendarHeatmapAwaitingRoom = false;
     if (Array.isArray(previousRange)) {
         built.layout.xaxis = { ...(built.layout.xaxis || {}), range: previousRange, autorange: false };
     }
@@ -1832,21 +1888,42 @@ proto._renderCalendarHeatmapModels = function(panelId, plot = this.plots.get(pan
         && plot._calendarHeatmapSharedApplied !== shared;
     plot._calendarHeatmapSharedApplied = shared;
     const config = this._getPlotlyConfig();
+    // Plotly throws (at once or later) "Something went wrong with axis
+    // scaling" for a pane too short for its margins, and for a chart it
+    // resized while squeezed so, even once there is room again.
+    const attempt = (draw) => {
+        try {
+            return Promise.resolve(draw());
+        } catch (error) {
+            return Promise.reject(error);
+        }
+    };
+    const replot = () => attempt(() => Plotly.newPlot(plot.heatmapDiv, built.traces, built.layout, config))
+        .then(() => {
+            this._installCalendarHeatmapAnalysisHandlers(plot);
+            this._bindViewHistory(panelId, plot, { baseline: false });
+        });
     const drawn = colorModeChanged
-        ? Plotly.newPlot(plot.heatmapDiv, built.traces, built.layout, config)
-            .then(() => {
-                this._installCalendarHeatmapAnalysisHandlers(plot);
-                this._bindViewHistory(panelId, plot, { baseline: false });
-            })
-        : Plotly.react(plot.heatmapDiv, built.traces, built.layout, config);
+        ? replot()
+        : attempt(() => Plotly.react(plot.heatmapDiv, built.traces, built.layout, config)).catch((error) => {
+            if (!isAxisScalingError(error)) throw error;
+            Plotly.purge(plot.heatmapDiv);
+            return replot();
+        });
     return drawn
         .then(() => {
             this._syncCalendarHeatmapSummary(plot);
+            // Drawn at last, whichever redraw found the room: the status
+            // that asked for it gives way.
+            if (wasAwaitingRoom) this._noteCalendarHeatmapReady(plot);
             return true;
         })
         .catch((error) => {
             if (this.plots.get(panelId) === plot && plot.mode === 'heatmap') {
-                this._setCalendarHeatmapStatus(plot, error?.message || String(error), 'error');
+                // Still too short, a new plot too: the cells wait, said
+                // plainly, and the resize observer tries again.
+                if (isAxisScalingError(error)) this._awaitCalendarHeatmapRoom(plot);
+                else this._setCalendarHeatmapStatus(plot, error?.message || String(error), 'error');
             }
             return false;
         });

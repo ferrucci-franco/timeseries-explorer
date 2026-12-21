@@ -167,4 +167,20 @@ for (const key of ['fftRange', 'fftRangeFull', 'fftRangeSelection', 'fftRangeSta
     assert.ok(count >= LANGS.length, `${key}: in all ${LANGS.length} languages (found ${count})`);
 }
 
+// ── A bound the state leaves unset ────────────────────────────────
+// The correlation keeps no bounds on its Full range: the fields of a calendar
+// file read 1970-01-01 (Number(null) is 0). An unset bound shows the edge of
+// the data, or nothing; a real 0 stays 0.
+const range = await import('../src/plots/methods/analysis-range-methods.js');
+assert.equal(range.analysisRangeMsToInput(null), '', 'no value: an empty calendar field, not 1970');
+assert.equal(range.analysisRangeMsToInput(undefined), '');
+assert.equal(range.formatAnalysisRangeValue(null), '', 'no value: an empty number field, not 0');
+assert.equal(range.formatAnalysisRangeValue(0), '0', 'a real 0 is 0');
+assert.equal(range.analysisRangeMsToInput(0), '1970-01-01T00:00:00', 'a real epoch 0 is 1970');
+const jan = Date.UTC(2025, 0, 1);
+assert.equal(range.analysisRangeShownValue(null, jan), jan, 'unset: the domain edge');
+assert.equal(range.analysisRangeShownValue(undefined, undefined), null, 'unset with no domain: nothing');
+assert.equal(range.analysisRangeShownValue(5, jan), 5, 'set: its own value');
+assert.equal(range.analysisRangeShownValue(0, 10), 0, 'a bound at 0 is not unset');
+
 console.log('the analyses all ask for their range with the same block: ok');
