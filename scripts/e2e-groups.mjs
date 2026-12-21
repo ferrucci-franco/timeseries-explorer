@@ -68,6 +68,7 @@ const SECONDS = [
     ['e2e:curve-fit', 34],
     ['e2e:lazy-repeated-marks', 34],
     ['e2e:lazy-heatmap-profile', 33],
+    ['e2e:lazy-row-index', 20],
     ['e2e:lazy-fit-worker', 32],
     ['e2e:nan-gaps', 31],
     ['e2e:analysis-range-mode', 29],

@@ -193,6 +193,15 @@ trozos"). A declared variable may carry `extra` for what the generic shape has
 no field for, and a reader `timeKind` for a calendar axis and `buildTree` for a
 format that groups its series its own way.
 
+A lazy dataset with a time column of its own, shown against its row number
+("Row index"), is read in **row mode** (`DuckDbSource.enterRowAxis` /
+`leaveRowAxis`, driven by `_syncLazyRowAxis` in `data-methods.js` whenever the
+file or its axis changes): its `_duckdb` description becomes that of a file with
+no time column (`generatedTime`, the time the row number of each row that has
+one) and its overview is read again, numbered, so every query names rows as an
+in-memory file numbers them. Leaving puts the time column's description and
+overview back (`docs/any-size-files.md`, "Eje como número de fila").
+
 ### `src/ui`
 
 Reusable UI building blocks outside the main app class.

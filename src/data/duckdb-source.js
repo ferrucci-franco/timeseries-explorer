@@ -958,7 +958,9 @@ export default class DuckDbSource {
         const meta = legacyData?._duckdb;
         if (!meta) return;
         for (const table of [...(meta.sinks?.keys() || [])]) await this.dropSink(legacyData, table);
+        this.leaveRowAxis(legacyData);
         const objects = [
+            meta.rowAxisViewName,
             meta.combinedViewName,
             meta.appendTableName,
             meta.baseTableName,
@@ -988,6 +990,9 @@ export default class DuckDbSource {
         if (!meta) throw new Error('appendCsvDelta: data is not DuckDB-backed');
         if (!csvProfile) throw new Error('appendCsvDelta: missing CSV profile');
         await this.init();
+        // Rows are appended to the file as read, with its time column: out of
+        // row mode first (the app enters it again, over the grown file).
+        this.leaveRowAxis(legacyData);
 
         const id = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
         const deltaHandle = `${meta.baseTableName || meta.tableName}_delta_${id}.csv`;
@@ -1099,6 +1104,176 @@ export default class DuckDbSource {
             x: result.x,
             y: result.yByVar.get(varName) || new Float64Array(0),
         };
+    }
+
+    /**
+     * Row mode: a file with a time column of its own, shown against its row
+     * number, is read as a file with no time column — its axis the number of
+     * each row that has a time, counted in the file's order, as an in-memory
+     * file numbers it. Every query then names rows (the overview, a zoom, a
+     * cursor's window, an analysis' range), exactly, however the time steps.
+     *
+     * Entering reads the overview again, numbered, and swaps it in with the
+     * file's description in one step (nothing on screen sees half of it);
+     * leaving (leaveRowAxis) puts the time column's back. Returns whether it
+     * entered.
+     * Not for a file with no time column (it is in row mode from the start).
+     */
+    async enterRowAxis(legacyData, { signal = null } = {}) {
+        const meta = legacyData?._duckdb;
+        if (!meta) return false;
+        if (meta.rowAxis || meta.generatedTime) return false;
+        const realTime = this.timeValueSql(legacyData);
+        const timeName = legacyData.metadata?.timeName;
+        const timeVar = timeName ? legacyData.variables?.[timeName] : null;
+        if (!realTime || !timeVar) return false;
+        const tableName = meta.tableName;
+        // The rows with a time. Most files have no row without one: then the
+        // file itself, with no filter that would read every row's time again
+        // on every query.
+        const counted = await this._interactiveQuery(
+            `SELECT COUNT(*)::BIGINT AS total, COUNT(${realTime})::BIGINT AS n FROM ${tableName}`, { signal });
+        const rows = Number(counted.getChild('n')?.get(0));
+        const filtered = rows !== Number(counted.getChild('total')?.get(0));
+        // A view of its own even unfiltered (DuckDB reads through it at no
+        // cost): its name keeps the queries cached in row mode apart from the
+        // same numbers asked on the time axis.
+        const view = `${meta.baseTableName || tableName}_rows`;
+        await this._conn.query(`CREATE OR REPLACE VIEW ${view} AS SELECT * FROM ${tableName}${filtered ? ` WHERE (${realTime}) IS NOT NULL` : ''}`);
+        meta.rowAxisViewName = view;
+        // The file changed under the query (a live update, a reload): leave it.
+        if (legacyData._duckdb !== meta || meta.tableName !== tableName || meta.rowAxis) return false;
+        if (!Number.isFinite(rows) || rows <= 0) return false;
+        const rowMeta = {
+            tableName: view,
+            timeExprSql: '(ROW_NUMBER() OVER () - 1)::DOUBLE',
+            generatedTime: true,
+            totalRows: rows,
+        };
+        const names = this._overviewVariableNames(legacyData);
+        const target = Math.max(2, Math.round(Number(meta.overviewPoints) || timeVar.data?.length || 10000));
+        const overview = names.length
+            ? await this.getColumnsRange({
+                ...legacyData,
+                metadata: { ...legacyData.metadata, timeStart: 0, timeEnd: rows - 1 },
+                _duckdb: { ...meta, ...rowMeta },
+            }, names, 0, rows - 1, target)
+            : null;
+        if (legacyData._duckdb !== meta || meta.tableName !== tableName || meta.rowAxis) return false;
+        meta.rowAxis = {
+            view,
+            filtered,
+            realTime,
+            tableName,
+            timeExprSql: meta.timeExprSql,
+            generatedTime: meta.generatedTime,
+            totalRows: meta.totalRows,
+            timeStart: legacyData.metadata.timeStart,
+            timeEnd: legacyData.metadata.timeEnd,
+            numTimesteps: legacyData.metadata.numTimesteps,
+            data: new Map([[timeName, timeVar.data], ...names.map(name => [name, legacyData.variables[name].data])]),
+        };
+        Object.assign(meta, rowMeta);
+        legacyData.metadata.timeStart = 0;
+        legacyData.metadata.timeEnd = rows - 1;
+        if (overview) {
+            timeVar.data = overview.x;
+            for (const name of names) {
+                const values = overview.yByVar?.get(name);
+                if (values) legacyData.variables[name].data = values;
+            }
+        }
+        return true;
+    }
+
+    // Put the time column's description and overview back (synchronous: the
+    // caller redraws right after). Returns whether the file was in row mode.
+    leaveRowAxis(legacyData) {
+        const meta = legacyData?._duckdb;
+        const saved = meta?.rowAxis;
+        if (!saved) return false;
+        this._clearRangeCacheForTable(meta.tableName);
+        meta.tableName = saved.tableName;
+        meta.timeExprSql = saved.timeExprSql;
+        meta.generatedTime = saved.generatedTime;
+        meta.totalRows = saved.totalRows;
+        legacyData.metadata.timeStart = saved.timeStart;
+        legacyData.metadata.timeEnd = saved.timeEnd;
+        legacyData.metadata.numTimesteps = saved.numTimesteps;
+        for (const [name, data] of saved.data) {
+            if (legacyData.variables?.[name]) legacyData.variables[name].data = data;
+        }
+        meta.rowAxis = null;
+        // The view stays (a query of the row mode may still be reading it):
+        // entering again replaces it, and release drops it.
+        return true;
+    }
+
+    /**
+     * In row mode, the rows a time range covers: the first row whose time is
+     * at or after the start, and the last whose time is at or before the end
+     * (a view kept across the switch to the row number). Null out of row mode.
+     */
+    async rowRangeForTimes(legacyData, range, { signal = null } = {}) {
+        const meta = legacyData?._duckdb;
+        const saved = meta?.rowAxis;
+        let [lo, hi] = (range || []).map(Number);
+        if (!saved || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+        if (lo > hi) [lo, hi] = [hi, lo];
+        const result = await this._interactiveQuery(`
+            SELECT COUNT(*) FILTER (WHERE t < ${this._numericLiteral(lo)})::BIGINT AS a,
+                   COUNT(*) FILTER (WHERE t <= ${this._numericLiteral(hi)})::BIGINT AS b
+            FROM (SELECT (${saved.realTime})::DOUBLE AS t FROM ${saved.view})
+        `, { signal });
+        const a = Number(result.getChild('a')?.get(0));
+        const b = Number(result.getChild('b')?.get(0)) - 1;
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+        return [a, Math.max(a, b)];
+    }
+
+    /**
+     * Out of row mode, the times of two rows (numbered as row mode numbers
+     * them: the rows with a time, in the file's order), clamped to the file:
+     * a view kept across the switch back to the file's time.
+     */
+    async timeRangeForRows(legacyData, rows, { signal = null } = {}) {
+        const meta = legacyData?._duckdb;
+        const realTime = this.timeValueSql(legacyData);
+        let [lo, hi] = (rows || []).map(Number);
+        if (!meta || meta.rowAxis || !realTime || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+        if (lo > hi) [lo, hi] = [hi, lo];
+        const first = Math.max(0, Math.floor(lo));
+        const last = Math.max(first, Math.ceil(hi));
+        const result = await this._interactiveQuery(`
+            SELECT MAX(t) FILTER (WHERE rn = ${first})::DOUBLE AS a,
+                   MAX(t) FILTER (WHERE rn = ${last})::DOUBLE AS b,
+                   arg_max(t, rn)::DOUBLE AS tail
+            FROM (
+                SELECT ROW_NUMBER() OVER () - 1 AS rn, (${realTime})::DOUBLE AS t
+                FROM ${meta.tableName} WHERE (${realTime}) IS NOT NULL
+            )
+        `, { signal });
+        const read = (name) => {
+            const value = result.getChild(name)?.get(0);
+            return value == null ? NaN : Number(value);
+        };
+        // Past the last row: the last row's time.
+        const tail = read('tail');
+        const a = Number.isFinite(read('a')) ? read('a') : tail;
+        const b = Number.isFinite(read('b')) ? read('b') : tail;
+        return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
+    }
+
+    // The variables an overview holds that the file can give again: numeric,
+    // with SQL of their own.
+    _overviewVariableNames(legacyData) {
+        return Object.entries(legacyData.variables || {})
+            .filter(([, variable]) => {
+                if (!variable || variable.kind === 'abscissa' || variable.kind === 'parameter') return false;
+                if (variable.dataType === 'string' || variable.dataType === 'boolean') return false;
+                return this.hasSqlValue(variable);
+            })
+            .map(([name]) => name);
     }
 
     /**
@@ -2436,18 +2611,21 @@ export default class DuckDbSource {
                 .map(({ variable, varName }, index) => `${this._valueExpressionSql(variable, varName, { castDouble: true })} AS v${index}`)
                 .join(',\n                           ');
             const generatedValueNames = requested.map((_, index) => `v${index}`).join(', ');
-            const readRows = async (mode) => {
-                const sql = `
+            // The row number is the only column computed over every row; the
+            // values are read for the rows in the window only (a value cast
+            // per row of a CSV costs as much as the scan).
+            const numbered = `
                     WITH numbered AS (
-                        SELECT (ROW_NUMBER() OVER () - 1)::DOUBLE AS t,
-                               ${generatedValueSelect}
+                        SELECT (ROW_NUMBER() OVER () - 1)::DOUBLE AS __omv_row, *
                         FROM ${tableName}
-                    )
-                    SELECT t,
-                           ${generatedValueNames}
+                    )`;
+            const readRows = async (mode) => {
+                const sql = `${numbered}
+                    SELECT __omv_row AS t,
+                           ${generatedValueSelect}
                     FROM numbered
-                    WHERE t BETWEEN ${lit(t0)} AND ${lit(t1)}
-                    ORDER BY t
+                    WHERE __omv_row BETWEEN ${lit(t0)} AND ${lit(t1)}
+                    ORDER BY __omv_row
                     LIMIT ${rawLimit};
                 `;
                 return rowsResult(await this._interactiveQuery(sql), mode);
@@ -2457,17 +2635,12 @@ export default class DuckDbSource {
             }
             const maxBuckets = Math.max(1, Math.floor(maxPoints / 2));
             const aggregateSelect = this._minMaxBucketAggregateSql(requested);
-            const sql = `
-                WITH numbered AS (
-                    SELECT (ROW_NUMBER() OVER () - 1)::DOUBLE AS t,
-                           ${generatedValueSelect}
-                    FROM ${tableName}
-                ),
+            const sql = `${numbered},
                 visible AS (
-                    SELECT t,
-                           ${generatedValueNames}
+                    SELECT __omv_row AS t,
+                           ${generatedValueSelect}
                     FROM numbered
-                    WHERE t BETWEEN ${lit(t0)} AND ${lit(t1)}
+                    WHERE __omv_row BETWEEN ${lit(t0)} AND ${lit(t1)}
                 ),
                 bucketed AS (
                     SELECT t,
@@ -5112,7 +5285,10 @@ export default class DuckDbSource {
             .map(table => ` POSITIONAL JOIN ${table}`).join('');
         const rowNumber = rawRowNumber ? ', (ROW_NUMBER() OVER () - 1) AS __omv_raw_rn' : '';
         const joined = `(SELECT *${rowNumber} FROM ${this._rawRelationSql(meta)}${joins})`;
-        return meta.readWhere ? `(SELECT * FROM ${joined} WHERE ${meta.readWhere})` : joined;
+        // In row mode the rows are those with a time (enterRowAxis), as in the
+        // file's row view.
+        const parts = [meta.readWhere, meta.rowAxis?.filtered ? `(${meta.rowAxis.realTime}) IS NOT NULL` : null].filter(Boolean);
+        return parts.length ? `(SELECT * FROM ${joined} WHERE ${this._andSql(parts)})` : joined;
     }
 
     /**
