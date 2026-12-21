@@ -2401,7 +2401,8 @@ export function createCommandRunner(app, appHooks) {
         };
         const option = args.x === undefined ? options.find(option => option.id === choice.preselected) : byX(args.x);
         if (!option) {
-            fail('invalid_x', `"${args.x}" cannot be the X axis of ${expression} (${item.length ?? '?'} values): an X axis has as many values.`, {
+            fail('invalid_x', `"${args.x}" is not an X axis ${expression} (${item.length ?? '?'} values) can be drawn over: `
+                + 'take one of x_choices (a variable or a file with as many values, "loaded-time", the rows).', {
                 x_choices: options.map(xChoice),
             });
         }
