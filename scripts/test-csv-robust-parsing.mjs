@@ -490,6 +490,30 @@ console.log('CSV robust parsing tests passed.');
         assert.deepEqual(Array.from(data.variables.signal.data), [6.3355, 13.2093, 14.1732]);
         assert.deepEqual(Array.from(data.variables.time.data), [1700000000000, 1700000001000, 1700000002000]);
     }
+    // A quoted field with a space inside is one field (Codex re-audit A1):
+    // "equipo norte" used to split in two, the row came out one cell too
+    // wide and was dropped — hour 5 and the value 15 went missing.
+    for (const eol of ['\n', '\r\n', '\r']) {
+        for (const notes of [[5], [2, 5, 9, 14]]) {
+            const lines = ['"time" "potencia" "nota"'];
+            for (let t = 0; t < 16; t++) lines.push(`"${t}" "${t + 10}" "${notes.includes(t) ? 'equipo norte' : 'norte'}"`);
+            const data = await parser.parse(utf8(lines.join(eol) + eol));
+            const label = `eol ${JSON.stringify(eol)}, notes ${notes}`;
+            assert.deepEqual(Object.keys(data.variables), ['time', 'potencia', 'nota'], label);
+            assert.deepEqual(Array.from(data.variables.potencia.data), Array.from({ length: 16 }, (_, t) => t + 10), label);
+            assert.equal(data.variables.nota.data[5], 'equipo norte', label);
+            assert.equal(data.metadata.skippedColumnCountRows, 0, label);
+        }
+    }
+    {
+        // Doubled quotes inside a quoted field, a quote that opens nothing
+        // (5" and an apostrophe) and a field quoted over a line break.
+        const tricky = 't v note\n0 1 "say ""hi"" now"\n1 2 5"\n2 3 don\'t\n3 4 "two\nlines"\n4 5 ok\n';
+        const rows = parser._parseRows(tricky, 'whitespace');
+        assert.deepEqual(rows, [['t', 'v', 'note'], ['0', '1', 'say "hi" now'], ['1', '2', '5"'], ['2', '3', "don't"], ['3', '4', 'two\nlines'], ['4', '5', 'ok']]);
+        // A quote that never closes is an ordinary character, not the rest of the file.
+        assert.deepEqual(parser._parseRows('a b\n"x 1\n2 3\n', 'whitespace'), [['a', 'b'], ['"x', '1'], ['2', '3']]);
+    }
 
     // Single quotes, without taking an apostrophe for one.
     const single = "id,year,state\n1,'09/10',ok\n2,'06/07',ok\n3,'07/08',ok\n4,l'eau,ok\n";

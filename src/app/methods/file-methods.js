@@ -2,6 +2,7 @@ import { DEMO_MODE } from '../demo-mode.js';
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
 import CsvParsingPreviewDialog from '../../ui/csv-parsing-preview-dialog.js';
+import { csvSkippedRowCounts } from '../../parsers/csv-skipped-rows.js';
 import { csvProfileWithoutScan } from '../../parsers/csv-column-types.js';
 import {
     PYPSA_NETCDF_DESKTOP_EAGER_LIMIT_BYTES,
@@ -375,6 +376,7 @@ proto.loadFile = async function(file, options = {}) {
         }
         if (!options.deferUi) {
             await this._showDatetimeAxisWarningIfNeeded(fileId, data);
+            this._showCsvSkippedRowsNotice(fileId, data);
             this._showSpreadsheetParquetHint(this.files.get(fileId));
         }
 
@@ -533,6 +535,7 @@ proto.loadFiles = async function(items = []) {
     for (const result of loaded) {
         if (result.gridded) continue;
         await this._showDatetimeAxisWarningIfNeeded(result.fileId, result.data);
+        this._showCsvSkippedRowsNotice(result.fileId, result.data);
         if (result.data?._duckdb) this._showLazyFileNotice(result.fileId, result.data);
         this._showNetcdfPartialLoadNotice(result.fileId);
     }
@@ -1149,6 +1152,68 @@ proto._showLazyFileNotice = function(fileId, data = null) {
  * notice is modelled on the memory-saving one above: same class of message, a
  * file that loaded but not the way its contents would lead you to assume.
  */
+proto._csvSkippedRowsText = function(counts) {
+    const parts = [];
+    if (counts.columnCount) parts.push(i18n.t('csvSkippedRowsColumnCount').replace('{count}', i18n.formatNumber(counts.columnCount)));
+    if (counts.invalidTime) parts.push(i18n.t('csvSkippedRowsInvalidTime').replace('{count}', i18n.formatNumber(counts.invalidTime)));
+    if (counts.malformed) parts.push(i18n.t('csvSkippedRowsMalformed').replace('{count}', i18n.formatNumber(counts.malformed)));
+    return parts.join(' · ');
+};
+
+proto._showCsvSkippedRowsNotice = function(fileId, data = null) {
+    const entry = this.files.get(fileId);
+    const metadata = (data || this.plotManager.files.get(fileId)?.data)?.metadata;
+    const counts = csvSkippedRowCounts(metadata);
+    if (!entry || !counts || metadata?.csvProfile?.profileSource === 'user') return;
+    const noticeId = `csv-skipped-rows-notice-${fileId}`;
+    document.getElementById(noticeId)?.remove();
+
+    const notice = document.createElement('div');
+    notice.id = noticeId;
+    notice.className = 'dismissible-notice csv-skipped-rows-notice';
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
+    const content = document.createElement('div');
+    content.className = 'dismissible-notice-content';
+    const title = document.createElement('div');
+    title.className = 'dismissible-notice-title';
+    title.textContent = i18n.t('csvSkippedRowsTitle').replace('{count}', i18n.formatNumber(counts.total));
+    const body = document.createElement('div');
+    body.className = 'dismissible-notice-body';
+    body.textContent = i18n.t('csvSkippedRowsBody')
+        .replace('{file}', this._fileDisplayName(entry))
+        .replace('{details}', this._csvSkippedRowsText(counts));
+
+    const actions = document.createElement('div');
+    actions.className = 'dismissible-notice-actions';
+    const understood = document.createElement('button');
+    understood.type = 'button';
+    understood.className = 'dismissible-notice-action';
+    understood.textContent = i18n.t('lazyFileNoticeUnderstood');
+    understood.addEventListener('click', () => notice.remove());
+    const adjust = document.createElement('button');
+    adjust.type = 'button';
+    adjust.className = 'dismissible-notice-action primary csv-skipped-rows-adjust';
+    adjust.textContent = i18n.t('csvPreviewAction');
+    adjust.addEventListener('click', () => {
+        notice.remove();
+        this.adjustCsvParsing(fileId);
+    });
+    actions.append(understood, adjust);
+    content.append(title, body, actions);
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'dismissible-notice-close';
+    close.textContent = '×';
+    close.title = i18n.t('dismiss');
+    close.setAttribute('aria-label', i18n.t('dismiss'));
+    close.addEventListener('click', () => notice.remove());
+    notice.append(content, close);
+    document.body.appendChild(notice);
+    requestAnimationFrame(() => notice.classList.add('show'));
+};
+
 proto._showNetcdfPartialLoadNotice = function(fileId) {
     const entry = this.files.get(fileId);
     const partial = this.plotManager.files.get(fileId)?.data?.metadata?.partialVariables || [];
@@ -5506,6 +5571,14 @@ proto._renderFileTransformPanel = function(fileId, entryData) {
     // without rebuilding the whole sidebar (_refreshTimeAxisSummary).
     panel.dataset.fileId = fileId;
     panel.addEventListener('click', e => e.stopPropagation());
+    const skippedRows = csvSkippedRowCounts(this.plotManager.files.get(fileId)?.data?.metadata);
+    if (skippedRows) {
+        const skippedHint = document.createElement('div');
+        skippedHint.className = 'file-transform-hint csv-skipped-rows-hint';
+        skippedHint.textContent = i18n.t('csvSkippedRowsHint')
+            .replace('{details}', this._csvSkippedRowsText(skippedRows));
+        panel.appendChild(skippedHint);
+    }
 
     // Yellow "?" help button that opens a FLOATING popup (not an in-flow box):
     // the popover is fixed-positioned and lives on <body> only while open, so it

@@ -171,6 +171,13 @@ export function csvReadCsvSql(sqlInput, profile, options = {}) {
         'ignore_errors=true',
         ...csvReadRepairOptions(profile),
     ];
+    // The rows ignore_errors drops, kept in a table the load counts and then
+    // drops (DuckDbSource._loadIntoLegacy): said to the user as the
+    // in-memory reader says the rows it leaves out (Codex re-audit A1).
+    if (options.rejectsTable) {
+        const table = escapeSqlString(options.rejectsTable);
+        readOptions.push('store_rejects=true', `rejects_table='${table}'`, `rejects_scan='${table}_scan'`);
+    }
     if (profile.delimiter) readOptions.push(`delim='${escapeSqlString(profile.delimiter)}'`);
     if (csvProfileUsesDecimalComma(profile)) readOptions.push(`decimal_separator=','`);
     const readSql = `read_csv('${sqlInput}', ${readOptions.join(', ')})`;
@@ -336,7 +343,7 @@ export function csvTimeColumnName(profile, timeInfo, columnNames = null) {
  * nothing to ask. The caller runs it where its other aggregates run (the
  * row count, the time range).
  */
-export function csvColumnTypeScan(profile, { columnNames = null } = {}) {
+export function csvColumnTypeScan(profile, { columnNames = null, filter = '' } = {}) {
     if (!profile) return null;
     const available = columnNames ? new Set(columnNames) : null;
     const ignored = columnIndexSet(profile.ignoredColumns);
@@ -350,11 +357,14 @@ export function csvColumnTypeScan(profile, { columnNames = null } = {}) {
             && (!available || available.has(spec.name)))
         .map(({ spec, index }, slot) => ({ index, name: spec.name, slot }));
     if (!columns.length) return null;
+    // `filter`: the rows the counts are over, as a FILTER clause, when the
+    // same query also counts the rows outside it.
+    const where = filter ? ` FILTER (WHERE ${filter})` : '';
     const selectList = columns.map(({ name, slot }) => {
         const ident = quoteIdent(name);
-        return `COUNT(${csvFilledCellSql(ident)}) AS filled_${slot}`
-            + `, COUNT(${csvNumericCastSql(ident, profile, { perCell: false })}) AS numeric_${slot}`
-            + `, COUNT(${csvSuspectCellSql(ident, profile)}) AS suspect_${slot}`;
+        return `COUNT(${csvFilledCellSql(ident)})${where} AS filled_${slot}`
+            + `, COUNT(${csvNumericCastSql(ident, profile, { perCell: false })})${where} AS numeric_${slot}`
+            + `, COUNT(${csvSuspectCellSql(ident, profile)})${where} AS suspect_${slot}`;
     }).join(', ');
     return { columns, selectList };
 }

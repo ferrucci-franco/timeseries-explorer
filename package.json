@@ -146,6 +146,7 @@
     "test:lazy-number-format": "node scripts/test-lazy-number-format.mjs",
     "test:csv-sql-datetime": "node scripts/test-csv-sql-datetime.mjs",
     "test:csv-duckdb-parity": "node scripts/test-csv-duckdb-parity.mjs",
+    "test:csv-skipped-rows": "node scripts/test-csv-skipped-rows.mjs",
     "test:lazy-sink-tools": "node scripts/test-lazy-sink-tools.mjs",
     "test:outliers-manual": "node scripts/test-outliers-manual.mjs",
     "test:lazy-trend": "node scripts/test-lazy-trend.mjs",
