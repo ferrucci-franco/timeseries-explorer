@@ -39,8 +39,19 @@ export function pairwiseMoments(x, y) {
 // arrays (the running sums simply carry on). This is what lets a fit read a
 // lazy file of any size in pieces and still match the in-memory result bit
 // for bit (src/utils/fit-passes.js).
+//
+// The moments are taken about an origin: the first finite pair. Values with a
+// small spread on a large base (X = 1.7e9 + Y·2⁻²², steps of one unit in the
+// last place) left the running mean behind — each step dx/n was below the
+// spacing of doubles near the base and rounded away — and r came out 0.58
+// for an exact line (Codex re-audit A2). About the first pair the same
+// values are small and exact (x − x₀ has no rounding when x and x₀ are
+// close), so the line stays a line. The origin is the first finite pair of
+// the whole range, chunk or no chunk, so a lazy read gives the same bits.
 export function createPairwiseMoments() {
     let n = 0;
+    let originX = 0;
+    let originY = 0;
     let len = 0;
     let meanX = 0;
     let meanY = 0;
@@ -60,10 +71,18 @@ export function createPairwiseMoments() {
             // in the same order.
             let cn = n, cMeanX = meanX, cMeanY = meanY, cM2x = m2x, cM2y = m2y, cC = cMoment, cMin = minX, cMax = maxX;
             let cMinY = minY, cMaxY = maxY;
+            let ox = originX, oy = originY;
             for (let i = 0; i < count; i++) {
-                const xi = toFinite(x[i]);
-                const yi = toFinite(y[i]);
-                if (xi === null || yi === null) continue;
+                const rawX = toFinite(x[i]);
+                const rawY = toFinite(y[i]);
+                if (rawX === null || rawY === null) continue;
+                if (cn === 0) { ox = rawX; oy = rawY; }
+                if (rawX < cMin) cMin = rawX;
+                if (rawX > cMax) cMax = rawX;
+                if (rawY < cMinY) cMinY = rawY;
+                if (rawY > cMaxY) cMaxY = rawY;
+                const xi = rawX - ox;
+                const yi = rawY - oy;
 
                 cn++;
                 const dx = xi - cMeanX;
@@ -74,11 +93,8 @@ export function createPairwiseMoments() {
                 cC += dx * (yi - cMeanY);
                 cM2x += dx * (xi - cMeanX);
                 cM2y += dy * (yi - cMeanY);
-                if (xi < cMin) cMin = xi;
-                if (xi > cMax) cMax = xi;
-                if (yi < cMinY) cMinY = yi;
-                if (yi > cMaxY) cMaxY = yi;
             }
+            originX = ox; originY = oy;
             n = cn; meanX = cMeanX; meanY = cMeanY; m2x = cM2x; m2y = cM2y; cMoment = cC; minX = cMin; maxX = cMax;
             minY = cMinY; maxY = cMaxY;
             return acc;
@@ -90,8 +106,14 @@ export function createPairwiseMoments() {
                 // nExcluded is only meaningful relative to the rows actually seen; rows
                 // beyond the shorter array are a length mismatch, not an exclusion.
                 nExcluded: len - n,
-                meanX: n ? meanX : NaN,
-                meanY: n ? meanY : NaN,
+                meanX: n ? originX + meanX : NaN,
+                meanY: n ? originY + meanY : NaN,
+                // The origin and the means about it, which keep the digits
+                // the sums above round away (the fitted line uses them).
+                originX: n ? originX : NaN,
+                originY: n ? originY : NaN,
+                meanXAbout: n ? meanX : NaN,
+                meanYAbout: n ? meanY : NaN,
                 m2x,
                 m2y,
                 cMoment,
@@ -146,7 +168,14 @@ export function correlationFromMoments(m2x, m2y, cMoment) {
 // fewer than two valid rows remain or when either variable has zero variance;
 // undefined is never coerced to 0.
 export function pearsonCorrelation(x, y) {
-    const moments = pairwiseMoments(x, y);
+    return correlationFromPairMoments(pairwiseMoments(x, y));
+}
+
+// The same result from moments already accumulated: the eager kernel above
+// and the lazy DuckDB path (pass 1 of pair-regression-sql.js) both end here,
+// so a pair out of the double's range is refused alike on both (Codex
+// re-audit M3: SQL's corr() gave 0.8 where the kernel said out of range).
+export function correlationFromPairMoments(moments) {
     const { n, nExcluded, meanX, meanY, m2x, m2y, cMoment } = moments;
 
     const base = {

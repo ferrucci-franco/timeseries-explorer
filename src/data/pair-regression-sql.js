@@ -44,15 +44,47 @@ export function pairedCteSql(tableName, where, pairExprs) {
                 )`;
 }
 
-// Pass 1: means, central second moments, count and X span per pair.
-export function buildRegressionPass1Sql(tableName, where, pairExprs) {
-    const aggCols = pairExprs.map(p => (
-        `regr_count(py${p.i}, px${p.i})::BIGINT AS n${p.i}, `
-        + `regr_avgx(py${p.i}, px${p.i}) AS ax${p.i}, regr_avgy(py${p.i}, px${p.i}) AS ay${p.i}, `
-        + `regr_sxx(py${p.i}, px${p.i}) AS sxx${p.i}, regr_syy(py${p.i}, px${p.i}) AS syy${p.i}, `
-        + `regr_sxy(py${p.i}, px${p.i}) AS sxy${p.i}, `
-        + `min(px${p.i}) AS mnx${p.i}, max(px${p.i}) AS mxx${p.i}`
+// Pass 0: an origin per pair, the values of one pair of the range where both
+// are finite. The moments of pass 1 are taken about it, as the eager kernel
+// takes them about its first pair (src/utils/correlation.js): values with a
+// small spread on a large base (X = 1.7e9 + Y·2⁻²²) are small and exact
+// about a value of their own, and DuckDB's running means no longer drop
+// their steps (Codex re-audit A2: R² 0.33 for an exact line). Any pair of
+// the range will do; LIMIT 1 stops the read at the first one.
+export function buildPairOriginSql(tableName, where, pairExprs) {
+    const cols = pairExprs.map(p => (
+        `(SELECT px${p.i} FROM paired WHERE px${p.i} IS NOT NULL LIMIT 1) AS ox${p.i}, `
+        + `(SELECT py${p.i} FROM paired WHERE px${p.i} IS NOT NULL LIMIT 1) AS oy${p.i}`
     )).join(',\n                       ');
+    return `${pairedCteSql(tableName, where, pairExprs)}
+                SELECT ${cols};
+            `;
+}
+
+// Parse pass 0 → [{ ox, oy }] per pair; 0 where the range has no pair (then
+// the moments are about zero, as before, and the count is zero anyway).
+export function parsePairOrigins(getScalar, count) {
+    const num = (name) => { const v = getScalar(name); const n = v == null ? NaN : Number(v); return Number.isFinite(n) ? n : 0; };
+    return Array.from({ length: count }, (_, i) => ({ ox: num(`ox${i}`), oy: num(`oy${i}`) }));
+}
+
+// Pass 1: means, central second moments, count and the X and Y spans per
+// pair. With `origins` ([{ ox, oy }] per pair and `lit`, a DOUBLE literal),
+// the moments are taken about each pair's origin and parseRegressionPass1
+// adds it back to the means. The Y span tells a variance that underflowed
+// from a Y that is constant (momentsInRange; Codex re-audit M3).
+export function buildRegressionPass1Sql(tableName, where, pairExprs, origins = null, lit = String) {
+    const about = (col, p, key) => (origins ? `(${col}${p.i} - ${lit(origins[p.i]?.[key] ?? 0)})` : `${col}${p.i}`);
+    const aggCols = pairExprs.map(p => {
+        const x = about('px', p, 'ox');
+        const y = about('py', p, 'oy');
+        return `regr_count(${y}, ${x})::BIGINT AS n${p.i}, `
+            + `regr_avgx(${y}, ${x}) AS ax${p.i}, regr_avgy(${y}, ${x}) AS ay${p.i}, `
+            + `regr_sxx(${y}, ${x}) AS sxx${p.i}, regr_syy(${y}, ${x}) AS syy${p.i}, `
+            + `regr_sxy(${y}, ${x}) AS sxy${p.i}, `
+            + `min(px${p.i}) AS mnx${p.i}, max(px${p.i}) AS mxx${p.i}, `
+            + `min(py${p.i}) AS mny${p.i}, max(py${p.i}) AS mxy${p.i}`;
+    }).join(',\n                       ');
     return `${pairedCteSql(tableName, where, pairExprs)}
                 SELECT COUNT(*)::BIGINT AS n_scope,
                        ${aggCols}
@@ -62,7 +94,7 @@ export function buildRegressionPass1Sql(tableName, where, pairExprs) {
 
 // Parse pass 1 → per-pair moments { n, nExcluded, meanX, meanY, m2x, m2y,
 // cMoment, minX, maxX } plus centerX/scaleX for the quadratic pass.
-export function parseRegressionPass1(getScalar, count) {
+export function parseRegressionPass1(getScalar, count, origins = null) {
     const num = (name) => { const v = getScalar(name); return v == null ? NaN : Number(v); };
     const rawScope = num('n_scope');
     const nScope = Number.isFinite(rawScope) ? rawScope : 0;
@@ -71,7 +103,7 @@ export function parseRegressionPass1(getScalar, count) {
         const rawN = num(`n${i}`);
         const n = Number.isFinite(rawN) ? rawN : 0;
         const m2x = num(`sxx${i}`);
-        const centerX = num(`ax${i}`);
+        const centerX = num(`ax${i}`) + (origins?.[i]?.ox ?? 0);
         // Sample stddev from the central second moment (matches the eager scale).
         const scaleX = n >= 2 && m2x > 0 ? Math.sqrt(m2x / (n - 1)) : NaN;
         out.push({
@@ -80,12 +112,20 @@ export function parseRegressionPass1(getScalar, count) {
                 n,
                 nExcluded: Math.max(0, nScope - n),
                 meanX: centerX,
-                meanY: num(`ay${i}`),
+                meanY: num(`ay${i}`) + (origins?.[i]?.oy ?? 0),
                 m2x,
                 m2y: num(`syy${i}`),
                 cMoment: num(`sxy${i}`),
                 minX: num(`mnx${i}`),
                 maxX: num(`mxx${i}`),
+                minY: num(`mny${i}`),
+                maxY: num(`mxy${i}`),
+                ...(origins ? {
+                    originX: origins[i]?.ox ?? 0,
+                    originY: origins[i]?.oy ?? 0,
+                    meanXAbout: num(`ax${i}`),
+                    meanYAbout: num(`ay${i}`),
+                } : {}),
             },
             centerX,
             scaleX,

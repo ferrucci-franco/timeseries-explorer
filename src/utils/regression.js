@@ -98,6 +98,15 @@ export function linearFromMoments(m) {
 
     const b1 = cMoment / m2x;
     const b0 = meanY - b1 * meanX;
+    // b0 + b1·x subtracts two large terms when X sits far from zero (a
+    // timestamp in seconds): the line is drawn through its centroid instead,
+    // ŷ = ȳ + b1·(x − x̄), where x − x̄ is small and exact (predict).
+    // About the moments' origin when they carry it: x̄ itself is the origin
+    // plus a mean rounded to the base's spacing, which shifted the line by up
+    // to half a step of X times the slope.
+    const about = Number.isFinite(m.originX) && Number.isFinite(m.meanXAbout) && Number.isFinite(m.meanYAbout);
+    const xAnchor = about ? m.originX : meanX;
+    const yAnchor = about ? m.originY + (m.meanYAbout - b1 * m.meanXAbout) : meanY;
     // SSE = SST − explained; algebraically Σ(y−ŷ)² = m2y − cMoment²/m2x,
     // written cMoment·b1 so that no moment is squared: cMoment² overflowed
     // for values past about 1e77 and R² came out 1 (Codex audit M2).
@@ -117,6 +126,8 @@ export function linearFromMoments(m) {
         ...base,
         b0,
         b1,
+        xAnchor,
+        yAnchor,
         r,
         r2: m2y > 0 ? r2 : NaN,
         rmse,
@@ -345,7 +356,11 @@ export function powerFromMoments(m) {
 // centered coordinate (matching how it was solved) for numerical stability.
 export function predict(fit, x) {
     if (!fit) return NaN;
-    if (fit.model === 'linear') return fit.b0 + fit.b1 * x;
+    if (fit.model === 'linear') {
+        return Number.isFinite(fit.xAnchor) && Number.isFinite(fit.yAnchor)
+            ? fit.yAnchor + fit.b1 * (x - fit.xAnchor)
+            : fit.b0 + fit.b1 * x;
+    }
     if (fit.model === 'quadratic') {
         const u = (x - fit.centerX) / fit.scaleX;
         return fit.A * u * u + fit.B * u + fit.C;
