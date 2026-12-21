@@ -15,6 +15,7 @@ import {
     HISTOGRAM_BAR_MODES,
     HISTOGRAM_BIN_MODES,
     HISTOGRAM_VALUE_RANGE_MODES,
+    HISTOGRAM_EXACT_QUANTILE_MAX_N,
     resolveHistogramEdges,
     normalizeHistogramCounts,
     histogramBinGeometry,
@@ -802,14 +803,22 @@ proto._recomputeHistogramNow = async function(panelId, plot, token, signal) {
         this._syncHistogramSummary(plot, spec, unit);
     });
 
-    const methodLabel = `${i18n.t(`histogramMethod_${spec.method}`) || spec.method} · ${spec.k} ${i18n.t('histogramBinsShort')}`;
-    this._setHistogramStatus(plot, methodLabel, warnings.length ? 'warning' : 'ready', warnings);
+    let methodLabel = `${i18n.t(`histogramMethod_${spec.method}`) || spec.method} · ${spec.k} ${i18n.t('histogramBinsShort')}`;
+    // Past the quartile limit the bin width of Freedman-Diaconis comes from
+    // quartiles of a sample (utils/histogram.js): said, as the counts are not.
+    let hint = '';
+    if (spec.method === 'fd' && spec.quartilesApprox) {
+        const n = i18n.formatNumber(HISTOGRAM_EXACT_QUANTILE_MAX_N);
+        methodLabel += ` · ${i18n.t('histogramQuartilesSampled').replaceAll('{n}', n)}`;
+        hint = i18n.t('histogramQuartilesSampledHint').replaceAll('{n}', n);
+    }
+    this._setHistogramStatus(plot, methodLabel, warnings.length ? 'warning' : 'ready', warnings, hint);
 };
 
 // The topbar carries a short summary; warning prose — which can run to a full
 // paragraph — goes to the drawer box, exactly as FFT, Heatmap, Profile and
 // Integral do. The bar only points there and keeps the text as its tooltip.
-proto._setHistogramStatus = function(plot, text, kind = 'muted', warnings = []) {
+proto._setHistogramStatus = function(plot, text, kind = 'muted', warnings = [], hint = '') {
     // While it loads, the shared computing pill with its Cancel button.
     this._noteAnalysisStatus?.(plot, kind, { label: text });
     const list = Array.isArray(warnings) ? warnings.filter(Boolean) : [];
@@ -820,7 +829,7 @@ proto._setHistogramStatus = function(plot, text, kind = 'muted', warnings = []) 
         const pointer = list.length ? i18n.t('histogramWarningSeePanel') : '';
         status.textContent = [text, pointer].filter(Boolean).join(' · ');
         status.className = `hist-status hist-status-${plot._histogramStatusKind}`;
-        status.title = plot._histogramWarningMessage || text || '';
+        status.title = plot._histogramWarningMessage || hint || text || '';
     }
     this._syncHistogramMessage(plot);
 };

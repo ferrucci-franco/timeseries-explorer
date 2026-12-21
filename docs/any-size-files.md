@@ -1611,6 +1611,9 @@ variables que leen sus trazas:
    pasan, no se lee nada más: los cuartiles y los conteos salen de ellos.
 2. Solo con número de bins **automático** y más de 2 M valores finitos: la
    muestra por paso fijo que toma el kernel en memoria, para los cuartiles.
+   Cuando esos cuartiles eligen el ancho (Freedman-Diaconis), la línea de
+   estado lo dice («cuartiles de una muestra de 2 000 000 valores», con la
+   explicación en su tooltip), en memoria y en lazy: los conteos no cambian.
 3. Solo por encima del límite: los **conteos**, contra los bordes compartidos.
 
 Un archivo cuyo eje mostrado es un número de fila (eje generado) se lee
