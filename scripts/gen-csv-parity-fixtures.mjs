@@ -113,4 +113,21 @@ write('09_two_columns_logger_error_codes.csv', [
     ...Array.from({ length: 45 }, (_, t) => `${stamp(t)},${t === 1 ? 'ERR' : t === 20 ? '?' : (1.5 * t).toFixed(1)}`),
 ]);
 
+// A notes column whose text quotes a word the RFC 4180 way, the quote
+// written twice ("a ""b"" c"), once across a line break. DuckDB read with
+// auto_detect off and no escape: the doubled quote ended the field, the row
+// became an error, and ignore_errors dropped it — one row short, silently,
+// or every row when the field broke a line (Codex differential, 2026-12).
+write('10_notes_with_doubled_quotes.csv', [
+    'time,value,note',
+    ...Array.from({ length: 40 }, (_, t) => `${stamp(t)},${(t * 0.25).toFixed(2)},${
+        t === 12 ? '"valve ""B"" opened"' : t === 30 ? '"operator wrote ""check""\nsecond line"' : '"ok"'}`),
+]);
+// The same with the lines ending in a carriage return alone (old Mac
+// exports), where a break inside the quoted note is a CR as well.
+writeFileSync(path.join(dir, '11_cr_lines_doubled_quotes.csv'), [
+    'time|signal|note',
+    ...Array.from({ length: 16 }, (_, t) => `${t}|${(t * 1.5).toFixed(1)}|${t === 15 ? '"text ""double""\rsecond line"' : '"abc"'}`),
+].join('\r') + '\r');
+
 console.log(`wrote ${dir}/`);

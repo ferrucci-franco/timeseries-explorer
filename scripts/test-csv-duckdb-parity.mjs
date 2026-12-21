@@ -265,6 +265,25 @@ for (const file of files) {
     }
 }
 
+// A profile under which no row has a time — an offset no clock has (+02:90).
+// The in-memory reader refuses the file; a table load refused it too, but a
+// lazy load (a view, never counted) opened it as an empty file instead of
+// falling back. Both readers must refuse it, and say so.
+if (!process.argv.slice(2).length) {
+    const lines = ['time,value', ...Array.from({ length: 16 }, (_, i) => `2024-02-29T00:${String(i).padStart(2, '0')}:00+02:90,${i}`)];
+    const bytes = new TextEncoder().encode(lines.join('\n') + '\n');
+    const profile = new CsvParser().inspectSample(bytes.buffer);
+    await assert.rejects(new CsvParser().parseWithProfile(bytes.buffer, structuredClone(profile)), 'in memory refuses an offset no clock has');
+    db.registerFileBuffer('parity_bad_offset.csv', bytes);
+    for (const lazy of [false, true]) {
+        await assert.rejects(
+            duck._loadIntoLegacy('parity_bad_offset.csv', `omv_parity_bad_${lazy}`, { lazy, overviewPoints: 50, format: 'csv', csvProfile: structuredClone(profile) }),
+            /no valid time rows/,
+            `DuckDB (${lazy ? 'lazy' : 'table'}) refuses a file with no valid time, so the app falls back`,
+        );
+    }
+}
+
 for (const file of nowAgreeing) console.log(`now reads the same, remove from KNOWN: ${file}`);
 if (failures.length) {
     for (const { file, issues } of failures) {

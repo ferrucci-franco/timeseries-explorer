@@ -315,8 +315,15 @@ export function csvReadRepairOptions(profile) {
     if (profile?.lineEnding === 'crlf') options.push("new_line='\\r\\n'");
     // Fields quoted with ' (an apostrophe in SQL is written twice), and a
     // backslash before quotes, as the sample showed (CsvParser._detectQuoting).
+    // Otherwise a quote inside a quoted field is written twice (RFC 4180:
+    // `"a ""b"" c"`), and the escape is said: with auto_detect off DuckDB
+    // took no escape, read the doubled quote as the field's end, and
+    // ignore_errors then dropped the row — silently, one row short of the
+    // in-memory reader, or the whole table when the field held a line break.
     if (profile?.quoteChar === "'") options.push("quote=''''");
     if (profile?.escapeChar === '\\') options.push("escape='\\'");
+    else if (profile?.quoteChar === "'") options.push("escape=''''");
+    else if (profile?.quoteChar !== '') options.push(`escape='"'`);
     return options;
 }
 
