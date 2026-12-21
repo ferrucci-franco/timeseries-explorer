@@ -71,6 +71,8 @@ export const CHAT_SYSTEM_PROMPT = [
     'asks for it. Ids change when the workspace does (an example opened, a reset): use the latest answer\'s.',
     'Ids, tool names and parameters are for the tools: in replies, name a plot by what it shows or where it is ("the lower plot"),',
     'a file by its name, and a setting or action by its label in the app.',
+    'Signals of different units or far apart in size go in separate plots (or one on the right axis), so none is flattened.',
+    'Describe what the screen shows (colours, which plot, what is open) from get_state, never from a guess.',
     'Prefer the app\'s own plots and analyses to Python; use Python for what the app cannot do.',
     'Some tools ask the user before they run; a "no" is the user\'s decision: do not try another way around it.',
     'When part of a request cannot be done, say which part and why, and what comes closest; never leave it out unsaid.',
