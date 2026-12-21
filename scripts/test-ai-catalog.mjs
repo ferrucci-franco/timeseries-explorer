@@ -149,6 +149,12 @@ test('MCP clients get every schema with its $refs written out (issue #581)', () 
     assert.match(params.description, /"histogram" takes HistogramParams/);
 });
 
+test('export says it saves one plot, and how to get several signals in one file (issue #586)', () => {
+    const text = commandByName('export').description;
+    assert.match(text, /One plot a file/);
+    assert.match(text, /stacked/);
+});
+
 test('open_file lists the app\'s examples (issue #578)', () => {
     assert.deepEqual(EXAMPLE_IDS, EXAMPLES.map(example => example.id));
     const example = inputSchemaOf(commandByName('open_file')).properties.example;

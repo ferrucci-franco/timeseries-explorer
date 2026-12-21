@@ -1898,6 +1898,9 @@ export const COMMANDS = [
             'first. Answers the file name. An image holds the traces, axes and legend as drawn, nothing more:',
             'the app writes no annotation, text or arrow on a plot, and the A|B cursors are not in it. Asked',
             'to mark a figure, say so; a level (a final value, a band) can be drawn as a signal of create_formula.',
+            'One plot a file: there is no export of several plots at once. For several signals in one image or',
+            'one CSV, put them in one plot (add_signal), stacked one above the other if they should not share an',
+            'axis (set_plot_options "stacked"), and export that plot.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
