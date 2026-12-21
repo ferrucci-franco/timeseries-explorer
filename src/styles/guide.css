@@ -20,7 +20,7 @@
 .guide {
     --guide-bezel: #8fa3c7;
     --guide-ring: rgba(20, 40, 80, 0.18);
-    --guide-halo: rgba(33, 150, 243, 0.12);
+    --guide-halo: rgba(25, 118, 210, 0.12);
     width: min(1320px, 100%);
     height: min(860px, 100%);
     display: flex;
@@ -54,7 +54,7 @@ body.theme-dark .guide {
     fill: none;
     stroke: var(--primary-color);
     stroke-width: 1.8;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 .guide-head h2 { margin: 0; flex: 1; font-size: 17px; font-weight: 700; }
 .guide-ref {

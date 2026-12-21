@@ -541,7 +541,7 @@
     padding: 0.1rem 0;
     border: none;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-size: 0.82rem;
     text-align: left;
@@ -577,7 +577,7 @@
     display: inline-block;
     margin: 0.2rem 0 0.4rem;
     font-size: 0.82rem;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .ai-chat-prices {

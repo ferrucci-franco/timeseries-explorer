@@ -379,7 +379,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 
 .python-status:hover .python-status-info,
 .python-status[aria-expanded='true'] .python-status-info {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .python-status:focus-visible {
@@ -397,7 +397,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 /* A switch that is on (the editor shown) says so. */
 .python-btn[aria-pressed='true'] {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* ── What this Python includes ── */
@@ -461,7 +461,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 .python-dock[data-state='running'] .python-status,
 .python-dock[data-state='starting'] .python-status,
 .python-dock[data-loading='true'] .python-status {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* ── The three columns ── */
@@ -705,7 +705,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 
 .python-tab-add:hover,
 .python-tab-add:focus-visible {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border-color: var(--primary-color);
 }
 
@@ -755,12 +755,12 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-text-reset.is-changed {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .python-text-size-btn:hover:not(:disabled),
 .python-text-size-btn:focus-visible {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background: var(--bg-primary);
     outline: none;
 }
@@ -1060,7 +1060,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 
 .python-prompt {
     flex: 0 0 auto;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     user-select: none;
 }
 
@@ -1175,7 +1175,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-vars-hint .python-var-grip {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     opacity: 1;
 }
 
@@ -1308,7 +1308,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-vars-table tbody tr.python-var-plottable:hover .python-var-grip {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     opacity: 1;
 }
 
@@ -1317,7 +1317,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-vars-table tbody tr.python-var-plottable .python-var-name {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* The arrow of a table: its columns, one row each. */
@@ -1753,7 +1753,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-help-signature {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .python-help-note {
@@ -1798,7 +1798,7 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
 }
 
 .python-signature-name {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .python-signature-active {

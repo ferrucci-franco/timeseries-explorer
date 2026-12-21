@@ -113,7 +113,7 @@
 .gridded-view .gridded-menu > button.active:hover:not(:disabled) {
     background: color-mix(in srgb, var(--primary-color) 14%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -1132,7 +1132,7 @@ html.compact:not(.compact-landscape) .gridded-peek {
 
 .gridded-peek-chevron {
     flex-shrink: 0;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     transition: transform 0.2s ease;
 }
 
@@ -1306,7 +1306,7 @@ html.compact.compact-landscape .gridded-panel-toggle {
 
 html.compact.compact-landscape .gridded-panel-toggle[aria-pressed="true"] {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 html.compact.compact-landscape .gridded-main {
@@ -1625,7 +1625,7 @@ html.compact.compact-landscape .gridded-panel .gridded-preview.is-folded {
     border: 1px dashed color-mix(in srgb, var(--primary-color) 70%, transparent);
     border-radius: 0.35rem;
     background: transparent;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 0.75rem;
     text-align: left;
 }

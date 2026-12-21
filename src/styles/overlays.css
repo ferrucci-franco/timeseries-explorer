@@ -189,7 +189,7 @@
     margin: 0 0 0.45rem;
     font-size: 1rem;
     font-weight: 700;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .modal-dialog-help .help-doc p {
@@ -293,7 +293,7 @@
     border-radius: 999px;
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border: 1px solid currentColor;
 }
 
@@ -2027,7 +2027,7 @@ textarea.feedback-control {
     flex-shrink: 0;
     border: none;
     background: transparent;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     cursor: pointer;
     font: inherit;
     font-size: 0.78rem;
@@ -2079,7 +2079,7 @@ textarea.feedback-control {
     padding: 0;
     border: 0;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-weight: 600;
     text-decoration: underline;
@@ -3103,7 +3103,7 @@ textarea.feedback-control {
 .modal-btn-confirm:hover {
     background-color: var(--primary-hover);
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(33, 150, 243, 0.4);
+    box-shadow: 0 4px 12px rgba(25, 118, 210, 0.4);
 }
 
 .modal-btn-secondary-confirm {
@@ -3816,7 +3816,7 @@ button.desktop-download-action:disabled {
 }
 
 .desktop-download-release-link {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 0.78rem;
     font-weight: 650;
     text-decoration: none;
@@ -3906,7 +3906,7 @@ button.desktop-download-action:disabled {
 }
 
 .sidebar-author a {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     text-decoration: none;
 }
 
@@ -3974,7 +3974,7 @@ button.desktop-download-action:disabled {
 }
 
 .sa-slot-var {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -4174,7 +4174,7 @@ body.sync-hover-active .plotly-mode-timeseries .hoverlayer .hovertext {
     width: 2rem;
     height: 2rem;
     margin: 0 auto;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .modal-dialog-plot-export .modal-message {
@@ -4426,7 +4426,7 @@ body.sync-hover-active .plotly-mode-timeseries .hoverlayer .hovertext {
     padding: 0.3rem 0.7rem;
     border-radius: 6px;
     background: var(--bg-tertiary);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* The Σ statistics dialog's Copy: the outcome replaces the label briefly. */

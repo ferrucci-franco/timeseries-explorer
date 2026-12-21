@@ -105,7 +105,7 @@
 .primary-btn:hover {
     background-color: var(--primary-hover);
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(33, 150, 243, 0.4);
+    box-shadow: 0 4px 12px rgba(25, 118, 210, 0.4);
 }
 
 .primary-btn:active {
@@ -226,7 +226,7 @@
 
 .light-notice-kicker {
     margin-bottom: 0.25rem;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 0.76rem;
     font-weight: 800;
     text-transform: uppercase;
@@ -500,7 +500,7 @@
     padding: 0.05rem 0.35rem;
     border: 1px solid color-mix(in srgb, var(--primary-color) 38%, var(--border-color));
     border-radius: 999px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-primary));
     font-size: 0.68rem;
     font-weight: 600;
@@ -637,7 +637,7 @@
     margin-left: auto;
     font-style: normal;
     font-weight: 700;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     padding: 0 4px;
 }
 
@@ -790,7 +790,7 @@
 .file-entry.active .file-entry-transform[aria-expanded="true"] {
     background: #fff;
     border-color: #fff;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .file-entry.active .file-entry-transform:not([aria-expanded="true"]) {
@@ -874,7 +874,7 @@
 .file-entry.active .file-entry-transform[aria-expanded="true"]:hover {
     background: #fff;
     border-color: #fff;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .file-entry.transformed .file-entry-transform:hover {
@@ -2282,7 +2282,7 @@
 
 .layout-panel-placeholder.drag-over {
     border-color: var(--primary-color);
-    background-color: rgba(33, 150, 243, 0.06);
+    background-color: rgba(25, 118, 210, 0.06);
 }
 
 /* Mode and view button groups in panel toolbar */
@@ -2345,7 +2345,7 @@
 .panel-toggle-btn.active:hover:not(:disabled) {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     box-shadow: inset 0 1px 2px color-mix(in srgb, var(--primary-color) 20%, transparent);
 }
 
@@ -2410,7 +2410,7 @@
     height: 14px;
     border: 1px solid var(--border-color);
     border-radius: 3px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 11px;
     line-height: 1;
 }
@@ -2435,7 +2435,7 @@
     justify-content: center;
     width: 14px;
     height: 14px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 13px;
     line-height: 1;
 }
@@ -2490,7 +2490,7 @@
 .marks-menu-radio.checked:hover:not(:disabled) {
     border-color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color) 14%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* Log axis (View menu): how many values ≤ 0 it cannot draw. A small note in
@@ -2528,7 +2528,7 @@
     border-color: color-mix(in srgb, var(--primary-color) 60%, var(--border-color));
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -2547,7 +2547,7 @@
 .layout-toolbar-btn.timeseries-analysis-menu-btn[aria-expanded="true"] {
     background: color-mix(in srgb, var(--primary-color) 22%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* An analysis is on: the button is filled and names it. */
@@ -2917,7 +2917,7 @@
 
 .gaps-panel-auto.active {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
 }
 
@@ -3152,7 +3152,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: rgba(33, 150, 243, 0.12);
+    background-color: rgba(25, 118, 210, 0.12);
     border: 2px dashed var(--primary-color);
     border-radius: 4px;
     pointer-events: none;   /* let drag events pass through to the panel */
@@ -3160,7 +3160,7 @@
     transition: opacity 0.15s ease;
     font-size: 0.9rem;
     font-weight: 500;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     text-align: center;
     padding: 1rem;
 }
@@ -3225,7 +3225,7 @@
 /* Persistent hint while waiting for next variable drop */
 .drop-overlay.pending {
     opacity: 0.7;
-    background-color: rgba(33, 150, 243, 0.06);
+    background-color: rgba(25, 118, 210, 0.06);
     animation: pending-pulse 2s ease-in-out infinite;
 }
 
@@ -3251,7 +3251,7 @@
 
 .pending-cancel-btn:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .drop-overlay .pending-cancel-btn {
@@ -3384,7 +3384,7 @@
     padding: 2px 0;
     border: 0;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     cursor: pointer;
 }
@@ -3855,7 +3855,7 @@ body.cursor-box-dragging {
 }
 
 .legend-toggle-btn.is-open {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .legend-toggle-btn svg {
@@ -4113,7 +4113,7 @@ body.cursor-box-dragging {
 .fft-tool-btn.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .fft-status {
@@ -4135,7 +4135,7 @@ body.cursor-box-dragging {
 }
 
 .fft-status-loading {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .fft-workspace {
@@ -4270,7 +4270,7 @@ body.cursor-box-dragging {
 }
 
 .fft-message-loading {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border: 1px solid color-mix(in srgb, var(--primary-color) 38%, var(--border-color));
     background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-primary));
 }
@@ -4361,7 +4361,7 @@ body.cursor-box-dragging {
 .fft-segmented button.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     position: relative;
     z-index: 1;
 }
@@ -4426,7 +4426,7 @@ body.cursor-box-dragging {
 .fft-help-btn:hover,
 .fft-help-btn[aria-expanded="true"] {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .fft-help-popover {
@@ -5107,7 +5107,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .hist-tool-btn.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 .hist-status {
     margin-left: auto;
@@ -5121,7 +5121,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .hist-status-warning { color: var(--warning-color); }
 .hist-status-error { color: var(--danger-color, #dc2626); }
 .hist-status-ready { color: color-mix(in srgb, #16a34a 78%, var(--text-primary)); }
-.hist-status-loading { color: var(--primary-color); }
+.hist-status-loading { color: var(--primary-text, var(--primary-color)); }
 .hist-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .hist-plot-area {
     flex: 1;
@@ -5196,7 +5196,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 }
 .hist-seg-btn.active {
     background: color-mix(in srgb, var(--primary-color) 18%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 .hist-seg-btn:disabled {
     opacity: 0.4;
@@ -5404,12 +5404,12 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .heatmap-tool-btn.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     box-shadow: inset 0 1px 2px color-mix(in srgb, var(--primary-color) 20%, transparent);
 }
 
 .heatmap-tool-btn:disabled { opacity: 0.42; cursor: not-allowed; }
-.heatmap-refresh-btn { color: var(--primary-color); }
+.heatmap-refresh-btn { color: var(--primary-text, var(--primary-color)); }
 
 .heatmap-status {
     margin-left: auto;
@@ -5422,7 +5422,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 }
 
 .heatmap-status-muted { color: var(--text-secondary); }
-.heatmap-status-loading { color: var(--primary-color); }
+.heatmap-status-loading { color: var(--primary-text, var(--primary-color)); }
 .heatmap-status-ready { color: color-mix(in srgb, #16a34a 78%, var(--text-primary)); }
 .heatmap-status-warning,
 .heatmap-status-dirty { color: var(--warning-color); }
@@ -5599,7 +5599,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .heatmap-segmented-btn.active {
     position: relative;
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .heatmap-range-bound { min-width: 0; margin: 2px 0 8px; }
