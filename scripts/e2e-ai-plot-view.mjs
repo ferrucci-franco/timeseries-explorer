@@ -111,6 +111,14 @@ try {
     const created = await ok('create_plot', { direction: 'right' });
     const plot2 = created.created[0];
     await ok('add_signal', { plot: plot2, signals: [C] });
+    // axis "y2" on a plot without a right axis turns it on (issue #583).
+    result = await ok('add_signal', { plot: plot2, signals: [A], axis: 'y2' });
+    assert.match(result.note || '', /right axis was turned on/, JSON.stringify(result));
+    state = await full();
+    const onRight = state.plots.find(p => p.id === plot2);
+    assert.equal(onRight.options.y2, true, 'the right axis is on');
+    assert.equal(onRight.signals.find(s => s.name === 'a')?.axis, 'y2', JSON.stringify(onRight.signals));
+    await ok('remove_signal', { plot: plot2, signal: A });
     result = await ok('set_plot_options', { plot: plot1, show_nan: true, apply_to_all: true });
     assert.equal(result.options.show_nan, true);
     state = await full();
@@ -150,6 +158,15 @@ try {
     await page.setInputFiles('#file-input', [csv('run-2.csv', 0.5)]);
     await page.waitForFunction(() => window.app.plotManager.files.size === 2
         && [...window.app.plotManager.files.values()].every(f => f.data), null, { timeout: 120000 });
+    // Two files open, but plot2 shows "c" of one only: "file" can be left
+    // out (issue #582). A signal of a plot that no file of it shows still
+    // asks for it.
+    result = await ok('set_trace', { plot: plot2, signal: { name: 'c' }, color: '#00aa00' });
+    assert.equal(result.signals.find(s => s.name === 'c').file, f1);
+    result = await ok('remove_signal', { plot: plot2, signal: { name: 'c' } });
+    assert.deepEqual(result.removed, { file: f1, name: 'c' });
+    await refused('remove_signal', { plot: plot2, signal: { name: 'c' } }, 'file_required');
+    await ok('add_signal', { plot: plot2, signals: [C] });
     result = await ok('compare_across_files', { plot: plot1 });
     assert.equal(result.added, 2);
     const f2 = result.signals.find(s => s.file !== f1).file;

@@ -151,6 +151,10 @@ export const ANALYSIS_PARAMS = {
     'phase2d-fit': 'Phase2dFitParams',
 };
 
+// The app's examples open_file opens by id (EXAMPLES in src/app/constants.js,
+// in its order; test:ai-catalog checks they are the same).
+export const EXAMPLE_IDS = ['pendulum', 'lorenz', 'powergrid-timeseries', 'noisy-chirp-fourier-transform', 'correlation-curve-fitting', 'era5-argentina'];
+
 // The types of plot set_plot_type can turn a plot into (the gallery's keys).
 export const PLOT_TYPE_KEYS = ['timeseries', 'dashboard', 'phase2d', 'phase2dt', 'phase3d', 'state-anim-2', 'state-anim-3'];
 
@@ -350,7 +354,7 @@ const DEFS = {
     },
     SignalRef: {
         type: 'object', additionalProperties: false, required: ['name'],
-        description: 'A signal: its file id and its name as get_state lists it. "file" may be left out when one file is open.',
+        description: 'A signal: its file id and its name as get_state lists it. "file" may be left out when one file is open, and for a signal a plot already shows (remove_signal, set_trace) when one file\'s signal of that name is on it.',
         properties: {
             file: { $ref: '#/$defs/FileRef' },
             name: { type: 'string', minLength: 1 },
@@ -780,7 +784,7 @@ export const COMMANDS = [
             plot: { $ref: '#/$defs/PlotRef' },
             signals: { type: 'array', minItems: 1, maxItems: 24, items: { $ref: '#/$defs/SignalRef' } },
             pairs: { type: 'array', minItems: 1, maxItems: 12, items: { $ref: '#/$defs/SignalPair' } },
-            axis: { enum: ['y', 'y2'], default: 'y' },
+            axis: { enum: ['y', 'y2'], default: 'y', description: '"y2": the right axis, turned on if the time series has none (a stacked plot has none).' },
         }, ['plot'], {
             // Checked by the runner; not published (validationSchemaOf).
             oneOf: [{ required: ['signals'] }, { required: ['pairs'] }],
@@ -1354,8 +1358,14 @@ export const COMMANDS = [
             analysis: { enum: ANALYSES },
             params: {
                 type: 'object',
-                description: 'The analysis\' own settings: FftParams, HistogramParams, HeatmapParams, TemporalProfileParams, IntegralParams, CurveFitParams, TrendParams, CorrelationParams or Phase2dFitParams.',
-                anyOf: Object.values(ANALYSIS_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
+                description: `The analysis' own settings, one form per analysis: ${Object.entries(ANALYSIS_PARAMS).map(([analysis, def]) => `"${analysis}" takes ${def}`).join(', ')}.`,
+                // Each form says which analysis it is for: a client that shows
+                // the schema (not every one reads $ref) names them.
+                anyOf: Object.entries(ANALYSIS_PARAMS).map(([analysis, def]) => ({
+                    title: def,
+                    description: `The params of "${analysis}".`,
+                    $ref: `#/$defs/${def}`,
+                })),
             },
             range: { $ref: '#/$defs/Range' },
             wait_s: { $ref: '#/$defs/Wait' },
@@ -1583,7 +1593,8 @@ export const COMMANDS = [
             '"scenarios": the energy scenarios solar, home, city and wind (a year of weather and power; a',
             'calendar axis at 10 min suits them), each with its "values" (a wrong one is answered with the',
             'list). The dataset becomes the active file and its signals are drawn. More signals later:',
-            'create_formula. The answer gives the file, its points, its signals and the formula each shape wrote.',
+            'create_formula. The answer gives the file, its points, its signals, the formula each shape wrote',
+            'and "plotted_in", the plots its signals are drawn in: use that id, not "active", which may be another plot.',
         ].join(' '),
         inputSchema: objectSchema({
             name: { type: 'string', minLength: 1, maxLength: 120 },
@@ -1942,7 +1953,10 @@ export const COMMANDS = [
         inputSchema: objectSchema({
             path: { type: 'string', minLength: 1, maxLength: 1024 },
             workspace: { type: 'boolean' },
-            example: { type: 'string', minLength: 1, maxLength: 80 },
+            example: {
+                enum: EXAMPLE_IDS,
+                description: 'pendulum (Simple Pendulum), lorenz (Lorenz Attractor), powergrid-timeseries (Power Grid Timeseries), noisy-chirp-fourier-transform (Noisy Chirp Fourier Transform), correlation-curve-fitting (Correlation and Curve Fitting), era5-argentina (ERA5 over Argentina, a gridded file with a map).',
+            },
         }, [], { oneOf: [{ required: ['path'] }, { required: ['example'] }] }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         confirm: 'if-needed',
@@ -2097,6 +2111,39 @@ export function toolList() {
         inputSchema: inputSchemaOf(command),
         annotations: { title: command.title, ...command.annotations },
     }));
+}
+
+/** A schema with every `$ref` replaced by what it names, and no `$schema`/`$defs`. */
+export function inlineRefs(schema) {
+    const defs = schema?.$defs || {};
+    const walk = (node, depth) => {
+        if (Array.isArray(node)) return node.map(item => walk(item, depth));
+        if (!node || typeof node !== 'object') return node;
+        if (typeof node.$ref === 'string') {
+            const name = node.$ref.replace('#/$defs/', '');
+            if (!defs[name] || depth > 20) throw new Error(`Cannot inline ${node.$ref}`);
+            const { $ref, ...rest } = node;
+            return walk({ ...defs[name], ...rest }, depth + 1);
+        }
+        const out = {};
+        for (const [key, value] of Object.entries(node)) {
+            if (key === '$schema' || key === '$defs') continue;
+            out[key] = key === 'properties'
+                ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walk(child, depth)]))
+                : walk(value, depth);
+        }
+        return out;
+    };
+    return walk(schema, 0);
+}
+
+// What the MCP server's `tools/list` answers: the same tools, each schema
+// with its $refs written out. Not every MCP client resolves $ref: Codex showed
+// set_analysis' params as "unknown | unknown | …" (issue #581), and a model
+// that cannot see an argument's shape has to guess it. A call is still
+// checked against the whole schema, $defs and all.
+export function mcpToolList() {
+    return toolList().map(tool => ({ ...tool, inputSchema: inlineRefs(tool.inputSchema) }));
 }
 
 export { DEFS as SCHEMA_DEFS };
