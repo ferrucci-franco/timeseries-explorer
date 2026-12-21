@@ -7,6 +7,7 @@ import { formulaToSql, FormulaNotTranslatable } from '../../expr/sql.js';
 import { quoteIdent, rowIndexWindow, timeAxisDeltaWindows } from '../../data/lazy-tool-sql.js';
 import { newNoiseSeed } from '../../expr/noise.js';
 import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand, keepHiddenOperands, normalizeFunctionName, parse as parseExpression, tokenize as tokenizeExpression } from '../../expr/parse.js';
+import { formulaError, formulaErrorText } from '../../expr/errors.js';
 
 // The derived signals the time-axis inspector can materialize (see the
 // "Time-axis derived variables" section below), in dialog order.
@@ -163,7 +164,7 @@ proto.createDerivedVariable = function() {
             this._setDerivedMessage(i18n.t('derivedLazyOverviewOnly').replace('{name}', emphasize(name)), 'warn');
         }
     } catch (err) {
-        this._setDerivedMessage(err?.message || String(err), 'error');
+        this._setDerivedMessage(formulaErrorText(err, i18n), 'error');
     }
 };
 
@@ -252,7 +253,7 @@ proto._scrollToDerivedSection = function() {
 // generated code, so it is part of the compile cache key.
 function classifyOperand(variables, name) {
     const variable = variables[name];
-    if (!variable) throw new Error(`Unknown variable "${name}".`);
+    if (!variable) throw formulaError('UnknownVariable', { name }, `Unknown variable "${name}".`);
     return (variable.kind === 'parameter' || variable.data.length === 1) ? 'scalar' : 'series';
 }
 

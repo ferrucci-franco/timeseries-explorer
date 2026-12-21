@@ -253,6 +253,7 @@
     "test:state-band": "node scripts/test-state-band.mjs",
     "test:correlation": "node scripts/test-correlation.mjs",
     "test:ui-contrast": "node scripts/test-ui-contrast.mjs",
+    "test:formula-errors": "node scripts/test-formula-errors.mjs",
     "test:correlation-lazy": "node scripts/test-correlation-lazy.mjs",
     "test:regression": "node scripts/test-regression.mjs",
     "test:exp-fit": "node scripts/test-exp-fit.mjs",

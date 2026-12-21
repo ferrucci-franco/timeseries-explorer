@@ -62,6 +62,7 @@ import { createMiniPlot } from '../../ui/mini-plot.js';
 import { amountText, normalizeGeneratedRecipe, unitText } from './generated-dataset-methods.js';
 import { derivedNameToken } from './derived-methods.js';
 import { emphasizeList, emphasizedToHtml } from '../../ui/emphasis.js';
+import { formulaErrorText } from '../../expr/errors.js';
 
 // How many columns the preview draws a long signal in, and how many samples
 // its spectrum reads at most.
@@ -2421,6 +2422,7 @@ export function installCreateDataMethods(TargetClass) {
             const unknown = /^Unknown variable "(.+)"\.$/.exec(item.error);
             if (unknown && later.get(unknown[1]) > index) item.error = i18n.t('createDataUsesLater').replace('{name}', unknown[1]);
             else if (unknown && unknown[1] === item.name) item.error = i18n.t('createDataUsesItself').replace('{name}', unknown[1]);
+            else if (item.error) item.error = formulaErrorText(item.error, i18n, outcome.errorInfo || null);
             // A formula that parses and gives no number (log of a negative, 0/0).
             if (!item.error && outcome.stats && !outcome.stats.finite) item.error = i18n.t('createDataFormulaNotFinite');
             // The row's little drawing is the signal itself.
