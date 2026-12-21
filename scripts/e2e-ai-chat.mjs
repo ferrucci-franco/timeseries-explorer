@@ -27,7 +27,9 @@
 //     without usage says so and estimates no cost;
 //   - the model is one list (suggested, then every model on request) whose
 //     "Other" opens a field for a name; on a phone the panel takes the
-//     screen, nothing cut at its edge, its fields at 16 px.
+//     screen, nothing cut at its edge, its fields at 16 px;
+//   - the conversation (a question, an answer) is selectable to copy; the
+//     rest of the app, the panel's header included, is not.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-chat`.
 import assert from 'node:assert/strict';
@@ -194,6 +196,25 @@ async function waitIdle(page) {
     await waitIdle(page);
     const plotted = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
     assert.match(JSON.stringify(plotted), /"wave"/, 'the signal is plotted');
+    // The conversation is text to copy: a drag over a message selects it, the
+    // question asked as the answer; nothing else of the app is selectable.
+    for (const kind of ['user', 'assistant']) {
+        const box = await page.locator(`.ai-chat-log .ai-chat-msg.ai-chat-${kind}`).first().boundingBox();
+        assert.ok(box, `a ${kind} message is shown`);
+        await page.evaluate(() => window.getSelection().removeAllRanges());
+        await page.mouse.move(box.x + 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 8 });
+        await page.mouse.up();
+        const selected = await page.evaluate(() => window.getSelection().toString());
+        assert.ok(selected.trim().length > 3, `the ${kind}'s message is selected by a drag: "${selected}"`);
+    }
+    const selectable = await page.evaluate(() => ({
+        header: getComputedStyle(document.querySelector('.ai-chat-header')).userSelect,
+        body: getComputedStyle(document.body).userSelect,
+    }));
+    assert.deepEqual(selectable, { header: 'none', body: 'none' }, 'only the conversation');
+    await page.evaluate(() => window.getSelection().removeAllRanges());
     const toolLines = await page.$$eval('.ai-chat-tool summary', nodes => nodes.map(node => node.textContent));
     assert.equal(toolLines.length, 2);
     assert.match(toolLines[0], /get_state · done/);
