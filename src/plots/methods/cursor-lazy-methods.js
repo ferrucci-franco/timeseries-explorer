@@ -293,6 +293,12 @@ export function installPlotCursorLazyMethods(TargetClass) {
         if (!view || view.isSpectrum) return true;
         const cursors = this._viewCursors(view);
         if (!cursors.enabled) return true;
+        // A file entering row mode (its axis just became the row number) is
+        // read by row once it is in: until then its rows have no place.
+        const entering = [...new Set(['a', 'b'].map(name => this._resolveCursorTrace(view, name)?.fileId))]
+            .map(fileId => this.files.get(fileId)?.data?._duckdb?._rowAxisEntering)
+            .filter(Boolean);
+        if (entering.length) await Promise.all(entering);
         const waits = [];
         for (const name of ['a', 'b']) {
             const trace = this._resolveCursorTrace(view, name);

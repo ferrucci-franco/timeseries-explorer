@@ -201,6 +201,8 @@ class PlotManager {
             dataEpoch: 0,
         });
         this.activeFileId = fileId;
+        // Opened with its time shown as the row number (a saved view): read by row.
+        this._syncLazyRowAxis?.(fileId);
         // If going 1→2 files, rebuild all panels so legend labels gain
         // [filename]. Nothing is drawn that was not drawn before, so the view
         // each panel is showing stays.
@@ -267,6 +269,8 @@ class PlotManager {
         entry.data = newData;
         entry._transformCache = null;
         entry.dataEpoch = (entry.dataEpoch || 0) + 1;
+        // A lazy file shown against its row number is read by row (row mode).
+        this._syncLazyRowAxis?.(fileId);
         // Units set from a dashboard card are the user's: data read again keeps them.
         this._applyUnitOverrides?.(fileId);
         // A lazy (DuckDB-backed) dataset owns a view, a registered file handle and
@@ -387,6 +391,14 @@ class PlotManager {
         const mainTimePaneModes = new Set(['timeseries', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'correlation']);
         const pendingViews = new Map();
         const pendingRowRanges = new Map();
+        // A lazy file going into or out of row mode (enterRowAxis) changes its
+        // overview: its view is carried by the file's own times and rows (one
+        // small query each way), not by the overview's positions.
+        const lazyMeta = entry.data?._duckdb;
+        const lazyRowSwitch = rowIndexInvolved && !!lazyMeta?.source?.enterRowAxis
+            && !(lazyMeta.generatedTime && !lazyMeta.rowAxis);
+        const wasRowAxis = !!lazyMeta?.rowAxis;
+        const lazySourceRanges = new Map();
         for (const [panelId, plot] of this.plots) {
             const uses = plot.traces.some(t => t.fileId === fileId) ||
                          plot.phaseTraces.some(t => t.fileId === fileId) ||
@@ -396,7 +408,13 @@ class PlotManager {
             pendingViews.set(panelId, view);
             if (rowIndexInvolved && view?.mode === '2d' && Array.isArray(view.xRange)
                 && plot.mode === 'timeseries' && this._primaryTimeFileId(plot) === fileId) {
-                pendingRowRanges.set(panelId, this._viewRangeToRowIndices(fileId, plot, view.xRange));
+                if (lazyRowSwitch) {
+                    const display = view.xRange.map(v => this._coerceAxisValue(v));
+                    const range = display.every(Number.isFinite) ? this._sourceRangeForDisplayRange(fileId, display) : null;
+                    if (range?.every(Number.isFinite)) lazySourceRanges.set(panelId, range);
+                } else {
+                    pendingRowRanges.set(panelId, this._viewRangeToRowIndices(fileId, plot, view.xRange));
+                }
             }
         }
         entry.transform = nextTransform;
@@ -416,6 +434,17 @@ class PlotManager {
                 return false;
             }
         }
+        // Into or out of row mode with the axis (entering redraws once the
+        // file's rows are numbered, showing the rows the view showed; leaving
+        // is done before the redraw below).
+        const rowAxisEntry = this._syncLazyRowAxis?.(fileId, {
+            viewFor: async (panelId, captured) => {
+                const range = lazySourceRanges.get(panelId);
+                const rows = range ? await lazyMeta.source.rowRangeForTimes(entry.data, range).catch(() => null) : null;
+                const xRange = rows ? this._lazyDisplayRangeFor(fileId, rows) : null;
+                return xRange ? { ...(captured || {}), xRange } : captured;
+            },
+        });
         const nextTimeMode = this._timeDisplayMode(fileId);
         for (const [panelId, plot] of this.plots) {
             const uses = plot.traces.some(t => t.fileId === fileId) ||
@@ -429,7 +458,10 @@ class PlotManager {
                     restoreView.phase2dFitTime.xRange = null;
                 }
             } else if (restoreView?.mode === '2d' && plot.mode === 'timeseries' && this._primaryTimeFileId(plot) === fileId) {
-                if (rowIndexInvolved) {
+                if (lazyRowSwitch) {
+                    // The whole file until its own times or rows place the view.
+                    restoreView.xRange = null;
+                } else if (rowIndexInvolved) {
                     const rows = pendingRowRanges.get(panelId);
                     const mapped = rows ? this._rowIndicesToViewRange(fileId, plot, rows) : null;
                     // Keep the same rows in view; if that fails, fit to data (null)
@@ -441,10 +473,24 @@ class PlotManager {
             }
             this._rebuildPanel(panelId, { restoreView });
         }
+        // Out of row mode: the times of the rows the view showed.
+        if (lazyRowSwitch && wasRowAxis && !lazyMeta.rowAxis && !rowAxisEntry && lazySourceRanges.size) {
+            const data = entry.data;
+            const epoch = entry.dataEpoch;
+            for (const [panelId, rows] of lazySourceRanges) {
+                lazyMeta.source.timeRangeForRows(data, rows).then((times) => {
+                    const plot = this.plots.get(panelId);
+                    if (!times || !plot || entry.data !== data || entry.dataEpoch !== epoch) return;
+                    const xRange = this._lazyDisplayRangeFor(fileId, times);
+                    if (xRange) this._rebuildPanel(panelId, { restoreView: { ...(this._capturePlotView(plot) || {}), xRange } });
+                }).catch(() => {});
+            }
+        }
         // A lazy file reindexed to its row number needs its row count to place
         // the overview's samples (a CSV opened as a view is not counted when it
         // loads): counted once, then the panels showing it are drawn again.
-        if (this._needsLazyRowCount?.(fileId)) {
+        // (Row mode counts them itself, and places the view.)
+        if (this._needsLazyRowCount?.(fileId) && !rowAxisEntry) {
             const data = entry.data;
             this._ensureLazyRowCount(fileId).then((rows) => {
                 if (!rows || this.files.get(fileId)?.data !== data || !this._isGeneratedIndexTime(fileId)) return;
@@ -496,6 +542,15 @@ class PlotManager {
         // Fractional row positions (may be < 0 or > n-1) so empty margins on either
         // side of the data are preserved, not snapped to the first/last point.
         return [this._fractionalIndexInSeries(x, target[0]), this._fractionalIndexInSeries(x, target[1])];
+    }
+
+    // A range of a lazy file's raw axis (its times, or its rows in row mode)
+    // as the panel's x range under the current transform.
+    _lazyDisplayRangeFor(fileId, raw) {
+        const timeVar = this._getTimeVar(fileId);
+        const shown = raw.map(value => this._displayTimeForFetchedSourceTime(fileId, value));
+        if (!shown.every(Number.isFinite)) return null;
+        return shown.map(value => this._plotlyTimeValue(fileId, value, timeVar));
     }
 
     // Convert captured fractional row positions into an axis range under the

@@ -1680,9 +1680,10 @@ ella el catálogo de la sección 6.2 está completo.
   posición fuera de la señal como un arrastre. En lazy los cursores leen las
   filas del archivo que los rodean, como el cuadro
   (`src/plots/methods/cursor-lazy-methods.js`): los dos comandos esperan esas
-  filas y responden `values_from: "file"`; donde no se pueden leer (una
-  columna de fecha mostrada como índice de fila), `values_from: "drawn"` y
-  una nota (`docs/any-size-files.md`, "Cursores").
+  filas y responden `values_from: "file"` (también con el eje como número de
+  fila: esperan a que el archivo entre en modo filas); donde no se pueden
+  leer (la consulta falla), `values_from: "drawn"` y una nota
+  (`docs/any-size-files.md`, "Cursores").
 - `export` guarda un plot como el diálogo de exportar: PNG o SVG de uno de sus
   paneles (`chart`, con los nombres de `capture_plot`), o CSV con sus datos
   (todas las filas en lazy, como el diálogo). Llama a `_runExport` con la
