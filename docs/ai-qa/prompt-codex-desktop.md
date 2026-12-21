@@ -1,16 +1,8 @@
 # Prompt de arranque: Codex, prueba desktop (MCP)
 
-Antes de pegar el mensaje (docs/ai-qa/README.md, sección 2):
-
-1. En una terminal, en la carpeta del repositorio: `npm run desktop`
-   (Windows: `npm.cmd run desktop`).
-2. En la app: ☰ → **Asistentes de IA** → marcar **Permitir asistentes de IA
-   en esta computadora**, nivel **También Python e imágenes**, y en
-   **Conectar una aplicación de IA** elegir **Codex CLI** y copiar el
-   fragmento a `~/.codex/config.toml`.
-3. Crear una carpeta vacía **fuera del repositorio** (por ejemplo `~/tse-qa`)
-   y abrir Codex ahí. Comprobar con `/mcp` que lista `timeseries-explorer`.
-4. Quedarse cerca de la app para contestar los diálogos de confirmación.
+Cómo preparar la app y Codex antes de pegarlo, con los comandos:
+[`paso-a-paso.md`](paso-a-paso.md), "Prueba desktop". Codex se abre en una
+carpeta vacía fuera del repositorio (`C:\tse-qa`), no en el repositorio.
 
 Reemplazar `<RUTA_DEL_REPO>` por la ruta absoluta del repositorio y `<SHA>`
 por `git rev-parse --short HEAD` de esa carpeta.

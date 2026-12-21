@@ -1,8 +1,9 @@
 # Prompt de arranque: Codex, prueba web
 
-Abrir Codex (CLI o app, modo Codex) **en la carpeta del repositorio**, con
-`GEMINI_API_KEY` en el entorno, y pegar el mensaje de abajo. Cambiar la tanda
-(`E01–E08`) según lo que se quiera probar.
+Cómo prepararlo, con los comandos: [`paso-a-paso.md`](paso-a-paso.md),
+"Prueba web". Codex se abre **en la carpeta del repositorio**, con
+`GEMINI_API_KEY` en el entorno. Cambiar la tanda (`E01–E08`) según lo que se
+quiera probar.
 
 ---
 

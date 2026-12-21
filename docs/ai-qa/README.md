@@ -10,6 +10,7 @@ modelo simulado: aquí el modelo es real y los pedidos son de usuario.
 
 | Archivo | Para qué |
 |---|---|
+| [`paso-a-paso.md`](paso-a-paso.md) | Para el dueño: instalar, abrir la app y Codex, con los comandos |
 | [`escenarios.md`](escenarios.md) | Los pedidos de usuario a probar, con qué verificar en cada uno |
 | [`prompt-codex-web.md`](prompt-codex-web.md) | El mensaje para arrancar a Codex en la prueba web |
 | [`prompt-codex-desktop.md`](prompt-codex-desktop.md) | El mensaje para arrancar a Codex en la prueba desktop (MCP) |
