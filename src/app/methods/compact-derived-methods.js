@@ -41,6 +41,7 @@ import { button, el, section } from './compact-dom.js';
 import { COMPACT_SIGNAL_LIST_MODES } from './compact-analyses.js';
 import { derivedNameToken, formulaNameLiteral, variableNameProblem } from './derived-methods.js';
 import { endsWithOperand, functionCall, isOperandlessFunction, listCall } from './formula-editor-methods.js';
+import { formulaError, formulaErrorText } from '../../expr/errors.js';
 
 const ICON = {
     fx: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4h-1.5A2.5 2.5 0 0 0 9 6.5V20M6 10h6"/><path d="M14 11l6 7M20 11l-6 7"/></svg>',
@@ -950,7 +951,7 @@ export function installCompactDerivedMethods(ViewerClass) {
                 const variables = data.variables;
                 const classify = (name) => {
                     const variable = variables[name];
-                    if (!variable) throw new Error(`Unknown variable "${name}".`);
+                    if (!variable) throw formulaError('UnknownVariable', { name }, `Unknown variable "${name}".`);
                     return (variable.kind === 'parameter' || variable.data?.length === 1) ? 'scalar' : 'series';
                 };
                 const compiled = getCompiledFormula(formula, variables, classify);
@@ -962,7 +963,7 @@ export function installCompactDerivedMethods(ViewerClass) {
                 text = i18n.t('formulaEditorValid').replace('{count}', String(used.size));
             } catch (error) {
                 tone = 'error';
-                text = error?.message || String(error);
+                text = formulaErrorText(error, i18n);
                 try {
                     tokenizeExpression(formula, data.variables)
                         .filter(token => token.type === 'name')

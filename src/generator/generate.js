@@ -11,6 +11,7 @@ import { computeAmplitudeSpectrum, downsampleSpectrumForDisplay } from '../utils
 import { axisIsElapsed, axisLength, buildAxis, buildElapsed, normalizeAxis } from './axis.js';
 import { HIDDEN_TIME_OPERAND } from '../expr/parse.js';
 import { generateScenario } from './energy/scenarios.js';
+import { formulaErrorInfo } from '../expr/errors.js';
 
 export const GENERATED_TIME_NAME = 'time';
 
@@ -70,7 +71,8 @@ export function generateSignals(job) {
             }
         } catch (err) {
             if (!tolerant) throw err;
-            out.push({ error: err?.message || String(err) });
+            const errorInfo = formulaErrorInfo(err);
+            out.push({ error: err?.message || String(err), ...(errorInfo ? { errorInfo } : {}) });
             continue;
         }
         if (signal.name) {

@@ -24,6 +24,7 @@
 // today so this is fine; if one is ever added, this is the call site that has
 // to move to WebAssembly (see docs/optimization-blueprint.md §2.4).
 
+import { formulaError } from './errors.js';
 import { parse, tokenize } from './parse.js';
 import { EXPLICIT_STREAM, NOISE_FUNCTIONS, isNoiseSeed, noiseKeys, randAt, randnAt, rowHash } from './noise.js';
 
@@ -154,22 +155,24 @@ const LIST_ONLY_IN_MIN_MAX = 'A [a, b] list can only be used inside min(), max()
 
 function requireArity(name, got) {
     if (NOISE_FUNCTIONS.has(name)) {
-        if (got > 1) throw new Error(`${name}() takes no argument, or one: a seed, as in ${name}(7).`);
+        if (got > 1) throw formulaError('NoiseArgs', { name }, `${name}() takes no argument, or one: a seed, as in ${name}(7).`);
         return;
     }
     const least = MIN_ARITY[name];
     if (least !== undefined) {
         if (got < least) {
-            throw new Error(least === 1
-                ? `${name}() expects at least one operand: a variable, several separated by commas, or a list like [a, b, c].`
-                : `${name}() expects at least ${least} operands: a variable and a constant, two variables, or a list like [a, b, c].`);
+            throw least === 1
+                ? formulaError('AtLeastOne', { name }, `${name}() expects at least one operand: a variable, several separated by commas, or a list like [a, b, c].`)
+                : formulaError('AtLeastN', { name, n: least }, `${name}() expects at least ${least} operands: a variable and a constant, two variables, or a list like [a, b, c].`);
         }
         return;
     }
     const expected = ARITY[name];
-    if (expected === undefined) throw new Error(`Unknown function "${name}".`);
+    if (expected === undefined) throw formulaError('UnknownFunction', { name }, `Unknown function "${name}".`);
     if (got !== expected) {
-        throw new Error(`${name}() expects ${expected} argument${expected === 1 ? '' : 's'}.`);
+        throw expected === 1
+            ? formulaError('ExpectsOneArg', { name }, `${name}() expects 1 argument.`)
+            : formulaError('ExpectsArgs', { name, n: expected }, `${name}() expects ${expected} arguments.`);
     }
 }
 
@@ -198,7 +201,7 @@ export function flattenLists(node) {
         case 'name':
             return node;
         case 'list':
-            throw new Error(LIST_ONLY_IN_MIN_MAX);
+            throw formulaError('ListOnlyInMinMax', {}, LIST_ONLY_IN_MIN_MAX);
         case 'unary':
             return { ...node, expr: flattenLists(node.expr) };
         case 'binary':
@@ -207,7 +210,7 @@ export function flattenLists(node) {
             const variadic = MIN_ARITY[node.name] !== undefined;
             const args = [];
             for (const arg of node.args) {
-                if (arg.type === 'list' && !variadic) throw new Error(LIST_ONLY_IN_MIN_MAX);
+                if (arg.type === 'list' && !variadic) throw formulaError('ListOnlyInMinMax', {}, LIST_ONLY_IN_MIN_MAX);
                 if (arg.type === 'list') { flattenInto(arg, args); continue; }
                 args.push(flattenLists(arg));
             }
@@ -260,7 +263,7 @@ export function numberNoises(node, calls = []) {
             if (node.args.length) {
                 const seed = constantOf(node.args[0]);
                 if (!isNoiseSeed(seed)) {
-                    throw new Error(`The seed of ${node.name}() must be a whole number, 0 or more, written in the formula: ${node.name}(7).`);
+                    throw formulaError('NoiseSeed', { name: node.name }, `The seed of ${node.name}() must be a whole number, 0 or more, written in the formula: ${node.name}(7).`);
                 }
                 call.seed = seed;
             } else {
@@ -437,7 +440,7 @@ function makeEmitter(classify) {
                 }
                 if (name === 'power') return `Math.pow(${emit(node.args[0], lines)}, ${emit(node.args[1], lines)})`;
                 if (name === 'root') return `R(${emit(node.args[0], lines)}, ${emit(node.args[1], lines)})`;
-                throw new Error(`Unknown function "${name}".`);
+                throw formulaError('UnknownFunction', { name }, `Unknown function "${name}".`);
             }
             default:
                 throw new Error(`Unexpected node "${node.type}".`);
