@@ -10,10 +10,10 @@
 //
 //   node scripts/test-extreme-scales.mjs
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { createRequire, register } from 'node:module';
 import path from 'node:path';
-import { pearsonCorrelation } from '../src/utils/correlation.js';
-import { linearFit, linearFromMoments } from '../src/utils/regression.js';
+import { pearsonCorrelation, correlationFromPairMoments } from '../src/utils/correlation.js';
+import { linearFit, linearFromMoments, predict } from '../src/utils/regression.js';
 import { computeCrossCorrelation } from '../src/compute/kernels/xcorr.js';
 import { buildPairCorrelationSql, parsePairCorrelations } from '../src/data/pair-correlation-sql.js';
 import { buildRegressionPass1Sql, parseRegressionPass1 } from '../src/data/pair-regression-sql.js';
@@ -118,6 +118,85 @@ for (const scale of [1, 1e90, 1e-90, 1e140, 1e-140]) {
         close(eager.corr.r, unit.r, 1e-12, `r at ${scale} is r at scale 1`);
     }
 }
+
+// ─── A large base, a small spread (Codex re-audit A2) ───────────────────────
+// X = B + Y·2⁻²²: an exact line (r = 1, slope 2²², R² = 1) whose steps are one
+// unit in the last place of B. The running means dropped them: r 0.58 and R²
+// 0.33 at 4 000 rows, in memory and in DuckDB alike, with nothing to say so.
+register(new URL('./support/vite-asset-url-hooks.mjs', import.meta.url));
+const DuckDbSource = (await import(new URL('../src/data/duckdb-source.js', import.meta.url))).default;
+const duck = new DuckDbSource();
+duck._db = db;
+duck._conn = conn;
+const STEP = 2 ** -22;
+for (const rows of [4, 4000]) {
+    for (const base of [0, 1.7e9]) {
+        for (const swap of [false, true]) {
+            const levels = Array.from({ length: rows }, (_, i) => [0, 1, 1, 2][i % 4]);
+            let xs = levels.map(v => base + v * STEP);
+            let ys = levels.slice();
+            // A hole in either column, past the first row, leaves the line a line.
+            if (rows > 4) { xs[7] = NaN; ys[11] = NaN; }
+            if (swap) [xs, ys] = [ys, xs];
+            const label = `${rows} rows, base ${base}${swap ? ', columns swapped' : ''}`;
+            for (let i = 0; i < rows; i++) {
+                if (Number.isFinite(xs[i]) && Number.isFinite(ys[i])) {
+                    const [bx, lv] = swap ? [ys[i], xs[i]] : [xs[i], ys[i]];
+                    assert.equal((bx - base) / STEP, lv, 'the fixture is exact');
+                }
+            }
+            const slope = swap ? STEP : 1 / STEP;
+            const c = pearsonCorrelation(xs, ys);
+            assert.equal(c.status, 'ok', label);
+            close(c.r, 1, 1e-12, `r, ${label}`);
+            const f = linearFit(xs, ys);
+            close(f.r2, 1, 1e-12, `R², ${label}`);
+            close(f.b1, slope, 1e-12 * slope, `slope, ${label}`);
+            // The line is drawn through its centroid: no two large terms subtract.
+            const firstX = xs.find(Number.isFinite);
+            const firstY = ys[xs.indexOf(firstX)];
+            close(predict(f, firstX), firstY, 1e-9 * Math.max(1, Math.abs(firstY)), `the drawn line goes through the data, ${label}`);
+
+            // DuckDB, through the moments pass the lazy analyses run.
+            const name = `a2_${tableId++}`;
+            const lit = v => (Number.isFinite(v) ? `'${String(v)}'::DOUBLE` : 'NULL');
+            conn.query(`CREATE TABLE ${name} AS SELECT * FROM (VALUES ${xs.map((v, i) => `(${lit(v)}, ${lit(ys[i])})`).join(', ')}) t(x, y)`);
+            const pairs = [{ i: 0, vx: 'x', vy: 'y' }];
+            const [pass1] = await duck._pairMomentsPass1(name, 'true', pairs);
+            const lazyCorr = correlationFromPairMoments(pass1.moments);
+            assert.equal(lazyCorr.status, 'ok', `lazy, ${label}`);
+            close(lazyCorr.r, 1, 1e-12, `lazy r, ${label}`);
+            const lazyFit = linearFromMoments(pass1.moments);
+            close(lazyFit.r2, 1, 1e-12, `lazy R², ${label}`);
+            close(lazyFit.b1, slope, 1e-12 * slope, `lazy slope, ${label}`);
+            close(pass1.moments.meanX, c.meanX, 1e-12 * Math.max(1, Math.abs(c.meanX)), `lazy mean X, ${label}`);
+        }
+    }
+}
+
+// ─── Y alone tiny (Codex re-audit M3) ──────────────────────────────────────
+// Y's variance underflows to zero although Y varies: not a constant Y, in
+// DuckDB as in memory — pass 1 carries Y's span. And the correlation through
+// DuckDB refuses it as the kernel does (corr() gave 0.8 at 1e-160).
+for (const [label, xs, ys] of [
+    ['Y tiny', X, Y.map(v => v * 1e-180)],
+    ['X tiny', X.map(v => v * 1e-180), Y],
+    ['both 1e-160', X.map(v => v * 1e-160), Y.map(v => v * 1e-160)],
+]) {
+    const name = `m3_${tableId++}`;
+    conn.query(`CREATE TABLE ${name} AS SELECT * FROM (VALUES ${xs.map((v, i) => `('${v}'::DOUBLE, '${ys[i]}'::DOUBLE)`).join(', ')}) t(x, y)`);
+    const [pass1] = await duck._pairMomentsPass1(name, 'true', [{ i: 0, vx: 'x', vy: 'y' }]);
+    const memory = linearFit(xs, ys);
+    const lazy = linearFromMoments(pass1.moments);
+    assert.equal(memory.warning, 'out-of-range', `in memory, ${label}`);
+    assert.equal(lazy.status, memory.status, `lazy status, ${label}`);
+    assert.equal(lazy.warning, memory.warning, `lazy says out of range, not a constant, ${label}`);
+    const lazyCorr = correlationFromPairMoments(pass1.moments);
+    assert.equal(lazyCorr.reason, 'out-of-range', `lazy correlation refused, ${label}`);
+}
+// A Y that really is constant is still one, through DuckDB too.
+conn.query(`CREATE TABLE m3_const AS SELECT * FROM (VALUES (1.0::DOUBLE, 5.0::DOUBLE), (2.0, 5.0), (3.0, 5.0)) t(x, y)`);
+assert.equal(linearFromMoments((await duck._pairMomentsPass1('m3_const', 'true', [{ i: 0, vx: 'x', vy: 'y' }]))[0].moments).warning, 'y-constant');
 conn.close();
 
-console.log('Extreme-scale tests passed: r, R², slope and the xcorr coefficient hold to 1e±150 in memory and in DuckDB, and are refused past it.');
+console.log('Extreme-scale tests passed: r, R², slope and the xcorr coefficient hold to 1e±150 in memory and in DuckDB, and are refused past it; a line on a large base stays a line; a tiny Y is out of range, not constant.');

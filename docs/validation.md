@@ -84,6 +84,17 @@ combine the moments without that product, so their answers hold from about
 analysis reports the values as out of range rather than a number.
 `test:extreme-scales` checks both, in memory and through DuckDB.
 
+A large base with a small spread is the other trap: X = 1.7e9 + Y·2⁻²²
+steps by one unit in the last place, and a running mean drops each step,
+so an exact line read r = 0.58. The pair moments are taken about an origin,
+the first finite pair in memory and one pair of the range in DuckDB (a
+`LIMIT 1` query before the aggregates), and the fitted line is drawn
+through that origin (ŷ = y₀ + b₁·(x − x₀)) rather than as b₀ + b₁·x. The
+lazy correlation reads the same moments into the same function as the
+kernel, so a pair out of range is refused alike; and DuckDB's first pass
+carries Y's span, so a Y whose variance underflowed is out of range, not
+constant.
+
 Not covered yet: sums of values near 1e308 (a mean, an integral, an FFT
 there) overflow to Infinity, which shows as such; the RMS of values below
 about 1e-160 underflows to 0.

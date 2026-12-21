@@ -57,7 +57,9 @@ import { repeatedTimestampSummary } from '../utils/repeated-timestamps.js';
 import { duckDbAppendGrowthLimitError } from './duckdb-live-limits.js';
 import { buildPairCorrelationSql, parsePairCorrelations } from './pair-correlation-sql.js';
 import {
+    buildPairOriginSql,
     buildRegressionPass1Sql,
+    parsePairOrigins,
     parseRegressionPass1,
     buildRegressionPass2Sql,
     parseRegressionPass2,
@@ -69,6 +71,7 @@ import {
     parseTrendPass2,
 } from './trend-sql.js';
 import { linearFromMoments, quadraticFromMoments, powerFromMoments } from '../utils/regression.js';
+import { correlationFromPairMoments } from '../utils/correlation.js';
 import { assembleTrend, trendBand } from '../utils/trend-fit.js';
 import { buildGapSummarySql, buildMissingBucketsSql, buildStepHistogramSql } from './missing-buckets-sql.js';
 import { buildRepeatedColumnsSql, repeatedColumnsFromRows } from './repeated-buckets-sql.js';
@@ -4219,11 +4222,30 @@ export default class DuckDbSource {
         // it does on screen; positive gain/offset leave r unchanged.
         const valueExpr = (variable, name) => `(${this._valueExpressionSql(variable, name, { castDouble: true })} * ${gLit} + ${oLit})`;
         const pairExprs = active.map((r, i) => ({ i, vx: valueExpr(r.vx, r.pair.x), vy: valueExpr(r.vy, r.pair.y) }));
-        const sql = buildPairCorrelationSql(tExpr, this._fromSql(legacyData, active.flatMap(r => [r.vx, r.vy])), where, pairExprs);
+        const tableName = this._fromSql(legacyData, active.flatMap(r => [r.vx, r.vy]));
+        const sql = buildPairCorrelationSql(tExpr, tableName, where, pairExprs);
+        // The moments about an origin of each pair, read into the eager
+        // kernel's own correlationFromPairMoments: the same r, and the same
+        // refusal out of the double's range (Codex re-audit A2, M3). corr()
+        // remains for an engine without the regr_* aggregates.
+        const viaMoments = await this._supportsRegr();
 
         // Shared with any other caller asking the same (_sharedQuery): this
         // caller's signal lets go of it, and stops it if nobody else waits.
         const activeResults = await this._sharedQuery(this._correlationCache, cacheKey, signal, async (querySignal) => {
+            if (viaMoments) {
+                const pass1 = await this._pairMomentsPass1(tableName, where, pairExprs, querySignal);
+                return pass1.map(({ nScope, moments }) => {
+                    const r = correlationFromPairMoments(moments);
+                    const nPair = moments.n || 0;
+                    return {
+                        nScope, nPair, nExcluded: Math.max(0, nScope - nPair),
+                        r: r.r, r2: r.r2, meanX: r.status === 'ok' ? r.meanX : NaN, stdX: r.status === 'ok' ? r.stdX : NaN,
+                        meanY: r.status === 'ok' ? r.meanY : NaN, stdY: r.status === 'ok' ? r.stdY : NaN,
+                        status: r.status, ...(r.reason ? { reason: r.reason } : {}),
+                    };
+                });
+            }
             const result = await this._interactiveQuery(sql, { signal: querySignal });
             return parsePairCorrelations(
                 (name) => { const v = result?.getChild?.(name)?.get(0); return v == null ? NaN : Number(v); },
@@ -4308,14 +4330,20 @@ export default class DuckDbSource {
         }
     }
 
+    // Passes 0 and 1 of pair-regression-sql.js: an origin per pair, then the
+    // moments about it (means with the origin added back).
+    async _pairMomentsPass1(tableName, where, pairExprs, signal = null) {
+        const scalar = (result) => (name) => { const v = result?.getChild?.(name)?.get(0); return v == null ? NaN : Number(v); };
+        const res0 = await this._interactiveQuery(buildPairOriginSql(tableName, where, pairExprs), { signal });
+        const origins = parsePairOrigins(scalar(res0), pairExprs.length);
+        const sql1 = buildRegressionPass1Sql(tableName, where, pairExprs, origins, doubleLiteral);
+        const res1 = await this._interactiveQuery(sql1, { signal });
+        return parseRegressionPass1(scalar(res1), pairExprs.length, origins);
+    }
+
     async _runRegressionQueries(tableName, where, pairExprs, active, signal = null) {
         // Pass 1: moments + centre/scale for every pair.
-        const sql1 = buildRegressionPass1Sql(tableName, where, pairExprs);
-        const res1 = await this._interactiveQuery(sql1, { signal });
-        const pass1 = parseRegressionPass1(
-            (name) => { const v = res1?.getChild?.(name)?.get(0); return v == null ? NaN : Number(v); },
-            pairExprs.length,
-        );
+        const pass1 = await this._pairMomentsPass1(tableName, where, pairExprs, signal);
 
         // Pass 2: quadratic sufficient statistics (centred), only where needed.
         const quadExprs = [];
@@ -4327,7 +4355,7 @@ export default class DuckDbSource {
         });
         let pass2 = new Map();
         if (quadExprs.length) {
-            const sql2 = buildRegressionPass2Sql(tableName, where, quadExprs, (v) => this._numericLiteral(v));
+            const sql2 = buildRegressionPass2Sql(tableName, where, quadExprs, doubleLiteral);
             const res2 = await this._interactiveQuery(sql2, { signal });
             pass2 = parseRegressionPass2(
                 (name) => { const v = res2?.getChild?.(name)?.get(0); return v == null ? NaN : Number(v); },
