@@ -1,6 +1,10 @@
 import i18n from '../i18n/index.js';
 import Modal from './modal.js';
 
+// The names the parser's auto-detect takes as a time (matlab-mat-file.js,
+// _chooseTimeEntry).
+const TIME_VECTOR_NAME = /^(?:time|times|t|tiempo|temps|timestamp|timestamps)$/i;
+
 function isVector(entry) {
     return (entry.shape || []).filter(size => size > 1).length <= 1 && entry.elementCount > 1;
 }
@@ -143,9 +147,12 @@ export default class MatVariablePickerDialog {
             } else if (!initialSelection && preferredTimeEntries.length === 1) {
                 // A single row-times/datetime axis is pre-selected directly.
                 timeSelect.value = preferredTimeEntries[0].id;
-            } else if (!initialSelection && preferredTimeEntries.length > 1) {
-                // Several datetime axes (e.g. one per struct): auto-detect resolves
-                // the axis against whichever entries stay selected.
+            } else if (!initialSelection && (preferredTimeEntries.length > 1
+                || entries.some(entry => entry.selectable && isVector(entry) && TIME_VECTOR_NAME.test(entry.name || '')))) {
+                // Several datetime axes (e.g. one per struct), or a vector named
+                // like a time (t, time, …): auto-detect resolves the axis against
+                // whichever entries stay selected, and takes a named one only if
+                // it rises. The sample index stays for files with neither.
                 timeSelect.value = '';
             } else {
                 timeSelect.value = '__index__';
@@ -312,7 +319,7 @@ export default class MatVariablePickerDialog {
                 .filter(state => state.checkbox.checked && state.entry.selectable && isVector(state.entry))
                 .map(state => state.entry)
                 .find(entry => entry.preferredTime
-                    || (/^(?:time|times|t|tiempo|temps|timestamp|timestamps)$/i.test(entry.name) && isMonotonic(entry)));
+                    || (TIME_VECTOR_NAME.test(entry.name) && isMonotonic(entry)));
             const activeTimeEntry = () => {
                 if (timeSelect.value === '__index__') return null;
                 if (timeSelect.value) return stateForId(timeSelect.value)?.entry || null;

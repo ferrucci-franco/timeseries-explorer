@@ -761,7 +761,7 @@ export function installPlotTrendMethods(TargetClass) {
         const index = (plot.traces || []).indexOf(trace);
         if (index >= 0) plot.traces.splice(index, 1);
         if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
     };
 
     // ── Dragging: the segment's edges, and its band's lines ───────

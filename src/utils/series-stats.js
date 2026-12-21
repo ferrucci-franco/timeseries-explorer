@@ -38,6 +38,11 @@ export function createSeriesStatsAccumulator() {
     let unit = 1;   // 2^-k
     let scaledSum = 0;
     let scaledSq = 0;
+    // The standard deviation by Welford's running mean and sum of squared
+    // deviations: rms² − mean² cancels to noise when the mean is large
+    // beside the spread (a temperature in kelvin, a timestamp).
+    let runningMean = 0;
+    let deviations = 0;
     return {
         add(values) {
             if (!values) return;
@@ -48,6 +53,9 @@ export function createSeriesStatsAccumulator() {
                     continue;
                 }
                 n++;
+                const delta = value - runningMean;
+                runningMean += delta / n;
+                deviations += delta * (value - runningMean);
                 sum += value;
                 sumSq += value * value;
                 if (value < min) min = value;
@@ -73,8 +81,9 @@ export function createSeriesStatsAccumulator() {
         /** null only when there was nothing at all to describe. */
         result() {
             if (!total) return null;
-            if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, missing, total };
-            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), missing, total };
+            if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, std: NaN, missing, total };
+            const std = Number.isFinite(deviations) ? Math.sqrt(deviations / n) : NaN;
+            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), std, missing, total };
         },
     };
 }
@@ -99,7 +108,7 @@ function seriesRms(sumSq, scaledSq, k, n, min, max) {
 
 /**
  * @param {ArrayLike<number>|null|undefined} values
- * @returns {{min:number,max:number,mean:number,rms:number,missing:number,total:number}|null}
+ * @returns {{min:number,max:number,mean:number,rms:number,std:number,missing:number,total:number}|null}
  *          null only when there is nothing at all to describe.
  */
 export function seriesStats(values) {

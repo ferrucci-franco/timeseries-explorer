@@ -129,7 +129,7 @@ proto._addHistogramTrace = function(panelId, varName, panelEl, plot) {
     if (!plot.div) {
         this._createHistogramChart(panelId, panelEl);
     } else {
-        this._refreshHistogramTimePlot(panelId, plot, { preserveView: true });
+        this._refreshHistogramTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         // Re-render the drawer so trace-count-dependent controls (e.g. the
         // "Total" toggle, enabled only with 2+ signals) reflect the new trace.
         this._renderHistogramOptionsPanel(panelId, plot);
@@ -363,7 +363,7 @@ proto._handleHistogramLegendClick = function(panelId, plot, clickedName, shiftCl
         const index = plot.traces.indexOf(trace);
         if (index >= 0) plot.traces.splice(index, 1);
         if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -391,7 +391,7 @@ proto._removeHistogramTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
     if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true });
+    else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
 };
 
 // ─── Time plot (top/left pane) ─────────────────────────────────────
@@ -415,7 +415,9 @@ proto._buildHistogramTimeLayout = function(plot) {
 proto._refreshHistogramTimePlot = function(panelId, plot = this.plots.get(panelId), options = {}) {
     if (!plot?.div || plot.mode !== 'histogram') return Promise.resolve();
     const xRange = options.preserveView ? plot.div._fullLayout?.xaxis?.range : null;
-    const yRange = options.preserveView ? plot.div._fullLayout?.yaxis?.range : null;
+    // preserveY === false leaves Y on autorange so it takes in a signal added or
+    // dropped; X keeps the zoom.
+    const yRange = options.preserveView && options.preserveY !== false ? plot.div._fullLayout?.yaxis?.range : null;
     const layout = this._buildHistogramTimeLayout(plot);
     if (Array.isArray(xRange)) layout.xaxis = { ...(layout.xaxis || {}), range: xRange, autorange: false };
     if (Array.isArray(yRange)) layout.yaxis = { ...(layout.yaxis || {}), range: yRange, autorange: false };

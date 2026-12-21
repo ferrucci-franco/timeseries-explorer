@@ -64,7 +64,9 @@ on the union of their time points, with gaps where a run has no sample.
 ## netCDF support
 
 The `.nc`, `.nc4`, `.netcdf` and `.cdf` loader reads netCDF3 (Classic,
-64-bit offset and CDF-5) and netCDF4/HDF5. What a file is gets decided from its
+64-bit offset and CDF-5) and netCDF4/HDF5. A plain HDF5 file (`.h5`, `.hdf5`,
+`.he5`, as h5py or a data logger writes it) opens with the same reader, each
+group a folder of series on its time vector. What a file is gets decided from its
 bytes, not its name: a ZIP or a saved error page named `.nc` is reported as
 what it is, with what to do about it.
 

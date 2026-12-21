@@ -1029,7 +1029,7 @@ export function installPlotCurveFitMethods(TargetClass) {
         const index = (plot.traces || []).indexOf(trace);
         if (index >= 0) plot.traces.splice(index, 1);
         if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
     };
 
     // ── Selection band (the active fit's range) ───────────────────

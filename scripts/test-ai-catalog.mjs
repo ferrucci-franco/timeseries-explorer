@@ -486,6 +486,7 @@ test('run_python and close_file', () => {
     bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
     // An argument a schema's "not" rules out is named, so the model can drop it.
     bad('run_data_tool', { tool: 'filter', file: 'f2', signal: { file: 'f2', name: 'spwm' }, params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 100 } } }, /has "file", which does not apply here: leave it out/);
+    bad('run_data_tool', { tool: 'resample', file: 'f1', signal: { file: 'f1', name: 'x' }, params: { method: 'mean', gridMode: 'step', step: 60 } }, /takes "signal" or "file", not both/);
     // A signal by one of the page's shapes, or by a formula: one of the two.
     // The shapes are the page's cards, but its own formula.
     assert.deepEqual(DATASET_SHAPES, SIGNAL_CARDS.filter(card => !card.custom).map(card => card.id));

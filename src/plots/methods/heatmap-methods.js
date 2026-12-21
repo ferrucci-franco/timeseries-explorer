@@ -443,7 +443,7 @@ proto._addCalendarHeatmapTrace = function(panelId, varName, panelEl, plot) {
     this._ensureCalendarHeatmapState(plot);
     if (!plot.div) this._createCalendarHeatmapChart(panelId, panelEl);
     else {
-        this._refreshCalendarHeatmapTimePlot(panelId, plot, { preserveView: true });
+        this._refreshCalendarHeatmapTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         this._renderCalendarHeatmapOptionsPanel(panelId, plot);
         this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
     }
@@ -655,7 +655,9 @@ proto._buildCalendarHeatmapTimeLayout = function(plot) {
 proto._refreshCalendarHeatmapTimePlot = function(panelId, plot = this.plots.get(panelId), options = {}) {
     if (!plot?.div || plot.mode !== 'heatmap') return Promise.resolve();
     const xRange = options.preserveView ? plot.div._fullLayout?.xaxis?.range : null;
-    const yRange = options.preserveView ? plot.div._fullLayout?.yaxis?.range : null;
+    // preserveY === false leaves Y on autorange so it takes in a signal added or
+    // dropped; X keeps the zoom.
+    const yRange = options.preserveView && options.preserveY !== false ? plot.div._fullLayout?.yaxis?.range : null;
     const layout = this._buildCalendarHeatmapTimeLayout(plot);
     if (Array.isArray(xRange)) layout.xaxis = { ...(layout.xaxis || {}), range: xRange, autorange: false };
     if (Array.isArray(yRange)) layout.yaxis = { ...(layout.yaxis || {}), range: yRange, autorange: false };
@@ -724,7 +726,7 @@ proto._handleCalendarHeatmapLegendClick = function(panelId, plot, clickedName, s
         const index = plot.traces.indexOf(trace);
         if (index >= 0) plot.traces.splice(index, 1);
         if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -766,7 +768,7 @@ proto._removeCalendarHeatmapTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
     if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true });
+    else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
 };
 
 proto._calendarHeatmapDomain = function(plot) {

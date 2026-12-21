@@ -22,7 +22,7 @@ import { coastlineTrace, coastlineWindow, insideCoastlineWindow } from '../../gr
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { batchIndices, strideIndex, strideOptions } from '../../gridded/time-stride.js';
 
-const GRIDDED_EXTENSIONS = new Set(['.nc', '.nc4', '.netcdf', '.cdf', '.zip', ...GRIB_EXTENSIONS]);
+const GRIDDED_EXTENSIONS = new Set(['.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5', '.zip', ...GRIB_EXTENSIONS]);
 // What the gridded reader opens: netCDF (3, 4, CDF-5) and GRIB.
 const GRIDDED_READABLE_KINDS = new Set([...NETCDF_READABLE_KINDS, 'cdf5', 'grib']);
 // Above this many cells a map is drawn decimated to the screen; zooming in

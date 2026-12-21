@@ -5312,7 +5312,10 @@ class PlotManager {
         if (!plot) return;
         const panelEl = document.querySelector(`.layout-panel[data-id="${panelId}"]`);
         if (!panelEl) return;
-        const restoreView = options.restoreView || (options.preserveView ? this._capturePlotView(plot) : null);
+        const captured = options.restoreView || (options.preserveView ? this._capturePlotView(plot) : null);
+        // A signal taken off: the time axis keeps its zoom, Y fits what is left
+        // (the one removed may have been the only one that needed the room).
+        const restoreView = captured && options.refitY ? { ...captured, yRange: null, y2Range: null } : captured;
         this._destroyChart(panelId);
         if (restoreView) plot._pendingViewRestore = restoreView;
         plot.markerTraceIdx = null;
