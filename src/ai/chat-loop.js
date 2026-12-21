@@ -73,6 +73,7 @@ export const CHAT_SYSTEM_PROMPT = [
     'a file by its name, and a setting or action by its label in the app.',
     'Signals of different units or far apart in size go in separate plots (or one on the right axis), so none is flattened.',
     'Describe what the screen shows (colours, which plot, what is open) from get_state, never from a guess.',
+    'To tell the user how to do something by hand, name only controls a tool description or the help (show_help) names; never invent one.',
     'Prefer the app\'s own plots and analyses to Python; use Python for what the app cannot do.',
     'Some tools ask the user before they run; a "no" is the user\'s decision: do not try another way around it.',
     'When part of a request cannot be done, say which part and why, and what comes closest; never leave it out unsaid.',

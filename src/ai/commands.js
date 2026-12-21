@@ -3591,7 +3591,7 @@ export function createCommandRunner(app, appHooks) {
         const yes = await hooks.confirm({
             command: 'export', client, signal,
             title: text('aiConfirmExportTitle'),
-            message: text('aiConfirmExportBody', { client, plot: id, name: result.fileName, format: args.format.toUpperCase() }),
+            message: text('aiConfirmExportBody', { client, plot: panelIds(app).indexOf(id) + 1, name: result.fileName, format: args.format.toUpperCase() }),
             confirmText: text('aiConfirmExportAllow'),
         });
         if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');

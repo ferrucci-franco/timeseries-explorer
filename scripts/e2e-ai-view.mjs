@@ -260,7 +260,7 @@ async function scenario(mode) {
     assert.equal(answer.error?.code, 'not_available_in_mode', 'a time series has no spectrum');
 
     // ─── export ───────────────────────────────────────────────────────
-    let got = await asked(page, call, 'export', { plot, format: 'png' }, { yes: false, expect: /Test Assistant/ });
+    let got = await asked(page, call, 'export', { plot, format: 'png' }, { yes: false, expect: /Test Assistant wants to save plot 1 as/ });
     assert.equal(got.answer.error?.code, 'denied_by_user', JSON.stringify(got.answer));
     got = await asked(page, call, 'export', { plot, format: 'csv', file_name: 'lines' }, { yes: true, expect: /lines\.csv/ });
     assert.ok(got.answer.ok, JSON.stringify(got.answer));
