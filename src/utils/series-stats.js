@@ -43,6 +43,10 @@ export function createSeriesStatsAccumulator() {
     // beside the spread (a temperature in kelvin, a timestamp).
     let runningMean = 0;
     let deviations = 0;
+    // The first and last finite values, in the order the chunks come: the
+    // initial and final value of a step response, read without a script.
+    let first = NaN;
+    let last = NaN;
     return {
         add(values) {
             if (!values) return;
@@ -53,6 +57,8 @@ export function createSeriesStatsAccumulator() {
                     continue;
                 }
                 n++;
+                if (n === 1) first = value;
+                last = value;
                 const delta = value - runningMean;
                 runningMean += delta / n;
                 deviations += delta * (value - runningMean);
@@ -81,9 +87,9 @@ export function createSeriesStatsAccumulator() {
         /** null only when there was nothing at all to describe. */
         result() {
             if (!total) return null;
-            if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, std: NaN, missing, total };
+            if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, std: NaN, first: NaN, last: NaN, missing, total };
             const std = Number.isFinite(deviations) ? Math.sqrt(deviations / n) : NaN;
-            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), std, missing, total };
+            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), std, first, last, missing, total };
         },
     };
 }
@@ -108,7 +114,7 @@ function seriesRms(sumSq, scaledSq, k, n, min, max) {
 
 /**
  * @param {ArrayLike<number>|null|undefined} values
- * @returns {{min:number,max:number,mean:number,rms:number,std:number,missing:number,total:number}|null}
+ * @returns {{min:number,max:number,mean:number,rms:number,std:number,first:number,last:number,missing:number,total:number}|null}
  *          null only when there is nothing at all to describe.
  */
 export function seriesStats(values) {

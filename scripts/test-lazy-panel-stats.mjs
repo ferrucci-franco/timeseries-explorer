@@ -171,7 +171,7 @@ function assertSameStats(got, want, label) {
     assert.equal(got.length, want.length, `${label}: rows`);
     got.forEach((stats, i) => {
         assert.ok(stats && want[i], `${label}: row ${i} has statistics`);
-        for (const key of ['min', 'max', 'mean', 'rms', 'missing', 'total']) {
+        for (const key of ['min', 'max', 'mean', 'rms', 'std', 'first', 'last', 'missing', 'total']) {
             assert.ok(Object.is(stats[key], want[i][key]), `${label}: row ${i} ${key} is ${stats[key]}, in memory ${want[i][key]}`);
         }
     });

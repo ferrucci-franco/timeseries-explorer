@@ -647,7 +647,8 @@ export const COMMANDS = [
         title: 'Describe a signal',
         description: [
             'One signal: unit, description, type, rows, and how the app made it if it did (a data tool, a',
-            'formula). With "stats": true, also its minimum, maximum, mean, RMS, standard deviation (÷n) and count of missing samples',
+            'formula). With "stats": true, also its minimum, maximum, mean, RMS, standard deviation (÷n), first and last values (a step response\'s initial and final value),',
+            'count of missing samples',
             'over every row, as plotted (the file\'s crop, shift, gain and offset applied) — on a file in',
             'memory-saving mode read from the file, which can take a while; the user can stop it. Over part',
             'of the time: an analysis with set_analysis "range" (a histogram, an integral). Statistics',

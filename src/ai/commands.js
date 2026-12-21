@@ -3930,6 +3930,7 @@ export function createCommandRunner(app, appHooks) {
                 min: finiteOrNull(stats.min), max: finiteOrNull(stats.max),
                 mean: finiteOrNull(stats.mean), rms: finiteOrNull(stats.rms),
                 std: finiteOrNull(stats.std),
+                first: finiteOrNull(stats.first), last: finiteOrNull(stats.last),
                 missing: stats.missing, total: stats.total,
                 over: 'every row, as plotted: the file\'s crop, time shift, gain and y offset applied',
             }
