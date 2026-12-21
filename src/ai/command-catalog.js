@@ -858,8 +858,9 @@ export const COMMANDS = [
         name: 'set_plot_options',
         title: 'Set a plot\'s display options',
         description: [
-            'Sets a plot\'s display options, as its View and Marks menus do. A time series: "stacked" (one',
-            'lane per signal), "y2" (a right axis), "log_y" and "log_y2" (log scales; log_y2 needs y2),',
+            'Sets a plot\'s display options, as its View and Marks menus do. A time series: "stacked" (a',
+            'stacked area: each signal filled on top of the ones before, the top edge their sum — for parts',
+            'of a whole, never to separate signals: those go in plots of their own), "y2" (a right axis), "log_y" and "log_y2" (log scales; log_y2 needs y2),',
             '"show_nan" (where values are missing), "show_gaps" (gaps in the time step), "show_samples" (a',
             'dot on each sample), "show_repeated" (repeated values), "line_shape" of every signal (auto:',
             'stairs for a signal of steps, else lines); "apply_to_all" gives the marks and the line shape',

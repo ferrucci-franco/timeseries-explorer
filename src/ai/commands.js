@@ -3235,7 +3235,7 @@ export function createCommandRunner(app, appHooks) {
             await settlePlot(key, signal);
         }
         if (args.axis !== undefined) {
-            if (current().timeseriesStacked) notes.push('A stacked plot has one lane per signal and no right axis: turn "stacked" off first (set_plot_options).');
+            if (current().timeseriesStacked) notes.push('A stacked plot (a stacked area) has no right axis: turn "stacked" off first (set_plot_options).');
             else {
                 await pm()._moveTimeseriesTraceToAxis(key, current(), trace, args.axis);
                 await settlePlot(key, signal);
