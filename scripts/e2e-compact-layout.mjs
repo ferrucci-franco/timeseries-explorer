@@ -1597,13 +1597,14 @@ try {
         await page.waitForFunction(() => document.querySelector('.compact-fullscreen-entry')?.textContent.trim() === 'Full screen');
     }
     assert.equal(await page.locator('.compact-sheet .compact-menu-btn', { hasText: 'Lorenz Attractor' }).isVisible(), true, 'the examples stay listed after a tap elsewhere in the sheet');
-    for (const title of ['Project', 'Tools', 'Help and feedback']) {
+    for (const title of ['Project', 'Tools', 'AI', 'Help and feedback']) {
         assert.equal(await page.locator('.compact-page-more .compact-section-title', { hasText: title }).count(), 1, `the menu has its ${title} group`);
     }
     assert.match(await page.locator('.compact-menu-btn', { hasText: 'Save view' }).innerText(), /visual configuration/,
         'each item says what it does, as a tooltip would on the desktop');
     assert.equal(
-        await page.locator('.compact-sheet .compact-menu-btn', { hasText: /desktop|standalone/i }).count(),
+        // "Claude Desktop" is named by the connection of an AI app, which is no download.
+        await page.locator('.compact-sheet .compact-menu-btn', { hasText: /download desktop|online version|standalone/i }).count(),
         0,
         'a phone is not offered a desktop application',
     );

@@ -1268,7 +1268,15 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   minutos, naranja en pausa. Donde la barra no tiene lugar para él y el logo
   (1024 px), el botón se aparta (`.top-bar-optional`, `top-bar-scroll.js`):
   ☰ ▸ Assistant (chat) sigue abriendo el panel. ☰ ▸ AI assistants lleva 🔌,
-  para no confundirse con el chat.)
+  para no confundirse con el chat. Y después, el 2026-12-21, como las dos
+  funciones se confundían —el botón del chat llevaba el estado de la otra—,
+  el botón ✦ pasó a ser "IA" y abre un selector entre **Chatear aquí** (el
+  chat, con la clave de API del usuario) y **Conectar tu app de IA** (este
+  diálogo, por MCP, con la suscripción de la app), cada uno con su estado;
+  en la web la segunda entrada dice "Solo en la versión de escritorio" y
+  explica por qué. ☰ termina con las mismas dos entradas bajo un título
+  **IA**, y el diseño de teléfono tiene una sección **IA** en Más.
+  `src/app/methods/ai-menu-methods.js`.)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene

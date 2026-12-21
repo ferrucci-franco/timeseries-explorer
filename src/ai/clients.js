@@ -1,4 +1,4 @@
-// The AI apps More ▸ AI assistants offers to connect, in the order of its
+// The AI apps AI ▸ Connect your AI app offers to connect, in the order of its
 // list. Pure data: the dialog (src/app/methods/ai-methods.js) draws it.
 //
 //   how: 'button'  — the app connects it in a click (electron/ai-clients.cjs

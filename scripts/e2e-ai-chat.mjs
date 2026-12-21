@@ -1,7 +1,11 @@
-// The Assistant panel (src/app/methods/ai-chat-methods.js) in the real app,
+// The AI chat panel (src/app/methods/ai-chat-methods.js) in the real app,
 // with the provider answered by the test (Playwright routes: nothing leaves):
 //
-//   - More ▸ Assistant opens it on its setup view, which says what leaves and
+//   - the top bar's AI button opens a chooser (ai-menu-methods.js): Chat here
+//     and Connect your AI app, each with its state, by keyboard too, and ☰
+//     has them under an AI heading; on the web the connection says it is the
+//     desktop's; on the desktop it opens its settings;
+//   - Chat here opens the panel on its setup view, which says what leaves and
 //     where before anything is sent; Start without a key asks for one;
 //   - with a key, a message runs a turn: the model's get_state and add_signal
 //     run through the same commands as MCP (the signal is plotted), each call
@@ -163,9 +167,9 @@ async function waitIdle(page) {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) });
     });
 
-    // More ▸ Assistant
+    // ☰ ▸ AI chat
     await page.click('#extra-menu-btn');
-    await page.locator('.extra-menu button, .extra-menu [role="menuitem"]').filter({ hasText: 'Assistant (chat)' }).first().click();
+    await page.locator('.extra-menu button, .extra-menu [role="menuitem"]').filter({ hasText: 'AI chat (your API key)' }).first().click();
     await page.waitForSelector('#ai-chat:not([hidden]) .ai-chat-setup:not([hidden])');
     const privacy = await page.textContent('.ai-chat-privacy');
     assert.match(privacy, /go to the provider you choose/);
@@ -767,28 +771,74 @@ async function waitIdle(page) {
     console.log('ok - OpenAI-compatible services (web): Mistral at its host with a Bearer key, what leaves said, DeepSeek in China; "Other" at an https address, its key for that address alone; another address asks before a new conversation (Cancel keeps all), sends none of the old one, has its own prices, and a reply without usage shows no cost; a free Groq key shows no price; Groq loads its tools on demand');
 }
 
-// ─── The Assistant button of the top bar ───────────────────────────────────
+// ─── The AI button of the top bar and its chooser ──────────────────────────
 {
     const { page, context, errors } = await openApp();
     const button = page.locator('#ai-chat-btn');
-    assert.equal(await button.isVisible(), true, 'the top bar shows the Assistant');
+    const menu = page.locator('#ai-menu');
+    const chooser = action => page.locator(`#ai-menu [data-ai-action="${action}"]`);
+    assert.equal(await button.isVisible(), true, 'the top bar shows the AI button');
     assert.equal(await button.locator('svg.ai-icon-art path').count(), 2, 'its sign: two sparkles');
-    assert.equal(await button.getAttribute('aria-label'), 'Assistant (chat)');
-    assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    assert.equal(await button.getAttribute('aria-label'), 'AI');
+    assert.equal(await button.getAttribute('aria-haspopup'), 'menu');
+    assert.equal(await button.getAttribute('aria-expanded'), 'false');
+    // It opens a chooser: the chat here, with an API key, and the connection
+    // of an AI app, which the web does not have and says so.
     await button.click();
+    await menu.waitFor({ state: 'visible' });
+    assert.equal(await button.getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#ai-menu [role="menuitem"]').count(), 2, 'two entries');
+    assert.match(await chooser('chat').innerText(), /Chat here[\s\S]*API key/, 'the chat says it takes an API key');
+    assert.match(await chooser('connect').innerText(), /Connect your AI app[\s\S]*Desktop version only[\s\S]*subscription/, 'the connection: the desktop\'s, with a subscription');
+    assert.match(await menu.innerText(), /Both share/, 'what they share is said');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'chat', 'the focus on its first entry');
+    // Keyboard: arrows move, Escape closes and gives the focus back.
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'connect');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'chat', 'and wrap round');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'ai-chat-btn', 'Escape: the focus back on the button');
+    assert.equal(await button.getAttribute('aria-expanded'), 'false');
+    // A click outside closes it.
+    await button.click();
+    await menu.waitFor({ state: 'visible' });
+    await page.mouse.click(5, 600);
+    await menu.waitFor({ state: 'hidden' });
+    // On the web, "Connect your AI app" says what it is and where it is.
+    await button.click();
+    await chooser('connect').click();
+    await page.waitForSelector('.modal-overlay.show .ai-connect-web-dialog');
+    assert.match(await page.textContent('.modal-overlay.show'), /desktop version[\s\S]*Chat here/, 'the desktop\'s, and the chat works here');
+    await page.click('.modal-overlay.show .modal-btn-cancel');
+    await page.waitForFunction(() => !document.querySelector('.modal-overlay.show'));
+    // "Chat here" opens the panel; the button is marked while it is open, and
+    // the chooser says so.
+    await button.click();
+    await chooser('chat').click();
     await page.waitForSelector('#ai-chat:not([hidden])');
-    assert.equal(await button.getAttribute('aria-pressed'), 'true', 'pressed while the panel is open');
+    assert.equal(await page.textContent('#ai-chat-title'), 'AI chat', 'the panel is the AI chat');
+    assert.equal(await button.evaluate(b => b.classList.contains('ai-chat-open')), true, 'marked while the panel is open');
     await button.click();
+    assert.equal(await chooser('chat').locator('.ai-menu-state').innerText(), 'Open', 'the chooser says the chat is open');
+    await page.keyboard.press('Escape');
+    await page.click('.ai-chat-btn-close');
     await page.waitForSelector('#ai-chat', { state: 'hidden' });
-    assert.equal(await button.getAttribute('aria-pressed'), 'false', 'and closes it');
+    assert.equal(await button.evaluate(b => b.classList.contains('ai-chat-open')), false, 'and not once closed');
     // Each drawing of the sign has a gradient of its own.
     await page.click('#extra-menu-btn');
     const ids = await page.evaluate(() => [...document.querySelectorAll('.ai-icon-art linearGradient')].map(g => g.id));
     assert.ok(ids.length >= 3, `the top bar, the menu and the panel draw it (${ids.length})`);
     assert.equal(new Set(ids).size, ids.length, 'no two share a gradient id');
-    assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → Assistant carries the sign');
-    // Minimised: its title bar in the corner; the title bar or ✦ brings it back.
-    await button.click();
+    // ☰: the same two entries, under an AI heading.
+    assert.equal(await page.locator('#extra-menu .extra-menu-heading').innerText().then(t => t.trim().toUpperCase()), 'AI', '☰ has an AI heading');
+    assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → AI chat carries the sign');
+    assert.match(await page.locator('#extra-menu [data-action="extraAiChat"]').innerText(), /AI chat \(your API key\)/);
+    assert.match(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Connect your AI app \(your subscription\)[\s\S]*Desktop version only/, '☰ → the connection, the desktop\'s');
+    await page.keyboard.press('Escape');
+    // Minimised: its title bar in the corner; the title bar or AI ▸ Chat here brings it back.
+    await page.evaluate(() => window.app.openAiChat());
     await page.waitForSelector('#ai-chat:not([hidden])');
     await page.click('.ai-chat-btn-minimize');
     assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), true);
@@ -797,24 +847,27 @@ async function waitIdle(page) {
     const corner = await page.locator('#ai-chat').boundingBox();
     const viewport = page.viewportSize();
     assert.ok(viewport.width - (corner.x + corner.width) < 40 && viewport.height - (corner.y + corner.height) < 40, 'in the bottom right corner');
-    assert.equal(await button.getAttribute('aria-pressed'), 'false', 'minimised: ✦ is not pressed');
+    assert.equal(await button.evaluate(b => b.classList.contains('ai-chat-open')), false, 'minimised: AI is not marked');
     const minimizedState = await page.evaluate(() => window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'check' }));
     assert.equal(minimizedState.result.layout?.assistant_panel?.minimized ?? minimizedState.result.assistant_panel?.minimized, true, 'get_state says so');
     await page.click('#ai-chat .ai-chat-title');
     assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), false, 'its title bar brings it back');
     await page.click('.ai-chat-btn-minimize');
     await button.click();
-    assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), false, '✦ brings it back');
-    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    await chooser('chat').click();
+    assert.equal(await page.evaluate(() => document.getElementById('ai-chat').classList.contains('is-minimized')), false, 'AI ▸ Chat here brings it back');
+    assert.equal(await button.evaluate(b => b.classList.contains('ai-chat-open')), true);
     await page.evaluate(() => window.app.closeAiChat());
     // The web runs no server: no dot.
     assert.equal(await button.evaluate(b => b.classList.contains('ai-server-on')), false);
     await page.evaluate(() => window.app.setLanguage('es'));
-    assert.equal(await button.getAttribute('aria-label'), 'Asistente (chat)', 'its name follows the language');
+    assert.equal(await button.getAttribute('aria-label'), 'IA', 'its name follows the language');
+    await button.click();
+    assert.match(await chooser('chat').innerText(), /Chatear aquí/, 'and the chooser');
+    await page.keyboard.press('Escape');
     await page.evaluate(() => window.app.setLanguage('en'));
     // Where the bar has no room for it and the logo (1024 px), it steps
-    // aside; ☰ → Assistant still opens the panel. Back with the room.
-    await page.keyboard.press('Escape');
+    // aside; ☰ → AI still offers both. Back with the room.
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.waitForFunction(() => document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
     assert.equal(await button.isVisible(), false, 'no room: the button steps aside');
@@ -828,7 +881,7 @@ async function waitIdle(page) {
     assert.equal(await button.isVisible(), true, 'room again: the button is back');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - the top bar: the Assistant button, its sign, pressed while open, minimised to its title bar, aside where there is no room; no server dot on the web');
+    console.log('ok - the top bar: the AI button opens a chooser (chat here with an API key; connect your AI app, the desktop\'s on the web), by keyboard too; ☰ → AI the same; marked while the chat is open, minimised to its title bar, aside where there is no room; no server dot on the web');
 }
 
 // ─── A phone: the panel is a sheet over the screen ─────────────────────────
@@ -951,6 +1004,29 @@ async function waitIdle(page) {
     await page.evaluate(() => { window.app._aiPaused = true; window.app._aiSyncTopbar(); });
     assert.equal(await dot(), 'ai-server-on ai-server-paused', 'paused');
     assert.equal(await page.locator('#ai-btn').count(), 0, 'no separate "AI" button');
+    // The chooser says where the connection stands, and opens its settings.
+    const state = () => page.locator('#ai-menu [data-ai-action="connect"] .ai-menu-state');
+    await page.evaluate(() => window.app.closeAiChat());
+    await button.click();
+    assert.equal(await state().innerText(), 'Paused');
+    assert.equal(await state().getAttribute('data-state'), 'paused');
+    await page.evaluate(() => { window.app._aiPaused = false; window.app._aiLastClient = 'Claude Code'; window.app._aiSyncTopbar(); });
+    assert.equal(await state().innerText(), 'At work: Claude Code', 'the open chooser follows the state');
+    await page.evaluate(() => { window.app._aiLastCallAt = 0; window.app._aiSyncTopbar(); });
+    assert.equal(await state().innerText(), 'On — last: Claude Code');
+    await page.evaluate(() => { window.app._aiStatus = { ...window.app._aiStatus, running: false }; window.app._aiSyncTopbar(); });
+    assert.equal(await state().innerText(), 'Off');
+    assert.doesNotMatch(await page.locator('#ai-menu').innerText(), /Desktop version only/, 'the desktop has it');
+    await page.locator('#ai-menu [data-ai-action="connect"]').click();
+    await page.waitForSelector('.ai-settings-dialog');
+    assert.equal(await page.textContent('#ai-settings-title'), 'Connect your AI app', 'its settings');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ai-settings-dialog'));
+    await page.click('#extra-menu-btn');
+    assert.doesNotMatch(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Desktop version only/);
+    await page.locator('#extra-menu [data-action="extraAiAssistants"]').click();
+    await page.waitForSelector('.ai-settings-dialog');
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
     console.log('ok - desktop: the key goes to the main process, the requests carry none; a local model\'s address too');
