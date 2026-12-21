@@ -629,9 +629,14 @@ misma `warning` que muestra el panel).
                                   "format": { "enum": ["png", "svg", "csv", "wav"] },
                                   "chart": { "type": "string" },
                                   "file_name": { "type": "string", "pattern": "^[^/\\\\:*?\"<>|]+$" },
+                                  "range": { "$ref": "#/$defs/Range" },
                                   "scale": { "enum": [1, 2, 3, 4], "default": 2 },
                                   "theme": { "enum": ["light", "dark", "current"], "default": "current" },
                                   "csv_time_layout": { "enum": ["shared", "per-signal"] } } }
+
+A time series' CSV holds every row of its files' crops, whatever the zoom. `range`
+writes part of the time: each file's crop is narrowed to it while the table is
+written and put back afterwards, so the files are left as they were.
 
 "save_view":    { "type": "object", "additionalProperties": false, "required": ["kind"],
                   "properties": { "kind": { "enum": ["view", "project", "file"] },

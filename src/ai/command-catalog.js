@@ -1893,8 +1893,8 @@ export const COMMANDS = [
         description: [
             'Saves a plot as the export dialog does: an image (png, svg) of one of its panes ("chart", as',
             'capture_plot names them; left out: the pane the user works in), its data as CSV (every row of the',
-            'file\'s crop, whatever the zoom: for one month, crop with set_file_transform, export, then uncrop;',
-            'a file in memory-saving mode read from the file, as the dialog writes it; of a curve fit or a 2D fit, "csv_table" names',
+            'file\'s crop, whatever the zoom; "range" exports part of a time series\' time, one month, and leaves',
+            'the files as they were; a file in memory-saving mode read from the file, as the dialog writes it; of a curve fit or a 2D fit, "csv_table" names',
             'the table: summary, curve or, for the 2D fit, displayed; of a time series over several files in',
             'one time column, "csv_boundary" keeps, averages or takes the first or last row where one file ends',
             'and the next begins, and "csv_source_column" names the file of each row) or a sound as WAV (a time series, FFT,',
@@ -1911,6 +1911,7 @@ export const COMMANDS = [
             format: { enum: EXPORT_FORMATS },
             chart: { type: 'string', minLength: 1 },
             file_name: FILE_NAME,
+            range: { $ref: '#/$defs/Range' },
             scale: { enum: [1, 2, 3, 4], default: 2 },
             theme: { enum: EXPORT_THEMES, default: 'current' },
             csv_time_layout: { enum: ['shared', 'per-trace'], default: 'shared' },

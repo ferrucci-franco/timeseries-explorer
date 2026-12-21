@@ -3575,14 +3575,49 @@ export function createCommandRunner(app, appHooks) {
 
     const withExtension = (name, ext) => (new RegExp(`\\.${ext}$`, 'i').test(name) ? name : `${name}.${ext}`);
 
+    // A CSV of part of the time: the file's crop narrowed to the range while
+    // the table is written, then put back as it was. The crop is on the
+    // file's own axis, before its shift; one the user set already narrows it.
+    function exportCropPlan(plot, range) {
+        const fileIds = [...new Set((plot.traces || []).map(trace => trace.fileId))];
+        return fileIds.map((fileId) => {
+            const raw = app.files.get(fileId)?.transform || {};
+            const t = app._normalizeFileTransform(raw);
+            const timeVar = pm()._getTimeVar?.(fileId);
+            if (timeVar?.timeKind === 'index' || t.timeDisplayMode === 'index' || pm()._isHighResolutionGeneratedCalendarTime?.(fileId)) {
+                fail('not_available', `"range" cannot cut ${app.files.get(fileId)?.name || fileId} (its axis is a row index): crop it with set_file_transform, export, then uncrop.`);
+            }
+            const shift = pm()._parseTimeShift(fileId, t.timeShift) || 0;
+            let lo = Math.min(range.x1, range.x2) - shift;
+            let hi = Math.max(range.x1, range.x2) - shift;
+            const cropLo = pm()._parseTimeBoundary(fileId, raw.cropStart);
+            const cropHi = pm()._parseTimeBoundary(fileId, raw.cropEnd);
+            if (cropLo !== null) lo = Math.max(lo, cropLo);
+            if (cropHi !== null) hi = Math.min(hi, cropHi);
+            if (!(lo < hi)) fail('invalid_range', `The range is outside ${app.files.get(fileId)?.name || fileId} (or its crop): nothing to export.`);
+            const out = value => (pm()._isCalendarTime?.(fileId) ? new Date(value).toISOString() : value);
+            return {
+                fileId,
+                before: { cropStart: raw.cropStart ?? null, cropEnd: raw.cropEnd ?? null },
+                during: { cropStart: out(lo), cropEnd: out(hi) },
+            };
+        });
+    }
+
     async function exportPlot(args, { signal, client }) {
         const { id, key, plot } = resolvePlot(args.plot);
         const charts = pm()._exportableCharts(plot);
         let result;
+        let cropPlan = null;
+        if (args.range !== undefined && args.format !== 'csv') fail('invalid_arguments', '"range" goes with format "csv".');
         if (args.format === 'csv') {
             const blocked = pm()._csvExportBlockedReason(plot);
             if (!(plot.traces || []).length && !(plot.phaseTraces || []).length) fail('plot_empty', `Plot ${id} shows no signal.`);
             if (blocked) fail('not_available_in_mode', blocked);
+            if (args.range !== undefined && !args.range.full) {
+                if (plot.mode !== 'timeseries') fail('not_available_in_mode', `"range" cuts a time series' CSV; plot ${id} is "${plotType(app, plot).type}".`);
+                cropPlan = exportCropPlan(plot, rangeIn(plot, args.range));
+            }
             const base = args.file_name ? args.file_name.replace(/\.csv$/i, '') : pm()._defaultExportBaseName(plot, 'csv', null, charts.length);
             result = { format: 'csv', baseName: base, fileName: withExtension(base, 'csv'), timeLayout: args.csv_time_layout === 'per-trace' ? 'per-trace' : 'shared' };
             // Where one file ends and the next begins, in one time column.
@@ -3654,9 +3689,12 @@ export function createCommandRunner(app, appHooks) {
         if (!yes) fail('denied_by_user', `The user did not save ${result.fileName}.`);
         pm()._exportDelivery = 'download';
         try {
+            for (const step of cropPlan || []) app._updateFileTransform(step.fileId, step.during, { rerender: true, autoscaleX: false });
+            if (cropPlan) await nextFrame();
             await pm()._runExport(key, pm().plots.get(key), charts, result);
         } finally {
             pm()._exportDelivery = null;
+            for (const step of cropPlan || []) app._updateFileTransform(step.fileId, step.before, { rerender: true, autoscaleX: false });
         }
         return {
             result: {
@@ -3666,8 +3704,11 @@ export function createCommandRunner(app, appHooks) {
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
                 // The zoom is a view: the table holds every row, and a model
                 // that zoomed to a month told the user the CSV held that month.
+                ...(cropPlan ? { range: { start: args.range.start, end: args.range.end } } : {}),
                 ...(args.format === 'csv' && plot.mode === 'timeseries'
-                    ? { content: 'Every row of each signal over its file\'s crop, whatever the zoom. Part of the time only: crop the file (set_file_transform), export, then uncrop.' }
+                    ? { content: cropPlan
+                        ? 'Every row of each signal in the range (and its file\'s crop); the files are as they were.'
+                        : 'Every row of each signal over its file\'s crop, whatever the zoom: "range" exports part of the time.' }
                     : {}),
                 ...(args.format === 'png' || args.format === 'svg'
                     ? { content: 'The plot as drawn: no annotation, text or cursor of yours is in it (the app has none to add). If marks were asked for, tell the user they are not in the image.' }

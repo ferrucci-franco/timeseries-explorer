@@ -272,6 +272,17 @@ async function scenario(mode) {
     assert.match(rows[0], /line/);
     assert.match(rows[0], /flat/);
     out.csvLast = rows.at(-1);
+    // "range": part of the time, and the file left as it was.
+    got = await asked(page, call, 'export', { plot, format: 'csv', file_name: 'part', range: { start: 100, end: 200 } }, { yes: true, expect: /part\.csv/ });
+    assert.ok(got.answer.ok, JSON.stringify(got.answer));
+    const part = got.bytes.toString('utf8').trim().split(/\r?\n/).slice(1);
+    assert.ok(Math.abs(part.length - 10001) <= 1, `${mode}: the rows of 100 s to 200 s (${part.length})`);
+    assert.ok(Math.abs(Number(part[0].split(',')[0]) - 100) < 0.02 && Math.abs(Number(part.at(-1).split(',')[0]) - 200) < 0.02, `${mode}: from 100 s to 200 s: ${part[0]} … ${part.at(-1)}`);
+    assert.match(got.answer.result.content, /files are as they were/);
+    assert.deepEqual(await page.evaluate(() => [...window.app.files.values()].map(f => [f.transform?.cropStart ?? null, f.transform?.cropEnd ?? null])),
+        [...Array(await page.evaluate(() => window.app.files.size))].map(() => [null, null]), 'the crop is back as it was');
+    answer = await call('export', { plot, format: 'png', range: { start: 1, end: 2 } });
+    assert.equal(answer.error?.code, 'invalid_arguments', 'range goes with a CSV');
     if (mode === 'memory') {
         got = await asked(page, call, 'export', { plot, format: 'png', scale: 1, file_name: 'shot.png' }, { yes: true });
         assert.ok(got.answer.ok, JSON.stringify(got.answer));
