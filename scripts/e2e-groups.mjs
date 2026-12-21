@@ -50,7 +50,7 @@ const SECONDS = [
     ['e2e:python-plot', 66],
     ['e2e:python-editor', 65],
     ['e2e:range-cursor', 59],
-    ['e2e:lazy-mat', 52],
+    ['e2e:lazy-mat', 54],
     ['e2e:analysis-cancel', 50],
     ['e2e:view-undo-modes', 48],
     ['e2e:lazy-data-tools', 46],

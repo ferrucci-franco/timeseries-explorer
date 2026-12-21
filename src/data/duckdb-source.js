@@ -3105,7 +3105,9 @@ export default class DuckDbSource {
         const varNames = Object.entries(legacyData.variables || {})
             .filter(([, variable]) => {
                 if (!variable || variable.kind === 'abscissa' || variable.kind === 'parameter') return false;
-                if (variable.dataType === 'string' || variable.dataType === 'boolean') return false;
+                // A 0/1 signal is refreshed with the rest: left out, its overview
+                // kept the old instants while the time axis took the new ones.
+                if (variable.dataType === 'string') return false;
                 return this.hasSqlValue(variable);
             })
             .map(([name]) => name);

@@ -15,9 +15,9 @@
 //   - the refusals say why: a name taken, a band filter without its upper
 //     cut-off, design and coefficients at once, an unstable filter;
 //   - "plot" also draws the new signal;
-//   - a 0/1 (boolean) signal: in memory a filter made on it opens in the
-//     panel with its source and name, and is edited in place; in
-//     memory-saving mode the panel does not offer it and the command says why.
+//   - a 0/1 (boolean) signal: a filter made on it opens in the panel with its
+//     source and name, and is edited in place; in memory-saving mode too the
+//     panel offers it and the command runs on it.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-data-tools`.
 import assert from 'node:assert/strict';
@@ -352,8 +352,9 @@ async function scenario(mode) {
         assert.equal(answer.error?.code, 'invalid_arguments');
         assert.match(answer.error.message, /"file", which does not apply here/, answer.error.message);
     } else {
-        // In memory-saving mode the engine reads no boolean column yet: the
-        // panel does not offer one, and the command says why instead of running.
+        // In memory-saving mode a 0/1 signal is a DOUBLE column of the engine:
+        // the panel offers it and the command runs on it, as in memory
+        // (the values of both are compared in e2e-lazy-mat).
         const offered = await page.evaluate((id) => {
             const data = window.app.plotManager.files.get(id).data;
             window.__squareType = data.variables.square.dataType;
@@ -361,10 +362,9 @@ async function scenario(mode) {
             const names = window.app._getDataToolSourceEntries(data, 'filter').map(([name]) => name);
             return names.includes('square');
         }, mainFile);
-        assert.equal(offered, false, 'the panel leaves it out');
-        answer = await call('run_data_tool', { tool: 'filter', signal: { file: mainFile, name: 'square' }, params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 1 } } });
-        assert.equal(answer.error?.code, 'not_available', JSON.stringify(answer));
-        assert.match(answer.error.message, /memory-saving/);
+        assert.equal(offered, true, 'the panel offers it');
+        made = await run({ tool: 'filter', signal: { file: mainFile, name: 'square' }, output_name: 'square smooth', params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 1 } } });
+        assert.equal(made.name, 'square smooth');
         await page.evaluate((id) => { window.app.plotManager.files.get(id).data.variables.square.dataType = window.__squareType; }, mainFile);
     }
 
