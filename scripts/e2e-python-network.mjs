@@ -149,12 +149,21 @@ try {
     let confirm = await page.waitForSelector('.modal-overlay.show .modal-dialog');
     assert.match(await confirm.innerText(), /Python restarts for this to apply: its variables are lost\./);
     const overlay = await confirm.evaluateHandle(dialog => dialog.closest('.modal-overlay'));
-    await (await confirm.$('.modal-btn-cancel')).click();
-    await page.waitForFunction(() => !document.querySelector('.modal-overlay.show'));
     // The note is reopened while the dialog still fades out: the resize the
     // dialog sends once it is gone (src/ui/modal.js) must not close it again.
-    if (await page.locator('.python-info').isHidden()) await page.click('.python-status');
-    assert.equal(await overlay.evaluate(node => node.isConnected), true, 'reopened during the fade');
+    // No and the reopening run in one task of the page, so the reopening
+    // cannot lose a race with the 300 ms fade to the round trips between
+    // Node and the browser (Codex re-audit M1): a timer of 0 after the click
+    // runs before the fade's timer, whatever the load of the machine.
+    const reopening = await overlay.evaluate(async node => {
+        node.querySelector('.modal-btn-cancel').click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const info = document.querySelector('.python-info');
+        const hidden = !info || info.hidden || !info.checkVisibility();
+        if (hidden) document.querySelector('.python-status').click();
+        return { fading: node.isConnected && !node.classList.contains('show'), reopened: hidden };
+    });
+    assert.equal(reopening.fading, true, `reopened during the fade: ${JSON.stringify(reopening)}`);
     await page.waitForFunction(node => !node.isConnected, overlay);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await page.locator('.python-info').isVisible(), true, 'the note reopened during the fade stays open');

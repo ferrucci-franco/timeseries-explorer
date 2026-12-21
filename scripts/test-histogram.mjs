@@ -173,6 +173,20 @@ const runSingle = (values, options = {}) => {
     assert.equal(stat.quartilesApprox, false, 'small data uses exact quartiles');
 }
 
+// Past the quartile limit the stride sample holds AT MOST the limit: one
+// over it, every second value is taken, about half (Codex re-audit B1). The
+// label and its help say "up to", in every language, not "a sample of N".
+{
+    const cap = 10;
+    const stat = histogramFiniteStats(Array.from({ length: cap + 1 }, (_, i) => i), { maxExactQuantileN: cap });
+    assert.equal(stat.quartilesApprox, true, 'cap + 1 samples the quartiles');
+    const words = { en: /up to \{n\}/, fr: /au plus \{n\}/, es: /hasta \{n\}/, it: /al massimo \{n\}/, zh: /至多 \{n\}/ };
+    for (const [lang, pattern] of Object.entries(words)) {
+        assert.match(translations[lang].histogramQuartilesSampled, pattern, `${lang}: the label says at most`);
+        assert.match(translations[lang].histogramQuartilesSampledHint, pattern, `${lang}: the help says at most`);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Bin convention: right-open bins, right-inclusive last bin, edge membership
 // ---------------------------------------------------------------------------
