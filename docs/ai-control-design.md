@@ -604,7 +604,7 @@ Reglas de `set_analysis`:
 | `DetrendParams` | `method` (`mean`, `linear`, `polynomial`, `movingAverage`, `firstSample`); `order` (2–8); `window` (≥ 3; 101) |
 | `FilterParams` | `design`: `{ family: butterworth|chebyshev1|chebyshev2|bessel, response: lowpass|highpass|bandpass|bandstop, order: 1–12, cutoff, cutoff2?, ripple? }` o `manual`: `{ b: [..], a: [..] }`; `mode` (`forward`, `zeroPhase`); `init` (`steady`, `zero`, `level`, `past`). Un filtro inestable es `invalid_arguments` con el motivo |
 | `InterarrivalParams` | `edge` (`rising`, `falling`, `both`); `deadband` (≥ 0); `output` (`interval`, `rate`); `placement` (`edge`, `hold`); `rateUnit` (`s`, `min`, `h`) |
-| `ResampleParams` | `gridMode` (`step`, `factor`, `count`, `complete`); `method` (`linear`, `pchip`, `akima`, `nearest`, `previous`, `mean`, `median`, `min`, `max`); `step` (s), `factor`, `count`; `gapPolicy` (`leave`, `bridge`) |
+| `ResampleParams` | `gridMode` (`step`, `factor`, `count`, `complete`, `calendar`); `method` (`linear`, `pchip`, `akima`, `nearest`, `previous`, `mean`, `median`, `min`, `max`; con `calendar` sólo los de bin, y sin `method` la media); `step` (s), `factor`, `count`; `period` (`day`, `week`, `month`, `year`, con `calendar`: un valor por período UTC, en su comienzo); `gapPolicy` (`leave`, `bridge`) |
 | `XcorrParams` | `maxLag` (unidades del eje); `normalization` (`none`, `biased`, `unbiased`, `coeff`); `removeMean` |
 | `CollapseParams` | `aggregate` (`mean`, `max`, `min`, `first`, `last`) |
 

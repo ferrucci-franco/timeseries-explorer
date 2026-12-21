@@ -528,7 +528,7 @@ proto._syncDataTools = function() {
         document.getElementById(id)?.toggleAttribute('disabled', filterOff || zeroPhase);
     }
     for (const id of ['resample-grid-mode', 'resample-method', 'resample-step',
-        'resample-factor', 'resample-count', 'resample-gap-policy']) {
+        'resample-factor', 'resample-count', 'resample-period', 'resample-gap-policy']) {
         document.getElementById(id)?.toggleAttribute('disabled', !hasSource || tool !== 'resample');
     }
     for (const id of XCORR_FIELD_IDS) {
@@ -576,7 +576,8 @@ proto._dataToolCommitBlocker = function({ hasSource, hasValidConfig, editing, fi
             const plan = this._collapsePlan(data);
             return plan.ok ? '' : (plan.code || 'dataToolFixParameters');
         }
-        return this._resamplePlan(data).ok ? '' : 'dataToolFixParameters';
+        const plan = this._resamplePlan(data);
+        return plan.ok ? '' : (plan.code || 'dataToolFixParameters');
     }
     if (!hasSource) return 'dataToolChooseVariable';
     // An unstable filter is refused BY NAME rather than through the generic
@@ -1743,6 +1744,7 @@ const DATA_TOOL_PARAMETER_IDS = [
     'resample-step',
     'resample-factor',
     'resample-count',
+    'resample-period',
     'resample-gap-policy',
     ...XCORR_FIELD_IDS,
 ];

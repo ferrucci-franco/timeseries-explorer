@@ -15,6 +15,9 @@
 //   - the refusals say why: a name taken, a band filter without its upper
 //     cut-off, design and coefficients at once, an unstable filter;
 //   - "plot" also draws the new signal;
+//   - resample on a calendar axis by calendar period: monthly means, one
+//     value per month labelled at its start; a point method and an axis
+//     that is not a calendar are refused by name;
 //   - a 0/1 (boolean) signal: a filter made on it opens in the panel with its
 //     source and name, and is edited in place; in memory-saving mode too the
 //     panel offers it and the command runs on it.
@@ -46,6 +49,16 @@ const PAIRS = 40000;
 const repeatLines = ['t,v,w'];
 for (let i = 0; i < 2 * PAIRS; i++) repeatLines.push([(Math.floor(i / 2) * 0.01).toFixed(2), i, (i % 2) * 10].join(','));
 const repeats = { name: 'ai-repeats.csv', mimeType: 'text/csv', buffer: Buffer.from(repeatLines.join('\n') + '\n') };
+// Hourly over 1981–1990 (a calendar axis, over 1 MB): "temp" is the month's
+// number since January 1981, plus 1 in the afternoon, so each calendar month
+// averages to that number + 0.5 (#585: monthly means).
+const hourlyLines = ['date,temp'];
+for (let t = Date.UTC(1981, 0, 1); t < Date.UTC(1991, 0, 1); t += 3600e3) {
+    const d = new Date(t);
+    const month = (d.getUTCFullYear() - 1981) * 12 + d.getUTCMonth();
+    hourlyLines.push(`${d.toISOString()},${month + (d.getUTCHours() < 12 ? 0 : 1)}`);
+}
+const hourly = { name: 'ai-hourly.csv', mimeType: 'text/csv', buffer: Buffer.from(hourlyLines.join('\n') + '\n') };
 const CLIENT = 'Test Assistant';
 const close = (actual, expected, what, tol = 1e-6) => assert.ok(
     Math.abs(actual - expected) <= tol * Math.max(1, Math.abs(expected)), `${what}: ${actual} vs ${expected}`);
@@ -317,6 +330,73 @@ async function scenario(mode) {
     assert.deepEqual(made.variables, ['w']);
     s = await stats('w', made.file, 'w last');
     assert.deepEqual([s.min, s.max, s.total], [10, 10, PAIRS], 'the last of each pair');
+
+    // ─── resample by calendar month (#585) ─────────────────────────────
+    answer = await call('run_data_tool', { tool: 'resample', file: mainFile, params: { gridMode: 'calendar', period: 'month', method: 'mean' } });
+    assert.equal(answer.error?.reason, 'dataToolResampleCalendarNotDatetime', `seconds have no months: ${JSON.stringify(answer)}`);
+    await page.setInputFiles('#file-input', [hourly]);
+    await page.waitForFunction(() => [...window.app.plotManager.files.values()].some(f => f.data?.variables?.temp), null, { timeout: 120000 });
+    const hourlyFile = (await call('get_state', {})).result.files.find(f => f.name === 'ai-hourly.csv').id;
+    assert.equal(await page.evaluate(id => !!window.app.plotManager.files.get(id).data._duckdb, hourlyFile), mode === 'lazy');
+    made = await run({ tool: 'resample', file: hourlyFile, params: { gridMode: 'calendar', period: 'month', method: 'mean' }, output_name: 'temp monthly' });
+    assert.deepEqual(made.variables, ['temp']);
+    assert.equal(made.count, 120, 'ten years of months');
+    const span = await page.evaluate(id => {
+        const meta = window.app.plotManager.files.get(id).data.metadata;
+        return [meta.timeStart, meta.timeEnd, meta.timeKind, meta.resample?.period];
+    }, made.file);
+    assert.deepEqual(span, [Date.UTC(1981, 0, 1), Date.UTC(1990, 11, 1), 'datetime', 'month'], 'labelled at the start of each month');
+    s = await stats('temp', made.file, 'temp monthly');
+    assert.deepEqual([s.min, s.max, s.mean, s.total, s.missing], [0.5, 119.5, 60, 120, 0], 'January 1981 is 0.5, December 1990 119.5');
+    // Left out, the method is the mean; a point method is refused by name.
+    made = await run({ tool: 'resample', file: hourlyFile, params: { gridMode: 'calendar', period: 'year' }, output_name: 'temp yearly' });
+    assert.equal(made.count, 10);
+    s = await stats('temp', made.file, 'temp yearly');
+    // 1981: each month's k + 0.5, weighted by its days.
+    let year1981 = 0;
+    for (let k = 0; k < 12; k++) year1981 += (k + 0.5) * (Date.UTC(1981, k + 1, 1) - Date.UTC(1981, k, 1)) / 86400e3;
+    close(s.min, year1981 / 365, 'the mean of 1981', 1e-12);
+    answer = await call('run_data_tool', { tool: 'resample', file: hourlyFile, params: { gridMode: 'calendar', period: 'month', method: 'linear' } });
+    assert.equal(answer.error?.code, 'tool_refused');
+    assert.equal(answer.error.reason, 'dataToolResampleCalendarBinOnly', JSON.stringify(answer));
+    // The panel, on the same file: the option is offered, and its summary
+    // names the period and the count; a point method is refused there too.
+    const panel = await page.evaluate(async () => {
+        const set = (id, value) => {
+            const el = document.getElementById(id);
+            el.value = value;
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        const before = {
+            tool: document.getElementById('data-tool-select').value,
+            mode: document.getElementById('resample-grid-mode').value,
+            method: document.getElementById('resample-method').value,
+        };
+        set('data-tool-select', 'resample');
+        const read = async () => {
+            for (let i = 0; i < 600 && /…$/.test(document.getElementById('resample-info').textContent); i++) await new Promise(r => setTimeout(r, 100));
+            return document.getElementById('resample-info').textContent;
+        };
+        await read();
+        set('resample-grid-mode', 'calendar');
+        set('resample-period', 'month');
+        set('resample-method', 'mean');
+        const option = [...document.getElementById('resample-grid-mode').options].find(o => o.value === 'calendar');
+        const out = { disabled: option.disabled, mode: document.getElementById('resample-grid-mode').value, mean: await read() };
+        set('resample-method', 'linear');
+        out.linear = await read();
+        out.invalid = document.getElementById('resample-info').classList.contains('invalid');
+        set('resample-method', before.method);
+        set('resample-grid-mode', before.mode);
+        set('data-tool-select', before.tool);
+        return out;
+    });
+    assert.equal(panel.disabled, false, 'the panel offers calendar periods on a calendar axis');
+    assert.equal(panel.mode, 'calendar');
+    assert.match(panel.mean, /calendar month/, panel.mean);
+    assert.match(panel.mean, /→ 120\b/, panel.mean);
+    assert.match(panel.linear, /bin method/, panel.linear);
+    assert.equal(panel.invalid, true, 'a point method is refused in the panel');
 
     // ─── a 0/1 signal: what the panel offers is what the command runs on ─
     if (mode === 'memory') {

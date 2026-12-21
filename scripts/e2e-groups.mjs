@@ -59,7 +59,7 @@ const SECONDS = [
     ['e2e:lazy-disk-results', 43],
     ['e2e:ai-extras', 42],
     ['e2e:python-load', 42],
-    ['e2e:ai-data-tools', 41],
+    ['e2e:ai-data-tools', 62],
     ['e2e:version-check', 41],
     ['e2e:full-load-fallback', 38],
     ['e2e:csv-robust-parsing', 36],

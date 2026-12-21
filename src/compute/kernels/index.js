@@ -16,6 +16,7 @@ import { designFilter } from './filter-design.js';
 import { computeCrossCorrelation, runCrossCorrelation } from './xcorr.js';
 import { boundValue, detectOutlierIndexes, interpolateOutliers, replaceOutliersWithNaN } from './outliers.js';
 import { buildResampleGrid, resampleSourceAxis, resampleValues, medianStep } from './regrid.js';
+import { DataToolError } from './shared.js';
 
 export { computeDerivative, computeIntegral, computeMovingAverage, fillMissingValues };
 export { computeDetrend, applyFilter, inspectFilter, inspectSos, designFilter };
@@ -43,6 +44,8 @@ export { buildResampleGrid, resampleSourceAxis, resampleValues, medianStep };
  */
 export function runResample({ columns, time, params }) {
     const length = columns?.[0]?.length || 0;
+    // Calendar periods exist only on a calendar axis (UTC milliseconds).
+    if (params?.gridMode === 'calendar' && time?.kind !== 'datetime') throw new DataToolError('dataToolResampleCalendarNotDatetime');
     const { x } = resampleSourceAxis(time, length);
     const { grid, step, sourceStep } = buildResampleGrid(x, params);
     const outputs = [];

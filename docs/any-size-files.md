@@ -1475,7 +1475,12 @@ colapsar):
   materializa: `resampleGridLayout` decide `first`, `last`, `step`, `count`
   y si la define el *span* (modos *count* y *complete*) o el *step*, y
   `resampleGridValue(layout, i)` coloca el punto `i` con la misma aritmética
-  que `buildResampleGrid` (que ahora la llama). Cada pedazo de grilla se
+  que `buildResampleGrid` (que ahora la llama). La grilla *calendar* (un valor
+  por día, semana, mes o año UTC, #585) lleva en el *layout* el período y el
+  comienzo del primero, y coloca cada comienzo sin materializarlos; su bin es
+  `[comienzo, comienzo siguiente)` y un bin está completo cuando hay una
+  muestra pasado ese borde (`scripts/test-resample-calendar.mjs`, en trozos
+  de 1, 2, 3, 7, 97… filas; `scripts/test-lazy-datasets.mjs` contra memoria). Cada pedazo de grilla se
   remuestrea con el propio `resampleValues` sobre las filas guardadas y
   leídas: un método puntual necesita las **dos muestras siguientes** al punto
   (el par que lo encierra y la vecina que lee la pendiente cúbica), y guarda

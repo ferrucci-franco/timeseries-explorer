@@ -84,6 +84,7 @@
     "test:resample-kernel": "node scripts/test-resample-kernel.mjs",
     "test:block-index": "node scripts/test-block-index.mjs",
     "test:interpolate-regrid": "node scripts/test-interpolate-regrid.mjs",
+    "test:resample-calendar": "node scripts/test-resample-calendar.mjs",
     "test:detrend-filter": "node scripts/test-detrend-filter.mjs",
     "test:filter-design": "node scripts/test-filter-design.mjs",
     "test:filter-echo": "node scripts/test-filter-echo.mjs",

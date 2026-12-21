@@ -1028,10 +1028,12 @@
                                 <option value="factor" data-i18n="dataToolResampleGridFactor">Rate factor</option>
                                 <option value="count" data-i18n="dataToolResampleGridCount">Number of samples</option>
                                 <option value="complete" data-i18n="dataToolResampleGridComplete">Complete missing timestamps</option>
+                                <option value="calendar" data-i18n="dataToolResampleGridCalendar">Calendar period (day, week, month, year)</option>
                             </select>
-                            <!-- Why the fourth option is unavailable, when it is. Greying it out
-                                 without a reason leaves the reader guessing. -->
+                            <!-- Why the fourth (fifth) option is unavailable, when it is. Greying it
+                                 out without a reason leaves the reader guessing. -->
                             <div id="resample-complete-note" class="data-tool-count idle"></div>
+                            <div id="resample-calendar-note" class="data-tool-count idle"></div>
 
                             <div class="resample-grid-controls" data-resample-grid="step">
                                 <div class="data-tool-label-row">
@@ -1058,6 +1060,16 @@
                             <div class="resample-grid-controls collapsed" data-resample-grid="count">
                                 <label class="options-subgroup-label data-tool-sublabel" for="resample-count" data-i18n="dataToolResampleCount">Samples</label>
                                 <input id="resample-count" class="derived-input data-tool-number-input" type="number" min="2" step="1" value="1000">
+                            </div>
+
+                            <div class="resample-grid-controls collapsed" data-resample-grid="calendar">
+                                <label class="options-subgroup-label data-tool-sublabel" for="resample-period" data-i18n="integralGroupPeriod">Period</label>
+                                <select id="resample-period" class="data-tool-select">
+                                    <option value="day" data-i18n="integralGroupDay">Day</option>
+                                    <option value="week" data-i18n="integralGroupWeek">Week</option>
+                                    <option value="month" selected data-i18n="integralGroupMonth">Month</option>
+                                    <option value="year" data-i18n="integralGroupYear">Year</option>
+                                </select>
                             </div>
 
                             <div class="data-tool-label-row data-tool-group-row">
@@ -1093,6 +1105,10 @@
                                     <span data-i18n-rich="dataToolResampleHelpGaps">A missing VALUE stays missing: a new time surrounded by NaN, or an empty bin, comes out NaN whatever you choose below.</span>
                                     <span data-i18n-rich="dataToolResampleHelpGapsRows">Absent ROWS are the separate question <strong>Gaps in the source</strong> answers. A file that stopped logging for a minute has no NaN in it at all — the samples either side are perfectly good — so a point method can reach across. The two cases are the same formula with opposite standing: interpolating between two samples one Δt apart reconstructs, interpolating across sixty of them invents.</span>
                                     <span data-i18n-rich="dataToolResampleHelpGapsPolicy"><strong>Leave them empty</strong> (the default) marks those samples NaN — which is also what the bin methods have always done with an interval holding nothing — and then Fill NaN values bridges them with a method, a length limit and an edge policy of your choosing. <strong>Interpolate across them</strong> does it here in one step, with no control over how far is too far. Bin methods never reach across anything, so the choice does not apply to them.</span>
+                                </div>
+                                <div class="derived-help-row">
+                                    <span class="derived-help-label" data-i18n="dataToolResampleHelpCalendarLabel">Calendar periods</span>
+                                    <span data-i18n="dataToolResampleHelpCalendar">On a calendar axis, “Calendar period” gives one value per UTC day, week (Monday to Sunday), month or year — the monthly mean of a daily record, say. Each period is reduced as a whole, from its start up to the start of the next, and the value is placed at its start. A month is 28 to 31 days, so no Δt can do this. Only the bin methods apply; a period with no samples comes out NaN.</span>
                                 </div>
                                 <div class="derived-help-row">
                                     <span class="derived-help-label" data-i18n="dataToolResampleHelpFileLabel">A new file</span>

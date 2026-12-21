@@ -12,7 +12,8 @@
 //   · the resample: every method × grid mode × gap policy, on a jittered axis
 //     with dropouts and repeated stamps, on a calendar axis and on a generated
 //     one; the grid, every column, the counts the panel reports, the metadata
-//     of the dataset;
+//     of the dataset; the calendar grid (one value per UTC day, week, month,
+//     year) with every bin method, over a month with no rows and its refusals;
 //   · the collapse: every aggregate; the counts;
 //   · the cross-correlation: against the in-memory kernel on the same columns,
 //     its lag axis from the step measured over the whole file; the budget
@@ -130,6 +131,16 @@ for (let i = 0; i < 5003; i++) {
     const ms = 1.6e12 + (i - (i % 500 === 7 ? 1 : 0)) * 1000;
     calendarLines.push(`${new Date(ms).toISOString()},${Math.round(Math.sin(i / 20) * 1e4) / 1e4}`);
 }
+// Six-hourly over 1983-11 … 1986-03 (a leap February), with all of July 1984
+// absent, a run of holes and a repeated stamp: the calendar grid.
+const monthlyLines = ['time,temp'];
+for (let ms = Date.UTC(1983, 10, 3, 6), i = 0; ms <= Date.UTC(1986, 2, 17); ms += 6 * 3600e3, i++) {
+    const d = new Date(ms);
+    if (d.getUTCFullYear() === 1984 && d.getUTCMonth() === 6) continue;
+    const temp = i % 97 === 5 || (i > 2000 && i < 2030) ? '' : String(Math.round((10 + 8 * Math.sin(i / 230) + random()) * 1e4) / 1e4);
+    monthlyLines.push(`${d.toISOString()},${temp}`);
+    if (i % 1001 === 300) monthlyLines.push(`${d.toISOString()},${temp}`);
+}
 // A file read with a generated axis: the row number is the time.
 const plainLines = ['tag,t,v'];
 for (let i = 0; i < 4007; i++) plainLines.push(`keep,${(i * 0.5).toFixed(1)},${i % 113 === 4 ? '' : Math.round(Math.cos(i / 30) * 1e5) / 1e3}`);
@@ -160,6 +171,7 @@ db.open({});
 db.registerFileText('sig.csv', lines.join('\n') + '\n');
 db.registerFileText('calendar.csv', calendarLines.join('\n') + '\n');
 db.registerFileText('plain.csv', plainLines.join('\n') + '\n');
+db.registerFileText('monthly.csv', monthlyLines.join('\n') + '\n');
 const duck = new DuckDbSource();
 duck._db = db;
 duck._conn = db.connect();
@@ -265,6 +277,7 @@ async function checkResample(lh, lazyData, eagerData, recipeParams, sourceName, 
     for (const method of RESAMPLE_METHODS) {
         for (const gridMode of RESAMPLE_GRID_MODES) {
             if (gridMode === 'complete') continue;   // not offered on a lazy file (the regularity is judged in memory)
+            if (gridMode === 'calendar') continue;   // a calendar axis only: below
             for (const gapPolicy of ['leave', 'bridge']) {
                 const params = { gridMode, method, gapPolicy, step: 0.0371, factor: 2.5, count: 1001 };
                 await checkResample(h, lazy, eager, params, '', `resample ${method} ${gridMode} ${gapPolicy}`);
@@ -300,6 +313,42 @@ async function checkResample(lh, lazyData, eagerData, recipeParams, sourceName, 
     }
     await duck.release(plain);
     console.log('lazy datasets: a calendar axis and a generated axis resample as in memory');
+}
+
+// The calendar grid: one value per UTC period, from the same bins in both modes.
+{
+    const monthly = await loadLazy('monthly.csv');
+    const monthlyEager = await eagerFrom(monthly);
+    const mh = app(monthly);
+    assert.equal(monthly.metadata.timeKind, 'datetime', 'a calendar axis');
+    let runs = 0;
+    for (const period of ['day', 'week', 'month', 'year']) {
+        for (const method of ['mean', 'median', 'min', 'max']) {
+            await checkResample(mh, monthly, monthlyEager, { gridMode: 'calendar', period, method }, '', `calendar ${period} ${method}`);
+            runs++;
+        }
+    }
+    const { got, want } = await checkResample(mh, monthly, monthlyEager, { gridMode: 'calendar', period: 'month', method: 'mean' }, '', 'calendar month mean', { keep: true });
+    const grid = await readTime(got.data);
+    assert.equal(grid.length, 29, 'November 1983 … March 1986');
+    assert.equal(grid[0], Date.UTC(1983, 10, 1), 'labelled at the start of the month');
+    assert.equal(grid[8], Date.UTC(1984, 6, 1), 'July 1984 has its row');
+    assert.ok(Number.isNaN((await readAll(got.data, 'temp'))[8]), 'and no value: no rows in it');
+    assert.equal(got.resampled.emptyCounts[0], 1, 'the empty month is counted');
+    assert.equal(want.data.metadata.resample.period, 'month', 'the period is in the metadata');
+    await duck.release(got.data);
+    // The refusals are the same in both modes.
+    for (const [params, code, target] of [
+        [{ gridMode: 'calendar', period: 'month', method: 'linear' }, 'dataToolResampleCalendarBinOnly', monthly],
+        [{ gridMode: 'calendar', period: 'year', method: 'mean' }, 'dataToolResampleCalendarNotDatetime', lazy],
+    ]) {
+        const eagerData = target === lazy ? eager : monthlyEager;
+        const recipe = { tool: 'resample', sourceFileId: 'f', sourceName: '', params };
+        await assert.rejects(app(eagerData)._computeResampleDataset('f', eagerData, recipe), err => err.code === code, `in memory: ${code}`);
+        await assert.rejects(app(target)._computeResampleDataset('f', target, recipe, 'refused'), err => err.code === code, `lazy: ${code}`);
+    }
+    await duck.release(monthly);
+    console.log(`lazy datasets: the calendar grid matches the in-memory dataset bit for bit (${runs + 1} runs: day, week, month, year × mean, median, min, max; an empty month; the refusals)`);
 }
 
 // ── The collapse ────────────────────────────────────────────────────────────
