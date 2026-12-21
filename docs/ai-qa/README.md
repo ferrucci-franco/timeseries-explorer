@@ -1,0 +1,156 @@
+# Pruebas del asistente de IA como usuario real (Codex)
+
+Objetivo: que una IA independiente (Codex) use el asistente de IA de Time
+Series Explorer como lo usaría una persona, y reporte lo que falla. Codex
+**no corrige**: reporta en issues de GitHub, y una sesión de Claude Code los
+atiende con su PR, su test y las reglas de `CLAUDE.md`.
+
+Esto complementa los tests automáticos (`test:ai-*`, `e2e:ai-*`), que usan un
+modelo simulado: aquí el modelo es real y los pedidos son de usuario.
+
+| Archivo | Para qué |
+|---|---|
+| [`escenarios.md`](escenarios.md) | Los pedidos de usuario a probar, con qué verificar en cada uno |
+| [`prompt-codex-web.md`](prompt-codex-web.md) | El mensaje para arrancar a Codex en la prueba web |
+| [`prompt-codex-desktop.md`](prompt-codex-desktop.md) | El mensaje para arrancar a Codex en la prueba desktop (MCP) |
+| [`../../.github/ISSUE_TEMPLATE/ai-qa.md`](../../.github/ISSUE_TEMPLATE/ai-qa.md) | La plantilla de cada issue |
+| [`../../AGENTS.md`](../../AGENTS.md) | Las reglas que Codex lee al entrar al repositorio |
+
+---
+
+## 1. Las dos pruebas
+
+### Prueba web: Codex hace de usuario
+
+La app corre en el navegador (`npm run dev`), con el panel **Asistente**
+(botón ✦ de la barra de arriba) conectado a **Gemini** con una clave gratuita
+de Google AI Studio, o a **Ollama** en la misma computadora. Codex maneja el
+navegador con Playwright: abre un ejemplo o carga un archivo como lo haría una
+persona, escribe el pedido en el chat, espera la respuesta y mira qué pasó en
+la app (capturas, el registro 📋 del panel). Puede hacer los clics que haría
+una persona, incluidos los diálogos de confirmación.
+
+Así se prueba la cadena completa: el panel de chat, el bucle del proveedor
+(`src/ai/chat-loop.js`), los comandos y la app.
+
+### Prueba desktop (MCP): Codex es el asistente
+
+La app de escritorio (`npm run desktop`) con **☰ → Asistentes de IA →
+Permitir asistentes de IA en esta computadora**. Codex (CLI o la app de
+escritorio en modo Codex) se conecta como cliente MCP y recibe el pedido como
+si se lo hiciera el usuario. Cumple el pedido **sólo con las herramientas
+MCP** de la app, y después reporta dónde las herramientas no le alcanzaron,
+lo confundieron o devolvieron algo equivocado.
+
+Así se prueba el catálogo de comandos, sus descripciones y sus errores, con
+un modelo real que no es Claude, sin pagar una API (usa el plan de ChatGPT).
+
+Dos condiciones para que la prueba sea honesta:
+
+- **Codex corre desde una carpeta fuera del repositorio** (por ejemplo
+  `~/tse-qa`). Un asistente real no tiene el código fuente: si Codex lee
+  `src/` para entender una herramienta, la prueba deja de medir lo que el
+  usuario vive.
+- **Alguien tiene que contestar los diálogos de confirmación.** Lo que no se
+  puede deshacer, guardar o abrir un archivo y el primer Python piden un clic
+  en la app, y Codex no puede darlo por MCP (es a propósito). O el dueño está
+  frente a la app durante la prueba, o se marca **Dejar que los asistentes
+  quiten cosas en la app sin preguntar** y se aceptan a mano sólo los de
+  Python y archivos.
+
+## 2. Preparación (una vez)
+
+En la computadora del dueño (Windows: `npm.cmd` en PowerShell, ver sección 16
+de `docs/ai-control-design.md`):
+
+```bash
+git pull
+npm ci
+```
+
+**Web**: Playwright para Codex (`npx playwright install chromium`) y la clave
+de Gemini en una variable de entorno que Codex lee sin mostrarla
+(`GEMINI_API_KEY`). La clave nunca va a un issue, a una captura ni a un
+archivo del repositorio.
+
+**Desktop**: abrir la app con `npm run desktop`, permitir los asistentes de
+IA, elegir en **Qué puede ver la aplicación de IA** el nivel *También Python e
+imágenes* (para que Codex pueda ver los gráficos con `capture_plot`), y en
+**Conectar una aplicación de IA** elegir **Codex CLI**: copiar el fragmento a
+`~/.codex/config.toml`. Reiniciar Codex y comprobar con `/mcp` que lista
+`timeseries-explorer`. Las herramientas stdio locales no aparecen de forma
+confiable en el chat común de la app de ChatGPT: usar Codex.
+
+**GitHub**: `gh auth status` con la cuenta del dueño. Las etiquetas ya
+existen en el repositorio: `ai-qa`, `codex`, `web`, `desktop`.
+
+## 3. Cómo se prueba un escenario
+
+1. Anotar el commit (`git rev-parse --short HEAD`) y el modelo (web: el
+   proveedor y el modelo del panel; desktop: el modelo de Codex).
+2. Preparar lo que el escenario pide (un ejemplo abierto, un archivo
+   cargado, una opción) **como lo haría una persona**.
+3. Hacer el pedido con las palabras del escenario. Si el asistente pregunta
+   algo, contestar como un usuario razonable.
+4. Juzgar el resultado contra "Qué verificar". Un número se comprueba con lo
+   que la app muestra, o con un cálculo propio sobre el archivo cuando el
+   escenario lo dice.
+5. Si algo falló, reportarlo (sección 4). Si todo anduvo, anotarlo en el
+   resumen final de la tanda, no en un issue.
+
+Un escenario puede repetirse con otro modelo o en el otro modo; el issue dice
+en cuál falló.
+
+## 4. Qué se reporta y cómo
+
+**Un issue por problema**, con la plantilla `ai-qa` y las etiquetas `ai-qa`,
+`codex` y `web` o `desktop`. Antes de crearlo, buscar uno abierto que ya lo
+cubra (`gh issue list --label ai-qa --state open`); si existe, comentar ahí.
+
+Ejemplo con `gh` (el cuerpo sigue la plantilla):
+
+```bash
+gh issue create -R ferrucci-franco/timeseries-explorer --label ai-qa,codex,web --title "[ai-qa] E05: el ajuste exponencial no acepta el rango en segundos" --body-file reporte.md
+```
+
+Cada issue termina con `— Reportado por Codex (prueba web|desktop, commit
+<sha>)`: los issues quedan a nombre del dueño, y esa línea dice quién los
+escribió.
+
+**Tipo** (uno por issue):
+
+| Tipo | Cuándo |
+|---|---|
+| `app` | La app hace algo mal, también a mano (un cálculo, un gráfico, un error). |
+| `herramienta` | Un comando falla, falta uno, su error no dice qué hacer, o su descripción lleva al modelo a un uso equivocado. |
+| `modelo` | La herramienta era clara y el modelo igual se equivocó. Se reporta igual: varios casos parecidos dicen que la descripción no alcanza. |
+| `panel` | La interfaz del chat web (sólo prueba web). |
+| `instalación` | Conectar, activar o arrancar costó más de lo razonable. |
+
+**Gravedad**: *bloqueante* (el pedido no se puede cumplir), *mayor* (se
+cumple mal o con un rodeo que un usuario no encontraría), *menor* (se cumple,
+con fricción), *cosmético*.
+
+**Qué no se reporta**: límites de cuota del proveedor que la app ya explica,
+y lentitud del modelo que no es de la app.
+
+**Nunca en un issue**: claves, tokens, rutas personales fuera del
+repositorio, datos que no sean de `test-files/` o de los ejemplos.
+
+Al final de cada tanda, un comentario de resumen no hace falta: basta con la
+lista de issues creados en la respuesta de Codex al dueño.
+
+## 5. Para Claude Code: atender un issue `ai-qa`
+
+1. Reproducir. Si no se reproduce, comentar en el issue lo que se probó, y
+   dejarlo abierto para que Codex lo vuelva a verificar.
+2. Corregir con las reglas de `CLAUDE.md`. El arreglo lleva su test: un
+   `test:ai-*` para la capa de comandos o el catálogo, un `e2e:ai-*` para el
+   panel, el de la función de la app cuando el problema es de la app.
+3. Un tipo `modelo` se corrige, si se corrige, en la descripción de la
+   herramienta (`src/ai/command-catalog.js`) o en su mensaje de error, nunca
+   con un caso especial para un pedido.
+4. El PR dice `Closes #<n>` para cada issue que resuelve, y se fusiona como
+   cualquier otro (CI verde).
+5. Codex vuelve a probar el escenario en la tanda siguiente; si sigue
+   fallando, abre un issue nuevo que enlaza al cerrado.
