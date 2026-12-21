@@ -19,6 +19,7 @@ const {
   isAllowedRendererUrl,
   isExternalOpenUrl,
 } = require('./navigation-policy.cjs');
+const { resolveStaticPath } = require('./static-path.cjs');
 const {
   DEFAULT_ZOOM_FACTOR,
   MAX_ZOOM_FACTOR,
@@ -42,6 +43,8 @@ const host = '127.0.0.1';
 const preferredPort = Number(process.env.OMV_DESKTOP_PORT || 8876);
 let csvToParquetCorePromise = null;
 let mainWindow = null;
+// The origin of the app's own page (its loopback server), once it is known.
+let mainAppOrigin = '';
 const temporaryParquetPaths = new Set();
 let temporaryParquetSessionDir = null;
 let desktopZoomFactor = DEFAULT_ZOOM_FACTOR;
@@ -757,17 +760,14 @@ async function handleApi(req, res, url, port) {
 }
 
 async function handleStatic(req, res, url) {
-  const decoded = decodeURIComponent(url.pathname);
-  const relativePath = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
-  const targetPath = path.resolve(staticRoot, relativePath);
-
-  // A bare prefix match treats a sibling that merely starts with the same
-  // characters as inside the root: with staticRoot=/app/dist, /app/dist-secret
-  // would pass. The separator is what makes it a containment test.
-  if (targetPath !== staticRoot && !targetPath.startsWith(staticRoot + path.sep)) {
-    sendText(res, 403, 'Forbidden');
+  // Inside dist as written and, past a link, as the disk resolves it
+  // (static-path.cjs).
+  const resolved = await resolveStaticPath(staticRoot, url.pathname);
+  if (resolved.status !== 200) {
+    sendText(res, resolved.status, resolved.status === 403 ? 'Forbidden' : resolved.status === 400 ? 'Bad request' : 'Not found');
     return;
   }
+  const targetPath = resolved.path;
 
   let stat;
   try {
@@ -827,6 +827,7 @@ function listenOnAvailablePort(port) {
 
 async function createWindow(url) {
   const appOrigin = appOriginFromUrl(url);
+  mainAppOrigin = appOrigin;
   const startupZoomFactor = loadStoredZoomFactor();
   const win = new BrowserWindow({
     width: 1320,
@@ -1012,24 +1013,42 @@ async function selectParquetOutputPath(options = {}) {
   return result.filePath;
 }
 
-ipcMain.handle('omv:select-file-path', async (_event, options = {}) => {
+// The channels that pick, read, convert or delete a file on disk answer only
+// the app's own page: the main window's top frame, at the app's origin. Any
+// other sender (a frame inside the page, a page that is not the app's) is
+// refused before the path is looked at.
+function fromAppPage(event) {
+  if (!fromMainWindow(event)) return false;
+  const frame = event.senderFrame;
+  if (!frame || frame !== mainWindow.webContents.mainFrame) return false;
+  return !!mainAppOrigin && appOriginFromUrl(frame.url) === mainAppOrigin;
+}
+
+function handleFileChannel(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!fromAppPage(event)) throw new Error(`${channel}: refused, not the app's page`);
+    return handler(event, ...args);
+  });
+}
+
+handleFileChannel('omv:select-file-path', async (_event, options = {}) => {
   return selectResultFilePaths(options, false);
 });
 
-ipcMain.handle('omv:select-file-paths', async (_event, options = {}) => {
+handleFileChannel('omv:select-file-paths', async (_event, options = {}) => {
   return selectResultFilePaths(options, true);
 });
 
-ipcMain.handle('omv:select-parquet-output-path', async (_event, options = {}) => {
+handleFileChannel('omv:select-parquet-output-path', async (_event, options = {}) => {
   return selectParquetOutputPath(options);
 });
 
-ipcMain.handle('omv:delete-temporary-parquet', async (_event, options = {}) => {
+handleFileChannel('omv:delete-temporary-parquet', async (_event, options = {}) => {
   const rawPath = typeof options.path === 'string' ? options.path : '';
   return deleteTemporaryParquetPath(rawPath);
 });
 
-ipcMain.handle('omv:read-file', async (_event, options = {}) => {
+handleFileChannel('omv:read-file', async (_event, options = {}) => {
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
     if (!rawPath.trim()) {
@@ -1060,7 +1079,7 @@ ipcMain.handle('omv:read-file', async (_event, options = {}) => {
   }
 });
 
-ipcMain.handle('omv:stat-file', async (_event, options = {}) => {
+handleFileChannel('omv:stat-file', async (_event, options = {}) => {
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
     if (!rawPath.trim()) {
@@ -1081,7 +1100,7 @@ ipcMain.handle('omv:stat-file', async (_event, options = {}) => {
   }
 });
 
-ipcMain.handle('omv:read-file-slice', async (_event, options = {}) => {
+handleFileChannel('omv:read-file-slice', async (_event, options = {}) => {
   let handle = null;
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
@@ -1136,7 +1155,7 @@ async function stageBytesForConversion(bytes, suggestedName = 'sheet.csv') {
   return staged;
 }
 
-ipcMain.handle('omv:convert-to-parquet', async (_event, options = {}) => {
+handleFileChannel('omv:convert-to-parquet', async (_event, options = {}) => {
   let stagedInput = '';
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
