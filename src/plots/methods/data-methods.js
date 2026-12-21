@@ -1093,6 +1093,9 @@ proto._timeAxisTitle = function(fileId, fallback = 'Time') {
 proto._timeAxisTitleForVar = function(fileId, timeVar = null, fallback = 'Time', effectiveDisplay = null) {
     const name = timeVar?.name || fallback;
     if (timeVar?.timeSourceStrategy === 'index-column') return name;
+    // An axis of its own that names no unit (a frequency handed over from
+    // Python) is not seconds: its name alone, not "f [s]".
+    if (fileId && this._hasIndependentAxis(fileId) && !this._extractUnit(timeVar?.description || '')) return name;
     // A mixed panel resolves duration + seconds ⇒ seconds (consensus). When the
     // shared axis is downgraded to seconds the title must drop the primary's
     // duration (hh:mm:ss) caption so title, ticks and hover stay in agreement.
