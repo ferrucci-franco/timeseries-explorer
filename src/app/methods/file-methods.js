@@ -537,6 +537,7 @@ proto.loadFiles = async function(items = []) {
         await this._showDatetimeAxisWarningIfNeeded(result.fileId, result.data);
         this._showCsvSkippedRowsNotice(result.fileId, result.data);
         if (result.data?._duckdb) this._showLazyFileNotice(result.fileId, result.data);
+        else if (result.data?.metadata?.wholeReason) this._showLazyFileNotice(result.fileId, result.data, { whole: true });
         this._showNetcdfPartialLoadNotice(result.fileId);
     }
 
@@ -1085,7 +1086,7 @@ proto._hideFileLoadingOverlay = function(loadToken = null) {
     setTimeout(() => overlay.remove(), 220);
 };
 
-proto._showLazyFileNotice = function(fileId, data = null) {
+proto._showLazyFileNotice = function(fileId, data = null, { whole = false } = {}) {
     const entry = this.files.get(fileId);
     if (!entry) return;
     const noticeId = `lazy-file-notice-${fileId}`;
@@ -1101,12 +1102,14 @@ proto._showLazyFileNotice = function(fileId, data = null) {
     content.className = 'dismissible-notice-content';
     const title = document.createElement('div');
     title.className = 'dismissible-notice-title';
-    title.textContent = i18n.t('lazyFileNoticeTitle');
+    title.textContent = i18n.t(whole ? 'wholeFileNoticeTitle' : 'lazyFileNoticeTitle');
     const body = document.createElement('div');
     body.className = 'dismissible-notice-body';
     // A file can be here for two reasons, and they call for different advice:
     // over the limit is a setting; not fitting whole is this machine.
-    const bodyKey = data?.metadata?.lazyReason === 'memory' ? 'lazyFileNoticeBodyMemory' : 'lazyFileNoticeBody';
+    // Or a third: over the limit, but in a form the memory-saving mode cannot read.
+    const bodyKey = whole ? (data?.metadata?.wholeReason === 'encoding' ? 'wholeFileNoticeBodyEncoding' : 'wholeFileNoticeBodyFormat')
+        : data?.metadata?.lazyReason === 'memory' ? 'lazyFileNoticeBodyMemory' : 'lazyFileNoticeBody';
     body.textContent = i18n.t(bodyKey).replace('{file}', this._fileDisplayName(entry));
     const actions = document.createElement('div');
     actions.className = 'dismissible-notice-actions';
@@ -1872,7 +1875,9 @@ proto._isDesktopStreamablePath = function(filePath) {
 };
 
 proto._isPypsaNetcdfExtension = function(extension) {
-    return extension === '.nc' || extension === '.nc4' || extension === '.netcdf' || extension === '.cdf';
+    // netCDF4 is HDF5: a plain HDF5 file (.h5, from h5py or a logger) opens
+    // with the same reader, its groups as folders of series.
+    return ['.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5'].includes(extension);
 };
 
 // What the desktop fetches from its local server rather than through IPC:
@@ -4267,8 +4272,14 @@ proto._parseCsvResultBuffer = async function(filename, buffer, file = null, opti
     const fileSize = file?.size ?? (buffer?.byteLength || 0);
     const legacyFallbackUnsafe = fileSize >= LEGACY_CSV_FALLBACK_MAX_BYTES;
     let csvProfile = options.csvProfile ? cloneCsvProfileForIpc(options.csvProfile) : null;
+    // Past the limit, a file that reaches the JS parser opens whole: the
+    // memory-saving mode cannot read it (columns aligned with spaces, a text
+    // that is not UTF-8). Marked, so the user and an assistant are told why
+    // it is in memory (issue #587), never silently.
+    let wholeReason = null;
     const attachCsvProfile = data => {
         if (data?.metadata && csvProfile) data.metadata.csvProfile = csvProfile;
+        if (data?.metadata && wholeReason && !data._duckdb) data.metadata.wholeReason = wholeReason;
         return data;
     };
 
@@ -4312,6 +4323,10 @@ proto._parseCsvResultBuffer = async function(filename, buffer, file = null, opti
     }
     if (legacyFallbackUnsafe) {
         throw this._largeCsvDuckDbError(filename, fileSize, null);
+    }
+    const limitBytes = this._csvFullLoadLimitBytes();
+    if (limitBytes > 0 && fileSize >= limitBytes) {
+        wholeReason = file && this._canUseDuckDb() && !duckDbCsvCompatible ? 'encoding' : 'format';
     }
     if (!buffer && file) {
         buffer = await (file.arrayBuffer ? file.arrayBuffer() : this._readAsArrayBuffer(file));

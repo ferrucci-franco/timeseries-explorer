@@ -103,9 +103,14 @@ function check(schema, value, path, root, errors) {
         if (passing !== 1) {
             // The branch that came closest says the most useful thing.
             const closest = results.slice().sort((a, b) => a.length - b.length)[0] || [];
+            // Forms that differ only by the argument they need ("signal" or
+            // "file"): two of them given is the usual slip, so name them.
+            const alone = schema.oneOf.every(sub => Array.isArray(sub.required) && Object.keys(sub).length === 1)
+                ? schema.oneOf.map(sub => sub.required.map(key => `"${key}"`).join(' and '))
+                : null;
             errors.push(passing === 0 && closest.length
                 ? closest[0]
-                : { path: pathText(path), message: passing === 0 ? 'does not match any allowed form' : 'is ambiguous' });
+                : { path: pathText(path), message: passing === 0 ? 'does not match any allowed form' : (alone ? `takes ${alone.join(' or ')}, not both` : 'is ambiguous') });
         }
     }
     if (schema.not && collect(schema.not, value, path, root).length === 0) {

@@ -294,6 +294,16 @@ async function waitIdle(page) {
     release?.();
     await waitIdle(page);
 
+    // A daily allowance used up (Gemini's free tier): said as such, with when
+    // it comes back and that another model has its own, not "wait a moment".
+    const daily = await page.evaluate(() => window.app._aiChatErrorText('google', {
+        code: 'rate_limited',
+        message: 'You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: 500. Generate content requests per day limit exceeded on Free Tier. Please retry in 12h1m55.9s.',
+    }));
+    assert.match(daily, /used up today's free requests for this model: it answers again in about 12 h\. .*another one in ⚙/, daily);
+    const minute = await page.evaluate(() => window.app._aiChatErrorText('google', { code: 'rate_limited', message: 'Resource exhausted. Please retry in 30s.' }));
+    assert.match(minute, /too many requests: wait a moment/, minute);
+
     // A busy provider (503, "high demand" on a free key): asked again after a
     // wait, said while it waits, and the turn goes on.
     await page.evaluate(() => { window.app._aiChatRetryDelays = [1500, 50]; });
@@ -317,6 +327,8 @@ async function waitIdle(page) {
     await waitIdle(page);
     assert.equal(await page.$$eval('.ai-chat-log .ai-chat-user', nodes => nodes.length), userLines, 'nothing retyped');
     assert.deepEqual(requests.filter(entry => entry.body).at(-1).body.messages, lastSent, 'the same request again');
+    assert.equal(await page.$$eval('.ai-chat-log .ai-chat-try-again', nodes => nodes.length), 0, 'no stale Try again after it worked');
+    assert.doesNotMatch(await page.textContent('.ai-chat-log'), /is busy/i, 'the error the retry answered is gone');
     await page.evaluate(() => { window.app._aiChatRetryDelays = null; });
 
     // A refused key, in words.

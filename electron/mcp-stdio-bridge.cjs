@@ -151,8 +151,8 @@ async function handle(message) {
   case 'ping':
     return isRequest ? reply(id, {}) : undefined;
   case 'tools/list': {
-    const { toolList } = await catalog();
-    return reply(id, { tools: toolList() });
+    const { toolList, mcpToolList } = await catalog();
+    return reply(id, { tools: (mcpToolList || toolList)() });
   }
   case 'tools/call':
     return forwardCall(message);

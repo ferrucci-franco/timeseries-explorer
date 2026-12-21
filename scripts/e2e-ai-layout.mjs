@@ -64,6 +64,11 @@ try {
     answer = await call('create_plot', { plot: first, direction: 'left' });
     assert.ok(answer.ok, JSON.stringify(answer));
     const left = answer.result.created[0];
+    assert.equal(answer.result.note, undefined, 'a plot with a signal beside it: nothing to say');
+    // Beside an empty plot, the answer says it is empty (fill it or close it).
+    answer = await call('create_plot', { plot: left, direction: 'below' });
+    assert.match(answer.result?.note || '', /is empty too/, JSON.stringify(answer));
+    await page.evaluate(id => window.app.layoutManager.closePanel(id), answer.result.created[0]);
     let layout = await layoutNow();
     assert.deepEqual(layout.splits.map(s => [s.direction, s.first, s.second]), [['side_by_side', [left], [first]]],
         '◀ puts the new plot first, side by side');

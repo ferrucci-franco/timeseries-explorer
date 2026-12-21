@@ -199,6 +199,11 @@ try {
     assert.equal(p1.length, 2, 'one series a level');
     let got = await values(p1);
     nearAll(got[0], series(t => field(45, 90, t)), 1e-4, 'P1 at 850 hPa');
+    // The series keeps the variable's unit (#590).
+    const unitOfMap = map.variables.find(v => v.name === map.variable)?.units;
+    const p1Signal = (await ok('describe_signal', { signal: { file: fileId, name: p1[0] } }));
+    assert.ok(unitOfMap, 'the fixture\'s t has a unit');
+    assert.equal(p1Signal.unit, unitOfMap, `P1 keeps the unit of t: ${JSON.stringify(p1Signal)}`);
     nearAll(got[1], series(t => field(45, 90, t, 0, 1)), 1e-4, 'P1 at 500 hPa');
 
     map = await ok('set_map', { extract: { point: { lat: 30, lon: 67.5 } }, point_method: 'bilinear', extract_levels: [] });

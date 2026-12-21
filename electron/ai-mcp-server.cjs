@@ -112,7 +112,8 @@ function createAiMcpServer(options) {
   async function buildHandler() {
     const { Server, createMcpHandler } = require('@modelcontextprotocol/server');
     const catalog = await options.loadCatalog();
-    const tools = catalog.toolList();
+    // Schemas with their $refs written out: not every client resolves them.
+    const tools = (catalog.mcpToolList || catalog.toolList)();
     const factory = () => {
       const mcp = new Server(
         { name: 'time-series-explorer', title: 'Time Series Explorer', version: options.version || '0' },

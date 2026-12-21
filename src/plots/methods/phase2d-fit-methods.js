@@ -168,7 +168,15 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         if (!indices.length) return;
         const update = { mode: modes, marker: markers };
         if (typeChanged) update.type = types;
+        // A change of type replots, and Plotly's autorange then takes in the
+        // origin cross: the view jumped out to (0, 0). The same data stays in
+        // the same view.
+        const layout = plot.div._fullLayout;
+        const view = !is3d && typeChanged && layout?.xaxis?.range && layout?.yaxis?.range
+            ? { 'xaxis.range': [...layout.xaxis.range], 'yaxis.range': [...layout.yaxis.range] }
+            : null;
         Plotly.restyle(plot.div, update, indices);
+        if (view) Plotly.relayout(plot.div, view);
     };
 
     // ── Eager fitting pipeline (TODO 10 Phase 2) ────────────────────

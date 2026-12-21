@@ -235,6 +235,9 @@ async function datasetScenario() {
     assert.equal(made.points, 2000);
     assert.deepEqual(made.signals, ['wave', 'twice']);
     assert.ok(made.plotted >= 1, 'its signals are drawn');
+    assert.equal(made.plotted_in.length, made.plotted, 'and it says in which plots');
+    const drawnIn = (await ok('get_state', {})).plots.find(plot => plot.id === made.plotted_in[0]);
+    assert.ok((drawnIn?.signals || []).some(sig => sig.file === made.file), `plotted_in names a plot that shows it: ${JSON.stringify(drawnIn)}`);
     assert.deepEqual(made.axis, { kind: 'seconds', rate_hz: 1000, duration_s: 2, start: 0 });
     let state = await ok('get_state', {});
     assert.equal(state.files.find(f => f.active)?.id, made.file, 'the new dataset is the active file');

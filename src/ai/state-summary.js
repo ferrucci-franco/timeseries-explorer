@@ -171,6 +171,12 @@ function fileSummary(app, fileId, { detail, lazyExtents = null }) {
         mode: lazy ? 'lazy' : 'memory',
     };
     if (lazy && data.metadata?.lazyReason) summary.lazy_reason = data.metadata.lazyReason;
+    // Over the memory-saving limit, yet whole: the mode cannot read its form.
+    if (!lazy && data.metadata?.wholeReason) {
+        summary.memory_reason = data.metadata.wholeReason === 'encoding'
+            ? 'over the memory-saving limit, but its text is not UTF-8: only the in-memory reader takes it'
+            : 'over the memory-saving limit, but its columns are not split by one delimiter character (aligned with spaces): only the in-memory reader takes it';
+    }
     summary.rows = info?.rows ?? null;
     summary.rows_exact = info?.rowsExact ?? null;
     summary.time = fileTimeSummary(app, fileId, info, lazyExtents?.has(fileId) ? lazyExtents.get(fileId) : undefined);

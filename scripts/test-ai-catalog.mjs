@@ -16,7 +16,10 @@ import {
     INTERPOLATE_METHOD, INTERPOLATE_EDGES, DETREND_METHOD, FILTER_FAMILY, FILTER_RESPONSE, FILTER_MODE, FILTER_INIT,
     INTERARRIVAL_EDGE, INTERARRIVAL_OUTPUT, INTERARRIVAL_PLACEMENT, INTERARRIVAL_RATE_UNIT,
     DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS, DATASET_SHAPES,
+    EXAMPLE_IDS, mcpToolList, inlineRefs,
 } from '../src/ai/command-catalog.js';
+import { EXAMPLES } from '../src/app/constants.js';
+import { inlineSchema } from '../src/ai/providers.js';
 import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES } from '../src/compute/kernels/regrid.js';
 import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION } from '../src/compute/kernels/xcorr.js';
 import { COLLAPSE_AGGREGATES, COLLAPSE_DEFAULT_AGGREGATE } from '../src/compute/kernels/collapse-repeats.js';
@@ -125,6 +128,38 @@ test('no published schema has a combinator at its top (a client may refuse the t
     const published = toolList().find(tool => tool.name === 'set_analysis').inputSchema;
     for (const def of Object.values(ANALYSIS_PARAMS)) assert.ok(published.$defs[def], def);
     assert.ok(validationSchemaOf(commandByName('set_analysis')).allOf.length > 1);
+});
+
+test('MCP clients get every schema with its $refs written out (issue #581)', () => {
+    const mcp = mcpToolList();
+    assert.deepEqual(mcp.map(tool => tool.name), toolList().map(tool => tool.name));
+    for (const tool of mcp) {
+        const text = JSON.stringify(tool.inputSchema);
+        assert.ok(!text.includes('$ref') && !text.includes('$defs'), tool.name);
+        assert.equal(tool.inputSchema.type, 'object', tool.name);
+    }
+    // The same inlining as the chat panel's.
+    for (const tool of toolList()) assert.deepEqual(inlineRefs(tool.inputSchema), inlineSchema(tool.inputSchema), tool.name);
+    // set_analysis: each form of params names itself and its analysis, and shows its keys.
+    const params = mcp.find(tool => tool.name === 'set_analysis').inputSchema.properties.params;
+    assert.deepEqual(params.anyOf.map(form => form.title), Object.values(ANALYSIS_PARAMS));
+    const histogram = params.anyOf.find(form => form.title === 'HistogramParams');
+    assert.match(histogram.description, /"histogram"/);
+    assert.ok(histogram.properties.binCount && histogram.properties.binMode);
+    assert.match(params.description, /"histogram" takes HistogramParams/);
+});
+
+test('export says it saves one plot, and how to get several signals in one file (issue #586)', () => {
+    const text = commandByName('export').description;
+    assert.match(text, /One plot a file/);
+    assert.match(text, /stacked/);
+});
+
+test('open_file lists the app\'s examples (issue #578)', () => {
+    assert.deepEqual(EXAMPLE_IDS, EXAMPLES.map(example => example.id));
+    const example = inputSchemaOf(commandByName('open_file')).properties.example;
+    assert.deepEqual(example.enum, EXAMPLE_IDS);
+    for (const id of EXAMPLE_IDS) assert.ok(example.description.includes(id), id);
 });
 
 test('the privacy levels are ordered, results by default', () => {
@@ -486,6 +521,7 @@ test('run_python and close_file', () => {
     bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
     // An argument a schema's "not" rules out is named, so the model can drop it.
     bad('run_data_tool', { tool: 'filter', file: 'f2', signal: { file: 'f2', name: 'spwm' }, params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 100 } } }, /has "file", which does not apply here: leave it out/);
+    bad('run_data_tool', { tool: 'resample', file: 'f1', signal: { file: 'f1', name: 'x' }, params: { method: 'mean', gridMode: 'step', step: 60 } }, /takes "signal" or "file", not both/);
     // A signal by one of the page's shapes, or by a formula: one of the two.
     // The shapes are the page's cards, but its own formula.
     assert.deepEqual(DATASET_SHAPES, SIGNAL_CARDS.filter(card => !card.custom).map(card => card.id));
@@ -851,6 +887,17 @@ test('axis values: ISO dates on a calendar axis, numbers otherwise', () => {
     assert.equal(axisValueOut(ms, 'calendar'), '2024-03-01T12:00:00.000Z');
     assert.deepEqual(axisValueIn('2024-03-01T12:00:00Z', 'calendar'), { value: ms });
     assert.ok(axisValueIn(5, 'calendar').error);
+    // Without a zone, the axis' own clock (kept as UTC), whatever the
+    // computer's time zone: 08:00 is 08:00 on the axis, not 3 h off.
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/Argentina/Buenos_Aires';
+    try {
+        assert.deepEqual(axisValueIn('2024-03-01T12:00:00', 'calendar'), { value: ms });
+        assert.deepEqual(axisValueIn('2024-03-01T12:00', 'calendar'), { value: ms });
+        assert.deepEqual(axisValueIn('2024-03-01T09:00:00-03:00', 'calendar'), { value: ms }, 'an offset is taken as given');
+    } finally {
+        if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
     assert.ok(axisValueIn('2024-03-01', 'seconds').error);
     assert.deepEqual(axisValueIn(2.5, 'seconds'), { value: 2.5 });
     assert.equal(axisValueOut(NaN, 'seconds'), null);

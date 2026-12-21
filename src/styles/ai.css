@@ -791,6 +791,12 @@ html.compact .ai-chat-log {
     padding: 0.15rem 0.45rem;
     text-align: left;
     vertical-align: top;
+    /* A message breaks anywhere so a long word cannot push it wider than
+       the panel; in a cell that squeezed the table to letters ("run1.cs|v",
+       "0.997|8"). A cell wraps at spaces only, and a wide table scrolls. */
+    overflow-wrap: normal;
+    word-break: normal;
+    font-variant-numeric: tabular-nums;
 }
 
 .ai-chat-table th {

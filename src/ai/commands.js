@@ -274,6 +274,20 @@ export function createCommandRunner(app, appHooks) {
         return ref;
     }
 
+    // A signal the plot shows: with no "file", the one file whose signal of that
+    // name the plot shows, even when other files are open (issue #582). Several
+    // such files, or none, fall back to resolveSignal and its answer.
+    function resolvePlotSignal(ref, plot) {
+        if (ref.file === undefined) {
+            const files = [...new Set((plot.traces || []).filter(t => t.varName === ref.name).map(t => t.fileId))];
+            if (files.length === 1) return resolveSignal({ ...ref, file: files[0] });
+            if (files.length > 1) {
+                fail('file_required', `Several files have a "${ref.name}" on this plot: give "file" (${files.join(', ')}).`);
+            }
+        }
+        return resolveSignal(ref);
+    }
+
     function resolveSignal(ref) {
         const fileId = resolveFile(ref.file);
         const variables = pm().files.get(fileId)?.data?.variables || {};
@@ -295,6 +309,21 @@ export function createCommandRunner(app, appHooks) {
     async function getState(args, { signal } = {}) {
         const lazyExtents = await lazyTimeExtents(app, { signal });
         return { result: buildStateSummary(app, { detail: args.detail || 'brief', lazyExtents }) };
+    }
+
+    // axis "y2" asks for the right axis: a time-series plot without one gets it
+    // turned on, as the user would with its button (issue #583). A stacked plot
+    // has no right axis: the signals go on the left one, and the note says why.
+    async function rightAxisFor(args, key, plot) {
+        if (args.axis !== 'y2' || plot.timeseriesY2Enabled) return { axis: args.axis === 'y2' ? 'y2' : 'y', note: '' };
+        if (plot.mode !== 'timeseries' || plot.timeseriesStacked) {
+            return { axis: 'y', note: plot.timeseriesStacked
+                ? 'A stacked plot has no right axis: the signals went on the left one (turn "stacked" off with set_plot_options for a right axis).'
+                : 'This plot has no right axis: the signals went on the left one.' };
+        }
+        pm()._toggleTimeseriesY2(key);
+        await nextFrame();
+        return { axis: plot.timeseriesY2Enabled ? 'y2' : 'y', note: plot.timeseriesY2Enabled ? 'The right axis was turned on.' : 'The right axis could not be turned on: the signals went on the left one.' };
     }
 
     async function addSignal(args) {
@@ -327,7 +356,7 @@ export function createCommandRunner(app, appHooks) {
         }
         const has = (fileId, name) => (plot.traces || []).some(t => t.fileId === fileId && t.varName === name);
         const already = signals.filter(s => has(s.fileId, s.name)).map(s => ({ file: s.fileId, name: s.name }));
-        const axis = args.axis === 'y2' && plot.timeseriesY2Enabled ? 'y2' : 'y';
+        const { axis, note: axisNote } = await rightAxisFor(args, key, plot);
         const panelEl = panelElement(id);
         for (const [fileId, names] of byFile) {
             await pm()._handleVariableDrop(key, names, panelEl, { axis, fileId });
@@ -343,9 +372,38 @@ export function createCommandRunner(app, appHooks) {
         }
         app._aiState.lastPanelId = id;
         const result = { plot: id, added, already_there: already, skipped };
-        if (args.axis === 'y2' && axis !== 'y2') result.note = 'The plot has no right axis turned on: the signals went on the left one.';
+        if (axisNote) result.note = axisNote;
         result.signals = (now?.traces || []).map(t => ({ file: t.fileId, name: t.varName }));
+        const flat = flattenedOnLeftAxis(now);
+        if (flat.length) {
+            result.flattened = flat;
+            result.flattened_note = 'These span under 5% of the left axis, next to a signal far larger: they look flat. Put one on the right axis (set_trace "axis": "y2") or in a plot of its own (create_plot), unless the user wants them on one scale.';
+        }
         return { result };
+    }
+
+    // The signals a time series draws on its left axis that a far larger one
+    // flattens (each spans under 5% of the axis), as drawn. None when stacked:
+    // each has its own lane there.
+    function flattenedOnLeftAxis(plot) {
+        if (!plot?.div?.data || plot.mode !== 'timeseries' || plot.timeseriesStacked) return [];
+        const drawn = [];
+        for (const trace of plot.div.data) {
+            if (String(trace.name || '').startsWith('__') || (trace.yaxis || 'y') !== 'y') continue;
+            if (trace.visible === false || trace.visible === 'legendonly' || !trace.y?.length) continue;
+            let min = Infinity, max = -Infinity;
+            for (const v of trace.y) {
+                const n = typeof v === 'number' ? v : Number(v);
+                if (!Number.isFinite(n)) continue;
+                if (n < min) min = n;
+                if (n > max) max = n;
+            }
+            if (min <= max) drawn.push({ name: trace.name, min, max });
+        }
+        if (drawn.length < 2) return [];
+        const span = Math.max(...drawn.map(d => d.max)) - Math.min(...drawn.map(d => d.min));
+        if (!(span > 0)) return [];
+        return drawn.filter(d => d.max - d.min < 0.05 * span).map(d => d.name);
     }
 
     // Pairs on a 2D, 2D+t or 3D plot (or its Correlation), as dropping their
@@ -1222,6 +1280,21 @@ export function createCommandRunner(app, appHooks) {
         const after = pm().plots.get(key);
         const result = { plot: id, analysis };
         Object.assign(result, analysisSummary(app, id, after));
+        // Where things are, in words: told "left" and "right" of a stacked
+        // FFT, the user looked for panes that were above and below.
+        const spec = ANALYSIS_VIEW[analysis];
+        if (spec && after) {
+            const state = pm()[spec.state](after);
+            const sideBySide = state.layout === 'horizontal';
+            const where = [];
+            if (spec.timeSeries) {
+                where.push(state.timeSeriesHidden ? 'the result alone (time series hidden)'
+                    : sideBySide ? 'the time series on the left, the result on the right'
+                        : 'the time series above, the result below');
+            }
+            if (state.optionsVisible !== false) where.push('its settings in a panel at the plot\'s right');
+            if (where.length) result.on_screen = where.join('; ');
+        }
         if (settled.outcome === 'cancelled') {
             result.status = 'cancelled_by_user';
             result.note = 'Cancel was pressed (in the app, or by cancel_analysis): the previous result and its settings are back (shown above).';
@@ -1613,8 +1686,15 @@ export function createCommandRunner(app, appHooks) {
             points,
             axis: { kind: axis.kind, ...(axis.step ? { step_s: axis.step } : { rate_hz: axis.rate }), duration_s: axis.duration, ...(calendar ? { start_date: new Date(axis.start).toISOString() } : { start: axis.start }) },
             signals: names,
-            plotted: (pm().plots ? [...pm().plots.values()] : []).filter(plot => (plot.traces || []).some(trace => trace.fileId === fileId)).length,
         };
+        // Where its signals are drawn, by plot id, and whether that plot is the
+        // active one: "active" may be another plot (issue #579).
+        const drawnIn = panelIds(app).filter(id => (pm().plots.get(plotKey(app, id))?.traces || []).some(trace => trace.fileId === fileId));
+        out.plotted = drawnIn.length;
+        out.plotted_in = drawnIn;
+        if (drawnIn.length && !drawnIn.includes(activePanelId(app))) {
+            out.note_plot = `Its signals are drawn in ${drawnIn.join(', ')}, not in the active plot (${activePanelId(app) || 'none'}): give that id as "plot".`;
+        }
         if (cards.length) out.formulas = Object.fromEntries(cards.map(card => [card.name, signals.find(s => s.name === card.name).formula]));
         if (shapeNotes.length) out.notes = shapeNotes;
         if (datasetValues(points, names.length) > limits.warn) out.note = `A large dataset (${datasetValues(points, names.length)} values): the app may be slow.`;
@@ -2461,7 +2541,7 @@ export function createCommandRunner(app, appHooks) {
         if (!ADD_SIGNAL_MODES.has(type)) {
             fail('not_available_in_mode', `plot_python_variable draws in a time-series plot or a dashboard; plot ${id} is "${type}". Use plot "new".`);
         }
-        const axis = args.axis === 'y2' && plot.timeseriesY2Enabled ? 'y2' : 'y';
+        const { axis, note: axisNote } = await rightAxisFor(args, key, plot);
         app._aiState.lastPanelId = id;
         let answer;
         try {
@@ -2505,7 +2585,7 @@ export function createCommandRunner(app, appHooks) {
         }
         const notes = [];
         if (note) notes.push(note);
-        if (args.axis === 'y2' && axis !== 'y2') notes.push('The plot has no right axis turned on: the trace went on the left one.');
+        if (axisNote) notes.push(axisNote);
         if (!drawn) notes.push('The values are in the app (dataset above), but the plot did not take them: its X axis is of another kind. Use plot "new".');
         if (notes.length) result.note = notes.join(' ');
         return { result };
@@ -2556,9 +2636,13 @@ export function createCommandRunner(app, appHooks) {
             app._aiState.lastPanelId = ids[0] || null;
             return { result: { created: ids, plots: ids, cleared: withSignals } };
         }
-        const { id } = resolvePlot(args.plot ?? 'active');
+        const { id, plot: beside } = resolvePlot(args.plot ?? 'active');
         const direction = args.direction || 'below';
         const before = panelIds(app);
+        // An empty plot beside the new one is left on screen with nothing in
+        // it: said, so the model fills it or closes it (a month exported from
+        // a new plot left the first one empty above it).
+        const besideEmpty = !pm()._hasContent(beside);
         // ▶ ◀ side by side, ▼ ▲ stacked; ◀ ▲ put the new plot first.
         layout.splitPanel(id, direction === 'right' || direction === 'left' ? 'v' : 'h',
             direction === 'left' || direction === 'above');
@@ -2566,7 +2650,9 @@ export function createCommandRunner(app, appHooks) {
         const created = panelIds(app).find(panelId => !before.includes(panelId));
         if (!created) fail('internal_error', 'The new plot could not be opened.');
         app._aiState.lastPanelId = created;
-        return { result: { created: [created], next_to: id, direction, plots: panelIds(app) } };
+        const result = { created: [created], next_to: id, direction, plots: panelIds(app) };
+        if (besideEmpty) result.note = `Plot ${id}, beside it, is empty too: put signals in it, or close it (remove_plot) unless the user asked for empty plots.`;
+        return { result };
     }
 
     // The window's layout, as dragging its edges and pressing its layout
@@ -2993,7 +3079,7 @@ export function createCommandRunner(app, appHooks) {
             return { result: { plot: id, removed: out, signals: plotSignals(app, pm().plots.get(key)) } };
         }
         if (!args.signal) fail('invalid_arguments', 'Name the signal to take off ("signal").');
-        const { fileId, name } = resolveSignal(args.signal);
+        const { fileId, name } = resolvePlotSignal(args.signal, plot);
         const trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
         if (!trace) {
             fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
@@ -3136,6 +3222,12 @@ export function createCommandRunner(app, appHooks) {
             }
         }
         app._aiState.lastPanelId = id;
+        // A log axis drops what is ≤ 0: the plot says so in a pill, and the
+        // user who asked for the log axis should hear it too.
+        const logNotice = pm().plots.get(key)?._logAxisNotice;
+        if ((args.log_x || args.log_y || args.log_y2) && logNotice?.hidden) {
+            notes.push(`${logNotice.approximate ? 'About ' : ''}${logNotice.hidden} value(s) ≤ 0 are not drawn on the log axis (the plot says so): tell the user.`);
+        }
         const result = { plot: id, options: plotOptions(pm().plots.get(key)) };
         if (notes.length) result.note = notes.join(' ');
         return { result };
@@ -3159,7 +3251,7 @@ export function createCommandRunner(app, appHooks) {
         let trace;
         if (isTime) {
             if (!args.signal) fail('invalid_arguments', `Plot ${id} is a time series: name the signal ("signal").`);
-            const { fileId, name } = resolveSignal(args.signal);
+            const { fileId, name } = resolvePlotSignal(args.signal, plot);
             trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
             if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
         } else {
@@ -3179,7 +3271,7 @@ export function createCommandRunner(app, appHooks) {
             await settlePlot(key, signal);
         }
         if (args.axis !== undefined) {
-            if (current().timeseriesStacked) notes.push('A stacked plot has one lane per signal and no right axis: turn "stacked" off first (set_plot_options).');
+            if (current().timeseriesStacked) notes.push('A stacked plot (a stacked area) has no right axis: turn "stacked" off first (set_plot_options).');
             else {
                 await pm()._moveTimeseriesTraceToAxis(key, current(), trace, args.axis);
                 await settlePlot(key, signal);
@@ -3218,7 +3310,7 @@ export function createCommandRunner(app, appHooks) {
             if (!trace) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`);
         } else {
             if (!args.signal) fail('invalid_arguments', `Name the signal ("signal").`);
-            const { fileId, name } = resolveSignal(args.signal);
+            const { fileId, name } = resolvePlotSignal(args.signal, plot);
             trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
             if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
         }
@@ -3459,6 +3551,16 @@ export function createCommandRunner(app, appHooks) {
         return { result };
     }
 
+    // A pane the plot has not: say which it has, and where a scatter is drawn
+    // (a 2D plot with no analysis; the correlation shows r, issue #584).
+    function chartNotFound(id, plot, wanted, charts) {
+        const ids = charts.map(entry => entry.id);
+        const scatter = wanted === 'scatter' && plot.mode !== 'phase2d'
+            ? ' A scatter is a 2D plot with no analysis: show the pairs on one (create_plot, set_plot_type "phase2d", add_signal "pairs").'
+            : '';
+        fail('chart_not_found', `Plot ${id} has no "${wanted}" pane; it has ${ids.map(name => `"${name}"`).join(', ')}.${scatter}`, { charts: ids });
+    }
+
     async function capturePlot(args) {
         const { id, key, plot } = resolvePlot(args.plot);
         const charts = pm()._exportableCharts(plot);
@@ -3466,9 +3568,7 @@ export function createCommandRunner(app, appHooks) {
         const chart = args.chart
             ? charts.find(entry => entry.id === args.chart)
             : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
-        if (!chart) {
-            fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
-        }
+        if (!chart) chartNotFound(id, plot, args.chart, charts);
         const width = args.width ?? 900;
         const height = Math.max(150, Math.min(1600, Math.round(chart.height * width / Math.max(1, chart.width))));
         let dataUrl;
@@ -3519,14 +3619,49 @@ export function createCommandRunner(app, appHooks) {
 
     const withExtension = (name, ext) => (new RegExp(`\\.${ext}$`, 'i').test(name) ? name : `${name}.${ext}`);
 
+    // A CSV of part of the time: the file's crop narrowed to the range while
+    // the table is written, then put back as it was. The crop is on the
+    // file's own axis, before its shift; one the user set already narrows it.
+    function exportCropPlan(plot, range) {
+        const fileIds = [...new Set((plot.traces || []).map(trace => trace.fileId))];
+        return fileIds.map((fileId) => {
+            const raw = app.files.get(fileId)?.transform || {};
+            const t = app._normalizeFileTransform(raw);
+            const timeVar = pm()._getTimeVar?.(fileId);
+            if (timeVar?.timeKind === 'index' || t.timeDisplayMode === 'index' || pm()._isHighResolutionGeneratedCalendarTime?.(fileId)) {
+                fail('not_available', `"range" cannot cut ${app.files.get(fileId)?.name || fileId} (its axis is a row index): crop it with set_file_transform, export, then uncrop.`);
+            }
+            const shift = pm()._parseTimeShift(fileId, t.timeShift) || 0;
+            let lo = Math.min(range.x1, range.x2) - shift;
+            let hi = Math.max(range.x1, range.x2) - shift;
+            const cropLo = pm()._parseTimeBoundary(fileId, raw.cropStart);
+            const cropHi = pm()._parseTimeBoundary(fileId, raw.cropEnd);
+            if (cropLo !== null) lo = Math.max(lo, cropLo);
+            if (cropHi !== null) hi = Math.min(hi, cropHi);
+            if (!(lo < hi)) fail('invalid_range', `The range is outside ${app.files.get(fileId)?.name || fileId} (or its crop): nothing to export.`);
+            const out = value => (pm()._isCalendarTime?.(fileId) ? new Date(value).toISOString() : value);
+            return {
+                fileId,
+                before: { cropStart: raw.cropStart ?? null, cropEnd: raw.cropEnd ?? null },
+                during: { cropStart: out(lo), cropEnd: out(hi) },
+            };
+        });
+    }
+
     async function exportPlot(args, { signal, client }) {
         const { id, key, plot } = resolvePlot(args.plot);
         const charts = pm()._exportableCharts(plot);
         let result;
+        let cropPlan = null;
+        if (args.range !== undefined && args.format !== 'csv') fail('invalid_arguments', '"range" goes with format "csv".');
         if (args.format === 'csv') {
             const blocked = pm()._csvExportBlockedReason(plot);
             if (!(plot.traces || []).length && !(plot.phaseTraces || []).length) fail('plot_empty', `Plot ${id} shows no signal.`);
             if (blocked) fail('not_available_in_mode', blocked);
+            if (args.range !== undefined && !args.range.full) {
+                if (plot.mode !== 'timeseries') fail('not_available_in_mode', `"range" cuts a time series' CSV; plot ${id} is "${plotType(app, plot).type}".`);
+                cropPlan = exportCropPlan(plot, rangeIn(plot, args.range));
+            }
             const base = args.file_name ? args.file_name.replace(/\.csv$/i, '') : pm()._defaultExportBaseName(plot, 'csv', null, charts.length);
             result = { format: 'csv', baseName: base, fileName: withExtension(base, 'csv'), timeLayout: args.csv_time_layout === 'per-trace' ? 'per-trace' : 'shared' };
             // Where one file ends and the next begins, in one time column.
@@ -3578,7 +3713,7 @@ export function createCommandRunner(app, appHooks) {
             const chart = args.chart
                 ? charts.find(entry => entry.id === args.chart)
                 : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
-            if (!chart) fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
+            if (!chart) chartNotFound(id, plot, args.chart, charts);
             const base = args.file_name ? args.file_name.replace(new RegExp(`\\.${args.format}$`, 'i'), '') : pm()._defaultExportBaseName(plot, args.format, chart, charts.length);
             result = {
                 format: args.format,
@@ -3591,16 +3726,19 @@ export function createCommandRunner(app, appHooks) {
         const yes = await hooks.confirm({
             command: 'export', client, signal,
             title: text('aiConfirmExportTitle'),
-            message: text('aiConfirmExportBody', { client, plot: id, name: result.fileName, format: args.format.toUpperCase() }),
+            message: text('aiConfirmExportBody', { client, plot: panelIds(app).indexOf(id) + 1, name: result.fileName, format: args.format.toUpperCase() }),
             confirmText: text('aiConfirmExportAllow'),
         });
         if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
         if (!yes) fail('denied_by_user', `The user did not save ${result.fileName}.`);
         pm()._exportDelivery = 'download';
         try {
+            for (const step of cropPlan || []) app._updateFileTransform(step.fileId, step.during, { rerender: true, autoscaleX: false });
+            if (cropPlan) await nextFrame();
             await pm()._runExport(key, pm().plots.get(key), charts, result);
         } finally {
             pm()._exportDelivery = null;
+            for (const step of cropPlan || []) app._updateFileTransform(step.fileId, step.before, { rerender: true, autoscaleX: false });
         }
         return {
             result: {
@@ -3608,6 +3746,14 @@ export function createCommandRunner(app, appHooks) {
                 ...(result.chartId ? { chart: result.chartId } : {}),
                 ...(result.table ? { csv_table: result.table } : {}),
                 note: 'Handed to the app\'s download: where it lands is the user\'s choice (the desktop may ask them).',
+                // The zoom is a view: the table holds every row, and a model
+                // that zoomed to a month told the user the CSV held that month.
+                ...(cropPlan ? { range: { start: args.range.start, end: args.range.end } } : {}),
+                ...(args.format === 'csv' && plot.mode === 'timeseries'
+                    ? { content: cropPlan
+                        ? 'Every row of each signal in the range (and its file\'s crop); the files are as they were.'
+                        : 'Every row of each signal over its file\'s crop, whatever the zoom: "range" exports part of the time.' }
+                    : {}),
                 ...(args.format === 'png' || args.format === 'svg'
                     ? { content: 'The plot as drawn: no annotation, text or cursor of yours is in it (the app has none to add). If marks were asked for, tell the user they are not in the image.' }
                     : {}),
@@ -3900,6 +4046,8 @@ export function createCommandRunner(app, appHooks) {
             ? {
                 min: finiteOrNull(stats.min), max: finiteOrNull(stats.max),
                 mean: finiteOrNull(stats.mean), rms: finiteOrNull(stats.rms),
+                std: finiteOrNull(stats.std),
+                first: finiteOrNull(stats.first), last: finiteOrNull(stats.last),
                 missing: stats.missing, total: stats.total,
                 over: 'every row, as plotted: the file\'s crop, time shift, gain and y offset applied',
             }
@@ -3963,7 +4111,7 @@ export function createCommandRunner(app, appHooks) {
     async function setFileTransform(args, { signal } = {}) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
-        const keys = ['reset', 'time_source', 'time_display', 'clock', 'numeric_display', 'index_step', 'custom_step', 'show_as', 'origin', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
+        const keys = ['reset', 'time_source', 'time_display', 'clock', 'numeric_display', 'index_step', 'custom_step', 'show_as', 'origin', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end', 'uncrop'];
         if (!keys.some(key => args[key] !== undefined)) fail('invalid_arguments', `Give at least one of ${keys.join(', ')}.`);
         if (!entry) fail('file_not_found', `No file "${fileId}".`);
         const timeVar = pm()._getTimeVar?.(fileId);
@@ -4094,6 +4242,13 @@ export function createCommandRunner(app, appHooks) {
             // transform parses (also an axis of high resolution).
             return kind === 'calendar' ? new Date(parsed.value).toISOString() : parsed.value;
         };
+        if (args.uncrop) {
+            if (args.crop_start !== undefined || args.crop_end !== undefined) fail('invalid_arguments', '"uncrop" clears the crop: give it without crop_start or crop_end.');
+            // The crop alone, as clearing the panel's two crop fields: the
+            // shift, gain and offset the user set stay.
+            patch.cropStart = null;
+            patch.cropEnd = null;
+        }
         if (args.crop_start !== undefined) patch.cropStart = cropValue('crop_start');
         if (args.crop_end !== undefined) patch.cropEnd = cropValue('crop_end');
         if (args.time_shift !== undefined) {
@@ -4537,9 +4692,22 @@ export function createCommandRunner(app, appHooks) {
 
     // ─── One call ──────────────────────────────────────────────────────
 
-    async function execute(name, args, context) {
+    // A redundancy models keep writing: run_data_tool with "signal" and also
+    // the same "file" at the top. It names one thing, so it runs as the signal
+    // form instead of failing; a "file" that differs is still refused.
+    function withoutRedundantFile(name, args) {
+        if (name !== 'run_data_tool' || !args || typeof args !== 'object') return args;
+        const { file, signal } = args;
+        if (file === undefined || !signal || typeof signal !== 'object') return args;
+        if (signal.file !== undefined && JSON.stringify(signal.file) !== JSON.stringify(file)) return args;
+        const { file: _dropped, ...rest } = args;
+        return { ...rest, signal: { ...signal, file } };
+    }
+
+    async function execute(name, rawArgs, context) {
         const command = commandByName(name);
         if (!command || !RUN[name]) fail('unknown_command', `No command "${name}".`);
+        const args = withoutRedundantFile(name, rawArgs);
         const checked = validate(validationSchemaOf(command), args ?? {});
         if (!checked.ok) {
             fail('invalid_arguments', describeErrors(checked.errors), { errors: checked.errors.slice(0, 10) });
@@ -4576,7 +4744,13 @@ export function createCommandRunner(app, appHooks) {
                 return images?.length ? { ok: true, result: withNotices(result), images } : { ok: true, result: withNotices(result) };
             } catch (error) {
                 if (error instanceof CommandError) {
-                    return { ok: false, error: withNotices({ code: error.code, message: error.message, ...error.details }) };
+                    // A "no" in the dialog, said as what it was: asked why a
+                    // plot stayed, the model told the user it had received no
+                    // confirmation and sent them to close it by hand.
+                    const message = error.code === 'denied_by_user'
+                        ? `${error.message} The user declined in the app's dialog ("Don't allow", or closed it): their decision, not a failure. Say so; do not retry or send them to do it by hand.`
+                        : error.message;
+                    return { ok: false, error: withNotices({ code: error.code, message, ...error.details }) };
                 }
                 console.error(`[ai] ${name} failed:`, error);
                 return { ok: false, error: withNotices({ code: 'internal_error', message: String(error?.message || error) }) };

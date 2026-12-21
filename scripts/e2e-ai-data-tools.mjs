@@ -347,8 +347,12 @@ async function scenario(mode) {
         // And the command can edit it in place too.
         made = await run({ tool: 'filter', signal: { file: pulsesFile, name: 'pulses' }, edit: 'pulses filtered', params: { design: { family: 'butterworth', response: 'lowpass', order: 2, cutoff: 200 } } });
         assert.equal(made.edited, 'pulses filtered');
-        // "file" beside "signal" is refused, and the refusal names it.
-        answer = await call('run_data_tool', { file: pulsesFile, signal: { file: pulsesFile, name: 'pulses' }, tool: 'derivative' });
+        // "file" beside "signal" naming the same file is the signal form (models
+        // keep writing it); another file is refused, and the refusal names it.
+        answer = await call('run_data_tool', { file: pulsesFile, signal: { name: 'pulses' }, tool: 'derivative', output_name: 'pulses rate' });
+        assert.equal(answer.ok, true, JSON.stringify(answer.error));
+        assert.equal(answer.result.name, 'pulses rate');
+        answer = await call('run_data_tool', { file: 'f999', signal: { file: pulsesFile, name: 'pulses' }, tool: 'derivative' });
         assert.equal(answer.error?.code, 'invalid_arguments');
         assert.match(answer.error.message, /"file", which does not apply here/, answer.error.message);
     } else {

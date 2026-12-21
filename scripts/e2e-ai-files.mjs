@@ -188,6 +188,15 @@ async function scenario(mode) {
     checkStats(answer.result.stats, expectedStats(aValues.slice(10, 21)), 'a over [10 s, 20 s]');
     answer = await call('set_file_transform', { file: fileId, crop_start: '2024-01-01T00:00:00Z' });
     assert.equal(answer.error?.code, 'invalid_arguments', 'a seconds axis takes numbers');
+    // "uncrop" takes the crop off and nothing else: the user's gain stays.
+    answer = await call('set_file_transform', { file: fileId, gain: 2 });
+    assert.equal(answer.result.transform.gain, 2);
+    answer = await call('set_file_transform', { file: fileId, uncrop: true });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual([answer.result.transform.crop_start, answer.result.transform.crop_end, answer.result.transform.gain], [null, null, 2], JSON.stringify(answer.result));
+    assert.equal(answer.result.time.start, 0, 'the whole file again');
+    answer = await call('set_file_transform', { file: fileId, uncrop: true, crop_start: 5 });
+    assert.equal(answer.error?.code, 'invalid_arguments', 'uncrop with a crop is a contradiction');
 
     // ─── back ─────────────────────────────────────────────────────────
     answer = await call('set_file_transform', { file: fileId, reset: true, time_display: 'calendar' });

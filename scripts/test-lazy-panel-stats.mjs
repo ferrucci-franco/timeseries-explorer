@@ -59,6 +59,15 @@ const managerSource = readFileSync(new URL('../src/plots/plot-manager.js', impor
     assert.equal(createSeriesStatsAccumulator().result(), null, 'nothing fed, nothing to describe');
 }
 
+// The standard deviation holds its digits where rms² − mean² would cancel:
+// a spread of 1 around 1e9.
+{
+    const values = Float64Array.from({ length: 10000 }, (_, i) => 1e9 + (i % 2 ? 1 : -1));
+    const stats = seriesStats(values);
+    assert.ok(Math.abs(stats.std - 1) < 1e-9, `std ${stats.std}`);
+    assert.ok(Number.isNaN(seriesStats([NaN, NaN]).std), 'no finite sample, no std');
+}
+
 // PlotManager imports Plotly, so the few of its methods the data methods call
 // are sliced out of it (as scripts/test-lazy-histogram.mjs does).
 function sliceMethod(name) {
@@ -162,7 +171,7 @@ function assertSameStats(got, want, label) {
     assert.equal(got.length, want.length, `${label}: rows`);
     got.forEach((stats, i) => {
         assert.ok(stats && want[i], `${label}: row ${i} has statistics`);
-        for (const key of ['min', 'max', 'mean', 'rms', 'missing', 'total']) {
+        for (const key of ['min', 'max', 'mean', 'rms', 'std', 'first', 'last', 'missing', 'total']) {
             assert.ok(Object.is(stats[key], want[i][key]), `${label}: row ${i} ${key} is ${stats[key]}, in memory ${want[i][key]}`);
         }
     });

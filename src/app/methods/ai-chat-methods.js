@@ -1223,6 +1223,13 @@ export function installAiChatMethods(ViewerApp) {
             case 'too_large': return fill('aiChatErrorTooLarge', { provider: name, error: said });
             case 'key_elsewhere': return i18n.t('aiChatKeyElsewhere');
             case 'rate_limited': {
+                // A daily allowance used up: waiting a moment is no use, and
+                // another model has an allowance of its own.
+                if (/per ?day|daily/i.test(said)) {
+                    const wait = /retry in (?:(\d+)h)?(?:(\d+)m)?/i.exec(said);
+                    const hours = wait && (wait[1] || wait[2]) ? Math.max(1, Math.round(Number(wait[1] || 0) + Number(wait[2] || 0) / 60)) : null;
+                    return fill('aiChatErrorRateDaily', { provider: name, wait: hours ? fill('aiChatErrorRateDailyWait', { hours }) : '' });
+                }
                 const text = fill('aiChatErrorRate', { provider: name });
                 const free = { google: 'aiChatErrorRateFree', groq: 'aiChatErrorRateFreeGroq' }[provider];
                 return free ? `${text} ${i18n.t(free)}` : text;
@@ -1334,6 +1341,10 @@ export function installAiChatMethods(ViewerApp) {
             const conversation = chat.conversation;
             const { provider, model } = conversation;
             const client = this._aiChatClientName(provider);
+            // A Try again or Continue left from before is stale now; the error a
+            // Try again answers goes with it (if it fails again, it says so anew).
+            if (again) chat.log.querySelectorAll('.ai-chat-error-retryable').forEach(node => node.remove());
+            chat.log.querySelectorAll('.ai-chat-continue').forEach(node => node.remove());
             if (!again) this._aiChatLine('ai-chat-user', text);
             const controller = new AbortController();
             chat.busy = controller;
@@ -1469,6 +1480,7 @@ export function installAiChatMethods(ViewerApp) {
                             again.disabled = true;
                             if (!chat.busy && chat.conversation === conversation) this._aiChatSend('', { again: true });
                         });
+                        line.classList.add('ai-chat-error-retryable');
                         line.append(again);
                     }
                 }

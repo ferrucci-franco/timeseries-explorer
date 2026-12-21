@@ -403,7 +403,7 @@ export function installPlotCorrelationMethods(TargetClass) {
         if (shiftClick) {
             plot.phaseTraces.splice(Number(pairIndex), 1);
             if (!plot.phaseTraces.length) this._clearPanel(panelId);
-            else this._rebuildPanel(panelId, { preserveView: true });
+            else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
             return;
         }
         pair.visible = pair.visible === 'legendonly' || pair.visible === false ? true : 'legendonly';
@@ -445,7 +445,7 @@ export function installPlotCorrelationMethods(TargetClass) {
         const index = (plot.phaseTraces || []).indexOf(pair);
         if (index >= 0) plot.phaseTraces.splice(index, 1);
         if (!plot.phaseTraces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
     };
 
     // Re-fit the downsampling to the visible x-window (restyle x/y only), like
