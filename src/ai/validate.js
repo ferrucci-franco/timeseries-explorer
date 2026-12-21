@@ -109,7 +109,17 @@ function check(schema, value, path, root, errors) {
         }
     }
     if (schema.not && collect(schema.not, value, path, root).length === 0) {
-        errors.push({ path: pathText(path), message: 'has arguments that do not apply here' });
+        // Name the arguments that are not wanted, when the schema says which.
+        const unwanted = Array.isArray(schema.not.required) && value && typeof value === 'object'
+            ? schema.not.required.filter(key => key in value)
+            : [];
+        errors.push({
+            path: pathText(path),
+            message: unwanted.length
+                ? `has ${unwanted.map(key => `"${key}"`).join(', ')}, which ${unwanted.length > 1 ? 'do' : 'does'} not apply here: leave ${unwanted.length > 1 ? 'them' : 'it'} out`
+                : 'has arguments that do not apply here',
+            ...(unwanted.length ? { unwanted } : {}),
+        });
     }
     if (schema.if) {
         const holds = collect(schema.if, value, path, root).length === 0;

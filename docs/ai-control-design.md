@@ -2344,6 +2344,18 @@ quizás buscar un archivo en las carpetas. Se revisó cada botón, menú y diál
   herramienta, en su lugar, como su ✎; el mismo `_updateDataToolVariable`), y
   en el filtro `init: "past"` con `past {x, y}`, `anchors {da, db}` y
   `restart_gap`.
+  Una señal 0/1 (booleana: un `step()` de fórmula, un PWM hecho a mano)
+  entra en las herramientas como cualquier número cuando el archivo está en
+  memoria: el panel la ofrece como fuente, así que el ✎ de un filtro que el
+  asistente hizo sobre ella abre con su fuente y su nombre (antes mostraba
+  "No numeric variables" y un nombre vacío: el comando corría sobre una
+  fuente que el panel no ofrecía, y la edición quedaba sin nada que
+  actualizar). En modo lazy el motor todavía no lee columnas booleanas: el
+  panel no la ofrece y el comando contesta `not_available` diciéndolo
+  (`docs/any-size-files.md`). Un argumento que un `not` del esquema excluye
+  se nombra en el error (`has "file", which does not apply here: leave it
+  out`): Gemini repitió dos veces `file` junto a `signal` con el mensaje
+  anterior, que no decía cuál sobraba.
 - `export` de CSV de una serie temporal de varios archivos en un eje:
   `csv_boundary` y `csv_source_column`, las opciones del diálogo.
 - `open_file`: la descripción decía que un ejemplo no pregunta; uno de
