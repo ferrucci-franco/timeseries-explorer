@@ -484,6 +484,8 @@ test('run_python and close_file', () => {
     ok('create_dataset', { axis: { kind: 'seconds', duration_s: 10, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(2*pi*5*t)' }] });
     ok('create_dataset', { name: 'Energy', axis: { kind: 'calendar', duration_s: 86400 * 7, step_s: 600, start_date: '2025-01-01T00:00' }, scenarios: [{ id: 'solar', values: { latitude: 40 } }] });
     bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
+    // An argument a schema's "not" rules out is named, so the model can drop it.
+    bad('run_data_tool', { tool: 'filter', file: 'f2', signal: { file: 'f2', name: 'spwm' }, params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 100 } } }, /has "file", which does not apply here: leave it out/);
     // A signal by one of the page's shapes, or by a formula: one of the two.
     // The shapes are the page's cards, but its own formula.
     assert.deepEqual(DATASET_SHAPES, SIGNAL_CARDS.filter(card => !card.custom).map(card => card.id));
