@@ -1898,6 +1898,11 @@ interfaz todavía (la 3b):
   de create_dataset en la sección 15.) El error de `%` o de una comparación dice qué
   escribir en su lugar. El nivel "python" se llama ahora "También Python e
   imágenes": capture_plot también lo necesita.
+- **La conversación se selecciona y se copia.** El resto de la app no deja
+  seleccionar texto (un toque o un arrastre ahí es un clic o mover algo,
+  `base.css`); la conversación del panel sí (`.ai-chat-log` en `ai.css`):
+  una pregunta, una respuesta o una fórmula se copian con el mouse o con el
+  dedo. Sólo ahí: la barra del panel sigue arrastrándolo.
 - **El panel minimizado se arrastra.** En el teléfono, su barra quedaba sobre
   los botones de abajo de la app. Con el dedo o el mouse se lleva a otro
   lugar (unos píxeles siguen siendo un toque, que lo abre), dentro de la
