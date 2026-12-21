@@ -56,9 +56,60 @@ for (const p of [-200, -180, -160, 160, 200, 300]) {
     assert.equal(f.status, 'undefined', `fit at 1e${p}`);
     assert.equal(f.warning, 'out-of-range', `fit at 1e${p} says why`);
     assert.ok(Number.isNaN(f.r2));
-    assert.throws(() => computeCrossCorrelation(x, y, { normalization: 'coeff', maxLag: 1 }), /dataToolXcorrOutOfRange/);
-    // The other normalizations need no energy: still computed.
-    computeCrossCorrelation(x, y, { normalization: 'none', maxLag: 1 });
+    // The coefficient is a ratio: taken in units of the series' own scale, it
+    // exists at any scale (Codex re-audit M2), and is the scale-1 one.
+    const xc = computeCrossCorrelation(x, y, { normalization: 'coeff', maxLag: 1 });
+    const xc1 = computeCrossCorrelation(X, Y, { normalization: 'coeff', maxLag: 1 });
+    for (let i = 0; i < 3; i++) close(xc.values[i], xc1.values[i], 1e-14, `xcorr coefficient lag ${i - 1} at 1e${p}`);
+    // The other normalizations are in the data's units: the true value, or ±Infinity / 0 past the range.
+    const raw = computeCrossCorrelation(x, y, { normalization: 'none', maxLag: 1 });
+    const expected = s * s * 30;
+    if (Number.isFinite(expected) && expected > 1e-300) close(raw.zeroLagValue / expected, 1, 1e-14, `raw lag 0 at 1e${p}`);
+}
+
+// Alternating ±1e150 over 16 384 and 32 768 samples: the energy (1.6e304) is
+// finite, the spectrum squared was not, and the FFT route (maxLag 512) gave
+// not one finite coefficient. Both routes now give 1 at lag 0.
+for (const length of [16384, 32768]) {
+    const alt = Array.from({ length }, (_, i) => (i % 2 ? -1 : 1) * 1e150);
+    for (const maxLag of [1, 512]) {
+        const r = computeCrossCorrelation(alt, alt, { normalization: 'coeff', maxLag });
+        close(r.zeroLagValue, 1, 1e-12, `autocorrelation at lag 0, ${length} samples, maxLag ${maxLag} (${r.route})`);
+        assert.equal(Array.from(r.values).filter(Number.isFinite).length, 2 * maxLag + 1, `every coefficient finite, ${r.route}`);
+        close(Math.abs(r.peakValue), 1, 1e-12, `the peak, ${r.route}`);
+    }
+}
+// In the ordinary range the scaling changes no bit: the same numbers as a
+// plain sum, on both routes.
+{
+    const a = Array.from({ length: 3000 }, (_, i) => Math.sin(i / 7) * 3.7 + (i % 11) * 0.01);
+    const b = Array.from({ length: 3000 }, (_, i) => Math.cos(i / 5) * 1.3);
+    for (const maxLag of [3, 400]) {
+        const r = computeCrossCorrelation(a, b, { normalization: 'none', maxLag, removeMean: false });
+        let direct = 0;
+        for (let i = 0; i < a.length; i++) direct += a[i] * b[i];
+        if (r.route === 'direct') assert.equal(r.zeroLagValue, direct, 'direct route: bit for bit');
+        else close(r.zeroLagValue, direct, 1e-9, 'fft route');
+    }
+}
+
+// ─── RMS and mean (Codex re-audit A3) ──────────────────────────────────────
+// RMS of [s, NaN, 2s] is √2.5·s: it read Infinity at 1e160 and 0 at 1e-180.
+// The panel statistics, eager and lazy, share the accumulator.
+{
+    const { seriesStats, createSeriesStatsAccumulator } = await import('../src/utils/series-stats.js');
+    for (const p of [0, 160, -180, 300, -300, 307]) {
+        const s = 10 ** p;
+        const st = seriesStats([s, NaN, 2 * s]);
+        close(st.rms / s, Math.sqrt(2.5), 1e-14, `RMS at 1e${p}`);
+        close(st.mean / s, 1.5, 1e-14, `mean at 1e${p}`);
+        const acc = createSeriesStatsAccumulator();
+        acc.add([s]); acc.add([NaN]); acc.add([2 * s]);
+        assert.equal(acc.result().rms, st.rms, `chunked RMS at 1e${p}`);
+    }
+    close(seriesStats([1e308, 1e308, -1e308]).mean / 1e308, 1 / 3, 1e-14, 'a mean whose sum overflows');
+    assert.equal(seriesStats([3, 4]).rms, Math.sqrt(12.5), 'the ordinary range keeps its bits');
+    assert.equal(seriesStats([0, 0]).rms, 0);
 }
 // Only one side out of range is out of range too.
 assert.equal(pearsonCorrelation(X.map(v => v * 1e200), Y).reason, 'out-of-range');
@@ -199,4 +250,4 @@ conn.query(`CREATE TABLE m3_const AS SELECT * FROM (VALUES (1.0::DOUBLE, 5.0::DO
 assert.equal(linearFromMoments((await duck._pairMomentsPass1('m3_const', 'true', [{ i: 0, vx: 'x', vy: 'y' }]))[0].moments).warning, 'y-constant');
 conn.close();
 
-console.log('Extreme-scale tests passed: r, R², slope and the xcorr coefficient hold to 1e±150 in memory and in DuckDB, and are refused past it; a line on a large base stays a line; a tiny Y is out of range, not constant.');
+console.log('Extreme-scale tests passed: r, R² and slope hold to 1e±150 in memory and in DuckDB and are refused past it; a line on a large base stays a line; a tiny Y is out of range, not constant; the xcorr coefficient, the RMS and the mean hold at any scale.');
