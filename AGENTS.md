@@ -8,7 +8,7 @@ Este archivo lo lee Codex (y otros agentes que siguen la convención
 Por ahora Codex trabaja en este repositorio **sólo como tester** del asistente
 de IA de Time Series Explorer, en dos modos:
 
-- **Prueba web**: la app en el navegador, con el panel *Asistente* y una clave
+- **Prueba web**: la app en el navegador, con el *chat de IA* (✦ → Chatear aquí) y una clave
   de Gemini (o un modelo local con Ollama).
 - **Prueba desktop (MCP)**: la app de escritorio (Electron) con los asistentes
   de IA permitidos; Codex se conecta como cliente MCP y **es** el asistente.

@@ -16,7 +16,7 @@ Preparación:
 1. Anotá el commit: git rev-parse --short HEAD.
 2. Levantá la app con `npm run dev` (si falta, `npm ci` antes) y abrí la dirección que imprime Vite.
 3. Maneja el navegador con Playwright (Chromium, con ventana visible así el dueño puede mirar). Guardá tus scripts, capturas y transcripciones en qa-local/ (git la ignora).
-4. Abrí el panel Asistente (botón ✦ de la barra de arriba). Proveedor: Google (Gemini), el modelo que viene por defecto, "Mi clave es de la capa gratis" marcado, y en "Qué puede ver" el nivel más amplio. La clave está en la variable de entorno GEMINI_API_KEY: escribila en el campo sin imprimirla nunca, ni en la consola, ni en capturas, ni en archivos.
+4. Abrí el chat de IA (botón ✦ de la barra de arriba → Chatear aquí). Proveedor: Google (Gemini), el modelo que viene por defecto, "Mi clave es de la capa gratis" marcado, y en "Qué puede ver" el nivel más amplio. La clave está en la variable de entorno GEMINI_API_KEY: escribila en el campo sin imprimirla nunca, ni en la consola, ni en capturas, ni en archivos.
 
 Para cada escenario de la tanda E01–E08:
 - Prepará lo que pide "Preparación" usando la interfaz como una persona (botones de ejemplos, botón de abrir archivo). No llames funciones internas de la app ni modifiques su estado desde la consola.

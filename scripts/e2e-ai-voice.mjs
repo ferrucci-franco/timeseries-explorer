@@ -145,7 +145,7 @@ try {
     assert.ok(help.topics.includes('ai'));
     assert.equal(await page.evaluate(() => document.getElementById('help-topic-8')?.getAttribute('aria-selected')), 'true');
     help = await ok('show_help', { what: 'help', topic: 'ai' });
-    assert.equal(help.title, 'AI assistants');
+    assert.equal(help.title, 'AI: chat and your AI app');
     assert.match(help.text, /voice/i, 'the AI topic says how to work by voice');
     help = await ok('show_help', { what: 'close' });
     assert.equal(help.closed, true);

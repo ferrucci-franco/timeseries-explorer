@@ -73,6 +73,8 @@ const SVG = {
     layers: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>',
     undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
     clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 7v5l3 2"/></svg>',
+    // The connection of an AI app.
+    plug: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>',
 };
 
 // The main menu on a phone: its items by what they are for, each with its
@@ -88,11 +90,17 @@ const MENU_GROUPS = [
         // Only on a window with room for its dock (_pythonIsOffered); the
         // icon is the menu's own, the Python logo.
         { action: 'extraPython', icon: null, closeSheet: true },
-        // The Assistant: the sign of the AI, drawn anew (ui/ai-icon.js).
-        { action: 'extraAiChat', icon: null, draw: aiIcon, closeSheet: true },
         { action: 'extraCreateData', icon: 'wave' },
         { action: 'extraConvertToParquet', icon: 'convert' },
         { action: 'extraDisplaySettings', icon: 'gear' },
+    ] },
+    // AI, as the desktop's chooser has it (ai-menu-methods.js): the chat with
+    // the user's API key, wearing the sign of the AI drawn anew
+    // (ui/ai-icon.js), and the connection of an AI app, which on the web says
+    // it is the desktop's.
+    { titleKey: 'compactMenuAi', items: [
+        { action: 'extraAiChat', icon: null, draw: aiIcon, closeSheet: true },
+        { action: 'extraAiAssistants', icon: 'plug', closeSheet: true },
     ] },
     { titleKey: 'compactMenuHelp', items: [
         { action: 'help', icon: 'help' },

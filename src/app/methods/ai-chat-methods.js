@@ -424,18 +424,16 @@ export function installAiChatMethods(ViewerApp) {
         // ─── The panel ────────────────────────────────────────────────────
 
         /**
-         * The Assistant button of the top bar: there where the panel is
-         * offered, pressed while it is open. On the desktop it also carries
-         * the state of the server AI apps connect to (_aiTopbarServerState
-         * in ai-methods.js): a dot, and a line of its name.
+         * The AI button of the top bar (ai-menu-methods.js opens its chooser):
+         * there where the chat is offered, marked while the chat panel is
+         * open. On the desktop it also carries the state of the connection of
+         * an AI app (_aiTopbarServerState in ai-methods.js): a dot, and a line
+         * of its name. An open chooser is drawn again with the new state.
          */
         _aiChatSyncTopbar() {
             const button = document.getElementById('ai-chat-btn');
             if (!button) return;
-            if (!button.dataset.wired) {
-                button.dataset.wired = '1';
-                button.addEventListener('click', () => this.toggleAiChat());
-            }
+            this._initAiMenu?.();
             const glyph = button.querySelector('.icon');
             if (glyph && !glyph.firstChild) glyph.append(aiIcon());
             const hidden = !this._aiChatOffered();
@@ -444,15 +442,20 @@ export function installAiChatMethods(ViewerApp) {
                 // The bar weighs its room again (top-bar-scroll.js).
                 button.closest('.top-bar')?.dispatchEvent(new Event('top-bar-content-change'));
             }
-            button.setAttribute('aria-pressed', String(this._aiChatIsOpen()));
+            button.classList.toggle('ai-chat-open', this._aiChatIsOpen());
             const server = this._aiTopbarServerState?.() || null;
             button.classList.toggle('ai-server-on', !!server);
             button.classList.toggle('ai-server-active', !!server?.active && !server.paused);
             button.classList.toggle('ai-server-paused', !!server?.paused);
-            const name = i18n.t('extraAiChat');
-            const tip = i18n.t('extraAiChatTooltip');
+            const name = i18n.t('aiMenuButton');
+            const tip = i18n.t('aiMenuButtonTooltip');
             button.title = server ? `${tip}\n${server.title}` : tip;
             button.setAttribute('aria-label', server ? `${name} — ${server.title}` : name);
+            if (this._aiMenuIsOpen?.()) {
+                const focused = document.activeElement?.dataset?.aiAction;
+                this._renderAiMenu();
+                if (focused) document.querySelector(`#ai-menu [data-ai-action="${focused}"]`)?.focus();
+            }
         },
 
         toggleAiChat() {
@@ -468,7 +471,7 @@ export function installAiChatMethods(ViewerApp) {
 
         /**
          * Down to its title bar in the bottom right corner: the conversation
-         * and a turn at work go on; its title bar, or ✦, brings it back where
+         * and a turn at work go on; its title bar, or AI ▸ Chat here, brings it back where
          * it was.
          */
         minimizeAiChat() {

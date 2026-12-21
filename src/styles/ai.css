@@ -1,5 +1,5 @@
-/* AI assistants (src/app/methods/ai-methods.js, ai-chat-methods.js): the sign
-   of the AI and the top bar's Assistant button, the
+/* AI (src/app/methods/ai-methods.js, ai-chat-methods.js, ai-menu-methods.js):
+   the sign of the AI, the top bar's AI button and its chooser, the
    settings dialog, and the app's question when an assistant asks for
    something that needs the user's yes. */
 
@@ -18,14 +18,13 @@
     height: 1.15em;
 }
 
-/* The Assistant button of the top bar: not where the Assistant is not
-   offered. */
+/* The AI button of the top bar: not where the chat is not offered. */
 .ai-chat-topbar-btn[hidden] {
     display: none;
 }
 
 /* Where the bar has no room for it and the brand's logo (top-bar-scroll.js):
-   ☰ → Assistant (chat) still opens the panel. */
+   ☰ → AI still offers both entries. */
 .ai-chat-topbar-btn.top-bar-dropped {
     display: none;
 }
@@ -35,7 +34,7 @@
 }
 
 /* On the desktop app, a dot on the button says that an AI app may drive this
-   one (☰ → AI assistants): green while it may, the theme's colour while one
+   one (AI ▸ Connect your AI app): green while it may, the theme's colour while one
    is at work, orange while it is paused. */
 .ai-chat-topbar-btn.ai-server-on .icon::after {
     content: '';
@@ -55,6 +54,108 @@
 
 .ai-chat-topbar-btn.ai-server-paused .icon::after {
     background: var(--warning-color);
+}
+
+/* Marked while the chat panel is open, as a pressed switch of the bar is. */
+.ai-chat-topbar-btn.ai-chat-open:not(:disabled) {
+    border-color: var(--primary-color);
+    background-color: color-mix(in srgb, var(--primary-color) 24%, var(--bg-primary));
+}
+
+/* The chooser under the AI button (ai-menu-methods.js): two entries, each
+   with what it is, what it needs and where it stands, and a line on what
+   they share. */
+.example-menu.ai-menu {
+    width: min(23rem, calc(100vw - 16px));
+    z-index: 5100; /* over the chat panel */
+}
+
+.ai-menu-item {
+    align-items: flex-start;
+    gap: 0.7rem;
+    white-space: normal;
+    padding: 0.6rem 0.7rem;
+    width: 100%;
+}
+
+.ai-menu-item:focus-visible {
+    background-color: var(--hover-bg);
+}
+
+.ai-menu-icon {
+    flex: 0 0 1.5rem;
+    text-align: center;
+    font-size: 1.1rem;
+    line-height: 1.3;
+}
+
+.ai-menu-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+    flex: 1;
+}
+
+.ai-menu-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.ai-menu-title {
+    font-weight: 600;
+}
+
+.ai-menu-note {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    line-height: 1.35;
+}
+
+.ai-menu-state {
+    font-size: 0.72rem;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 1px 7px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+/* The connection's colours are the dot's. */
+.ai-menu-state[data-state="on"] { color: color-mix(in srgb, var(--success-color) 60%, var(--text-primary)); border-color: var(--success-color); }
+.ai-menu-state[data-state="active"],
+.ai-menu-state[data-state="open"] { color: var(--primary-text, var(--primary-color)); border-color: var(--primary-color); }
+.ai-menu-state[data-state="paused"] { color: color-mix(in srgb, var(--warning-color) 50%, var(--text-primary)); border-color: var(--warning-color); }
+
+.ai-menu-shared {
+    margin: 0.25rem 0.7rem 0.35rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--border-color);
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    line-height: 1.35;
+}
+
+/* ☰ → AI: a heading over its two entries (ui-methods.js). */
+.extra-menu-heading {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    padding: 0.55rem 0.75rem 0.1rem;
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.extra-menu-ai-item .extra-menu-note {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin-left: auto;
+    padding-left: 0.5rem;
 }
 
 /* The question: who asks stands above it, and its lines are kept. */

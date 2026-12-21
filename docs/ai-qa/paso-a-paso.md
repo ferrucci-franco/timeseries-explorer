@@ -50,10 +50,10 @@ Se abre Time Series Explorer. Dejá esta terminal abierta.
 
 **En la app** (una sola vez, se recuerda):
 
-1. ☰ → **Asistentes de IA**.
-2. Marcá **Permitir asistentes de IA en esta computadora**.
+1. Botón ✦ de la barra de arriba → **Conectar tu app de IA** (o ☰ → IA → **Conectar tu app de IA**).
+2. Marcá **Permitir que se conecten las apps de IA de esta computadora**.
 3. En **Qué puede ver la aplicación de IA**: **También Python e imágenes**.
-4. En **Conectar una aplicación de IA**: elegí **Codex** y apretá
+4. En **Tu app de IA**: elegí **Codex** y apretá
    **Conectar**. La app se agrega sola a la configuración de Codex
    (`C:\Users\<vos>\.codex\config.toml`) y dice ✓ Conectado. Si Codex nunca
    se abrió en esta computadora, abrilo una vez antes.

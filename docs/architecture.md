@@ -462,12 +462,24 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   user was asked with their answers, and the whole answer that went back.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands
   over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
-  `focusCancel`, `timeoutMs`), the settings dialog (More ▸ AI assistants),
+  `focusCancel`, `timeoutMs`), the settings dialog ("Connect your AI app"),
   its activity log (the last 200 calls, in the page's memory only: each opens
   on what came in, what the user was asked and exactly what went back) and
-  the server's state as a dot on the top bar's Assistant button
-  (`_aiTopbarServerState`; the button itself is the chat's,
-  `_aiChatSyncTopbar`).
+  the server's state as a dot on the top bar's AI button
+  (`_aiTopbarServerState`; the button is drawn by `_aiChatSyncTopbar`).
+- `../app/methods/ai-menu-methods.js` — how the two AI features are
+  reached: the top bar's AI button (✦, `#ai-chat-btn`) opens a chooser
+  (`#ai-menu`, a `role="menu"` with arrow keys and Escape) between **Chat
+  here** (the chat panel, with the user's API key) and **Connect your AI
+  app** (this dialog, over MCP, with the AI app's own subscription), each
+  with its state (`_aiConnectSummary`: off, on, at work, paused; the chat
+  open) and a line on what they share (the privacy level, the removals
+  allowed in advance, the activity log). On the web the second entry stays,
+  marked "Desktop version only", and `openAiConnect` says what it is and
+  offers the desktop download. ☰ ends with the same two entries under an
+  **AI** heading (`_renderExtraMenu`, `extraAiChat` and
+  `extraAiAssistants`), and the phone layout's More has an **AI** section
+  (`MENU_GROUPS` in `compact-methods.js`).
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
   token) and the stdio bridge; see `desktop-security.md`.
@@ -520,12 +532,12 @@ uses the same runner:
   reply's progress comes back on `omv:ai-chat-progress`); see
   `desktop-security.md`, "AI assistants (chat panel)".
 
-The panel itself is `src/app/methods/ai-chat-methods.js` (the ✦ button of
-the top bar, or ☰ ▸ Assistant; the sign is `src/ui/ai-icon.js`, the same on
+The panel itself is `src/app/methods/ai-chat-methods.js` (AI ▸ Chat here
+from the top bar's ✦, or ☰ ▸ AI ▸ AI chat; the sign is `src/ui/ai-icon.js`, the same on
 the web and the desktop app): its settings (provider, model, key, prices, privacy level), the
 conversation, a line per command call, the token and cost lines, Stop and
 Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
-its own, the same section the AI assistants dialog shows.
+its own, the same section the "Connect your AI app" dialog shows.
 
 ### `src/i18n`
 
