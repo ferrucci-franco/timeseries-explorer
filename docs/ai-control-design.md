@@ -1746,6 +1746,23 @@ configuración es interactiva). Prueba: `test:ai-catalog` arma cada formato y
 lo lee de vuelta; `e2e:ai-commands` elige Codex, VS Code y Cursor en el
 diálogo.
 
+**Codex, en un clic (21 de diciembre de 2026).** La primera prueba con Codex
+(docs/ai-qa) se trabó en el mismo lugar que la de Claude: pegar a mano un
+fragmento TOML en `%USERPROFILE%\.codex\config.toml`, que un usuario común no
+encuentra. Codex pasa a "Conectar en un clic" (`how: 'button'`, nombre
+"Codex": la app de escritorio de Codex y Codex CLI leen el mismo
+`config.toml`). `electron/codex-setup.cjs` hace lo que hace
+`claude-desktop-setup.cjs`, pero sobre TOML sin un parser: lee el archivo
+línea por línea, fuera de strings y valores de varias líneas, reemplaza o
+quita sólo las tablas `[mcp_servers.time-series-explorer]` y sus
+sub-tablas, y deja el resto byte por byte, con sus finales de línea; si el
+archivo nombra el servidor de otra forma (tabla en línea, claves con
+puntos), no lo toca y lo dice. Copia `.bak` y escritura con renombre, como
+Claude Desktop. El bloque que escribe es el fragmento del panel, así que uno
+pegado a mano se lee como conectado. La app de chat de ChatGPT sigue sin
+entrar: no expone de forma confiable las herramientas MCP locales (9.1).
+Prueba: `test:codex-setup`; `e2e:ai-commands` conecta Codex en el diálogo.
+
 **La etapa 2 se cierra sin el plugin de la 2b** (el servidor y una skill
 que enseña a usar la app). Pedía publicar el puente como paquete npm de
 versión fija, o llevarlo dentro del plugin. El dueño decidió, el 19 de

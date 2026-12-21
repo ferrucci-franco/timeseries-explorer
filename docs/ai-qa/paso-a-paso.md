@@ -53,25 +53,25 @@ Se abre Time Series Explorer. Dejá esta terminal abierta.
 1. ☰ → **Asistentes de IA**.
 2. Marcá **Permitir asistentes de IA en esta computadora**.
 3. En **Qué puede ver la aplicación de IA**: **También Python e imágenes**.
-4. En **Conectar una aplicación de IA**: elegí **Codex CLI** y copiá el
-   fragmento que muestra (empieza con `[mcp_servers.timeseries-explorer]`).
-5. Abrí `C:\Users\<vos>\.codex\config.toml` con el Bloc de notas (si no
-   existe, crealo), pegá el fragmento al final y guardá.
+4. En **Conectar una aplicación de IA**: elegí **Codex** y apretá
+   **Conectar**. La app se agrega sola a la configuración de Codex
+   (`C:\Users\<vos>\.codex\config.toml`) y dice ✓ Conectado. Si Codex nunca
+   se abrió en esta computadora, abrilo una vez antes.
 
 **Codex: la app de escritorio o la terminal.**
 
 - *App de escritorio de Codex* (Windows, macOS): cerrala y volvé a abrirla
-  después de guardar `config.toml`, para que lea el servidor nuevo. Empezá
+  después de apretar Conectar, para que lea el servidor nuevo. Empezá
   una conversación nueva eligiendo como carpeta (proyecto) `C:\tse-qa`, no la
   del repositorio. Para comprobar la conexión, preguntale: «¿Qué herramientas
-  MCP de timeseries-explorer tenés?». Si la app tiene una página de
-  servidores MCP en su configuración, `timeseries-explorer` tiene que figurar
+  MCP de time-series-explorer tenés?». Si la app tiene una página de
+  servidores MCP en su configuración, `time-series-explorer` tiene que figurar
   ahí.
 - *Terminal (Codex CLI)*: una segunda terminal con `cd C:\tse-qa` y `codex`;
-  dentro, `/mcp` tiene que listar `timeseries-explorer`.
+  dentro, `/mcp` tiene que listar `time-series-explorer`.
 
 Si no aparece, revisá que la app esté abierta, que los asistentes estén
-permitidos y que el fragmento esté en `config.toml`, y reiniciá Codex.
+permitidos y que Codex diga ✓ Conectado en la app, y reiniciá Codex.
 
 Después pegá el mensaje de [`prompt-codex-desktop.md`](prompt-codex-desktop.md),
 con dos reemplazos:

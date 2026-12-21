@@ -77,9 +77,9 @@ archivo del repositorio.
 **Desktop**: abrir la app con `npm run desktop`, permitir los asistentes de
 IA, elegir en **Qué puede ver la aplicación de IA** el nivel *También Python e
 imágenes* (para que Codex pueda ver los gráficos con `capture_plot`), y en
-**Conectar una aplicación de IA** elegir **Codex CLI**: copiar el fragmento a
-`~/.codex/config.toml`. Reiniciar Codex y comprobar con `/mcp` que lista
-`timeseries-explorer`. Las herramientas stdio locales no aparecen de forma
+**Conectar una aplicación de IA** elegir **Codex** y apretar **Conectar** (la
+app lo agrega a `~/.codex/config.toml`, que comparten la app de Codex y Codex
+CLI). Reiniciar Codex y comprobar que lista `time-series-explorer`. Las herramientas stdio locales no aparecen de forma
 confiable en el chat común de la app de ChatGPT: usar Codex.
 
 **GitHub**: `gh auth status` con la cuenta del dueño. Las etiquetas ya

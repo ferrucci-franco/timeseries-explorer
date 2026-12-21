@@ -269,6 +269,7 @@
     "test:ai-catalog": "node scripts/test-ai-catalog.mjs",
     "test:claude-code-setup": "node scripts/test-claude-code-setup.mjs",
     "test:claude-desktop-setup": "node scripts/test-claude-desktop-setup.mjs",
+    "test:codex-setup": "node scripts/test-codex-setup.mjs",
     "test:ai-mcp-server": "node scripts/test-ai-mcp-server.mjs",
     "test:ai-chat": "node scripts/test-ai-chat.mjs",
     "test:ai-chat-text": "node scripts/test-ai-chat-text.mjs",

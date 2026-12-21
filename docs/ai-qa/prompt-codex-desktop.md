@@ -10,10 +10,10 @@ por `git rev-parse --short HEAD` de esa carpeta.
 ---
 
 ```text
-Vas a probar las herramientas MCP de Time Series Explorer siendo vos el asistente de IA de un usuario. La app está abierta en esta computadora y conectada a vos por MCP (servidor "timeseries-explorer").
+Vas a probar las herramientas MCP de Time Series Explorer siendo vos el asistente de IA de un usuario. La app está abierta en esta computadora y conectada a vos por MCP (servidor "time-series-explorer").
 
 Reglas de la prueba:
-- Cumplí cada pedido SÓLO con las herramientas MCP de timeseries-explorer. No leas el código fuente de la app ni uses la terminal para calcular resultados: un asistente real no los tiene. La excepción es leer los documentos de prueba que te indico abajo, y la terminal para gh al reportar.
+- Cumplí cada pedido SÓLO con las herramientas MCP de time-series-explorer. No leas el código fuente de la app ni uses la terminal para calcular resultados: un asistente real no los tiene. La excepción es leer los documentos de prueba que te indico abajo, y la terminal para gh al reportar.
 - Cuando una herramienta pida confirmación en la app, esperá: el usuario la contesta.
 - Anotá mientras trabajás: cada llamada, sus argumentos, lo que devolvió, y cada vez que dudaste qué herramienta usar o cómo, o que un error no te dijo qué hacer.
 
