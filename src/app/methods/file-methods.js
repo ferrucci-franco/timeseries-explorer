@@ -1875,7 +1875,9 @@ proto._isDesktopStreamablePath = function(filePath) {
 };
 
 proto._isPypsaNetcdfExtension = function(extension) {
-    return extension === '.nc' || extension === '.nc4' || extension === '.netcdf' || extension === '.cdf';
+    // netCDF4 is HDF5: a plain HDF5 file (.h5, from h5py or a logger) opens
+    // with the same reader, its groups as folders of series.
+    return ['.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5'].includes(extension);
 };
 
 // What the desktop fetches from its local server rather than through IPC:

@@ -267,7 +267,7 @@ const makeApp = (caches) => ({
     const remove = fftMethodsSource.slice(start, fftMethodsSource.indexOf('\n};', start));
     assert.doesNotMatch(remove, /_rebuildPanel/, 'closing one curve no longer tears the whole panel down');
     assert.match(remove, /this\._clearPanel\(panelId\)/, 'closing the last curve still empties the panel');
-    assert.match(remove, /this\._refreshFftTimePlot\(panelId, plot, \{ preserveView: true \}\)/, 'the time pane is refreshed in place');
+    assert.match(remove, /this\._refreshFftTimePlot\(panelId, plot, \{ preserveView: true, preserveY: false \}\)/, 'the time pane is refreshed in place, its Y refitted to the curves left');
     assert.match(remove, /this\._renderFftOptionsPanel\(panelId, plot\)/, 'and the options panel is rebuilt from the new time domain');
     assert.match(remove, /this\._scheduleFftRecompute\(panelId, \{ immediate: true \}\)/, 'the spectrum is refreshed from the cache');
 

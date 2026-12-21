@@ -698,6 +698,16 @@ const GEMINI_REFUSALS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'S
 // no call and no text come back, only the reason. The turn asks again.
 const GEMINI_MALFORMED = new Set(['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL']);
 
+// Thoughts come flagged and are left out. A small model sometimes writes them
+// as a part of plain text that opens with the word "thought" ("thoughtThe plot
+// now shows..."), then its answer in another part: that part is left out too.
+const LEAKED_THOUGHT = /^thought(?=[\sA-Z])/;
+function geminiText(parts) {
+    const texts = parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text);
+    if (texts.length > 1 && LEAKED_THOUGHT.test(texts[0]) && texts.slice(1).join('').trim()) texts.shift();
+    return texts.join('');
+}
+
 const google = {
     request({ model, system, tools, history, maxTokens = DEFAULT_MAX_TOKENS, effort }) {
         return {
@@ -728,7 +738,7 @@ const google = {
         else if (GEMINI_REFUSALS.has(candidate?.finishReason) || json?.promptFeedback?.blockReason) stop = 'refusal';
         else if (!calls.length && GEMINI_MALFORMED.has(candidate?.finishReason)) stop = 'malformed';
         return {
-            text: parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text).join(''),
+            text: geminiText(parts),
             calls,
             // Gemini leaves out a count that is zero (no output): only the prompt's is required.
             usage: counted({

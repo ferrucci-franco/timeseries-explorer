@@ -63,7 +63,7 @@ export const BINARY_EXTENSIONS = Object.freeze([
     '.mat',
     '.parquet',
     '.pkl', '.pickle',
-    '.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5',
+    '.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5',
     '.grib', '.grb', '.grib1', '.grb1', '.grib2', '.grb2',
     '.xlsx', '.xlsm', '.xlsb', '.xls', '.ods',
     ...AUDIO_EXTENSIONS,

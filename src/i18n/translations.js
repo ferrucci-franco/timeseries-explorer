@@ -14,7 +14,7 @@ const translations = {
                         <tr><td>CSV / text time series</td><td><code>.csv</code>, <code>.txt</code></td><td>Delimited or whitespace-separated numeric tables, with optional headers and automatic time detection.</td></tr>
                         <tr><td>Micro-Cap numeric output</td><td><code>.tno</code>, <code>.ano</code>, <code>.dno</code></td><td>Transient, AC and DC numeric output from Micro-Cap, including renamed <code>.txt</code>/<code>.out</code> copies (recognized by their banner). Parameter-stepping runs are grouped by signal, one entry per step combination.</td></tr>
                         <tr><td>Parquet time series</td><td><code>.parquet</code></td><td>Good for very large time-series tables and usually faster than CSV.</td></tr>
-                        <tr><td>netCDF datasets</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, CDS <code>.zip</code></td><td>Gridded fields (ERA5, CMIP) on a map, read by parts; station series and PyPSA networks as series.</td></tr>
+                        <tr><td>netCDF datasets</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.h5</code>, <code>.hdf5</code>, CDS <code>.zip</code></td><td>Gridded fields (ERA5, CMIP) on a map, read by parts; station series and PyPSA networks as series.</td></tr>
                         <tr><td>GRIB fields</td><td><code>.grib</code>, <code>.grb</code>, <code>.grib2</code>, <code>.grb2</code></td><td>GRIB1 and GRIB2 on regular latitude/longitude grids, on the same map as netCDF.</td></tr>
                         <tr><td>pandas pickle</td><td><code>.pkl</code>, <code>.pickle</code></td><td>pandas DataFrame/Series pickles. MultiIndex columns appear as a hierarchy. Uncompressed files only; use Parquet for large data.</td></tr>
                         <tr><td>Excel / LibreOffice spreadsheets</td><td><code>.xlsx</code>, <code>.xlsm</code>, <code>.xls</code>, <code>.ods</code></td><td>Each selected sheet is converted to a table on load, with the same header and time detection as CSV files.</td></tr>
@@ -521,6 +521,8 @@ const translations = {
             aiChatGroqFree: "Free of charge: a GroqCloud key works without a card, within limits per minute and per day (in December 2026, about 10 requests a minute and 100 a day for each model; a request of the assistant counts one, and one answer takes a few). Its tokens a minute are fewer than one request with every tool: keep the tools \"on demand\" (or \"A few\") below.",
             aiChatFreeTier: "My key is on the free tier (no billing): show no costs",
             aiChatErrorRateFreeGroq: "With a free key, Groq allows only a few requests a minute and a day: past the day's, it answers again the next day (or on its paid plan).",
+            aiChatErrorRateDaily: "{provider} has used up today's free requests for this model{wait}. Each model has its own daily allowance: pick another one in ⚙ meanwhile, or turn billing on for the key.",
+            aiChatErrorRateDailyWait: ": it answers again in about {hours} h",
             aiChatErrorTooLarge: "The request is larger than {provider} takes from this key ({error}). With a free key, choose \"A few\" tools in the settings (⚙).",
             aiChatErrorDown: "{provider} is not answering right now: {error}",
             aiChatError: "{provider} answered with an error: {error}",
@@ -4232,7 +4234,7 @@ const translations = {
                         <tr><td>Séries temporelles CSV / texte</td><td><code>.csv</code>, <code>.txt</code></td><td>Tables numériques délimitées ou séparées par espaces, avec en-têtes optionnels et détection automatique du temps.</td></tr>
                         <tr><td>Sortie numérique Micro-Cap</td><td><code>.tno</code>, <code>.ano</code>, <code>.dno</code></td><td>Sorties numériques transitoire, AC et DC de Micro-Cap, y compris les copies renommées <code>.txt</code>/<code>.out</code> (reconnues à leur bannière). Les exécutions avec balayage de paramètres sont regroupées par signal, une entrée par combinaison de pas.</td></tr>
                         <tr><td>Séries temporelles Parquet</td><td><code>.parquet</code></td><td>Pratique pour les très grands tableaux de séries temporelles, et souvent plus rapide que le CSV.</td></tr>
-                        <tr><td>Jeux de données netCDF</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.zip</code> du CDS</td><td>Champs sur grille (ERA5, CMIP) sur une carte, lus par morceaux ; séries de stations et réseaux PyPSA en séries.</td></tr>
+                        <tr><td>Jeux de données netCDF</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.h5</code>, <code>.hdf5</code>, <code>.zip</code> du CDS</td><td>Champs sur grille (ERA5, CMIP) sur une carte, lus par morceaux ; séries de stations et réseaux PyPSA en séries.</td></tr>
                         <tr><td>Champs GRIB</td><td><code>.grib</code>, <code>.grb</code>, <code>.grib2</code>, <code>.grb2</code></td><td>GRIB1 et GRIB2 sur grilles latitude/longitude régulières, sur la même carte que netCDF.</td></tr>
                         <tr><td>pickle pandas</td><td><code>.pkl</code>, <code>.pickle</code></td><td>Pickles pandas DataFrame/Series. Les colonnes MultiIndex apparaissent comme une hiérarchie. Fichiers non compressés seulement; utilisez Parquet pour les grands tableaux.</td></tr>
                         <tr><td>Feuilles de calcul Excel / LibreOffice</td><td><code>.xlsx</code>, <code>.xlsm</code>, <code>.xls</code>, <code>.ods</code></td><td>Chaque feuille sélectionnée est convertie en table au chargement, avec la même détection d'en-têtes et de temps que les fichiers CSV.</td></tr>
@@ -4807,6 +4809,8 @@ const translations = {
             aiChatGroqFree: "Gratuit : une clé GroqCloud fonctionne sans carte, dans des limites par minute et par jour (en décembre 2026, environ 10 requêtes par minute et 100 par jour pour chaque modèle ; une requête de l’assistant compte pour une, et une réponse en prend quelques-unes). Ses jetons par minute sont moins nombreux qu’une requête avec tous les outils : gardez les outils « à la demande » (ou « Quelques-uns ») ci-dessous.",
             aiChatFreeTier: "Ma clé est dans l’offre gratuite (sans facturation) : n’afficher aucun coût",
             aiChatErrorRateFreeGroq: "Avec une clé gratuite, Groq n’accepte que quelques requêtes par minute et par jour : au-delà de celles du jour, il répond de nouveau le lendemain (ou avec son offre payante).",
+            aiChatErrorRateDaily: "{provider} a épuisé les requêtes gratuites du jour pour ce modèle{wait}. Chaque modèle a sa propre allocation quotidienne : choisissez-en un autre dans ⚙ en attendant, ou activez la facturation pour la clé.",
+            aiChatErrorRateDailyWait: " : il répondra de nouveau dans environ {hours} h",
             aiChatErrorTooLarge: "La requête dépasse ce que {provider} accepte de cette clé ({error}). Avec une clé gratuite, choisissez « Quelques-uns » pour les outils dans les réglages (⚙).",
             aiChatErrorDown: "{provider} ne répond pas pour l’instant : {error}",
             aiChatError: "{provider} a répondu par une erreur : {error}",
@@ -8450,7 +8454,7 @@ const translations = {
                         <tr><td>Series temporales CSV / texto</td><td><code>.csv</code>, <code>.txt</code></td><td>Tablas numéricas delimitadas o separadas por espacios, con encabezados opcionales y detección automática del tiempo.</td></tr>
                         <tr><td>Salida numérica de Micro-Cap</td><td><code>.tno</code>, <code>.ano</code>, <code>.dno</code></td><td>Salidas numéricas transitoria, AC y DC de Micro-Cap, incluidas copias renombradas <code>.txt</code>/<code>.out</code> (detectadas por su encabezado). Las corridas con barrido de parámetros se agrupan por señal, una entrada por combinación de pasos.</td></tr>
                         <tr><td>Series temporales Parquet</td><td><code>.parquet</code></td><td>Conveniente para tablas de series temporales muy grandes y normalmente más rápido que CSV.</td></tr>
-                        <tr><td>Conjuntos netCDF</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.zip</code> del CDS</td><td>Campos en grilla (ERA5, CMIP) en un mapa, leídos por partes; series de estaciones y redes PyPSA como series.</td></tr>
+                        <tr><td>Conjuntos netCDF</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.h5</code>, <code>.hdf5</code>, <code>.zip</code> del CDS</td><td>Campos en grilla (ERA5, CMIP) en un mapa, leídos por partes; series de estaciones y redes PyPSA como series.</td></tr>
                         <tr><td>Campos GRIB</td><td><code>.grib</code>, <code>.grb</code>, <code>.grib2</code>, <code>.grb2</code></td><td>GRIB1 y GRIB2 en grillas latitud/longitud regulares, en el mismo mapa que netCDF.</td></tr>
                         <tr><td>pickle pandas</td><td><code>.pkl</code>, <code>.pickle</code></td><td>Pickles pandas DataFrame/Series. Las columnas MultiIndex aparecen como jerarquía. Solo archivos sin compresión; usa Parquet para datos grandes.</td></tr>
                         <tr><td>Planillas Excel / LibreOffice</td><td><code>.xlsx</code>, <code>.xlsm</code>, <code>.xls</code>, <code>.ods</code></td><td>Cada hoja seleccionada se convierte en tabla al cargar, con la misma detección de encabezados y tiempo que los archivos CSV.</td></tr>
@@ -9023,6 +9027,8 @@ const translations = {
             aiChatGroqFree: "Gratis: una clave de GroqCloud funciona sin tarjeta, con límites por minuto y por día (en diciembre de 2026, unos 10 pedidos por minuto y 100 por día por modelo; cada pedido del asistente cuenta uno, y una respuesta lleva unos cuantos). Sus tokens por minuto son menos que un pedido con todas las herramientas: dejá las herramientas \"bajo demanda\" (o \"Unas pocas\") abajo.",
             aiChatFreeTier: "Mi clave es de la capa gratis (sin facturación): no mostrar costos",
             aiChatErrorRateFreeGroq: "Con una clave gratuita, Groq acepta sólo unos pocos pedidos por minuto y por día: pasados los del día, vuelve a contestar al día siguiente (o con su plan pago).",
+            aiChatErrorRateDaily: "{provider} ya usó los pedidos gratuitos de hoy para este modelo{wait}. Cada modelo tiene su propio cupo diario: mientras tanto elegí otro en ⚙, o activá la facturación para la clave.",
+            aiChatErrorRateDailyWait: ": vuelve a contestar en unas {hours} h",
             aiChatErrorTooLarge: "El pedido es más grande de lo que {provider} acepta con esta clave ({error}). Con una clave gratuita, elegí \"Unas pocas\" herramientas en la configuración (⚙).",
             aiChatErrorDown: "{provider} no responde en este momento: {error}",
             aiChatError: "{provider} respondió con un error: {error}",
@@ -12638,7 +12644,7 @@ const translations = {
                         <tr><td>Serie temporali CSV / testo</td><td><code>.csv</code>, <code>.txt</code></td><td>Tabelle numeriche delimitate o separate da spazi, con intestazioni opzionali e rilevamento automatico del tempo.</td></tr>
                         <tr><td>Output numerico Micro-Cap</td><td><code>.tno</code>, <code>.ano</code>, <code>.dno</code></td><td>Output numerici di analisi transitoria, AC e DC di Micro-Cap, incluse copie rinominate <code>.txt</code>/<code>.out</code> (riconosciute dal banner). Le esecuzioni con stepping dei parametri sono raggruppate per segnale, una voce per combinazione di passo.</td></tr>
                         <tr><td>Serie temporali Parquet</td><td><code>.parquet</code></td><td>Utile per tabelle di serie temporali molto grandi e di solito più veloce del CSV.</td></tr>
-                        <tr><td>Dataset netCDF</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.zip</code> del CDS</td><td>Campi su griglia (ERA5, CMIP) su una mappa, letti a pezzi; serie di stazioni e reti PyPSA come serie.</td></tr>
+                        <tr><td>Dataset netCDF</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.h5</code>, <code>.hdf5</code>, <code>.zip</code> del CDS</td><td>Campi su griglia (ERA5, CMIP) su una mappa, letti a pezzi; serie di stazioni e reti PyPSA come serie.</td></tr>
                         <tr><td>Campi GRIB</td><td><code>.grib</code>, <code>.grb</code>, <code>.grib2</code>, <code>.grb2</code></td><td>GRIB1 e GRIB2 su griglie latitudine/longitudine regolari, sulla stessa mappa di netCDF.</td></tr>
                         <tr><td>pickle pandas</td><td><code>.pkl</code>, <code>.pickle</code></td><td>Pickle pandas DataFrame/Series. Le colonne MultiIndex appaiono come gerarchia. Solo file non compressi; usa Parquet per dati grandi.</td></tr>
                         <tr><td>Fogli di calcolo Excel / LibreOffice</td><td><code>.xlsx</code>, <code>.xlsm</code>, <code>.xls</code>, <code>.ods</code></td><td>Ogni foglio selezionato viene convertito in tabella al caricamento, con lo stesso rilevamento di intestazioni e tempo dei file CSV.</td></tr>
@@ -13211,6 +13217,8 @@ const translations = {
             aiChatGroqFree: "Gratis: una chiave GroqCloud funziona senza carta, entro limiti al minuto e al giorno (a dicembre 2026, circa 10 richieste al minuto e 100 al giorno per ogni modello; ogni richiesta dell’assistente conta una, e una risposta ne richiede alcune). I suoi token al minuto sono meno di una richiesta con tutti gli strumenti: lascia gli strumenti \"su richiesta\" (o \"Alcuni\") qui sotto.",
             aiChatFreeTier: "La mia chiave è del livello gratuito (senza fatturazione): non mostrare costi",
             aiChatErrorRateFreeGroq: "Con una chiave gratuita, Groq accetta solo poche richieste al minuto e al giorno: superate quelle del giorno, risponde di nuovo il giorno dopo (o con il suo piano a pagamento).",
+            aiChatErrorRateDaily: "{provider} ha esaurito le richieste gratuite di oggi per questo modello{wait}. Ogni modello ha la sua quota giornaliera: nel frattempo scegline un altro in ⚙, o attiva la fatturazione per la chiave.",
+            aiChatErrorRateDailyWait: ": risponderà di nuovo tra circa {hours} h",
             aiChatErrorTooLarge: "La richiesta è più grande di quanto {provider} accetti da questa chiave ({error}). Con una chiave gratuita, scegli \"Alcuni\" per gli strumenti nelle impostazioni (⚙).",
             aiChatErrorDown: "{provider} non risponde in questo momento: {error}",
             aiChatError: "{provider} ha risposto con un errore: {error}",
@@ -16827,7 +16835,7 @@ const translations = {
                         <tr><td>CSV / 文本时间序列</td><td><code>.csv</code>, <code>.txt</code></td><td>以分隔符或空白分隔的数值表格，可带表头，并自动检测时间列。</td></tr>
                         <tr><td>Micro-Cap 数值输出</td><td><code>.tno</code>, <code>.ano</code>, <code>.dno</code></td><td>Micro-Cap 的瞬态、交流和直流数值输出，包括改名后的 <code>.txt</code>/<code>.out</code> 副本（通过文件头识别）。参数步进运行按信号分组，每种步进组合对应一个条目。</td></tr>
                         <tr><td>Parquet 时间序列</td><td><code>.parquet</code></td><td>适合超大时间序列表格，通常比 CSV 更快。</td></tr>
-                        <tr><td>netCDF 数据集</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, CDS <code>.zip</code></td><td>网格场（ERA5、CMIP）显示在地图上并分块读取；站点序列和 PyPSA 网络以序列形式显示。</td></tr>
+                        <tr><td>netCDF 数据集</td><td><code>.nc</code>, <code>.nc4</code>, <code>.netcdf</code>, <code>.cdf</code>, <code>.h5</code>, <code>.hdf5</code>, CDS <code>.zip</code></td><td>网格场（ERA5、CMIP）显示在地图上并分块读取；站点序列和 PyPSA 网络以序列形式显示。</td></tr>
                         <tr><td>GRIB 场</td><td><code>.grib</code>, <code>.grb</code>, <code>.grib2</code>, <code>.grb2</code></td><td>规则经纬度网格上的 GRIB1 和 GRIB2，与 netCDF 显示在同一张地图上。</td></tr>
                         <tr><td>pandas pickle</td><td><code>.pkl</code>, <code>.pickle</code></td><td>pandas DataFrame/Series 的 pickle 文件。MultiIndex 列以层级结构显示。仅支持未压缩文件；大数据请使用 Parquet。</td></tr>
                         <tr><td>Excel / LibreOffice 电子表格</td><td><code>.xlsx</code>, <code>.xlsm</code>, <code>.xls</code>, <code>.ods</code></td><td>加载时每个所选工作表都会转换为表格，表头和时间检测方式与 CSV 文件相同。</td></tr>
@@ -17334,6 +17342,8 @@ const translations = {
             aiChatGroqFree: "免费：GroqCloud 的密钥无需绑定银行卡即可使用，但每分钟和每天有限额（2026 年 12 月时，每个模型约每分钟 10 个请求、每天 100 个；助手的每个请求计为一个，一次回答需要几个请求）。其每分钟令牌数少于包含全部工具的一个请求：请在下方保留“按需”（或“少量”）工具。",
             aiChatFreeTier: "我的密钥属于免费层级（未开启计费）：不显示费用",
             aiChatErrorRateFreeGroq: "使用免费密钥时，Groq 每分钟和每天只接受少量请求：超过当天的限额后，第二天才会再次响应（或使用其付费方案）。",
+            aiChatErrorRateDaily: "{provider} 今天这个模型的免费请求已用完{wait}。每个模型都有自己的每日额度：在此期间可在 ⚙ 中选择其他模型，或为该密钥开通计费。",
+            aiChatErrorRateDailyWait: "：大约 {hours} 小时后恢复",
             aiChatErrorTooLarge: "该请求超出了 {provider} 对此密钥接受的大小（{error}）。使用免费密钥时，请在设置（⚙）中将工具选为“少量”。",
             aiChatErrorDown: "{provider} 目前没有响应：{error}",
             aiChatError: "{provider} 返回了错误：{error}",

@@ -430,7 +430,8 @@ Sólo `inputSchema`; el `$defs` es el de 6.1.
                    "time_display": { "enum": ["calendar", "elapsedDateTime", "elapsedSeconds", "index"] },
                    "time_shift": { "type": "number" },
                    "gain": { "type": "number" }, "y_offset": { "type": "number" },
-                   "crop_start": { "$ref": "#/$defs/AxisValue" }, "crop_end": { "$ref": "#/$defs/AxisValue" } } }
+                   "crop_start": { "$ref": "#/$defs/AxisValue" }, "crop_end": { "$ref": "#/$defs/AxisValue" },
+                   "uncrop": { "type": "boolean" } } }
 ```
 
 `open_file` no elige memoria o lazy: lo decide la app, como hoy, por tamaño y
@@ -628,9 +629,14 @@ misma `warning` que muestra el panel).
                                   "format": { "enum": ["png", "svg", "csv", "wav"] },
                                   "chart": { "type": "string" },
                                   "file_name": { "type": "string", "pattern": "^[^/\\\\:*?\"<>|]+$" },
+                                  "range": { "$ref": "#/$defs/Range" },
                                   "scale": { "enum": [1, 2, 3, 4], "default": 2 },
                                   "theme": { "enum": ["light", "dark", "current"], "default": "current" },
                                   "csv_time_layout": { "enum": ["shared", "per-signal"] } } }
+
+A time series' CSV holds every row of its files' crops, whatever the zoom. `range`
+writes part of the time: each file's crop is narrowed to it while the table is
+written and put back afterwards, so the files are left as they were.
 
 "save_view":    { "type": "object", "additionalProperties": false, "required": ["kind"],
                   "properties": { "kind": { "enum": ["view", "project", "file"] },

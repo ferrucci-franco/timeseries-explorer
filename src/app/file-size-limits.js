@@ -42,7 +42,7 @@ export const EAGER_ONLY_FORMATS = [
     },
     {
         id: 'netcdf',
-        extensions: ['.nc', '.nc4', '.netcdf', '.cdf'],
+        extensions: ['.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5'],
         limitKey: 'pypsaNetcdfFullLoadMb',
         settingLabelKey: 'pypsaNetcdfFullLoadLimit',
         formatLabelKey: 'fileFormatNetcdf',
