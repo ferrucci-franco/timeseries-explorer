@@ -4538,9 +4538,22 @@ export function createCommandRunner(app, appHooks) {
 
     // ─── One call ──────────────────────────────────────────────────────
 
-    async function execute(name, args, context) {
+    // A redundancy models keep writing: run_data_tool with "signal" and also
+    // the same "file" at the top. It names one thing, so it runs as the signal
+    // form instead of failing; a "file" that differs is still refused.
+    function withoutRedundantFile(name, args) {
+        if (name !== 'run_data_tool' || !args || typeof args !== 'object') return args;
+        const { file, signal } = args;
+        if (file === undefined || !signal || typeof signal !== 'object') return args;
+        if (signal.file !== undefined && JSON.stringify(signal.file) !== JSON.stringify(file)) return args;
+        const { file: _dropped, ...rest } = args;
+        return { ...rest, signal: { ...signal, file } };
+    }
+
+    async function execute(name, rawArgs, context) {
         const command = commandByName(name);
         if (!command || !RUN[name]) fail('unknown_command', `No command "${name}".`);
+        const args = withoutRedundantFile(name, rawArgs);
         const checked = validate(validationSchemaOf(command), args ?? {});
         if (!checked.ok) {
             fail('invalid_arguments', describeErrors(checked.errors), { errors: checked.errors.slice(0, 10) });
