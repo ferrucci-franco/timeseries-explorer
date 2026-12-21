@@ -17,7 +17,9 @@
 //   - create_dataset: a seconds axis by its rate, two formulas, the second
 //     reading the first; a calendar axis with the solar scenario; a wrong
 //     formula, a duplicated name, an unknown scenario value and a dataset
-//     too large are refused before anything is made.
+//     too large are refused before anything is made; a sine PWM by the
+//     page's own shape (its formula, its levels, the card remembered for
+//     Edit, stairs), its notes on coarse sampling, a wrong value of a shape.
 //   - set_analysis_view "pie_split": the share of the integral's bars beside
 //     its pie.
 //
@@ -220,6 +222,7 @@ async function audioNotPlayable() {
 // ─── A dataset made in the app, and the integral's pie ────────────────────
 async function datasetScenario() {
     const { page, errors, ok, refused, call } = await openPage();
+    let error;
     let made = await ok('create_dataset', {
         name: 'Waves',
         axis: { kind: 'seconds', duration_s: 2, rate_hz: 1000 },
@@ -249,9 +252,53 @@ async function datasetScenario() {
     assert.equal(made.axis.start_date, '2025-06-01T00:00:00.000Z');
     assert.ok(made.signals.length >= 2, JSON.stringify(made.signals));
 
+    // A shape of the page: the sine PWM, as its card makes it. The dataset
+    // remembers the card, so Edit opens the signal on its controls.
+    made = await ok('create_dataset', {
+        name: 'SPWM',
+        axis: { kind: 'seconds', duration_s: 0.04, rate_hz: 2e6 },
+        signals: [{ name: 'spwm', shape: 'spwm', values: { carrier: { frequency_hz: 1e5 }, modulation: { frequency_hz: 50 }, depth: 45 }, stairs: true }],
+    });
+    assert.equal(made.points, 80000);
+    assert.equal(made.formulas.spwm, await page.evaluate(async () => {
+        const { signalFormula } = await import('/src/generator/signals.js');
+        return signalFormula('spwm', { amplitude: 2, bias: -1, carrier: { mode: 'frequency', value: 100, unit: 'kHz' }, duty: 50, modulation: { mode: 'frequency', value: 50, unit: 'Hz' }, depth: 45 }, { kind: 'seconds', start: 0, duration: 0.04, rate: 2e6 });
+    }), 'the formula the card writes');
+    assert.equal(made.notes, undefined, '20 samples a switching period: nothing to say');
+    const pwm = (await ok('describe_signal', { signal: { file: made.file, name: 'spwm' }, stats: true })).stats;
+    near(pwm.min, -1, 1e-12, 'its low level is the bias');
+    near(pwm.max, 1, 1e-12, 'its high level the bias plus the height');
+    // Pulse widths come in whole samples (20 a period): near zero, not at it.
+    near(pwm.mean, 0, 0.1, 'a duty of 50 % on average');
+    const remembered = await page.evaluate(id => {
+        const recipe = window.app._generatedRecipe(id);
+        return { cards: recipe.cards, display: recipe.display };
+    }, made.file);
+    assert.equal(remembered.cards?.[0]?.card, 'spwm', JSON.stringify(remembered));
+    assert.deepEqual(remembered.cards[0].values.carrier, { mode: 'frequency', value: 100, unit: 'kHz' });
+    assert.deepEqual(remembered.display, [{ name: 'spwm', stairs: true }]);
+    const edited = await page.evaluate(id => {
+        window.app.openCreateData({ fileId: id });
+        const state = window.app._createData;
+        const signal = state.signals.find(s => s.name === 'spwm');
+        const out = { card: signal?.card, depth: signal?.values?.depth, stairs: !!signal?.stairs };
+        window.app.closeCreateData();
+        return out;
+    }, made.file);
+    assert.deepEqual(edited, { card: 'spwm', depth: 45, stairs: true }, 'Edit opens it on the card');
+    // What the page warns of comes back as notes.
+    made = await ok('create_dataset', {
+        axis: { kind: 'seconds', duration_s: 0.04, rate_hz: 1e6 },
+        signals: [{ name: 'coarse', shape: 'spwm', values: { carrier: { period_s: 1e-5 }, modulation: 50 } }],
+    });
+    assert.ok(made.notes?.some(note => /samples per switching period/.test(note)), JSON.stringify(made.notes));
+    error = await refused('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 1000 }, signals: [{ name: 'x', shape: 'spwm', values: { carrier_hz: 100 } }] }, 'invalid_arguments');
+    assert.ok(error.params.some(p => p.id === 'carrier'), 'the shape\'s values are listed');
+    await refused('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 1000 }, signals: [{ name: 'x', shape: 'spwm', values: { duty: 150 } }] }, 'invalid_arguments');
+
     // Refused before anything is made.
     const files = (await ok('get_state', {})).files.length;
-    let error = await refused('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(' }] }, 'formula_error');
+    error = await refused('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(' }] }, 'formula_error');
     assert.ok(error.message.length > 10, JSON.stringify(error));
     await refused('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x', formula: 't' }, { name: 'x', formula: '2*t' }] }, 'name_taken');
     error = await refused('create_dataset', { axis: { kind: 'calendar', duration_s: 86400, step_s: 600 }, scenarios: [{ id: 'wind', values: { speed: 7 } }] }, 'invalid_arguments');

@@ -15,7 +15,7 @@ import {
     DATA_TOOLS, DATA_TOOL_PARAMS, OUTLIER_REPLACEMENT, DERIVATIVE_METHOD, RUNNING_INTEGRAL_METHOD, INTEGRAL_GAP_POLICY,
     INTERPOLATE_METHOD, INTERPOLATE_EDGES, DETREND_METHOD, FILTER_FAMILY, FILTER_RESPONSE, FILTER_MODE, FILTER_INIT,
     INTERARRIVAL_EDGE, INTERARRIVAL_OUTPUT, INTERARRIVAL_PLACEMENT, INTERARRIVAL_RATE_UNIT,
-    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS,
+    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS, DATASET_SHAPES,
 } from '../src/ai/command-catalog.js';
 import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES } from '../src/compute/kernels/regrid.js';
 import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION } from '../src/compute/kernels/xcorr.js';
@@ -35,6 +35,7 @@ import { TEMPORAL_PROFILE_PERIODS } from '../src/utils/temporal-profile.js';
 import { INTEGRAL_GROUPINGS, INTEGRAL_MISSING_POLICIES } from '../src/compute/kernels/definite-integral.js';
 import { INTEGRAL_METHODS, INTEGRAL_SCALES, normalizeIntegralState } from '../src/utils/integral-presentation.js';
 import { PLOT_TYPES } from '../src/plots/plot-type-gallery.js';
+import { SIGNAL_CARDS } from '../src/generator/signals.js';
 import { HELP_TOPICS } from '../src/app/help-topics.js';
 import { validate, describeErrors } from '../src/ai/validate.js';
 import { AI_CLIENTS, AI_SERVER_NAME, clientSnippet } from '../src/ai/clients.js';
@@ -483,6 +484,14 @@ test('run_python and close_file', () => {
     ok('create_dataset', { axis: { kind: 'seconds', duration_s: 10, rate_hz: 100 }, signals: [{ name: 'x', formula: 'sin(2*pi*5*t)' }] });
     ok('create_dataset', { name: 'Energy', axis: { kind: 'calendar', duration_s: 86400 * 7, step_s: 600, start_date: '2025-01-01T00:00' }, scenarios: [{ id: 'solar', values: { latitude: 40 } }] });
     bad('create_dataset', { signals: [{ name: 'x', formula: 't' }] });
+    // A signal by one of the page's shapes, or by a formula: one of the two.
+    // The shapes are the page's cards, but its own formula.
+    assert.deepEqual(DATASET_SHAPES, SIGNAL_CARDS.filter(card => !card.custom).map(card => card.id));
+    ok('create_dataset', { axis: { kind: 'seconds', duration_s: 0.04, rate_hz: 2e6 }, signals: [{ name: 'spwm', shape: 'spwm', values: { carrier: { frequency_hz: 1e5 }, modulation: 50 }, stairs: true }] });
+    ok('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x', shape: 'sine' }] });
+    bad('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x' }] });
+    bad('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x', shape: 'sine', formula: 't' }] });
+    bad('create_dataset', { axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 }, signals: [{ name: 'x', shape: 'custom' }] });
     ok('set_map', {});
     ok('set_map', { file: 'f1', variable: 't', level: '850', step: 2, scale: { fit: 'all', robust: true }, zoom: { north: 60, south: 0, west: 0, east: 90 } });
     ok('set_map', { extract: { point: { lat: 45, lon: 90 } }, point_method: 'bilinear', extract_levels: ['all'], dims: { number: '0' } });

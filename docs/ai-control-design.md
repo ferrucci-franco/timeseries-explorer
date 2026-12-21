@@ -333,7 +333,7 @@ Definiciones comunes:
 | `save_fit_as_signal` | Guarda el ajuste activo de un ajuste de curvas, o su residuo, como señal nueva | — | no | structure | `_saveCurveFitSignal` |
 | `cancel_analysis` | Lo mismo que el botón Cancelar de la píldora | idem | no | structure | `_cancelAnalysisComputation` |
 | **Herramientas de datos** |||||
-| `create_dataset` | Un dataset hecho en la app, como la página Crear datos: eje (segundos, duración o calendario; paso o frecuencia; duración; inicio), señales por fórmula de t y los escenarios de energía (solar, hogar, ciudad, viento) con sus valores | — | no | structure | `_createSharedDataset` (el mismo camino que Crear y que un enlace compartido: el worker para uno grande) |
+| `create_dataset` | Un dataset hecho en la app, como la página Crear datos: eje (segundos, duración o calendario; paso o frecuencia; duración; inicio), señales por una forma de la página (seno, cuadrada, triangular, diente de sierra, escalón, rampa, chirp, SPWM, ruido, caminata; sus controles, y escalones) o por fórmula de t, y los escenarios de energía (solar, hogar, ciudad, viento) con sus valores | — | no | structure | `_createSharedDataset` (el mismo camino que Crear y que un enlace compartido: el worker para uno grande) |
 | `set_map` | El mapa de un archivo de grilla (NetCDF, GRIB), por sus controles: abrir y cerrar, variable, nivel, otra dimensión, paso de tiempo (número, fecha, un salto), salto, velocidad, Play, paleta, escala (a mano, ajustada, robusta, simétrica, siguiendo cada paso), zoom, panel, lista; el inspector fijado en una celda (y copiar su lectura); extraer un punto (vecino o bilineal) o una región en los niveles elegidos, otra variable en un lugar, marcar series y graficarlas | — | no | structure | los controles de `#gridded-view`, `_openGriddedMap`, `_griddedStep`, `_griddedAutofit`, `_griddedZoomTo`, `_griddedPinAt`, `_griddedExtractPoint`, `_griddedExtractRegion`, `_griddedPlotChecked` |
 | `remove_map_places` | Quita lugares del mapa (P1, R1…), series de un lugar o todos: sus señales salen del archivo | D | **siempre** | structure | `_griddedRemoveGroup`, `_griddedRemoveSet` |
 | `export_map` | Guarda el mapa (PNG, SVG, CSV del campo) o las series extraídas (CSV, o su vista previa en PNG o SVG) | — | **siempre** | structure | `_griddedExportMap`, `_griddedExportSeries` con la respuesta del diálogo dada |
@@ -1889,7 +1889,11 @@ interfaz todavía (la 3b):
   step(a - b)); create_dataset da las ondas (cuadrada, diente de sierra,
   triangular, SPWM como step(m - c)) y pide 20 muestras por período de la
   onda más rápida, como avisa la página de crear datos, o decirle al usuario
-  que sus valores dan menos. El error de `%` o de una comparación dice qué
+  que sus valores dan menos.
+  (Después, 21 de diciembre: con eso Gemini armó la SPWM a mano, con tres
+  fórmulas, en vez de usar la tarjeta Sine PWM de la página, que no podía
+  ver. create_dataset acepta ahora las formas de la página: ver la entrada
+  de create_dataset en la sección 15.) El error de `%` o de una comparación dice qué
   escribir en su lugar. El nivel "python" se llama ahora "También Python e
   imágenes": capture_plot también lo necesita.
 - **El panel minimizado se arrastra.** En el teléfono, su barra quedaba sobre
@@ -2261,6 +2265,20 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   compartido: el worker para un dataset grande, cancelable. Un nombre
   repetido, una fórmula mala o un dataset más grande que el límite de la
   página se rechazan antes de hacer nada.
+  Una señal es una **forma** de la página o una fórmula (`shape` y `values`,
+  o `formula`): seno, tonos, cuadrada, triangular, diente de sierra, escalón,
+  rampa, chirp, SPWM, ruido, caminata (`DATASET_SHAPES`, la misma lista que
+  las tarjetas). La tarjeta escribe la fórmula (`signalFormula`) y el dataset
+  la recuerda (`recipe.cards`), así que el lápiz de su fila abre la señal en
+  sus controles, como si el usuario la hubiera hecho en la página. Un ritmo
+  se da como `{"frequency_hz"}` o `{"period_s"}` y se guarda en la unidad
+  que mejor se lee (100 kHz); un tiempo, en segundos. Un valor equivocado se
+  responde con la lista de controles y sus valores por defecto. La
+  respuesta trae la fórmula que escribió cada forma y, en `notes`, lo que la
+  página avisaría (pocas muestras por período de conmutación,
+  sobremodulación, aliasing). `stairs` dibuja la señal en escalones. Surgió
+  de una prueba con Gemini que, sin la tarjeta Sine PWM a la vista, armó la
+  SPWM con tres fórmulas.
 - `set_analysis_view` suma `pie_split`: la parte de las barras de una
   integral junto a su torta (`_setIntegralPieSplit`, que usa también el
   divisor).
