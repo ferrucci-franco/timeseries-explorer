@@ -37,11 +37,32 @@ function createKeyStore({ file, safeStorage }) {
     try { fs.chmodSync(file, 0o600); } catch (_) { /* Windows: the profile is the user's */ }
   };
 
+  // Electron 45 deprecates the synchronous safeStorage calls (removed in 46);
+  // the asynchronous ones use the same key stores and read what the
+  // synchronous ones wrote. Older Electrons (and the tests' stand-in) may
+  // offer only the synchronous ones.
+  const hasAsync = () => typeof safeStorage?.encryptStringAsync === 'function'
+    && typeof safeStorage?.decryptStringAsync === 'function';
+  const encryptionAvailable = async () => {
+    if (typeof safeStorage?.isAsyncEncryptionAvailable === 'function' && hasAsync()) {
+      return !!(await safeStorage.isAsyncEncryptionAvailable());
+    }
+    return !!safeStorage?.isEncryptionAvailable?.();
+  };
+  const encrypt = async (value) => (hasAsync()
+    ? safeStorage.encryptStringAsync(value)
+    : safeStorage.encryptString(value));
+  const decrypt = async (buffer) => {
+    if (!hasAsync()) return safeStorage.decryptString(buffer);
+    const { result } = await safeStorage.decryptStringAsync(buffer);
+    return result;
+  };
+
   // Remembering needs real encryption: on Linux without a keyring, Electron
   // falls back to a fixed password ("basic_text"), which is not.
-  const canRemember = () => {
+  const canRemember = async () => {
     try {
-      if (!safeStorage?.isEncryptionAvailable?.()) return false;
+      if (!(await encryptionAvailable())) return false;
       const backend = safeStorage.getSelectedStorageBackend?.();
       return backend !== 'basic_text';
     } catch (_) {
@@ -49,7 +70,7 @@ function createKeyStore({ file, safeStorage }) {
     }
   };
 
-  function status() {
+  async function status() {
     const stored = read();
     const keys = {};
     const bases = {};
@@ -57,7 +78,7 @@ function createKeyStore({ file, safeStorage }) {
       keys[provider] = session.has(provider) ? 'session' : stored[provider] ? 'saved' : null;
       if (BOUND.has(provider) && keys[provider]) bases[provider] = base(provider);
     }
-    return { keys, bases, canRemember: canRemember() };
+    return { keys, bases, canRemember: await canRemember() };
   }
 
   const setBase = (stored, provider, value) => {
@@ -68,16 +89,16 @@ function createKeyStore({ file, safeStorage }) {
     else delete stored.bases;
   };
 
-  function set(provider, key, remember = false, keyBase = '') {
-    if (!PROVIDERS.includes(provider)) return { ok: false, reason: 'unknown-provider', ...status() };
+  async function set(provider, key, remember = false, keyBase = '') {
+    if (!PROVIDERS.includes(provider)) return { ok: false, reason: 'unknown-provider', ...(await status()) };
     const value = typeof key === 'string' ? key.trim() : '';
-    if (!KEY_PATTERN.test(value)) return { ok: false, reason: 'invalid-key', ...status() };
+    if (!KEY_PATTERN.test(value)) return { ok: false, reason: 'invalid-key', ...(await status()) };
     const bound = BOUND.has(provider) ? String(keyBase || '') : '';
-    if (BOUND.has(provider) && !BASE_PATTERN.test(bound)) return { ok: false, reason: 'invalid-base', ...status() };
+    if (BOUND.has(provider) && !BASE_PATTERN.test(bound)) return { ok: false, reason: 'invalid-base', ...(await status()) };
     const stored = read();
     if (remember) {
-      if (!canRemember()) return { ok: false, reason: 'no-encryption', ...status() };
-      stored[provider] = safeStorage.encryptString(value).toString('base64');
+      if (!(await canRemember())) return { ok: false, reason: 'no-encryption', ...(await status()) };
+      stored[provider] = Buffer.from(await encrypt(value)).toString('base64');
       setBase(stored, provider, bound);
       write(stored);
       session.delete(provider);
@@ -91,7 +112,7 @@ function createKeyStore({ file, safeStorage }) {
         write(stored);
       }
     }
-    return { ok: true, ...status() };
+    return { ok: true, ...(await status()) };
   }
 
   /** The address a bound key was given for ('' for any other key). */
@@ -101,7 +122,7 @@ function createKeyStore({ file, safeStorage }) {
     return read().bases?.[provider] || '';
   }
 
-  function forget(provider) {
+  async function forget(provider) {
     session.delete(provider);
     sessionBases.delete(provider);
     const stored = read();
@@ -110,16 +131,16 @@ function createKeyStore({ file, safeStorage }) {
       setBase(stored, provider, '');
       write(stored);
     }
-    return { ok: true, ...status() };
+    return { ok: true, ...(await status()) };
   }
 
-  /** The key, for the main process' own requests only. */
-  function get(provider) {
+  /** The key, for the main process' own requests only (a promise). */
+  async function get(provider) {
     if (session.has(provider)) return session.get(provider);
     const stored = read()[provider];
     if (!stored) return '';
     try {
-      return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+      return String(await decrypt(Buffer.from(stored, 'base64')) ?? '');
     } catch (_) {
       return '';
     }
