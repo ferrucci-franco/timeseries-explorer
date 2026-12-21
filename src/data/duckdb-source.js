@@ -3421,6 +3421,14 @@ export default class DuckDbSource {
             `;
         }
         const dataResult = await query(dataSql);
+        // A view (every lazy file) is not counted above, so a profile that
+        // reads no row with a time — an offset no clock has (+02:90), a field
+        // the reader could not split — would open as an empty file instead of
+        // falling back the way a table does. The overview holds a row as soon
+        // as the file has one.
+        if (format === 'csv' && viewMode && Number(dataResult.numRows) === 0) {
+            throw new Error('DuckDB CSV profile produced no valid time rows; falling back.');
+        }
         const projectedNames = dataResult.schema.fields.map(f => f.name);
         const projectedTypes = dataResult.schema.fields.map((f, i) =>
             i === 0 ? 'DOUBLE' : String(f.type || '').toUpperCase()

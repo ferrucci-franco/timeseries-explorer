@@ -287,8 +287,13 @@ const values = (data, name) => Array.from(data.variables[name].data);
     assert.equal(csvRepairProjectionSql('read_csv(x)', { delimiter: ',' }, ['a', 'b']), null);
     const repaired = csvRepairProjectionSql('read_csv(x)', { removedInvisibleChars: 3 }, ['a', 'b']);
     assert.match(repaired, /^\(SELECT regexp_replace\("a", '\[.*\]', '', 'g'\) AS "a", .* FROM read_csv\(x\)\)$/);
-    assert.deepEqual(csvReadRepairOptions({ raggedRows: 'pad' }), ['null_padding=true']);
-    assert.deepEqual(csvReadRepairOptions({}), []);
+    assert.deepEqual(csvReadRepairOptions({ raggedRows: 'pad' }), ['null_padding=true', `escape='"'`]);
+    // A quote written twice inside a quoted field is one quote (RFC 4180),
+    // as the in-memory reader reads it: said to DuckDB, which with
+    // auto_detect off took no escape and dropped the row.
+    assert.deepEqual(csvReadRepairOptions({}), [`escape='"'`]);
+    assert.deepEqual(csvReadRepairOptions({ quoteChar: "'" }), ["quote=''''", "escape=''''"]);
+    assert.deepEqual(csvReadRepairOptions({ quoteChar: '' }), [], 'no quoting, no escape');
 }
 
 // ─── The parsing dialog ────────────────────────────────────────────────────
@@ -414,7 +419,7 @@ console.log('CSV robust parsing tests passed.');
     assert.equal(dialog.validation.ok, true, dialog.validation.messages.join('; '));
     // Rows longer than the header: DuckDB is told not to drop them, as it
     // did when the extra cell held a space.
-    assert.deepEqual(csvReadRepairOptions(profile), ['strict_mode=false', "new_line='\\r\\n'"]);
+    assert.deepEqual(csvReadRepairOptions(profile), ['strict_mode=false', "new_line='\\r\\n'", `escape='"'`]);
     console.log('GTB export tests passed.');
 }
 {
@@ -474,6 +479,17 @@ console.log('CSV robust parsing tests passed.');
     assert.ok(one.every(row => row.length === 1), 'a datetime is not split at its space');
     // Space-separated numbers are still columns.
     assert.equal(parser._detectDelimiter('t v w\n0 1.5 2\n1 1.6 3\n2 1.7 4\n'), 'whitespace');
+    // Every field quoted, spaces between them (some loggers quote all): the
+    // quotes are not part of the values. Left on, no cell was a number, the
+    // comma reading won with one column of text "1700000000000 \"6.3\" \"10\"".
+    {
+        const quotedSpace = '"time" "signal" "y"\r"1700000000000" "6.3355" "10"\r"1700000001000" "13.2093" "11"\r"1700000002000" "14.1732" "12"\r';
+        assert.equal(parser._detectDelimiter(quotedSpace), 'whitespace');
+        const data = await parser.parse(new TextEncoder().encode(quotedSpace).buffer);
+        assert.deepEqual(Object.keys(data.variables), ['time', 'signal', 'y']);
+        assert.deepEqual(Array.from(data.variables.signal.data), [6.3355, 13.2093, 14.1732]);
+        assert.deepEqual(Array.from(data.variables.time.data), [1700000000000, 1700000001000, 1700000002000]);
+    }
 
     // Single quotes, without taking an apostrophe for one.
     const single = "id,year,state\n1,'09/10',ok\n2,'06/07',ok\n3,'07/08',ok\n4,l'eau,ok\n";

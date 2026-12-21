@@ -33,6 +33,15 @@ import {
 // Delimiters tried when a file does not say. '|' is what database dumps and
 // several SCADA exports use; it never appears inside a number or a date.
 const DELIMITER_CANDIDATES = [',', ';', '\t', '|', 'whitespace'];
+
+// A whitespace-separated cell quoted whole, "abc" or 'abc', without its quotes.
+function unquoteWhitespaceCell(cell) {
+    const q = cell[0];
+    if (cell.length >= 2 && (q === '"' || q === "'") && cell[cell.length - 1] === q) {
+        return cell.slice(1, -1);
+    }
+    return cell;
+}
 // A quoted field longer than this, or spanning more lines, is not one: its
 // opening quote was a stray character (5" for inches, a PLC string field cut
 // short), and honouring it would swallow the rest of the file into one cell.
@@ -870,7 +879,10 @@ export default class CsvParser {
             for (const line of String(text).split(/\r?\n|\r/)) {
                 const trimmed = line.trim();
                 if (!trimmed) continue;
-                rows.push(trimmed.split(/\s+/));
+                // A value quoted whole ("1700000000000" "6.3355", some loggers
+                // quote every field) is the value: left quoted, no cell was a
+                // number and the file fell to a comma reading of one column.
+                rows.push(trimmed.split(/\s+/).map(unquoteWhitespaceCell));
                 if (maxRows && rows.length >= maxRows) break;
             }
             return rows;

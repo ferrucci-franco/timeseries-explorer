@@ -115,7 +115,17 @@ prefers another candidate by more than 1.25 times, or no candidate reads as a
 numeric table.
 
 Quoting is detected once the delimiter is known: `"` or `'`, and `\` as an
-escape character. Every reader then uses it. `bench/dialect/README.md` measures
+escape character. Every reader then uses it. Without a backslash, a quote
+written twice inside a quoted field is one quote (RFC 4180: `"valve ""B"" opened"`),
+and the DuckDB readers are told so. With its detection off DuckDB used no
+escape: the doubled quote ended the field, and `ignore_errors` dropped the row
+without a word (`10_notes_with_doubled_quotes.csv` lost 28 of its 40 rows). In
+a whitespace-separated file, a value quoted whole (`"1700000000000" "6.3355"`,
+from loggers that quote every field) is read without its quotes.
+
+A lazy file whose profile reads no row with a time (an offset such as `+02:90`)
+is refused, as a table load already refused it, and the app falls back to the
+in-memory reader instead of opening an empty file. `bench/dialect/README.md` measures
 the result on the paper's corpus. On the held-out half it reaches 96.8%
 dialect accuracy, against 95.2% for CleverCSV 0.8.5.
 
