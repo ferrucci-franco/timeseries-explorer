@@ -295,7 +295,11 @@ export function axisValueOut(value, kind) {
 export function axisValueIn(value, kind) {
     if (kind === 'calendar') {
         if (typeof value === 'string') {
-            const ms = Date.parse(value);
+            // The axis shows the file's own clock, kept as UTC: a date-time
+            // written without a zone is on that clock, not the browser's
+            // (Date.parse would read it as local time, hours off).
+            const naive = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value.trim());
+            const ms = Date.parse(naive ? `${value.trim()}Z` : value);
             return Number.isFinite(ms) ? { value: ms } : { error: `"${value}" is not a date-time` };
         }
         return { error: 'this axis is a calendar: give an ISO 8601 date-time such as "2024-03-01T00:00:00Z"' };

@@ -852,6 +852,17 @@ test('axis values: ISO dates on a calendar axis, numbers otherwise', () => {
     assert.equal(axisValueOut(ms, 'calendar'), '2024-03-01T12:00:00.000Z');
     assert.deepEqual(axisValueIn('2024-03-01T12:00:00Z', 'calendar'), { value: ms });
     assert.ok(axisValueIn(5, 'calendar').error);
+    // Without a zone, the axis' own clock (kept as UTC), whatever the
+    // computer's time zone: 08:00 is 08:00 on the axis, not 3 h off.
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/Argentina/Buenos_Aires';
+    try {
+        assert.deepEqual(axisValueIn('2024-03-01T12:00:00', 'calendar'), { value: ms });
+        assert.deepEqual(axisValueIn('2024-03-01T12:00', 'calendar'), { value: ms });
+        assert.deepEqual(axisValueIn('2024-03-01T09:00:00-03:00', 'calendar'), { value: ms }, 'an offset is taken as given');
+    } finally {
+        if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
     assert.ok(axisValueIn('2024-03-01', 'seconds').error);
     assert.deepEqual(axisValueIn(2.5, 'seconds'), { value: 2.5 });
     assert.equal(axisValueOut(NaN, 'seconds'), null);

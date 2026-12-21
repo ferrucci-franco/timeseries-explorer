@@ -374,7 +374,7 @@ const DEFS = {
         properties: { min: { type: 'number' }, max: { type: 'number' } },
     },
     AxisValue: {
-        description: 'A position on the x axis: a number in the axis units (seconds, or a row index), or an ISO 8601 date-time on a calendar axis.',
+        description: 'A position on the x axis: a number in the axis units (seconds, or a row index), or an ISO 8601 date-time on a calendar axis, on the clock the axis shows ("2025-03-10T08:00:00" is 08:00 on the axis; answers write it with Z).',
         oneOf: [{ type: 'number' }, { type: 'string', format: 'date-time' }],
     },
     Range: {
