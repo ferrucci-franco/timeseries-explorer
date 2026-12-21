@@ -33,6 +33,8 @@ import { axisLength, normalizeAxis } from '../generator/axis.js';
 import { datasetValues, generatedLimits } from '../generator/limits.js';
 import { blockSignals, scenario as scenarioById, scenarioValues } from '../generator/energy/scenarios.js';
 import { newNoiseSeed } from '../expr/noise.js';
+import { aliasedFrequencies, completeValues, signalCard, signalFormula, signalNotices } from '../generator/signals.js';
+import { DURATION_UNITS_BY_KIND, FREQUENCY_UNITS, TIME_UNITS, pairHz, rhythmFor } from '../generator/rhythm.js';
 
 const MAX_FIGURES = 4;
 const DESCRIPTION_CHARS = 300;
@@ -1557,11 +1559,24 @@ export function createCommandRunner(app, appHooks) {
             return { id: entry.id, values: scenarioValues(item, entry.values || {}), seed: newNoiseSeed() };
         });
         const scenarioNames = blocks.flatMap((block, index) => blockSignals(blocks, index).map(s => s.name));
-        const signals = (args.signals || []).map(entry => ({
-            name: entry.name.trim(),
-            formula: entry.formula.trim(),
-            ...(Number.isInteger(entry.noise_seed) ? { seed: entry.noise_seed } : {}),
-        }));
+        // A signal by its formula, or by one of the page's shapes and its
+        // controls: the card writes the formula, and the dataset remembers the
+        // card, so Edit opens the signal on its controls.
+        const cards = [];
+        const display = [];
+        const shapeNotes = [];
+        const signals = (args.signals || []).map(entry => {
+            const name = entry.name.trim();
+            let formula = entry.formula?.trim();
+            if (entry.shape) {
+                const shaped = shapeSignal(entry, axis);
+                formula = shaped.formula;
+                cards.push({ name, card: entry.shape, values: shaped.values });
+                shapeNotes.push(...shaped.notes.map(note => `${name}: ${note}`));
+            }
+            if (entry.stairs) display.push({ name, stairs: true });
+            return { name, formula, ...(Number.isInteger(entry.noise_seed) ? { seed: entry.noise_seed } : {}) };
+        });
         const names = [...scenarioNames, ...signals.map(s => s.name)];
         for (const entry of signals) {
             const problem = variableNameProblem(entry.name);
@@ -1574,7 +1589,12 @@ export function createCommandRunner(app, appHooks) {
         if (datasetValues(points, names.length) > limits.max) {
             fail('too_large', `${points} points × ${names.length} signals is more than the ${limits.max} values a dataset made in the app may hold: a longer step, a shorter duration or fewer signals.`);
         }
-        const recipe = { family: 'signals', axis, ...(blocks.length ? { scenarios: blocks } : {}) };
+        const recipe = {
+            family: 'signals', axis,
+            ...(cards.length ? { cards } : {}),
+            ...(display.length ? { display } : {}),
+            ...(blocks.length ? { scenarios: blocks } : {}),
+        };
         let fileId;
         try {
             fileId = await app._createSharedDataset({ recipe, signals, ...(args.name ? { name: args.name } : {}) }, { signal });
@@ -1592,8 +1612,84 @@ export function createCommandRunner(app, appHooks) {
             signals: names,
             plotted: (pm().plots ? [...pm().plots.values()] : []).filter(plot => (plot.traces || []).some(trace => trace.fileId === fileId)).length,
         };
+        if (cards.length) out.formulas = Object.fromEntries(cards.map(card => [card.name, signals.find(s => s.name === card.name).formula]));
+        if (shapeNotes.length) out.notes = shapeNotes;
         if (datasetValues(points, names.length) > limits.warn) out.note = `A large dataset (${datasetValues(points, names.length)} values): the app may be slow.`;
         return { result: out };
+    }
+
+    // A value in the unit of `units` that reads best, kept exact: 100000 Hz is
+    // 100 kHz, 7200 s is 2 h.
+    function inUnit(amount, table, units) {
+        let unit = units[0];
+        for (const candidate of units) if (Math.abs(amount) >= table[candidate] * (1 - 1e-9)) unit = candidate;
+        return { value: Number((amount / table[unit]).toPrecision(12)), unit };
+    }
+
+    // What a shape's controls are, as the answer to a wrong value lists them.
+    function shapeParams(card, axis) {
+        const defaults = completeValues(card, {}, axis);
+        return card.params.map(param => {
+            if (param.type === 'pair') {
+                const pair = defaults[param.id];
+                return { id: param.id, kind: 'rhythm: {"frequency_hz": f} or {"period_s": T}', default: pair.mode === 'frequency' ? { frequency_hz: pairHz(pair) } : { period_s: 1 / pairHz(pair) } };
+            }
+            if (param.type === 'time') return { id: param.id, kind: 'seconds since the start', default: defaults[param.id].value * TIME_UNITS[defaults[param.id].unit] };
+            if (param.type === 'choice') return { id: param.id, choices: param.choices.map(choice => choice.value), default: defaults[param.id] };
+            return { id: param.id, ...(param.unit ? { unit: param.unit } : {}), min: param.min, max: param.max, default: defaults[param.id] };
+        });
+    }
+
+    // One of the Create data page's shapes, from the assistant's values: the
+    // card's values (a rhythm as a pair in a unit that reads well, a time as
+    // an amount), the formula the card writes, and what the page would say
+    // about them on this axis.
+    function shapeSignal(entry, axis) {
+        const card = signalCard(entry.shape);
+        if (!card || card.custom) fail('invalid_arguments', `There is no shape "${entry.shape}".`);
+        const wrong = (message) => fail('invalid_arguments', `${entry.name}: ${message}`, { shape: card.id, params: shapeParams(card, axis) });
+        const values = {};
+        for (const [key, given] of Object.entries(entry.values || {})) {
+            const param = card.params.find(p => p.id === key);
+            if (!param) wrong(`the ${card.id} shape has no "${key}".`);
+            if (param.type === 'pair') {
+                const hz = typeof given === 'number' ? given
+                    : (given && typeof given === 'object' && Object.keys(given).length === 1
+                        ? (given.frequency_hz !== undefined ? Number(given.frequency_hz) : (given.period_s !== undefined ? 1 / Number(given.period_s) : NaN))
+                        : NaN);
+                if (!(Number.isFinite(hz) && hz > 0)) wrong(`${key}: a rhythm, {"frequency_hz": f} or {"period_s": T}, positive.`);
+                const units = rhythmFor(axis.kind);
+                values[key] = given?.period_s !== undefined
+                    ? { mode: 'period', ...inUnit(Number(given.period_s), TIME_UNITS, units.period) }
+                    : { mode: 'frequency', ...inUnit(hz, FREQUENCY_UNITS, units.frequency) };
+            } else if (param.type === 'time') {
+                if (!(typeof given === 'number' && given >= 0)) wrong(`${key}: seconds since the start, zero or more.`);
+                values[key] = inUnit(given, TIME_UNITS, DURATION_UNITS_BY_KIND[axis.kind]);
+            } else if (param.type === 'choice') {
+                if (!param.choices.some(choice => choice.value === given)) wrong(`${key}: one of ${param.choices.map(choice => choice.value).join(', ')}.`);
+                values[key] = given;
+            } else {
+                // As the page's number box: any number, not below zero where the
+                // slider starts at zero; a percentage or an angle stays in its range.
+                const bounded = param.unit === '%' || param.unit === '°';
+                if (typeof given !== 'number' || !Number.isFinite(given)
+                    || (param.min >= 0 && given < 0) || (bounded && (given < param.min || given > param.max))) {
+                    wrong(`${key}: a number${bounded ? ` from ${param.min} to ${param.max}` : (param.min >= 0 ? ', zero or more' : '')}.`);
+                }
+                values[key] = given;
+            }
+        }
+        const complete = completeValues(card, values, axis);
+        const formula = signalFormula(card.id, complete, axis);
+        const hz = value => `${Number(value.toPrecision(4))} Hz`;
+        const notes = signalNotices(card.id, complete, axis).map(notice => {
+            if (notice.key === 'createDataPwmFewSamples') return `only ${Number(notice.samples.toPrecision(3))} samples per switching period: the duty cycle moves in steps of ${Number(notice.resolution.toPrecision(3))} % and the pulses look uneven; sample at ${hz(notice.suggestHz)} or more.`;
+            if (notice.key === 'createDataPwmModulationFast') return `the modulation (${hz(notice.modulation)}) is not well below the switching frequency (${hz(notice.carrier)}): keep it at least ten times lower.`;
+            if (notice.key === 'createDataPwmClipped') return 'the mean duty cycle ± the deviation goes past 0–100 %: the duty cycle is clipped there (overmodulation).';
+            return notice.key;
+        });
+        for (const frequency of aliasedFrequencies(card.id, complete, axis)) notes.push(`${hz(frequency)} is above half the sampling frequency: it will alias.`);
+        return { formula, values: complete, notes };
     }
 
     // ─── The map of a gridded file (NetCDF, GRIB) ─────────────────────

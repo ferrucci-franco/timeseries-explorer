@@ -61,6 +61,10 @@ export const HISTOGRAM_BAR_MODE = ['overlay', 'stacked'];
 export const HISTOGRAM_Y_SCALE = ['linear', 'log'];
 // The most bins the histogram's Count field takes (HISTOGRAM_MANUAL_MAX_BINS).
 export const HISTOGRAM_MAX_BINS = 500;
+// The shapes create_dataset makes: the Create data page's cards
+// (src/generator/signals.js, SIGNAL_CARDS), but its own formula. The catalog
+// test checks the two lists agree.
+export const DATASET_SHAPES = ['sine', 'tones', 'square', 'triangle', 'sawtooth', 'step', 'ramp', 'chirp', 'spwm', 'noise', 'walk'];
 
 export const HEATMAP_CALENDAR_MODE = ['week-day', 'day-hour'];
 export const HEATMAP_AGGREGATION = ['mean', 'min', 'max', 'sum', 'count', 'integral'];
@@ -1543,18 +1547,28 @@ export const COMMANDS = [
             'Makes a dataset in the app, as the Create data page does, for whoever has no file: a time axis',
             'and signals. "axis": kind seconds, duration (shown as elapsed time) or calendar; "duration_s";',
             'the sampling as "step_s" (a period) or "rate_hz", one of them; "start" (seconds) or, on a',
-            'calendar axis, "start_date" (ISO 8601, UTC). "signals": each a name and a formula of t (the',
+            'calendar axis, "start_date" (ISO 8601, UTC). "signals": each a name and either a "shape" with its',
+            '"values" or a "formula". A shape is one of the page\'s own signals, the same as picking its card:',
+            'the dataset remembers it, so the user edits it on its controls (the pencil of its row). Prefer a',
+            'shape to a formula whenever one fits. Shapes and their values (each optional; a rhythm is',
+            '{"frequency_hz": f} or {"period_s": T}; a time is seconds since the start; a wrong value is',
+            'answered with the list and the defaults): sine (amplitude, frequency, phase °, offset, noise σ);',
+            'tones (f1, a1, f2, a2, f3, a3, noise); square (amplitude, frequency, duty %, noise); triangle and',
+            'sawtooth (amplitude, frequency, noise); step (amplitude, at, offset, noise); ramp (amplitude, rise,',
+            'at, offset, noise); chirp (amplitude, f0, f1: a sweep over the whole duration, noise); spwm, the sine',
+            'PWM: pulses from "bias" (the low level) to bias + "amplitude", at the switching frequency',
+            '"carrier", whose duty cycle is "duty" % ± "depth" % times a sine at "modulation" (defaults: −1 to',
+            '1, duty 50, depth 40), noise; noise (kind gaussian or uniform, level, offset); walk (stepSize,',
+            'drift). "stairs": true draws the signal as stairs (pulses read better). A formula is of t (the',
             'seconds since the start of the dataset) in the language of create_formula (its functions are listed',
-            'there: mod, floor, step, sign, min, max, rand(), randn() …); a formula may use the signals above it',
-            'by name; "noise_seed" repeats a noise. Waves at f Hz: a square step(sin(2*pi*f*t)), a sawtooth',
-            'mod(f*t, 1), a triangle 2*abs(2*mod(f*t, 1) - 1) - 1; a sine PWM is step(m - c) of a sine m and a',
-            'triangle carrier c, as signals of the dataset. Sample at least 20 times a period of the fastest wave',
-            '(a PWM carrier): fewer, and its edges and pulse widths come out coarse; say so to the user when',
-            'their values give fewer.',
+            'there: mod, floor, step, sign, min, max, rand(), randn() …); it may use the signals above it',
+            'by name; "noise_seed" repeats a noise. Sample at least 20 times a period of the fastest wave',
+            '(a PWM carrier): fewer, and its edges and pulse widths come out coarse; the answer\'s "notes" say',
+            'so, and what else the page would warn of (aliasing, overmodulation): tell the user.',
             '"scenarios": the energy scenarios solar, home, city and wind (a year of weather and power; a',
             'calendar axis at 10 min suits them), each with its "values" (a wrong one is answered with the',
             'list). The dataset becomes the active file and its signals are drawn. More signals later:',
-            'create_formula. The answer gives the file, its points and its signals.',
+            'create_formula. The answer gives the file, its points, its signals and the formula each shape wrote.',
         ].join(' '),
         inputSchema: objectSchema({
             name: { type: 'string', minLength: 1, maxLength: 120 },
@@ -1572,12 +1586,16 @@ export const COMMANDS = [
             signals: {
                 type: 'array', minItems: 1, maxItems: 24,
                 items: {
-                    type: 'object', additionalProperties: false, required: ['name', 'formula'],
+                    type: 'object', additionalProperties: false, required: ['name'],
                     properties: {
                         name: { type: 'string', minLength: 1, maxLength: 80 },
+                        shape: { enum: DATASET_SHAPES },
+                        values: { type: 'object' },
                         formula: { type: 'string', minLength: 1, maxLength: 2000 },
+                        stairs: { type: 'boolean' },
                         noise_seed: { type: 'integer', minimum: 0 },
                     },
+                    oneOf: [{ required: ['shape'] }, { required: ['formula'] }],
                 },
             },
             scenarios: {
