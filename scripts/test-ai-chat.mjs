@@ -1072,6 +1072,11 @@ await test('asking again stops after the waits run out, at a daily quota, and at
     assert.equal(retryWait(err('provider_down', 'x'), 3), null);
     assert.equal(retryWait(err('rate_limited', 'Please retry in 34.2s.'), 0), 34700, "the provider's own wait");
     assert.equal(retryWait(err('rate_limited', 'Please retry in 600s.'), 0), null, 'not past a minute');
+    // Gemini's per-minute token quota, as it answered in the session: the
+    // half second of margin must not push a wait of nearly a minute out.
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 59.516693268s.'), 0), 60017, 'a per-minute quota is waited for');
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 60s.'), 0), 60500, 'a whole minute too');
+    assert.equal(retryWait(err('rate_limited', 'Please retry in 61s.'), 0), null, 'past it, not');
     assert.equal(retryWait(err('rate_limited', 'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier'), 0), null, 'a daily quota');
     for (const code of ['bad_key', 'too_large', 'provider_error', 'network']) assert.equal(retryWait(err(code, 'x'), 0), null, code);
     // Stop during the wait ends the turn at once.
