@@ -774,12 +774,24 @@ export function installPythonPanelMethods(ViewerApp) {
             }
             this._pythonWireResizer(panel);
             panel.splitters.forEach((splitter, index) => this._pythonWireSplitter(panel, splitter, index));
+            // A real resize closes what floats on the page. A resize event
+            // with the window the same size is the app's own notice that the
+            // layout changed (a dialog closing, src/ui/modal.js, a sidebar):
+            // the note stays open, placed again — a click that reopened it
+            // while a dialog was fading out must not lose it.
+            let viewport = `${globalThis.innerWidth}x${globalThis.innerHeight}`;
             globalThis.addEventListener('resize', () => {
+                const size = `${globalThis.innerWidth}x${globalThis.innerHeight}`;
+                const resized = size !== viewport;
+                viewport = size;
                 if (!panel.open) return;
-                this._pythonHideCompletion();
-                this._pythonHideInfo();
-                this._pythonHideFigureMenu();
+                if (resized) {
+                    this._pythonHideCompletion();
+                    this._pythonHideInfo();
+                    this._pythonHideFigureMenu();
+                }
                 this._pythonApplyLayout({ resizePlots: false });
+                if (!resized && !panel.info.hidden) this._pythonPlaceInfo();
             });
         },
 

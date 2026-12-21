@@ -148,13 +148,20 @@ try {
     await box.click();
     let confirm = await page.waitForSelector('.modal-overlay.show .modal-dialog');
     assert.match(await confirm.innerText(), /Python restarts for this to apply: its variables are lost\./);
+    const overlay = await confirm.evaluateHandle(dialog => dialog.closest('.modal-overlay'));
     await (await confirm.$('.modal-btn-cancel')).click();
     await page.waitForFunction(() => !document.querySelector('.modal-overlay.show'));
+    // The note is reopened while the dialog still fades out: the resize the
+    // dialog sends once it is gone (src/ui/modal.js) must not close it again.
+    if (await page.locator('.python-info').isHidden()) await page.click('.python-status');
+    assert.equal(await overlay.evaluate(node => node.isConnected), true, 'reopened during the fade');
+    await page.waitForFunction(node => !node.isConnected, overlay);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.locator('.python-info').isVisible(), true, 'the note reopened during the fade stays open');
     assert.equal(await page.locator('.python-internet-box').first().isChecked(), false, 'No leaves the box off');
     assert.equal(await page.evaluate(() => localStorage.getItem('omv.python.internet')), null);
     assert.ok((await page.evaluate(() => window.app._pythonEngine().variables)).some(v => v.name === 'kept'), 'and Python as it was');
     // Yes: Python restarts, open.
-    if (await page.locator('.python-info').isHidden()) await page.click('.python-status');
     await page.locator('.python-info .python-internet-box').click();
     confirm = await page.waitForSelector('.modal-overlay.show .modal-dialog');
     await (await confirm.$('.modal-btn-confirm')).click();
