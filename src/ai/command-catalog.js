@@ -512,7 +512,10 @@ const DEFS = {
     },
     CorrelationParams: {
         type: 'object', additionalProperties: false, properties: {},
-        description: 'Correlation has no settings of its own: Pearson\'s r of each pair, over "range".',
+        description: 'Correlation has no settings of its own: Pearson\'s r of each pair, over "range". It shows the pairs '
+            + 'against time and a bar of r, not the scatter (the 2D plot with no analysis is the scatter). r measures a '
+            + 'straight line: a curved relation (a U, heating and cooling against temperature) reads near 0, so look at '
+            + 'the scatter (capture_plot) or fit it (phase2d-fit) before saying there is no relation.',
     },
     Phase2dFitParams: {
         type: 'object', additionalProperties: false,
