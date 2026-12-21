@@ -243,8 +243,63 @@ try {
     assertNoOverlap(week.yTicks, 'y', 'weekday labels');
     assertNoOverlap(week.xTicks, 'x', 'ISO week labels', week.tickAngle);
 
+    // A pane squeezed below its own margins (a plot among many, a panel open
+    // below it): Plotly threw "Something went wrong with axis scaling" and the
+    // analysis reported an error, to the user and to the assistant. One signal
+    // (two ask the pane for room of their own): the cells wait, said plainly,
+    // and are drawn once the pane has room again.
+    await page.evaluate(() => {
+        const panelEl = document.querySelector('.layout-panel');
+        const plot = window.app.plotManager.plots.get(panelEl.dataset.id);
+        plot.traces.find(trace => trace.varName === 'tcc').visible = 'legendonly';
+    });
+    await setRowStep(page, { calendarMode: 'day-hour', rowStepMode: 'auto' });
+    await page.waitForFunction(() => {
+        const plot = window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id);
+        return plot?.heatmapContainer?.getAttribute('aria-busy') === 'false'
+            && (plot?._calendarHeatmapModels || []).filter(model => model.trace.visible !== 'legendonly').length === 1;
+    }, null, { timeout: 60000 });
+    const squeezeState = () => page.evaluate(() => {
+        const panelId = document.querySelector('.layout-panel').dataset.id;
+        const plot = window.app.plotManager.plots.get(panelId);
+        return {
+            height: plot.heatmapDiv.clientHeight,
+            awaiting: !!plot._calendarHeatmapAwaitingRoom,
+            kind: plot._calendarHeatmapStatusKind,
+            message: plot._calendarHeatmapStatusMessage,
+            rows: plot.heatmapDiv.data?.[0]?.z?.length || 0,
+        };
+    });
+    await page.evaluate(() => {
+        const panelEl = document.querySelector('.layout-panel');
+        panelEl.style.flex = 'none';
+        panelEl.style.minHeight = '0';
+        panelEl.style.height = '150px';
+    });
+    await page.waitForTimeout(600);
+    await setRowStep(page, { aggregation: 'max' });
+    await page.waitForTimeout(1500);
+    const squeezed = await squeezeState();
+    assert.ok(squeezed.height > 0 && squeezed.height < 100, `the pane is squeezed (${squeezed.height} px)`);
+    assert.equal(squeezed.awaiting, true, 'the cells wait for room');
+    assert.equal(squeezed.kind, 'warning', `a warning, not an error (${squeezed.message})`);
+    assert.doesNotMatch(squeezed.message, /axis scaling/, 'not Plotly\'s words');
+    const told = await page.evaluate(async () => {
+        const answer = await window.app._aiRunner().call('get_state', { detail: 'full' }, { client: 'e2e', connection: 'heatmap-rows' });
+        return JSON.stringify(answer).match(/"status_text":"([^"]*)"/)?.[1] || '';
+    });
+    assert.match(told, /room/, `the assistant reads the message, not "see the side panel" (${told})`);
+    await page.evaluate(() => { document.querySelector('.layout-panel').style.height = '600px'; });
+    await page.waitForFunction(() => {
+        const plot = window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id);
+        return plot && !plot._calendarHeatmapAwaitingRoom && plot._calendarHeatmapStatusKind === 'ready';
+    }, null, { timeout: 15000 });
+    const grown = await squeezeState();
+    assert.equal(grown.rows, 8, 'drawn once there is room');
+    assert.match(grown.message, /Heatmap ready · \d+ × [\d,]+ cells/, grown.message);
+
     assert.deepEqual(errors, [], 'no page error');
-    console.log('e2e heatmap rows: a 3 h file gets 3 h rows with no empty row; every row label readable at 8, 15, 24 and 96 rows');
+    console.log('e2e heatmap rows: a 3 h file gets 3 h rows with no empty row; every row label readable at 8, 15, 24 and 96 rows; a squeezed pane waits for room');
 } finally {
     await browser.close();
     await server.close();
