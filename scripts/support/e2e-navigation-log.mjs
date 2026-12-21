@@ -74,6 +74,37 @@ function watchPage(page) {
     // source — because every check calls evaluate constantly, and a blanket
     // grace after each one would blind this. The grace is for the navigation
     // itself, which commits after the call has returned.
+    // "Execution context was destroyed" is not always a navigation:
+    // Playwright gives that message to any error the browser answers an
+    // evaluate with that is not the page's own exception — a promise the page
+    // dropped ("Promise was collected"), a result it could not send. So when
+    // an evaluate fails with it, wait for the events still on their way (a
+    // navigation, a crash) and say which it was, before the script's uncaught
+    // error ends the process and takes them with it.
+    let documents = 0;
+    let crashed = false;
+    page.on('crash', () => { crashed = true; });
+    const postMortem = async (error, before) => {
+        if (!/Execution context was destroyed/.test(error?.message || '')) return;
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (crashed) return say('the evaluate failed because the page crashed');
+        if (page.isClosed()) return say('the evaluate failed because the page closed');
+        const replaced = documents - before;
+        let state = '';
+        try {
+            state = JSON.stringify(await page.evaluate(() => ({
+                url: location.href,
+                app: !!globalThis.app,
+                files: globalThis.app?.plotManager?.files?.size ?? null,
+                since: Math.round(performance.now()),
+            })));
+        } catch (inner) {
+            state = `unreadable (${inner.message.split('\n')[0]})`;
+        }
+        say(replaced
+            ? `the evaluate failed: the page was replaced (${replaced} navigation${replaced > 1 ? 's' : ''} of the main frame)`
+            : 'the evaluate failed but the page was not replaced: an error from the browser, not a navigation', state);
+    };
     const NAVIGATES = /location\s*\.\s*(?:reload|replace|assign|href)|\blocation\s*=|\.submit\s*\(/;
     const NAVIGATION_GRACE_MS = 2000;
     for (const name of ['evaluate', 'evaluateHandle']) {
@@ -81,7 +112,13 @@ function watchPage(page) {
         if (!original) continue;
         page[name] = async (body, ...rest) => {
             if (!NAVIGATES.test(typeof body === 'function' ? String(body) : String(body ?? ''))) {
-                return original(body, ...rest);
+                const before = documents;
+                try {
+                    return await original(body, ...rest);
+                } catch (error) {
+                    await postMortem(error, before);
+                    throw error;
+                }
             }
             asked += 1;
             try {
@@ -98,6 +135,7 @@ function watchPage(page) {
     let lastAt = 0;
     page.on('framenavigated', (frame) => {
         if (frame !== page.mainFrame()) return;
+        documents += 1;
         if (asked > 0) return;
         const url = frame.url();
         const now = Date.now();

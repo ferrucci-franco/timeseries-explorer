@@ -1,0 +1,48 @@
+# TEMPORARY: diagnose e2e:lazy-mat's "Execution context was destroyed". Removed before merge.
+name: diag-lazy-mat
+on:
+  push:
+    branches: [claude/gifted-knuth-qdmbig]
+permissions:
+  contents: read
+jobs:
+  diag:
+    name: diag ${{ matrix.variant }} ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [after-create-data, alone]
+        n: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - env:
+          OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+        run: npm run fetch:duckdb-extensions
+      - env:
+          OMV_REQUIRE_PYODIDE: '1'
+        run: npm run fetch:pyodide
+      - name: create-data first
+        if: matrix.variant == 'after-create-data'
+        run: npm run e2e:create-data
+      - name: lazy-mat x4, protocol errors shown
+        shell: bash
+        run: |
+          fails=0
+          for i in 1 2 3 4; do
+            echo "=== lazy-mat run $i"
+            if ! DEBUG=pw:protocol node scripts/e2e-lazy-mat.mjs 2> >(grep -aE '"error":\{' | cut -c1-800 >&2); then fails=$((fails+1)); fi
+            sleep 2
+          done
+          echo "failures: $fails"
+          test $fails -eq 0
