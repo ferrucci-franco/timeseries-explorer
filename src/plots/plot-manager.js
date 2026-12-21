@@ -4618,6 +4618,10 @@ class PlotManager {
     _canAddTraceWithFileTime(plot, fileId, options = {}) {
         if (!plot || !fileId) return true;
         if (!this._plotModeRequiresCompatibleTime(plot.mode)) return true;
+        // An empty plot takes any file: its axis is the first file's. (Its
+        // "primary" falls back to the active file, which a signal dropped from
+        // the list always is, but a command naming another file is not.)
+        if (!this._hasContent(plot)) return true;
         const primaryFileId = this._primaryTimeFileId(plot);
         if (!primaryFileId || primaryFileId === fileId) return true;
         // Compatible iff both files render on the same effective x-axis (v4 §4.1):
