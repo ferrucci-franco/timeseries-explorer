@@ -409,7 +409,12 @@ const DEFS = {
         type: 'object', additionalProperties: false,
         description: 'Fourier transform settings. Keys left out keep their value.',
         properties: {
-            windowType: { enum: FFT_WINDOWS },
+            windowType: {
+                enum: FFT_WINDOWS,
+                description: 'To read a tone\'s amplitude, "flattop": it reads within 0.1% wherever the tone falls between '
+                    + 'bins (the record is padded to a power of two), where "none" reads up to 36% low and "hann" up to 15% low. '
+                    + '"hann" or "blackman" to tell close frequencies apart.',
+            },
             removeMean: { type: 'boolean' },
             zeroPaddingFactor: { enum: FFT_ZERO_PADDING },
             amplitudeScale: { enum: FFT_AMPLITUDE_SCALES },

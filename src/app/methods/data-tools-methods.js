@@ -964,7 +964,10 @@ proto._getDataToolSourceEntries = function(data, tool = this._getSelectedDataToo
             if (excluded?.has(name) || variable?.previewOnly) return false;
             if (!variable || variable.kind === 'abscissa' || variable.kind === 'parameter') return false;
             if (variable.plottable === false) return false;
-            if (variable.dataType === 'string' || variable.dataType === 'boolean') return false;
+            // A 0/1 signal (a PWM, a switch, a step of a formula) is numbers,
+            // in memory and in the engine (a DOUBLE column, a numeric
+            // expression): every tool takes it, and its ✎ must find it again.
+            if (variable.dataType === 'string') return false;
             // Hard bounds replacing with NaN read a column of the file (a CASE
             // over it, _duckdbDataTool); every other tool reads anything with
             // SQL of its own — a column, a formula, another tool's output.

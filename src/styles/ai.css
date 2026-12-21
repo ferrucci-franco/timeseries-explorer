@@ -455,6 +455,18 @@
     padding: 0.7rem 0.8rem;
 }
 
+/* The conversation is text to copy — a question asked, an answer, a formula
+   it gave — so it is selectable, unlike the rest of the app (base.css: a
+   press there is a click or a drag). Only here; the panel's header and
+   buttons stay as they are. */
+.ai-chat-log,
+html.compact .ai-chat-log {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+    cursor: auto;
+}
+
 .ai-chat-privacy {
     margin: 0 0 0.8rem;
     padding: 0.55rem 0.7rem;

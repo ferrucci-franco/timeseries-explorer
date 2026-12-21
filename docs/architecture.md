@@ -67,6 +67,11 @@ Owns plot state and every Plotly-driven behavior.
   - state animation mode
 - `methods/interaction-methods.js`
   - hover sync, cursors, 3D controls, toolbar actions
+- `methods/cursor-lazy-methods.js`
+  - the A|B cursors on a lazy file: the file's rows around each cursor
+    (`fetchSourceWindow`), transformed as the panel's, read with the
+    in-memory interpolation; provisional (≈) from the drawn curve until they
+    come; the file's (or the crop's) ends as the cursors' bounds
 - `methods/analysis-range-methods.js`
   - the range section every analysis shows (Full / Selection, and the two
     bounds with their sliders): one builder and one sync, so a new analysis

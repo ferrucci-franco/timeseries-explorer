@@ -20,6 +20,7 @@ import { installPlotAnalysisBusyMethods } from './methods/analysis-busy-methods.
 import { installPlotAnalysisRangeMethods } from './methods/analysis-range-methods.js';
 import { installPlotAnalysisFitMethods } from './methods/analysis-fit-methods.js';
 import { installPlotFitLazyMethods } from './methods/fit-lazy-methods.js';
+import { installPlotCursorLazyMethods } from './methods/cursor-lazy-methods.js';
 import { installPlotPhase2dFitMethods } from './methods/phase2d-fit-methods.js';
 import { installPlotCurveFitMethods } from './methods/curve-fit-methods.js';
 import { installPlotTrendMethods } from './methods/trend-methods.js';
@@ -6087,6 +6088,7 @@ installPlotStatsLazyMethods(PlotManager);
 installPlotCorrelationMethods(PlotManager);
 installPlotAnalysisBusyMethods(PlotManager);
 installPlotFitLazyMethods(PlotManager);
+installPlotCursorLazyMethods(PlotManager);
 installPlotPhase2dFitMethods(PlotManager);
 installPlotCalendarHeatmapMethods(PlotManager);
 installPlotTemporalProfileMethods(PlotManager);

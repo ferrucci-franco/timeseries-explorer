@@ -1677,10 +1677,12 @@ ella el catálogo de la sección 6.2 está completo.
   como objeto: A y B (señal, x, y, unidad), Δx, Δy, la pendiente y 1/Δx en el
   tiempo; frecuencia, período, Δf y 1/Δf en el espectro. `set_cursors` pasa
   por `_setCursorsFor`, que enciende los cursores como el botón y recorta una
-  posición fuera de la señal como un arrastre. En lazy los cursores leen la
-  curva dibujada, como el cuadro (una brecha ya registrada en
-  `docs/any-size-files.md`); la respuesta lo dice en `values_from: "drawn"` y
-  una nota.
+  posición fuera de la señal como un arrastre. En lazy los cursores leen las
+  filas del archivo que los rodean, como el cuadro
+  (`src/plots/methods/cursor-lazy-methods.js`): los dos comandos esperan esas
+  filas y responden `values_from: "file"`; donde no se pueden leer (una
+  columna de fecha mostrada como índice de fila), `values_from: "drawn"` y
+  una nota (`docs/any-size-files.md`, "Cursores").
 - `export` guarda un plot como el diálogo de exportar: PNG o SVG de uno de sus
   paneles (`chart`, con los nombres de `capture_plot`), o CSV con sus datos
   (todas las filas en lazy, como el diálogo). Llama a `_runExport` con la
@@ -1897,6 +1899,11 @@ interfaz todavía (la 3b):
   de create_dataset en la sección 15.) El error de `%` o de una comparación dice qué
   escribir en su lugar. El nivel "python" se llama ahora "También Python e
   imágenes": capture_plot también lo necesita.
+- **La conversación se selecciona y se copia.** El resto de la app no deja
+  seleccionar texto (un toque o un arrastre ahí es un clic o mover algo,
+  `base.css`); la conversación del panel sí (`.ai-chat-log` en `ai.css`):
+  una pregunta, una respuesta o una fórmula se copian con el mouse o con el
+  dedo. Sólo ahí: la barra del panel sigue arrastrándolo.
 - **El panel minimizado se arrastra.** En el teléfono, su barra quedaba sobre
   los botones de abajo de la app. Con el dedo o el mouse se lleva a otro
   lugar (unos píxeles siguen siendo un toque, que lo abre), dentro de la
@@ -2345,6 +2352,17 @@ quizás buscar un archivo en las carpetas. Se revisó cada botón, menú y diál
   herramienta, en su lugar, como su ✎; el mismo `_updateDataToolVariable`), y
   en el filtro `init: "past"` con `past {x, y}`, `anchors {da, db}` y
   `restart_gap`.
+  Una señal 0/1 (booleana: un `step()` de fórmula, un PWM hecho a mano)
+  entra en las herramientas como cualquier número cuando el archivo está en
+  memoria: el panel la ofrece como fuente, así que el ✎ de un filtro que el
+  asistente hizo sobre ella abre con su fuente y su nombre (antes mostraba
+  "No numeric variables" y un nombre vacío: el comando corría sobre una
+  fuente que el panel no ofrecía, y la edición quedaba sin nada que
+  actualizar). En modo lazy también, desde que el motor las lee como
+  números (`docs/any-size-files.md`, "las señales 0/1 en lazy"). Un argumento que un `not` del esquema excluye
+  se nombra en el error (`has "file", which does not apply here: leave it
+  out`): Gemini repitió dos veces `file` junto a `signal` con el mensaje
+  anterior, que no decía cuál sobraba.
 - `export` de CSV de una serie temporal de varios archivos en un eje:
   `csv_boundary` y `csv_source_column`, las opciones del diálogo.
 - `open_file`: la descripción decía que un ejemplo no pregunta; uno de

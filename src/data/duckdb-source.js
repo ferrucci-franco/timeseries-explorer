@@ -2680,7 +2680,7 @@ export default class DuckDbSource {
      * The context tail ensures the JS algorithms (which need a left/right
      * neighbour to confirm a local extremum) have something to look at.
      */
-    async fetchSourceWindow(legacyData, varName, fromX, direction = 'next', maxRows = 50000, contextRows = 32) {
+    async fetchSourceWindow(legacyData, varName, fromX, direction = 'next', maxRows = 50000, contextRows = 32, { signal = null } = {}) {
         const meta = legacyData?._duckdb;
         if (!meta) throw new Error('fetchSourceWindow: data is not DuckDB-backed (eager mode)');
         const variable = legacyData.variables?.[varName];
@@ -2750,7 +2750,7 @@ export default class DuckDbSource {
                     )
                     ORDER BY t ASC;
                 `;
-            const result = await this._interactiveQuery(sql);
+            const result = await this._interactiveQuery(sql, { signal });
             return {
                 times: this._extractColumnAsFloat64(result, 0, 'DOUBLE'),
                 values: this._extractColumnAsFloat64(result, 1, 'DOUBLE'),
@@ -2795,7 +2795,7 @@ export default class DuckDbSource {
                 ORDER BY t ASC;
             `;
 
-        const result = await this._interactiveQuery(sql);
+        const result = await this._interactiveQuery(sql, { signal });
         return {
             times: this._extractColumnAsFloat64(result, 0, 'DOUBLE'),
             values: this._extractColumnAsFloat64(result, 1, 'DOUBLE'),
@@ -3105,7 +3105,9 @@ export default class DuckDbSource {
         const varNames = Object.entries(legacyData.variables || {})
             .filter(([, variable]) => {
                 if (!variable || variable.kind === 'abscissa' || variable.kind === 'parameter') return false;
-                if (variable.dataType === 'string' || variable.dataType === 'boolean') return false;
+                // A 0/1 signal is refreshed with the rest: left out, its overview
+                // kept the old instants while the time axis took the new ones.
+                if (variable.dataType === 'string') return false;
                 return this.hasSqlValue(variable);
             })
             .map(([name]) => name);

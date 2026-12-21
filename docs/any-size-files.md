@@ -67,7 +67,7 @@ anotadas acá. Un límite dicho es parte del producto.
 | **La copia de un `.mat` lazy** | ocupa disco del orden de `data_2`, y recargar copia de nuevo; un archivo corto y muy ancho ahorra poca memoria | "Implementado: resultados `.mat` en lazy" |
 | **Cargar señales en Python** | Python guarda en memoria lo que recibe: una carga lleva como mucho 50 millones de números (filas × (señales + el tiempo), 400 MB). El cuadro lo dice y no deja cargar más cuando las filas se conocen; con un recorte sobre un archivo lazy avisa, y la carga se detiene al pasarlo, con un mensaje. Por debajo del límite se cargan todas las filas del archivo, las mismas que en memoria (`npm run test:lazy-python-load`, `npm run e2e:python-load`) | `docs/python-scripting-engine.md`, sección 7 |
 | **Dibujar variables de Python** | Lo que se dibuja de Python vive en memoria en la app (un conjunto "Python · eje"), venga o no de un archivo lazy: un arrastre lleva como mucho 50 millones de números (filas × (variables del conjunto + el eje)). Más allá no se dibuja y la consola lo dice (`npm run e2e:python-plot` cubre el camino; el límite es el de la carga). Cuando el eje X es **el tiempo de un archivo abierto**, la app lo lee del archivo — todas las filas, como se ven, el mismo código en memoria y lazy, bit a bit (`npm run test:lazy-python-load`, `npm run e2e:python-plot`) — con avance y Detener; las filas de un archivo lazy con recorte se cuentan al leerlo, y el cuadro lo dice | `docs/python-scripting-engine.md`, sección 8 |
-| **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto o booleana, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
+| **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
 
 ### Formatos que no haremos por ahora
 
@@ -193,7 +193,7 @@ Verificado en `src/data/duckdb-source.js`, `src/app/methods/data-tools-methods.j
 | Comandos de la IA (`get_state`, `describe_signal`) | los extremos del eje de un archivo recortado ~~salían del resumen~~ **se leen del archivo** (`timeExtentOver`: mínimo y máximo del tiempo dentro del recorte); las estadísticas de `describe_signal` son las del Σ, exactas; una señal que existe solo en el resumen se rechaza diciéndolo (`not_available_lazy`) | — |
 | Comandos de la IA (`run_data_tool`, `create_formula`) | corre la herramienta con el mismo código que el botón Crear del panel (`_createDataToolVariable`, y para remuestreo, xcorr y colapsar `_finish…Commit`), así que en lazy lee el archivo por trozos con el ejecutor y su sumidero; una fórmula sin forma SQL cubre solo el resumen y la respuesta lo dice (`warning`); `e2e:ai-data-tools` compara las cifras del Σ de cada resultado entre los dos modos (bit a bit; el detrend lineal al redondeo, como la fila del detrend) | — |
 | Comandos de la IA (`export`, `save_view`) | `export` llama a `_runExport` del diálogo de exportar: el CSV de un plot lazy trae todas las filas del archivo, no las del resumen (`e2e:ai-view` cuenta las filas y compara la última con la del archivo en memoria); `save_view` guarda la vista, y un proyecto con un archivo lazy hace lo que hace el menú | — |
-| Cursores A\|B (y `get_cursors` / `set_cursors` de la IA) | **brecha conocida**: en un archivo lazy los cursores leen la curva como está dibujada a ese zoom (lejos, sus filas reducidas a la pantalla), y su tope es el último punto dibujado, no la última fila del archivo; el salto a máximo/mínimo lee filas crudas solo sin transformación. La respuesta de la IA lo dice (`values_from: "drawn"` y una nota que sugiere acercarse) | leer las filas que rodean cada cursor del archivo (`fetchSourceWindow`), con la transformación |
+| Cursores A\|B (y `get_cursors` / `set_cursors` de la IA) | ~~leían la curva como está dibujada a ese zoom; su tope era el último punto dibujado; el salto a máximo/mínimo leía filas crudas solo sin transformación~~ **leen las filas del archivo que rodean cada cursor** (`fetchSourceWindow`, 16 por lado), transformadas como las del panel (`_transformFetchedPhaseTrajectory`), e interpolan con el mismo código que en memoria: las mismas cifras bit a bit, a cualquier zoom (`src/plots/methods/cursor-lazy-methods.js`). Mientras llegan, la cifra es la de la curva dibujada y se marca ≈ (también Δy y la pendiente), con una nota; una posición nueva descarta la consulta de la anterior. El tope es la primera y la última fila del archivo (o del recorte, leídas del archivo). Los saltos (máx., mín., cero, muestra) buscan en las filas del archivo, transformadas, también con transformación. La IA espera las filas y responde `values_from: "file"`. Queda: con una columna de fecha mostrada como índice de fila, las filas leídas no tienen número de fila, y el cursor lee la curva dibujada (≈, y `values_from: "drawn"` con una nota) | `test:lazy-cursors` (paridad con memoria, con y sin transformación, eje de tiempo y eje generado); `e2e:ai-view` (las mismas cifras al acercar y alejar) |
 | Exportar CSV | ~~escribe el resumen~~ **resuelto en la fase 2** para series temporales, también con varios archivos lazy y en memoria mezclados; las variables calculadas sobre el resumen siguen exportándolo, ahora con aviso | `csvExportOverviewNotice` |
 | Escuchar (🔊) | ~~deshabilitado: solo el resumen está en memoria~~ **lee del archivo cada fila del rango que suena** (sección "Implementado: escuchar un archivo lazy"); la uniformidad del paso se comprueba en el rango al leerlo, no en el archivo entero, y se rechaza, diciéndolo, una señal que existe solo en el resumen | `audioRangeNotUniform`, `audioReasonLazyNoSource` |
 | Exportar WAV (#92) | nació en lazy: **cada fila del rango, en dos pasadas por trozos hacia un `Blob` hecho de partes**, sin el tope del búfer de la escucha; los mismos bytes que en memoria | — |
@@ -2854,7 +2854,8 @@ con un `diff()` adentro, y solo lo paga la mención que de otro modo se
 escribiría dos veces.
 
 **Lo que sigue sin forma SQL**, y queda como límite declarado: un nombre que no
-resuelve —una columna de texto o booleana, el resultado de una herramienta
+resuelve —una columna de texto (una 0/1 sí la tiene: "las señales 0/1 en
+lazy"), el resultado de una herramienta
 cuya tabla se borró, una variable de índice independiente— y el tope de 20 000
 caracteres como red, ahora a 62 pasos de profundidad en vez de 11.
 
@@ -2924,6 +2925,22 @@ valores, puntos × señales) está por debajo de donde el modo de ahorro de
 memoria empieza a hacer falta. Por eso `t` —los segundos desde el inicio del
 conjunto, el operando de sus fórmulas— no tiene ni necesita forma SQL; `exp()`,
 añadida con él, sí la tiene (y está en `scripts/test-formula-sql.mjs`).
+
+### Implementado: las señales 0/1 en lazy, como en memoria
+
+Una serie que sólo vale 0 y 1 (el estado de una llave en un resultado de
+Modelica, un `step()` de fórmula) es "booleana" para la app: se dibuja en
+escalones. En lazy quedaba afuera de tres caminos, aunque en el motor es una
+columna DOUBLE (la copia de `columnar-ingest.js`) o una expresión numérica:
+el panel de herramientas no la ofrecía como fuente (y el asistente se negaba
+a correr una), una fórmula que la leía no tenía forma SQL y vivía sólo sobre
+el resumen, y `refreshOverview` no la volvía a leer, así que su resumen
+quedaba con los instantes viejos mientras el eje de tiempo tomaba los
+nuevos. Ahora entra en los tres como cualquier número (`castDouble`); sólo
+el texto queda afuera. `npm run e2e:lazy-mat` abre el mismo resultado en
+memoria y en lazy y compara, fila por fila sobre una ventana del archivo,
+la serie 0/1, un filtro y una fórmula sobre ella (bit a bit) y una media
+móvil (a 1e-12: SQL suma en otro orden), y que su resumen sigue al eje.
 
 ### Implementado: outliers elegidos a mano, y la sensibilidad de los picos hasta 20
 

@@ -167,6 +167,7 @@
     "test:lazy-fft": "node scripts/test-lazy-fft.mjs",
     "test:lazy-panel-stats": "node scripts/test-lazy-panel-stats.mjs",
     "test:lazy-curve-fit": "node scripts/test-lazy-curve-fit.mjs",
+    "test:lazy-cursors": "node scripts/test-lazy-cursors.mjs",
     "test:lazy-live-continuation": "node scripts/test-lazy-live-continuation.mjs",
     "test:lazy-kept-results": "node scripts/test-lazy-kept-results.mjs",
     "test:lazy-regular-sampling": "node scripts/test-lazy-regular-sampling.mjs",

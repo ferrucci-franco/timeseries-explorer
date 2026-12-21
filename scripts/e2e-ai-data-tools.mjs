@@ -14,7 +14,10 @@
 //     and the name they were typing;
 //   - the refusals say why: a name taken, a band filter without its upper
 //     cut-off, design and coefficients at once, an unstable filter;
-//   - "plot" also draws the new signal.
+//   - "plot" also draws the new signal;
+//   - a 0/1 (boolean) signal: a filter made on it opens in the panel with its
+//     source and name, and is edited in place; in memory-saving mode too the
+//     panel offers it and the command runs on it.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:ai-data-tools`.
 import assert from 'node:assert/strict';
@@ -314,6 +317,56 @@ async function scenario(mode) {
     assert.deepEqual(made.variables, ['w']);
     s = await stats('w', made.file, 'w last');
     assert.deepEqual([s.min, s.max, s.total], [10, 10, PAIRS], 'the last of each pair');
+
+    // ─── a 0/1 signal: what the panel offers is what the command runs on ─
+    if (mode === 'memory') {
+        // A step() of a formula holds only 0 and 1, so it is a boolean signal
+        // (an SPWM made by hand, as an assistant once did). A filter made on it
+        // by the command must open in the panel with its source and name: the
+        // ✎ once showed "No numeric variables" and an empty name.
+        const made01 = await call('create_dataset', {
+            axis: { kind: 'seconds', duration_s: 0.04, rate_hz: 2e5 },
+            signals: [{ name: 'pulses', formula: 'step(sin(2*pi*50*t) - (2*abs(2*mod(5000*t, 1) - 1) - 1))' }],
+        });
+        assert.ok(made01.ok, JSON.stringify(made01));
+        const pulsesFile = made01.result.file;
+        assert.equal(await page.evaluate(id => window.app.plotManager.files.get(id).data.variables.pulses.dataType, pulsesFile), 'boolean');
+        made = await run({ tool: 'filter', signal: { file: pulsesFile, name: 'pulses' }, params: { design: { family: 'butterworth', response: 'lowpass', order: 2, cutoff: 100 } } });
+        assert.equal(made.name, 'pulses filtered');
+        const form = await page.evaluate(id => {
+            window.app._enterDataToolEditing(id, 'pulses filtered');
+            const out = {
+                tool: document.getElementById('data-tool-select').value,
+                source: document.getElementById('outlier-variable').value,
+                output: document.getElementById('outlier-output-name').value,
+            };
+            window.app._exitDataToolEditing();
+            return out;
+        }, pulsesFile);
+        assert.deepEqual(form, { tool: 'filter', source: 'pulses', output: 'pulses filtered' }, 'its ✎ finds the 0/1 source');
+        // And the command can edit it in place too.
+        made = await run({ tool: 'filter', signal: { file: pulsesFile, name: 'pulses' }, edit: 'pulses filtered', params: { design: { family: 'butterworth', response: 'lowpass', order: 2, cutoff: 200 } } });
+        assert.equal(made.edited, 'pulses filtered');
+        // "file" beside "signal" is refused, and the refusal names it.
+        answer = await call('run_data_tool', { file: pulsesFile, signal: { file: pulsesFile, name: 'pulses' }, tool: 'derivative' });
+        assert.equal(answer.error?.code, 'invalid_arguments');
+        assert.match(answer.error.message, /"file", which does not apply here/, answer.error.message);
+    } else {
+        // In memory-saving mode a 0/1 signal is a DOUBLE column of the engine:
+        // the panel offers it and the command runs on it, as in memory
+        // (the values of both are compared in e2e-lazy-mat).
+        const offered = await page.evaluate((id) => {
+            const data = window.app.plotManager.files.get(id).data;
+            window.__squareType = data.variables.square.dataType;
+            data.variables.square.dataType = 'boolean';
+            const names = window.app._getDataToolSourceEntries(data, 'filter').map(([name]) => name);
+            return names.includes('square');
+        }, mainFile);
+        assert.equal(offered, true, 'the panel offers it');
+        made = await run({ tool: 'filter', signal: { file: mainFile, name: 'square' }, output_name: 'square smooth', params: { design: { family: 'butterworth', response: 'lowpass', cutoff: 1 } } });
+        assert.equal(made.name, 'square smooth');
+        await page.evaluate((id) => { window.app.plotManager.files.get(id).data.variables.square.dataType = window.__squareType; }, mainFile);
+    }
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);
     await page.context().close();

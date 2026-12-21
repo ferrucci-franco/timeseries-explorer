@@ -109,13 +109,18 @@ function check(schema, value, path, root, errors) {
         }
     }
     if (schema.not && collect(schema.not, value, path, root).length === 0) {
-        // Name the arguments the forbidden form is made of, where it says.
-        const named = [...new Set([schema.not, ...(schema.not.anyOf || [])].flatMap(sub => sub.required || []))]
-            .filter(key => value && typeof value === 'object' && key in value);
+        // Name the arguments that are not wanted, when the schema says which
+        // (its required list, or those of the forms it lists in anyOf).
+        const unwanted = value && typeof value === 'object'
+            ? [...new Set([schema.not, ...(schema.not.anyOf || [])].flatMap(sub => (Array.isArray(sub.required) ? sub.required : [])))]
+                .filter(key => key in value)
+            : [];
         errors.push({
             path: pathText(path),
-            message: named.length ? `has arguments that do not apply here: ${named.join(', ')}` : 'has arguments that do not apply here',
-            ...(named.length ? { remove: named } : {}),
+            message: unwanted.length
+                ? `has ${unwanted.map(key => `"${key}"`).join(', ')}, which ${unwanted.length > 1 ? 'do' : 'does'} not apply here: leave ${unwanted.length > 1 ? 'them' : 'it'} out`
+                : 'has arguments that do not apply here',
+            ...(unwanted.length ? { unwanted } : {}),
         });
     }
     if (schema.if) {
