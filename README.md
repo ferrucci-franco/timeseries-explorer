@@ -137,7 +137,9 @@ What each reader accepts is described in
 ## Requirements
 
 - **To use the web app**: a current desktop or mobile browser (Chrome, Edge,
-  Firefox or Safari). The automated browser checks run on Chromium.
+  Firefox or Safari). The build targets browsers from 2022 on: Chrome and
+  Edge 107, Firefox 104, Safari 16 (Vite's default). The automated browser
+  checks run on Chromium.
 - **To use the desktop edition**: Windows 10/11 x64, macOS (Intel or Apple
   silicon) or Linux x86_64. The installers are in
   [GitHub Releases](https://github.com/ferrucci-franco/timeseries-explorer/releases/latest),
