@@ -4000,7 +4000,7 @@ export function createCommandRunner(app, appHooks) {
     async function setFileTransform(args, { signal } = {}) {
         const fileId = resolveFile(args.file);
         const entry = app.files?.get(fileId);
-        const keys = ['reset', 'time_source', 'time_display', 'clock', 'numeric_display', 'index_step', 'custom_step', 'show_as', 'origin', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end'];
+        const keys = ['reset', 'time_source', 'time_display', 'clock', 'numeric_display', 'index_step', 'custom_step', 'show_as', 'origin', 'time_shift', 'gain', 'y_offset', 'crop_start', 'crop_end', 'uncrop'];
         if (!keys.some(key => args[key] !== undefined)) fail('invalid_arguments', `Give at least one of ${keys.join(', ')}.`);
         if (!entry) fail('file_not_found', `No file "${fileId}".`);
         const timeVar = pm()._getTimeVar?.(fileId);
@@ -4131,6 +4131,13 @@ export function createCommandRunner(app, appHooks) {
             // transform parses (also an axis of high resolution).
             return kind === 'calendar' ? new Date(parsed.value).toISOString() : parsed.value;
         };
+        if (args.uncrop) {
+            if (args.crop_start !== undefined || args.crop_end !== undefined) fail('invalid_arguments', '"uncrop" clears the crop: give it without crop_start or crop_end.');
+            // The crop alone, as clearing the panel's two crop fields: the
+            // shift, gain and offset the user set stay.
+            patch.cropStart = null;
+            patch.cropEnd = null;
+        }
         if (args.crop_start !== undefined) patch.cropStart = cropValue('crop_start');
         if (args.crop_end !== undefined) patch.cropEnd = cropValue('crop_end');
         if (args.time_shift !== undefined) {
