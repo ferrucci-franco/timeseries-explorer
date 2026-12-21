@@ -3314,13 +3314,24 @@ export default class DuckDbSource {
         const query = (sql) => (signal
             ? this._interactiveQuery(sql, { signal, keepSchema: true })
             : this._conn.query(sql));
-        const readExpr = format === 'parquet'
+        // The rows the reader cannot split into the header's columns are
+        // dropped (ignore_errors) and, for the first pass, kept in a rejects
+        // table, to be counted and said (_countCsvRejects). A view keeps no
+        // rejects past the load: every later query would add to them.
+        const rejectsTable = format === 'csv' && csvProfile ? `${tableName}_rejects` : null;
+        const readExprFor = (rejects) => (format === 'parquet'
             ? `read_parquet('${escapedHandle}')`
-            : this._csvReadExpr(escapedHandle, csvProfile);
+            : this._csvReadExpr(escapedHandle, csvProfile, { rejectsTable: rejects }));
         const readWhere = format === 'csv' ? this._csvRowFilterSql(csvProfile) : '';
-        const sourceExpr = readWhere
-            ? `(SELECT * FROM ${readExpr} WHERE ${readWhere})`
-            : readExpr;
+        const sourceFor = (rejects) => (readWhere
+            ? `(SELECT * FROM ${readExprFor(rejects)} WHERE ${readWhere})`
+            : readExprFor(rejects));
+        const sourceExpr = sourceFor(rejectsTable);
+        if (rejectsTable) {
+            // A table left by an earlier load under the same name would add its rows.
+            await this._conn.query(`DROP TABLE IF EXISTS ${quoteIdent(rejectsTable)}`);
+            await this._conn.query(`DROP TABLE IF EXISTS ${quoteIdent(`${rejectsTable}_scan`)}`);
+        }
         let viewMode = false;
 
         if (format === 'csv' && csvProfile?.delimiter === 'whitespace') {
@@ -3377,6 +3388,10 @@ export default class DuckDbSource {
         // on auto — it is the projection that casts, so the types come first
         // (_scanCsvLoad).
         const scanned = await this._scanCsvLoad(tableName, csvProfile, columnNames, timeInfo, validTimeWhere, query, { format });
+        const rejectedRows = rejectsTable ? await this._countCsvRejects(rejectsTable) : null;
+        if (rejectsTable && viewMode) {
+            await this._conn.query(`CREATE OR REPLACE VIEW ${tableName} AS SELECT * FROM ${sourceFor(null)}`);
+        }
         const projection = this._projectionSql(columnNames, timeInfo, csvProfile);
 
         // The file's row count as the lazy queries use it (a row-number axis
@@ -3443,6 +3458,11 @@ export default class DuckDbSource {
             timeInfo,
             { format, pandasPaths, csvProfile },
         );
+        if (format === 'csv') {
+            legacy.metadata.skippedColumnCountRows = rejectedRows?.columnCount ?? 0;
+            legacy.metadata.skippedMalformedRows = rejectedRows?.other ?? 0;
+            legacy.metadata.skippedInvalidTimeRows = Number.isFinite(scanned?.invalidTime) ? scanned.invalidTime : 0;
+        }
 
         if (viewMode) {
             // In view mode the overview is a small reservoir sample, so its
@@ -3482,7 +3502,7 @@ export default class DuckDbSource {
                 appendTableName: null,
                 // The file as read, before the profile's row filter: what a
                 // sink's rows line up with (see _joinedRelationSql).
-                readExpr,
+                readExpr: readExprFor(null),
                 readWhere,
                 timeColumn: timeInfo.sourceNames[0] || timeInfo.name,
                 timeExprSql: timeInfo.sql,
@@ -4761,7 +4781,7 @@ export default class DuckDbSource {
     // text and every repair applied. Without a profile, DuckDB's own sniffer.
     _csvReadExpr(escapedHandle, csvProfile = null, readOptions = {}) {
         if (!csvProfile) return `read_csv_auto('${escapedHandle}', sample_size=20000)`;
-        return csvReadCsvSql(escapedHandle, csvProfile, { skip: readOptions.skip });
+        return csvReadCsvSql(escapedHandle, csvProfile, { skip: readOptions.skip, rejectsTable: readOptions.rejectsTable });
     }
 
     _csvRowFilterSql(csvProfile = null) {
@@ -4810,15 +4830,21 @@ export default class DuckDbSource {
      * decides what it cannot do without.
      */
     async _scanCsvLoad(tableName, csvProfile, columnNames, timeInfo, validTimeWhere, query, { format = 'csv' } = {}) {
-        const scan = format === 'csv' && csvProfile ? csvColumnTypeScan(csvProfile, { columnNames }) : null;
-        const aggregates = ['COUNT(*)::BIGINT AS n'];
+        // Every aggregate over the rows with a time (FILTER), and in the same
+        // pass the count of those without one: the rows the load leaves out,
+        // said as the in-memory reader says them (skippedInvalidTimeRows).
+        const timed = validTimeWhere === 'TRUE' ? '' : validTimeWhere;
+        const filter = timed ? ` FILTER (WHERE ${timed})` : '';
+        const scan = format === 'csv' && csvProfile ? csvColumnTypeScan(csvProfile, { columnNames, filter: timed }) : null;
+        const aggregates = [`COUNT(*)${filter}::BIGINT AS n`];
+        if (timed) aggregates.push(`COUNT(*) FILTER (WHERE NOT (${timed}))::BIGINT AS n_untimed`);
         if (!timeInfo?.generated && timeInfo?.sql) {
             aggregates.push(`MIN(${timeInfo.sql})::DOUBLE AS tmin`, `MAX(${timeInfo.sql})::DOUBLE AS tmax`);
         }
         if (scan) aggregates.push(scan.selectList);
         let result = null;
         try {
-            result = await query(`SELECT ${aggregates.join(', ')} FROM ${tableName} WHERE ${validTimeWhere}`);
+            result = await query(`SELECT ${aggregates.join(', ')} FROM ${tableName}`);
         } catch (err) {
             if (err?.name === 'AbortError') throw err;
             console.warn('[duckdb] could not scan the file for its row count and column types:', err?.message || err);
@@ -4832,7 +4858,37 @@ export default class DuckDbSource {
             const suspects = applyCsvColumnTypeScan(csvProfile, scan.columns, alias => value(alias) ?? 0);
             await this._rescanCsvColumnTypes(tableName, csvProfile, suspects, validTimeWhere, query);
         }
-        return { rows: value('n') ?? 0, timeStart: value('tmin'), timeEnd: value('tmax') };
+        return { rows: value('n') ?? 0, invalidTime: value('n_untimed') ?? 0, timeStart: value('tmin'), timeEnd: value('tmax') };
+    }
+
+    /**
+     * The rows read_csv dropped in the load's pass (ignore_errors), from the
+     * rejects table that pass filled, which is then dropped. A row with more
+     * or fewer cells than the header is the usual one; the others (a line
+     * past the size limit, invalid text) are counted apart. Null when the
+     * table cannot be read: the load does not fail over a count.
+     */
+    async _countCsvRejects(rejectsTable) {
+        const table = quoteIdent(rejectsTable);
+        const scanTable = quoteIdent(`${rejectsTable}_scan`);
+        let counts = null;
+        try {
+            const result = await this._conn.query(`
+                SELECT COUNT(DISTINCT line) FILTER (WHERE error_type IN ('MISSING COLUMNS', 'TOO MANY COLUMNS'))::BIGINT AS cols,
+                       COUNT(DISTINCT line) FILTER (WHERE error_type NOT IN ('MISSING COLUMNS', 'TOO MANY COLUMNS'))::BIGINT AS other
+                FROM ${table}`);
+            counts = {
+                columnCount: Number(result.getChild('cols')?.get(0) ?? 0),
+                other: Number(result.getChild('other')?.get(0) ?? 0),
+            };
+        } catch (err) {
+            console.warn('[duckdb] could not count the rows the CSV reader dropped:', err?.message || err);
+        }
+        try {
+            await this._conn.query(`DROP TABLE IF EXISTS ${table}`);
+            await this._conn.query(`DROP TABLE IF EXISTS ${scanTable}`);
+        } catch (_) { /* a temporary table goes with the connection */ }
+        return counts;
     }
 
     /**

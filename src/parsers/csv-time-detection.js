@@ -13,8 +13,11 @@
  *   describeTimeSourcePattern(timeSource, rows) / dateNamesLanguage(tokens)
  *   parseCsvTimeValue(...) / customDatetimePatternInfo(pattern)
  *
- * Dependency-free, deterministic, browser-compatible (ES module).
+ * Dependency-free (but for the whitespace reader the parser shares),
+ * deterministic, browser-compatible (ES module).
  */
+
+import { parseWhitespaceRows } from './csv-whitespace.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -283,11 +286,7 @@ function sniffDelimiter(text) {
 
 function parseCsvNative(text, delimiter) {
     if (delimiter === 'whitespace') {
-        return String(text)
-            .split(/\r?\n|\r/)
-            .map(line => line.trim())
-            .filter(line => line !== '')
-            .map(line => line.split(/\s+/));
+        return parseWhitespaceRows(text);
     }
 
     const rows = [];

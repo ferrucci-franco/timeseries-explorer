@@ -66,7 +66,7 @@ for (const [label, pattern] of [
 // The scan runs in its own method, with the query function it was handed.
 const scan = duck.slice(duck.indexOf('    async _scanCsvLoad('));
 const scanBody = scan.slice(0, scan.indexOf('\n    }\n'));
-assert.match(scanBody, /result = await query\(`SELECT \$\{aggregates\.join\(', '\)\} FROM \$\{tableName\} WHERE \$\{validTimeWhere\}`\)/,
+assert.match(scanBody, /result = await query\(`SELECT \$\{aggregates\.join\(', '\)\} FROM \$\{tableName\}`\)/,
     'the scan of a lazy file can be interrupted');
 assert.match(loadBody, /if \(err\?\.name === 'AbortError'\) throw err;\s*const msg/,
     'a cancelled CREATE TABLE is not reported as a read failure');
