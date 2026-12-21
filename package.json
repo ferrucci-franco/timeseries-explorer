@@ -67,6 +67,7 @@
     "test:slider-wheel": "node scripts/test-slider-wheel.mjs",
     "test:desktop-streamable": "node scripts/test-desktop-streamable-file.mjs",
     "test:electron-navigation": "node scripts/test-electron-navigation-policy.mjs",
+    "test:electron-static-path": "node scripts/test-electron-static-path.mjs",
     "test:desktop-download": "node scripts/test-desktop-download-dialog.mjs",
     "test:desktop-paths": "node scripts/test-desktop-paths.mjs",
     "test:desktop-spellcheck": "node scripts/test-desktop-spellcheck.mjs",

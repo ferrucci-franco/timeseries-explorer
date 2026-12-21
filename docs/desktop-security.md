@@ -4,6 +4,10 @@
 
 The Electron renderer loads the packaged application from a loopback-only HTTP server. Requests to any other origin are denied. Popup windows are denied, and intentional HTTP(S) links are handed to the operating system's default browser. The renderer uses context isolation with Node integration disabled.
 
+The loopback server serves only files inside `dist/`: as the path is written, and, outside the packaged ASAR archive, as the disk resolves it, so a link inside the folder cannot serve a file from elsewhere (`electron/static-path.cjs`). The IPC channels that pick, read, convert or delete a file on disk (`omv:read-file`, `omv:stat-file`, `omv:read-file-slice`, `omv:select-file-path(s)`, `omv:select-parquet-output-path`, `omv:convert-to-parquet`, `omv:delete-temporary-parquet`) answer only the main window's top frame at the app's own origin (`handleFileChannel` in `electron/main.cjs`); `scripts/test-electron-static-path.mjs` checks both.
+
+Not done yet, each a design choice to be made with a test in the packaged app: the renderer's `sandbox` (off: the preload uses Node modules), a Content Security Policy, permission and download handlers (the File System Access API and the clipboard go through them), and a finer authorization of what each file channel may read.
+
 The application does not require Internet access after installation; the one exception is the user's choice to give the Assistant panel an AI provider's key ("AI assistants (chat panel)" below). There is no automatic updater in the beta channel. Local file reads, Live Update and CSV-to-Parquet conversion are performed on the user's computer.
 
 ## Python

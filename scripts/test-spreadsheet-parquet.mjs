@@ -32,7 +32,7 @@ check(() => {
 });
 
 check(() => {
-    const handler = mainSource.slice(mainSource.indexOf("ipcMain.handle('omv:convert-to-parquet'"));
+    const handler = mainSource.slice(mainSource.indexOf("handleFileChannel('omv:convert-to-parquet'"));
     const body = handler.slice(0, handler.indexOf('app.on('));
     assert.match(body, /finally\s*{/, 'the handler has a finally block');
     assert.match(body, /if \(stagedInput\)[\s\S]{0,120}fsp\.rm\(stagedInput/, 'the staged file is removed whatever happens');
@@ -41,7 +41,7 @@ check(() => {
 check(() => {
     // Missing input must still be rejected — accepting bytes must not turn the
     // path check into "anything goes".
-    const handler = mainSource.slice(mainSource.indexOf("ipcMain.handle('omv:convert-to-parquet'"));
+    const handler = mainSource.slice(mainSource.indexOf("handleFileChannel('omv:convert-to-parquet'"));
     assert.match(handler.slice(0, 700), /!rawPath\.trim\(\) && !options\.bytes/, 'one of path or bytes is required');
 });
 
