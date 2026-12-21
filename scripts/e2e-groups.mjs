@@ -63,7 +63,7 @@ const SECONDS = [
     ['e2e:version-check', 41],
     ['e2e:full-load-fallback', 38],
     ['e2e:csv-robust-parsing', 36],
-    ['e2e:ai-analyses', 34],
+    ['e2e:ai-analyses', 46],
     ['e2e:analysis-gallery', 34],
     ['e2e:curve-fit', 34],
     ['e2e:lazy-repeated-marks', 34],

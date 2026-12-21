@@ -1583,6 +1583,7 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
     // above: overlaid files can disagree, and naming one of them would be a
     // guess, so the count is only reported when they all match.
     const sampleCounts = new Set();
+    const reasons = new Set();
     for (const [index, trace] of visible.entries()) {
         if (plot._fftToken !== token) return;
         const cacheKey = cacheKeys[index];
@@ -1599,6 +1600,7 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
             }
             if (plot._fftToken !== token) return;
             if (!series?.ok) {
+                if (series?.reason === 'nonUniform' || series?.reason === 'nonMonotonic') reasons.add('nonUniform');
                 warnings.push(this._fftWarningText(trace, series?.reason || 'invalid'));
                 continue;
             }
@@ -1616,6 +1618,7 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
             this._rememberFftSpectrum(plot, cacheKey, spectrum);
         }
         if (!spectrum.ok) {
+            if (spectrum.reason === 'nonUniform' || spectrum.reason === 'nonMonotonic') reasons.add('nonUniform');
             warnings.push(this._fftWarningText(trace, spectrum.reason, spectrum));
             continue;
         }
@@ -1712,7 +1715,12 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
         // No spectrum. If a band overlaps the span, that band is the actionable
         // part of the failure: another span may well work.
         const base = warnings.join(' | ');
-        const note = bandsInRange ? i18n.t('fftGapsWarning') : '';
+        // Uneven spacing with no band to point at: a file in memory-saving mode
+        // draws none (its axis in memory is an overview), and a step that
+        // changes without leaving a hole is no gap. The same advice, without
+        // the bands (#591).
+        const uneven = !bandsInRange && reasons.has('nonUniform');
+        const note = bandsInRange ? i18n.t('fftGapsWarning') : uneven ? i18n.t('fftUnevenSpanWarning') : '';
         this._setFftStatus(plot, note ? `${base} - ${note}` : base, 'warning');
     } else if (bandsInRange) {
         // A spectrum DID come out, so the span passed the uniformity gate and

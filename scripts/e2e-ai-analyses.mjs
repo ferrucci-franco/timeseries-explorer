@@ -377,6 +377,36 @@ try {
     const tolerance = { curveFit: 1e-6, trend: 1e-6, correlation: 1e-6, phase2dFit: 1e-6 };
     for (const key of Object.keys(memory)) near(lazy[key], memory[key], tolerance[key] ?? 1e-9, key);
     console.log('e2e ai-analyses: memory and lazy answer the same');
+
+    // An FFT over unevenly spaced time says what to do in both modes (#591):
+    // a step that changes leaves no gap band, in memory or lazy (where no
+    // band is drawn at all), so the advice is a span with evenly spaced samples.
+    for (const mode of ['memory', 'lazy']) {
+        const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
+        await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
+        await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+        await page.evaluate(() => window.app.chooseLanguage('en'));
+        if (mode === 'lazy') await page.evaluate(() => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: 1 }));
+        // 1 s steps, then 1.5 s steps: over 1 MB, no step is a multiple of the other.
+        const rows = ['time,v'];
+        let t = 0;
+        for (let i = 0; i < 70000; i++) { rows.push(`${t},${Math.sin(t / 10).toFixed(6)}`); t += i < 35000 ? 1 : 1.5; }
+        await page.setInputFiles('#file-input', [{ name: 'uneven.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n') + '\n') }]);
+        await page.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 120000 });
+        assert.equal(await page.evaluate(() => !![...window.app.plotManager.files.values()][0].data._duckdb), mode === 'lazy', `${mode}: opened as asked`);
+        const call = (name, args) => page.evaluate(
+            ({ name, args, client }) => window.app._aiRunner().call(name, args, { client, connection: 'conn-1' }),
+            { name, args, client: CLIENT },
+        );
+        assert.ok((await call('add_signal', { plot: 'active', signals: [{ name: 'v' }] })).ok);
+        const answer = await call('set_analysis', { plot: 'active', analysis: 'fft', range: { full: true }, wait_s: 60 });
+        assert.ok(answer.ok, JSON.stringify(answer));
+        const text = answer.result.status_text || '';
+        assert.match(text, /not uniform/, `${mode}: ${text}`);
+        assert.match(text, /Select a shorter span where the samples are evenly spaced/, `${mode}: says what to do: ${text}`);
+        await page.context().close();
+    }
+    console.log('e2e ai-analyses: an uneven FFT says what to do, in memory and lazy');
 } finally {
     await browser.close();
     await server.close();
