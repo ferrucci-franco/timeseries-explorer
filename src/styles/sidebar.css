@@ -254,12 +254,12 @@
 }
 
 .tree-item.selected {
-    background-color: rgba(33, 150, 243, 0.14);
+    background-color: rgba(25, 118, 210, 0.14);
     box-shadow: inset 3px 0 var(--primary-color);
 }
 
 .tree-item.selected:hover {
-    background-color: rgba(33, 150, 243, 0.2);
+    background-color: rgba(25, 118, 210, 0.2);
 }
 
 .tree-item.dragging {
@@ -366,7 +366,7 @@
 
 .tree-matrix-transpose:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background: var(--hover-bg);
 }
 
@@ -399,7 +399,7 @@
 
 .tree-sign-toggle:hover {
     background: var(--hover-bg);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .tree-sign-toggle.active {
@@ -1673,7 +1673,7 @@
 
 .tree-derived-edit:hover {
     background-color: var(--hover-bg);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* A derived row carries up to three buttons; the point count gives way before
@@ -1809,7 +1809,7 @@
 .layout-config button:hover {
     background-color: var(--primary-hover);
     transform: translateY(-1px);
-    box-shadow: 0 2px 6px rgba(33, 150, 243, 0.3);
+    box-shadow: 0 2px 6px rgba(25, 118, 210, 0.3);
 }
 
 .layout-config button:active {
@@ -2011,7 +2011,7 @@
 .derived-expand-btn:hover,
 .derived-expand-btn:focus-visible {
     background: var(--hover-bg);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .derived-expand-btn svg,
@@ -2096,7 +2096,7 @@
 
 .formula-editor-minimize:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .formula-editor-body {
@@ -2236,7 +2236,7 @@
 }
 
 .formula-editor-fn {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .formula-editor-variables {
@@ -2271,7 +2271,7 @@
     border: 1px solid var(--primary-color);
     border-radius: 8px;
     background: transparent;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-size: 0.85rem;
     font-weight: 600;
@@ -2413,7 +2413,7 @@
     padding: 0.3rem 0.5rem;
     border: none;
     background: transparent;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-size: 0.82rem;
     cursor: pointer;
@@ -2453,7 +2453,7 @@
     padding: 0 0.25rem;
     border-radius: 999px;
     background: #fff;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 0.7rem;
     font-weight: 700;
 }
