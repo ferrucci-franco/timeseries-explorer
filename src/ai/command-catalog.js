@@ -375,7 +375,9 @@ const DEFS = {
         oneOf: [{ type: 'number' }, { type: 'string', format: 'date-time' }],
     },
     Range: {
-        description: 'The part of the signal an analysis reads: {"full": true}, or {"start", "end"} on the x axis.',
+        description: 'The part of the signal an analysis reads: {"full": true}, or {"start", "end"} on the x axis. '
+            + 'A whole day, month or year ends where the next one starts (July: 2025-07-01T00:00 to 2025-08-01T00:00): '
+            + 'an end at its last sample leaves that sample\'s interval out (an hour of an hourly energy).',
         oneOf: [
             {
                 type: 'object', additionalProperties: false, required: ['full'],
