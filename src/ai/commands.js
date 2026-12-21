@@ -4659,7 +4659,13 @@ export function createCommandRunner(app, appHooks) {
                 return images?.length ? { ok: true, result: withNotices(result), images } : { ok: true, result: withNotices(result) };
             } catch (error) {
                 if (error instanceof CommandError) {
-                    return { ok: false, error: withNotices({ code: error.code, message: error.message, ...error.details }) };
+                    // A "no" in the dialog, said as what it was: asked why a
+                    // plot stayed, the model told the user it had received no
+                    // confirmation and sent them to close it by hand.
+                    const message = error.code === 'denied_by_user'
+                        ? `${error.message} The user declined in the app's dialog ("Don't allow", or closed it): their decision, not a failure. Say so; do not retry or send them to do it by hand.`
+                        : error.message;
+                    return { ok: false, error: withNotices({ code: error.code, message, ...error.details }) };
                 }
                 console.error(`[ai] ${name} failed:`, error);
                 return { ok: false, error: withNotices({ code: 'internal_error', message: String(error?.message || error) }) };

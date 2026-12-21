@@ -405,7 +405,9 @@ async function scenario(mode) {
     if (mode === 'memory') {
         const pending = call('clear_plot', { plot: side });
         await answerConfirm(page, { yes: false, expect: /\bb\b/ });
-        assert.equal((await pending).error?.code, 'denied_by_user');
+        const denied = await pending;
+        assert.equal(denied.error?.code, 'denied_by_user');
+        assert.match(denied.error.message, /declined in the app's dialog/, 'a "no" is said as the user\'s decision');
     }
     let pendingPlot = call('clear_plot', { plot: side });
     await answerConfirm(page, { yes: true, expect: /\bb\b/ });
