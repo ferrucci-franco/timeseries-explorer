@@ -30,7 +30,7 @@ timestamps repetidos), las exportaciones, las vistas guardadas, la escucha y
 los resultados conservados en disco trabajan sobre **todas las filas del
 archivo**, con los mismos números que en memoria. Ningún análisis retiene la
 página más de 250 ms, y el CI lo comprueba
-(`npm run e2e:analysis-responsive`, `docs/analysis-responsiveness.md`).
+(`npm run e2e:analysis-responsive-lazy` y `-eager`, `docs/analysis-responsiveness.md`).
 
 Lo que cerró cada tramo:
 

@@ -6,6 +6,8 @@
 //   npm run test:release -- --timings=times.json
 //                                               how long each took, to re-measure
 //                                               HEAVY_SECONDS
+//   npm run test:release -- --shard=1/2         the scripts of one of CI's jobs
+//                                               (see shardTests)
 //
 // A script that is in package.json as `test:*` is in this suite: that is its
 // one registration, and nothing else has to be edited to add a test. What the
@@ -40,19 +42,26 @@ import {
     commandFor,
     discoverTests,
     orderTests,
+    shardTests,
 } from './release-suite.mjs';
 
 const args = process.argv.slice(2);
 const asked = args.find(arg => arg.startsWith('--concurrency='))?.slice('--concurrency='.length);
 const verbose = args.includes('--verbose');
 const timingsFile = args.find(arg => arg.startsWith('--timings='))?.slice('--timings='.length);
-if (asked !== undefined && !(Number.isInteger(Number(asked)) && Number(asked) >= 1)) {
-    console.error(`Usage: npm run test:release -- [--concurrency=<1 or more>] [--verbose] [--timings=file.json]`);
+const shardArg = args.find(arg => arg.startsWith('--shard='))?.slice('--shard='.length);
+const shard = shardArg === undefined ? null : /^(\d+)\/(\d+)$/.exec(shardArg);
+if ((asked !== undefined && !(Number.isInteger(Number(asked)) && Number(asked) >= 1))
+    || (shardArg !== undefined && !(shard && Number(shard[1]) >= 1 && Number(shard[1]) <= Number(shard[2])))) {
+    console.error(`Usage: npm run test:release -- [--concurrency=<1 or more>] [--verbose] [--timings=file.json] [--shard=<k>/<n>]`);
     process.exit(2);
 }
 
 const pkg = JSON.parse(await readFile(new URL('package.json', ROOT), 'utf8'));
-const names = orderTests(discoverTests(pkg.scripts));
+const names = shard
+    ? shardTests(discoverTests(pkg.scripts), Number(shard[1]), Number(shard[2]))
+    : orderTests(discoverTests(pkg.scripts));
+const suiteLabel = shard ? `, shard ${shard[1]} of ${shard[2]}` : '';
 const commands = new Map(names.map(name => [name, commandFor(name, pkg.scripts[name])]));
 const cwd = fileURLToPath(ROOT);
 
@@ -97,7 +106,7 @@ function runOne(command) {
 }
 
 const concurrency = Math.max(1, Math.min(Number(asked) || DEFAULT_CONCURRENCY, names.length));
-console.log(`Release test suite: ${names.length} scripts, ${concurrency} at a time`);
+console.log(`Release test suite${suiteLabel}: ${names.length} scripts, ${concurrency} at a time`);
 const times = [];
 const failed = [];
 const started = Date.now();
@@ -136,4 +145,4 @@ if (failed.length) {
     for (const name of [...failed].sort((a, b) => a.localeCompare(b))) console.error(`  ${name}`);
     process.exit(1);
 }
-console.log(`\nAll ${names.length} release tests passed.`);
+console.log(`\nAll ${names.length} release tests${suiteLabel} passed.`);

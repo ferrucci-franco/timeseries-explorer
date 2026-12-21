@@ -49,8 +49,9 @@
 // split then only knows the synchronous part of each Plotly call).
 //
 // As a measurement it asserts nothing. With --check it is the pass/fail check
-// of the `e2e` chain (`npm run e2e:analysis-responsive`, #389): the 1.2 M-row
-// files, both modes, every analysis of the menus; it fails on a computation
+// of the `e2e` chain (`npm run e2e:analysis-responsive-lazy` and `-eager`,
+// #389, one per mode so that CI runs them in two jobs): the 1.2 M-row files,
+// both modes, every analysis of the menus; it fails on a computation
 // task over the limit, on a newer request that does not stop the one in
 // flight, and on an analysis the app offers that is not listed here. See "The
 // check" at the end. Needs a Chromium for Playwright.
@@ -68,7 +69,8 @@ const args = Object.fromEntries(process.argv.slice(2).map((arg) => {
 }));
 const list = (value, fallback) => (value ? String(value).split(',').map(item => item.trim()).filter(Boolean) : fallback);
 // --check: the same measurement as a pass/fail check, for CI (`npm run
-// e2e:analysis-responsive`). The 1.2 M-row files, in memory and lazy, every
+// e2e:analysis-responsive-lazy` and `-eager`, which add --modes). The 1.2
+// M-row files, in memory and lazy (or the one --modes names), every
 // analysis of the menus, and three actions — type a bound, change a parameter,
 // drag a slider — judged at the end (see "The check" below).
 const CHECK = args.check === 'true';

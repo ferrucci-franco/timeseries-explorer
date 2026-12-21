@@ -10,32 +10,39 @@
 export const ROOT = new URL('..', import.meta.url);
 
 // The scripts that take more than ten seconds, longest first, with the seconds
-// they took on 2026-12-05. They are started before the rest so that no worker
-// picks one up at the end of a run: in simulation, alphabetical order finished
-// in 243 s against 203 s for these first, and the measured run came out at
-// 230 s. The numbers are a scheduling hint, so one that is out of date costs a
-// little wall clock and nothing else. To re-measure:
+// they took. They are started before the rest so that no worker picks one up
+// at the end of a run: in simulation, alphabetical order finished in 243 s
+// against 203 s for these first, and the measured run came out at 230 s. They
+// also deal the suite out to CI's jobs (`shardTests`), every script not
+// listed counting as one second. The numbers are a scheduling hint, so one
+// that is out of date costs a little wall clock and nothing else.
+// The first twenty are from a CI runner, the "Durations" table of the tests
+// job of run 50734214112 on main (2026-12-21: 1550 s of work, 433 s four at a
+// time); the last two from a machine on 2026-12-05. To re-measure:
 // `npm run test:release -- --timings=times.json --concurrency=1`.
 // scripts/test-release-runner.mjs fails for a name here that is not a `test:*`
 // script, so a renamed script cannot leave a stale entry behind.
 export const HEAVY_SECONDS = [
-    ['test:interarrival', 119],
-    ['test:lazy-window-tools', 111],
-    ['test:formula-sql', 81],
-    ['test:csv-duckdb-parity', 78],
-    ['test:window-chunks', 56],
-    ['test:lazy-heatmap-profile', 45],
-    ['test:fetch-duckdb-extensions', 36],
-    ['test:lazy-sink-tools', 34],
-    ['test:lazy-curve-fit', 27],
-    ['test:lazy-data-tools', 27],
-    ['test:lazy-fft', 25],
-    ['test:column-stream', 23],
-    ['test:lazy-integral', 18],
-    ['test:lazy-live-continuation', 17],
-    ['test:lazy-filter', 14],
-    ['test:matlab', 13],
-    ['test:damped-sine-fit', 12],
+    ['test:csv-duckdb-parity', 183],
+    ['test:formula-sql', 153],
+    ['test:interarrival', 148],
+    ['test:lazy-window-tools', 143],
+    ['test:temporal-profile-lazy', 70],
+    ['test:lazy-heatmap-profile', 66],
+    ['test:ai-mcp-server', 61],
+    ['test:window-chunks', 55],
+    ['test:lazy-curve-fit', 52],
+    ['test:lazy-data-tools', 47],
+    ['test:lazy-sink-tools', 42],
+    ['test:fetch-duckdb-extensions', 40],
+    ['test:lazy-fft', 37],
+    ['test:lazy-integral', 36],
+    ['test:python-engine', 27],
+    ['test:column-stream', 25],
+    ['test:damped-sine-fit', 24],
+    ['test:lazy-filter', 24],
+    ['test:lazy-live-continuation', 22],
+    ['test:matlab', 21],
     ['test:fit-passes', 12],
     ['test:lazy-datasets', 10],
 ];
@@ -61,6 +68,35 @@ export function orderTests(names) {
     const heavy = HEAVY_SECONDS.map(([name]) => name).filter(name => names.includes(name));
     const heavySet = new Set(heavy);
     return [...heavy, ...names.filter(name => !heavySet.has(name))];
+}
+
+// How many jobs CI runs the suite in (the matrix of ci.yml, which
+// scripts/test-release-runner.mjs checks). Four at a time on one runner the
+// suite took 433 s on 2026-12-21, longer than all but the slowest group of
+// browser checks; in two jobs each takes about half, the floor being
+// `test:csv-duckdb-parity` alone at some three minutes.
+export const TEST_SHARD_COUNT = 2;
+
+// The scripts of shard `index` (1…count): dealt out longest first, each to the
+// shard with the least time so far (the first on a tie), on HEAVY_SECONDS and
+// one second for a script not listed. Every script is in exactly one shard,
+// whatever `count`, and the result depends only on the names. Inside a shard
+// the scripts keep `orderTests`' order, the heavy ones first.
+export function shardTests(names, index, count) {
+    if (!(Number.isInteger(count) && count >= 1 && Number.isInteger(index) && index >= 1 && index <= count)) {
+        throw new Error(`no shard ${index} of ${count}`);
+    }
+    const seconds = new Map(HEAVY_SECONDS);
+    const ordered = orderTests([...names].sort((a, b) => a.localeCompare(b)));
+    const byLength = [...ordered].sort((a, b) => (seconds.get(b) ?? 1) - (seconds.get(a) ?? 1));
+    const totals = new Array(count).fill(0);
+    const shardOf = new Map();
+    for (const name of byLength) {
+        const shard = totals.indexOf(Math.min(...totals));
+        shardOf.set(name, shard);
+        totals[shard] += seconds.get(name) ?? 1;
+    }
+    return ordered.filter(name => shardOf.get(name) === index - 1);
 }
 
 // How to run one script. A plain `node <file>` is spawned directly, which is
