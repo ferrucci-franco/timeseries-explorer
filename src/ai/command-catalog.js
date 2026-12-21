@@ -1196,7 +1196,8 @@ export const COMMANDS = [
         title: 'Set the app\'s options',
         description: [
             'The app\'s own settings, as the user sets them in the sidebar\'s Options, the top bar and the',
-            'Display settings dialog: the theme, the language of the app, full screen; linked time axes, hover',
+            'Display settings dialog: the theme (the whole app as the user sees it, only when asked for the app:',
+            'a white figure is export\'s "theme"), the language of the app, full screen; linked time axes, hover',
             'by proximity, hover naming the parameters that differ between files, synchronized hover and the',
             'corner of its box, mouse-wheel zoom, the wheel on sliders; the legend (overlay in a corner, above,',
             'right or hidden; units appended); "display": points drawn per time plot and per trajectory',
