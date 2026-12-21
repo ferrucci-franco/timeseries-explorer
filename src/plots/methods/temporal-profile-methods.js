@@ -582,10 +582,7 @@ proto._handleTemporalProfileLegendClick = function(panelId, plot, key, name, shi
         : plot.traces.find(candidate => this._traceName(candidate.varName, candidate.fileId) === name);
     if (!trace) return;
     if (shiftClick) {
-        const index = plot.traces.indexOf(trace);
-        if (index >= 0) plot.traces.splice(index, 1);
-        if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+        this._removeTemporalProfileTraceFromLegend(panelId, plot, trace);
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -627,8 +624,16 @@ proto._setTemporalProfileLegendSelection = function(panelId, plot, selectedTrace
 proto._removeTemporalProfileTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis on
+    // the whole signal and lost the user's zoom. X stays; Y refits to the
+    // signals left; the drawer is rendered again for the signals it lists.
+    this._refreshTemporalProfileTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderTemporalProfileOptionsPanel(panelId, plot);
+    this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
 };
 
 proto._temporalProfileUnit = function(trace) {

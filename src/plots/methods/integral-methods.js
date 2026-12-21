@@ -571,8 +571,16 @@ proto._setIntegralLegendSelection = function(panelId, plot, selectedTrace, actio
 proto._removeIntegralTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis on
+    // the whole signal and lost the user's zoom. X stays; Y refits to the
+    // signals left; the drawer is rendered again for the signals it lists.
+    this._refreshIntegralTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderIntegralOptionsPanel(panelId, plot);
+    this._scheduleIntegralRecompute(panelId, { immediate: true });
 };
 
 // ─── Temporal selection (identical mechanic to FFT / Histogram / Profile) ──

@@ -723,10 +723,7 @@ proto._handleCalendarHeatmapLegendClick = function(panelId, plot, clickedName, s
     const trace = (plot.traces || []).find(item => this._traceName(item.varName, item.fileId) === clickedName);
     if (!trace) return;
     if (shiftClick) {
-        const index = plot.traces.indexOf(trace);
-        if (index >= 0) plot.traces.splice(index, 1);
-        if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+        this._removeCalendarHeatmapTraceFromLegend(panelId, plot, trace);
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -767,8 +764,16 @@ proto._setCalendarHeatmapLegendSelection = function(panelId, plot, selectedTrace
 proto._removeCalendarHeatmapTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis on
+    // the whole signal and lost the user's zoom. X stays; Y refits to the
+    // signals left; the drawer is rendered again for the signals it lists.
+    this._refreshCalendarHeatmapTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderCalendarHeatmapOptionsPanel(panelId, plot);
+    this._scheduleCalendarHeatmapRecompute(panelId, { immediate: true });
 };
 
 proto._calendarHeatmapDomain = function(plot) {

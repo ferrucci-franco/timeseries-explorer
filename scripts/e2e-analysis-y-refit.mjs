@@ -1,6 +1,7 @@
 // A signal added to, or taken off, the time pane of an analysis: Y fits the
 // signals drawn, as it does with no analysis on, and X keeps the zoom when one
-// is added.
+// is added or taken off (taking one off used to re-open the histogram, the
+// integral, the heatmap and the profile on the whole signal).
 //
 // The pane used to keep its Y range across both: a signal added with values
 // outside it was drawn off screen (temp_C, 7–23, added to humidity's 47–90
@@ -62,7 +63,8 @@ try {
         assert.ok(seen.added.y[0] < 8 && seen.added.y[1] > 87, `${analysis}: Y takes in the signal added (${seen.added.y})`);
         assert.ok(seen.removed.y[0] > 5 && seen.removed.y[1] < 30, `${analysis}: Y fits the one left (${seen.removed.y})`);
         assert.ok(near(seen.added.x[0], seen.x0) && near(seen.added.x[1], seen.x1), `${analysis}: X keeps the zoom once a signal is added (${JSON.stringify(seen.added.raw)})`);
-        console.log(`ok - ${analysis}: Y refits on add and remove, X keeps its zoom on add`);
+        assert.ok(near(seen.removed.x[0], seen.x0) && near(seen.removed.x[1], seen.x1), `${analysis}: X keeps the zoom once a signal is removed (${JSON.stringify(seen.removed.raw)})`);
+        console.log(`ok - ${analysis}: Y refits on add and remove, X keeps its zoom on both`);
         await page.close();
     }
     console.log('Analysis Y refit e2e passed.');

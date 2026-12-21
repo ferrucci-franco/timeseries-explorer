@@ -360,10 +360,7 @@ proto._handleHistogramLegendClick = function(panelId, plot, clickedName, shiftCl
     const trace = (plot.traces || []).find(t => this._traceName(t.varName, t.fileId) === clickedName);
     if (!trace) return;
     if (shiftClick) {
-        const index = plot.traces.indexOf(trace);
-        if (index >= 0) plot.traces.splice(index, 1);
-        if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+        this._removeHistogramTraceFromLegend(panelId, plot, trace);
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -390,8 +387,17 @@ proto._setHistogramLegendSelection = function(panelId, plot, selectedTrace, acti
 proto._removeHistogramTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis,
+    // which shows the whole signal, so the zoom the user had was lost. The time
+    // pane keeps its X and refits Y to the signals left; the drawer is rendered
+    // again (its controls depend on how many signals there are).
+    this._refreshHistogramTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderHistogramOptionsPanel(panelId, plot);
+    this._scheduleHistogramRecompute(panelId, { immediate: true });
 };
 
 // ─── Time plot (top/left pane) ─────────────────────────────────────
