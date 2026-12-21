@@ -77,12 +77,11 @@ calendar time. They are the `test:*` scripts of `package.json`, in `scripts/`.
 A double reaches about 1.8e308, and its normal numbers go down to about
 2.2e-308. The second moments of values near 1e77 are near 1e154, so their
 product left that range, and r came out 0 and R² 1 for data whose answer is
-0.8 and 0.64, with nothing to say so. Correlation, the linear fit (in the 2D
-fit, the trend and the curve fit) and the cross-correlation coefficient now
-combine the moments without that product, so their answers hold from about
-1e-150 to 1e150. Past that a moment itself overflows or underflows, and the
-analysis reports the values as out of range rather than a number.
-`test:extreme-scales` checks both, in memory and through DuckDB.
+0.8 and 0.64, with nothing to say so. Correlation and the linear fit (in the 2D fit, the trend and the curve
+fit) now combine the moments without that product, so their answers hold
+from about 1e-150 to 1e150. Past that a moment itself overflows or
+underflows, and the analysis reports the values as out of range rather than
+a number. `test:extreme-scales` checks both, in memory and through DuckDB.
 
 A large base with a small spread is the other trap: X = 1.7e9 + Y·2⁻²²
 steps by one unit in the last place, and a running mean drops each step,
@@ -95,9 +94,17 @@ kernel, so a pair out of range is refused alike; and DuckDB's first pass
 carries Y's span, so a Y whose variance underflowed is out of range, not
 constant.
 
-Not covered yet: sums of values near 1e308 (a mean, an integral, an FFT
-there) overflow to Infinity, which shows as such; the RMS of values below
-about 1e-160 underflows to 0.
+The cross-correlation, the panel's mean and its RMS hold at any scale: they
+take the values in units of 2^k, k the exponent of the largest, where no
+product can leave the range (a power of two scales without rounding, so in
+the ordinary range the bits do not change). The coefficient of alternating
+±1e150 is 1 at lag 0 on both routes (the FFT route gave not one finite
+value); the RMS of [s, NaN, 2s] is √2.5·s at 1e160 and 1e-180 (it read
+Infinity and 0). A normalization in the data's units whose answer itself is
+past the range reads ±Infinity.
+
+Not covered yet: an integral or an FFT of values near 1e308 overflows to
+Infinity, which shows as such.
 
 ## In memory and in memory-saving mode
 

@@ -28,6 +28,16 @@ export function createSeriesStatsAccumulator() {
     let sumSq = 0;
     let min = Infinity;
     let max = -Infinity;
+    // The same sums in units of 2^k, k the exponent of the largest |value|
+    // seen: what the mean and the RMS come from when the plain sums leave
+    // the range of a double although the answer is inside it — squares of
+    // 1e160 overflow, squares of 1e-180 underflow, and the RMS read Infinity
+    // or 0 (Codex re-audit A3). Powers of two scale without rounding, so the
+    // plain sums keep their bits wherever they hold.
+    let k = -Infinity;
+    let unit = 1;   // 2^-k
+    let scaledSum = 0;
+    let scaledSq = 0;
     return {
         add(values) {
             if (!values) return;
@@ -42,15 +52,49 @@ export function createSeriesStatsAccumulator() {
                 sumSq += value * value;
                 if (value < min) min = value;
                 if (value > max) max = value;
+                const magnitude = value < 0 ? -value : value;
+                if (magnitude !== 0 && (k === -Infinity || magnitude * unit >= 2)) {
+                    const next = Math.min(1023, Math.max(-1022, Math.floor(Math.log2(magnitude))));
+                    if (next > k) {
+                        if (k !== -Infinity) {
+                            const shift = k - next;
+                            scaledSum *= 2 ** shift;
+                            scaledSq *= 2 ** shift * 2 ** shift;
+                        }
+                        k = next;
+                        unit = 2 ** -k;
+                    }
+                }
+                const scaled = value * unit;
+                scaledSum += scaled;
+                scaledSq += scaled * scaled;
             }
         },
         /** null only when there was nothing at all to describe. */
         result() {
             if (!total) return null;
             if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, missing, total };
-            return { min, max, mean: sum / n, rms: Math.sqrt(sumSq / n), missing, total };
+            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), missing, total };
         },
     };
+}
+
+// The smallest positive normal double: a sum of squares below it has lost
+// its digits (or all of them, at 0 for values that are not all zero).
+const MIN_NORMAL_DOUBLE = 2.2250738585072014e-308;
+// 2^k without overflowing on the way: k is at most 1023.
+const pow2 = (k) => (k > 1000 ? 2 ** (k - 1000) * 2 ** 1000 : 2 ** k);
+
+function seriesMean(sum, scaledSum, k, n) {
+    if (Number.isFinite(sum) || k === -Infinity) return sum / n;
+    return (scaledSum / n) * pow2(k);
+}
+
+function seriesRms(sumSq, scaledSq, k, n, min, max) {
+    const allZero = min === 0 && max === 0;
+    if (Number.isFinite(sumSq) && (sumSq >= MIN_NORMAL_DOUBLE * n || allZero)) return Math.sqrt(sumSq / n);
+    if (k === -Infinity) return Math.sqrt(sumSq / n);
+    return Math.sqrt(scaledSq / n) * pow2(k);
 }
 
 /**
