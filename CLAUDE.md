@@ -97,11 +97,11 @@ user keeps exploring what is on screen. So **every analysis, existing or new**:
    Cancel, and checks that the work stopped, the previous result stayed and
    the setting is back.
 7. **Does not hold the page:** no action on it may run a computation task of
-   more than 250 ms, in memory or lazy. `npm run e2e:analysis-responsive`
-   (`scripts/bench-analysis-responsiveness.mjs --check`, in the `e2e` chain)
-   measures every analysis of the menus on a 1.2 M-row file and fails
-   otherwise — and fails for an analysis the menus offer that it does not
-   list, so add a new one to its `TIME_ANALYSES` or `PAIR_ANALYSES`.
+   more than 250 ms, in memory or lazy. `npm run e2e:analysis-responsive-lazy`
+   and `-eager` (`scripts/bench-analysis-responsiveness.mjs --check`, one per
+   mode, in the `e2e` chain) measure every analysis of the menus on a 1.2
+   M-row file and fail otherwise — and fail for an analysis the menus offer
+   that they do not list, so add a new one to its `TIME_ANALYSES` or `PAIR_ANALYSES`.
    `docs/analysis-responsiveness.md`, "The check".
 
 In the Analysis menu, picking the analysis that is already on changes
@@ -131,7 +131,7 @@ derived from this app, but this repo keeps **its own** implementation: `src/ui/p
   `_durationTickValues` and `periodTickValues` do.
   `scripts/test-axis-ticks.mjs` fails for a plot that does neither.
 - Every piece of work ends with a pull request merged to `main`, with CI green
-  (every job: tests and build, and the eight groups of browser checks —
+  (every job: the two of tests and build, and the twelve groups of browser checks —
   a new `e2e:*` script goes in the list of `scripts/e2e-groups.mjs` with the
   seconds it takes; the groups are dealt out from it).
 - User-visible text goes in `src/i18n/translations.js`, in every language there

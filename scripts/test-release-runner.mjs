@@ -16,8 +16,10 @@ import {
     HEAVY_SECONDS,
     ROOT,
     commandFor,
+    TEST_SHARD_COUNT,
     discoverTests,
     orderTests,
+    shardTests,
 } from './release-suite.mjs';
 
 const pkg = JSON.parse(await readFile(new URL('package.json', ROOT), 'utf8'));
@@ -99,6 +101,40 @@ const names = discoverTests(pkg.scripts);
     );
 }
 
+// Sharding: CI runs the suite in TEST_SHARD_COUNT jobs. Every script is in
+// exactly one shard, whatever the count, the shards are about even, and the
+// workflow runs every one of them: a shard no job runs is tests never run.
+{
+    for (const count of [1, 2, 3, TEST_SHARD_COUNT]) {
+        const shards = Array.from({ length: count }, (_, index) => shardTests(names, index + 1, count));
+        const all = shards.flat();
+        assert.equal(all.length, names.length, `${count} shards hold every script once`);
+        assert.deepEqual([...all].sort(), [...names].sort(), `${count} shards invent nothing and lose nothing`);
+        assert.ok(shards.every(shard => shard.length > 0), `none of ${count} shards is empty`);
+    }
+    assert.deepEqual(shardTests(names, 1, 1), orderTests(names), 'one shard is the whole suite, in its order');
+    const reversed = Array.from({ length: TEST_SHARD_COUNT }, (_, index) => shardTests([...names].reverse(), index + 1, TEST_SHARD_COUNT));
+    const forward = Array.from({ length: TEST_SHARD_COUNT }, (_, index) => shardTests(names, index + 1, TEST_SHARD_COUNT));
+    assert.deepEqual(reversed, forward, 'the shards depend only on the names');
+    const seconds = new Map(HEAVY_SECONDS);
+    const weights = forward.map(shard => shard.reduce((sum, name) => sum + (seconds.get(name) ?? 1), 0));
+    assert.ok(Math.max(...weights) <= Math.max(1.25 * Math.min(...weights), HEAVY_SECONDS[0][1]), `the shards are balanced: ${weights.join(' s, ')} s`);
+    // Deterministic dealing on a small case: longest first, to the lighter shard.
+    assert.deepEqual(
+        [1, 2].map(index => shardTests(['test:interarrival', 'test:formula-sql', 'test:csv-duckdb-parity', 'test:a'], index, 2)),
+        [['test:csv-duckdb-parity', 'test:a'], ['test:formula-sql', 'test:interarrival']],
+    );
+    assert.throws(() => shardTests(names, 3, 2), /no shard 3 of 2/);
+
+    const workflow = await readFile(new URL('.github/workflows/ci.yml', ROOT), 'utf8');
+    assert.match(workflow, /npm run test:release -- --shard=\$\{\{ matrix\.shard \}\}\/(\d+)/, 'ci.yml runs the suite by shard');
+    const ran = Number(/--shard=\$\{\{ matrix\.shard \}\}\/(\d+)/.exec(workflow)[1]);
+    assert.equal(ran, TEST_SHARD_COUNT, `ci.yml splits the suite in ${TEST_SHARD_COUNT}, as release-suite.mjs does`);
+    const listed = [...workflow.matchAll(/^\s*-?\s*shard:\s*(\d+)\s*$/gm)].map(match => Number(match[1]));
+    assert.deepEqual(listed, Array.from({ length: TEST_SHARD_COUNT }, (_, index) => index + 1), 'ci.yml runs every shard, once');
+    assert.ok(!/npm run test:release\s*$/m.test(workflow), 'ci.yml has no unsharded run of the suite left');
+}
+
 // How many run at once by default.
 {
     assert.ok(
@@ -126,4 +162,4 @@ const names = discoverTests(pkg.scripts);
     }
 }
 
-console.log('release suite: discovery, body classification, heavy list, ordering and the runner are consistent.');
+console.log('release suite: discovery, body classification, heavy list, ordering, shards and the runner are consistent.');

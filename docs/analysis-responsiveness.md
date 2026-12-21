@@ -1495,7 +1495,8 @@ Measured (10 M rows, lazy, the tool picked; three runs before, two runs after):
 
 ### #389: The CI check
 
-Landed: `npm run e2e:analysis-responsive` ("Running it", "The check"). On the
+Landed: `npm run e2e:analysis-responsive` ("Running it", "The check"; since
+2026-12-21 two scripts, `-lazy` and `-eager`). On the
 tree that closes #381, #382 and #383 it passes: 84 actions over the ten
 entries of the two menus, none over 250 ms of computation.
 
@@ -1533,11 +1534,16 @@ Run like that it is a measurement: it asserts nothing.
 ### The check
 
 ```
-npm run e2e:analysis-responsive
+npm run e2e:analysis-responsive-lazy
+npm run e2e:analysis-responsive-eager
 ```
 
-The same harness with `--check`, in the `e2e` chain (CI's browser job). It
-measures the 1.2 M-row files, in memory and in memory-saving mode, through
+The same harness with `--check`, in the `e2e` chain (CI's browser jobs): one
+script per mode, `--modes=lazy` and `--modes=eager`, so that CI runs the two
+halves in different jobs (about 3.5 and 3 minutes there, where the whole took
+7 and held up every run). `npm run bench:analysis-responsiveness -- --check`
+runs both in one. It measures the 1.2 M-row files, in memory and in
+memory-saving mode, through
 every analysis of the two menus — open, type the range, change each
 parameter, drag a slider while a recompute is in flight — and fails when:
 

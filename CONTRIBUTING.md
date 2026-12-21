@@ -199,7 +199,7 @@ does the same:
   `scripts/e2e-analysis-cancel-memory.mjs` and `scripts/test-analysis-jobs.mjs`
   (files in memory).
 - list it in `scripts/bench-analysis-responsiveness.mjs`: `npm run
-  e2e:analysis-responsive` fails when an action on an analysis runs a
+  e2e:analysis-responsive-lazy` and `-eager` fail when an action on an analysis runs a
   computation task of more than 250 ms, and when the menus offer an analysis
   it does not measure.
 
@@ -256,12 +256,14 @@ Recommended smoke tests:
   the helper honest.
 
 CI runs both on every pull request and on every push to `main`: the unit
-suite and the build in one job, the browser checks in eight jobs side by side
-("Browser checks (1/8)" to "(8/8)"), because one after the other they take
-over an hour. `scripts/e2e-groups.mjs` lists every check with the seconds it
-takes on CI and deals them out to the eight groups, longest first, each to the
-group with the least time so far, so that the jobs last about the same (some
-nine minutes); `npm run e2e` still runs every check locally, and
+suite in two jobs ("Tests (1/2)", "Tests (2/2) and build", the second of which
+also builds; `scripts/release-suite.mjs` deals the scripts out on their
+measured seconds, and `npm run test:release -- --shard=1/2` runs one), the
+browser checks in twelve jobs side by side ("Browser checks (1/12)" to
+"(12/12)"), because one after the other they take over an hour.
+`scripts/e2e-groups.mjs` lists every check with the seconds it takes on CI and
+deals them out to the twelve groups, longest first, each to the group with the
+least time so far, so that the jobs last about the same (some six minutes); `npm run e2e` still runs every check locally, and
 `npm run e2e:group -- 2` runs one group. **A new `e2e:*` script has to be
 added to that list with its seconds**, or `npm run test:e2e-groups` (in the
 release suite) fails: a check that is in no group would never run in CI. Each
