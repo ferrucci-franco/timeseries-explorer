@@ -120,4 +120,9 @@ AI control:
   schemas so a language model can drive the app through the same code as the
   GUI — the commands, the state summary, confirmation, the backends (a local
   MCP server in Full Desktop first, then the user's own API key, then a local
-  model), privacy and the staged plan. A proposal; nothing is built yet.
+  model), privacy and the staged plan. Built through stage 5; the document
+  records what was built and where it departs from the proposal.
+- [ai-qa/README.md](ai-qa/README.md) (es): testing the assistant as a real
+  user with a second AI (Codex) — in the browser with the Assistant panel, and
+  on the desktop as an MCP client — its scenarios, its start-up prompts, and
+  how findings are filed (issues labelled `ai-qa`) and fixed.

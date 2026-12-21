@@ -137,3 +137,13 @@ derived from this app, but this repo keeps **its own** implementation: `src/ui/p
 - User-visible text goes in `src/i18n/translations.js`, in every language there
   (en, fr, es, it, zh).
 - Update the docs a change makes stale.
+
+## Issues `ai-qa`: reported by Codex
+
+Codex tests the AI assistant as a real user (web and desktop/MCP) and files
+what fails as issues labelled `ai-qa` and `codex` — under the owner's account,
+each ending with "Reportado por Codex". Codex does not change code (its rules:
+`AGENTS.md`). A session that fixes one follows `docs/ai-qa/README.md`,
+section 5: reproduce, fix under the rules above with a test, `Closes #n` in
+the pull request; a `modelo` finding is fixed, if at all, in the command's
+description or error, never with a special case for one request.
