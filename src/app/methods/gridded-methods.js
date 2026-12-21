@@ -17,6 +17,15 @@ import { readLocal, removeLocal, writeLocal } from '../demo-mode.js';
 import { extractZipEntry, isNetcdfEntryName, listZipEntries } from '../../gridded/zip-reader.js';
 import { NETCDF_READABLE_KINDS, sniffNetcdfContainer } from '../../parsers/netcdf-sniff.js';
 import { formatUnitPowers } from '../../utils/unit-superscripts.js';
+
+// A series taken from a map carries its unit the way every variable does: in
+// brackets in its description, where the legend, the panel and get_state read
+// it (_extractUnit). Without it a 2 m temperature came out with no unit (#590).
+function describedWithUnit(description, units) {
+    const text = description || '';
+    if (!units || /\[[^\]]+\]/.test(text)) return text;
+    return `${text} [${units}]`;
+}
 import { claimTouchGestures } from '../../ui/plot-touch-gestures.js';
 import { coastlineTrace, coastlineWindow, insideCoastlineWindow } from '../../gridded/coastlines.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
@@ -4176,7 +4185,7 @@ export function installGriddedMethods(TargetClass) {
                     name,
                     displayName,
                     data: values,
-                    description: item.description,
+                    description: describedWithUnit(item.description, variable.units),
                     units: variable.units || '',
                     kind: 'variable',
                     dataType: this.parser?._detectDataType ? this.parser._detectDataType(values, name) : 'numeric',
@@ -4542,7 +4551,7 @@ export function installGriddedMethods(TargetClass) {
                         name: item.name,
                         displayName: item.displayName || item.name,
                         data: values,
-                        description: item.description || '',
+                        description: describedWithUnit(item.description, item.units),
                         units: item.units || '',
                         kind: 'variable',
                         dataType: this.parser?._detectDataType ? this.parser._detectDataType(values, item.name) : 'numeric',

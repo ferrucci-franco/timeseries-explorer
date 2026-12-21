@@ -274,6 +274,20 @@ export function createCommandRunner(app, appHooks) {
         return ref;
     }
 
+    // A signal the plot shows: with no "file", the one file whose signal of that
+    // name the plot shows, even when other files are open (issue #582). Several
+    // such files, or none, fall back to resolveSignal and its answer.
+    function resolvePlotSignal(ref, plot) {
+        if (ref.file === undefined) {
+            const files = [...new Set((plot.traces || []).filter(t => t.varName === ref.name).map(t => t.fileId))];
+            if (files.length === 1) return resolveSignal({ ...ref, file: files[0] });
+            if (files.length > 1) {
+                fail('file_required', `Several files have a "${ref.name}" on this plot: give "file" (${files.join(', ')}).`);
+            }
+        }
+        return resolveSignal(ref);
+    }
+
     function resolveSignal(ref) {
         const fileId = resolveFile(ref.file);
         const variables = pm().files.get(fileId)?.data?.variables || {};
@@ -295,6 +309,21 @@ export function createCommandRunner(app, appHooks) {
     async function getState(args, { signal } = {}) {
         const lazyExtents = await lazyTimeExtents(app, { signal });
         return { result: buildStateSummary(app, { detail: args.detail || 'brief', lazyExtents }) };
+    }
+
+    // axis "y2" asks for the right axis: a time-series plot without one gets it
+    // turned on, as the user would with its button (issue #583). A stacked plot
+    // has no right axis: the signals go on the left one, and the note says why.
+    async function rightAxisFor(args, key, plot) {
+        if (args.axis !== 'y2' || plot.timeseriesY2Enabled) return { axis: args.axis === 'y2' ? 'y2' : 'y', note: '' };
+        if (plot.mode !== 'timeseries' || plot.timeseriesStacked) {
+            return { axis: 'y', note: plot.timeseriesStacked
+                ? 'A stacked plot has no right axis: the signals went on the left one (turn "stacked" off with set_plot_options for a right axis).'
+                : 'This plot has no right axis: the signals went on the left one.' };
+        }
+        pm()._toggleTimeseriesY2(key);
+        await nextFrame();
+        return { axis: plot.timeseriesY2Enabled ? 'y2' : 'y', note: plot.timeseriesY2Enabled ? 'The right axis was turned on.' : 'The right axis could not be turned on: the signals went on the left one.' };
     }
 
     async function addSignal(args) {
@@ -327,7 +356,7 @@ export function createCommandRunner(app, appHooks) {
         }
         const has = (fileId, name) => (plot.traces || []).some(t => t.fileId === fileId && t.varName === name);
         const already = signals.filter(s => has(s.fileId, s.name)).map(s => ({ file: s.fileId, name: s.name }));
-        const axis = args.axis === 'y2' && plot.timeseriesY2Enabled ? 'y2' : 'y';
+        const { axis, note: axisNote } = await rightAxisFor(args, key, plot);
         const panelEl = panelElement(id);
         for (const [fileId, names] of byFile) {
             await pm()._handleVariableDrop(key, names, panelEl, { axis, fileId });
@@ -343,7 +372,7 @@ export function createCommandRunner(app, appHooks) {
         }
         app._aiState.lastPanelId = id;
         const result = { plot: id, added, already_there: already, skipped };
-        if (args.axis === 'y2' && axis !== 'y2') result.note = 'The plot has no right axis turned on: the signals went on the left one.';
+        if (axisNote) result.note = axisNote;
         result.signals = (now?.traces || []).map(t => ({ file: t.fileId, name: t.varName }));
         return { result };
     }
@@ -1613,8 +1642,15 @@ export function createCommandRunner(app, appHooks) {
             points,
             axis: { kind: axis.kind, ...(axis.step ? { step_s: axis.step } : { rate_hz: axis.rate }), duration_s: axis.duration, ...(calendar ? { start_date: new Date(axis.start).toISOString() } : { start: axis.start }) },
             signals: names,
-            plotted: (pm().plots ? [...pm().plots.values()] : []).filter(plot => (plot.traces || []).some(trace => trace.fileId === fileId)).length,
         };
+        // Where its signals are drawn, by plot id, and whether that plot is the
+        // active one: "active" may be another plot (issue #579).
+        const drawnIn = panelIds(app).filter(id => (pm().plots.get(plotKey(app, id))?.traces || []).some(trace => trace.fileId === fileId));
+        out.plotted = drawnIn.length;
+        out.plotted_in = drawnIn;
+        if (drawnIn.length && !drawnIn.includes(activePanelId(app))) {
+            out.note_plot = `Its signals are drawn in ${drawnIn.join(', ')}, not in the active plot (${activePanelId(app) || 'none'}): give that id as "plot".`;
+        }
         if (cards.length) out.formulas = Object.fromEntries(cards.map(card => [card.name, signals.find(s => s.name === card.name).formula]));
         if (shapeNotes.length) out.notes = shapeNotes;
         if (datasetValues(points, names.length) > limits.warn) out.note = `A large dataset (${datasetValues(points, names.length)} values): the app may be slow.`;
@@ -2461,7 +2497,7 @@ export function createCommandRunner(app, appHooks) {
         if (!ADD_SIGNAL_MODES.has(type)) {
             fail('not_available_in_mode', `plot_python_variable draws in a time-series plot or a dashboard; plot ${id} is "${type}". Use plot "new".`);
         }
-        const axis = args.axis === 'y2' && plot.timeseriesY2Enabled ? 'y2' : 'y';
+        const { axis, note: axisNote } = await rightAxisFor(args, key, plot);
         app._aiState.lastPanelId = id;
         let answer;
         try {
@@ -2505,7 +2541,7 @@ export function createCommandRunner(app, appHooks) {
         }
         const notes = [];
         if (note) notes.push(note);
-        if (args.axis === 'y2' && axis !== 'y2') notes.push('The plot has no right axis turned on: the trace went on the left one.');
+        if (axisNote) notes.push(axisNote);
         if (!drawn) notes.push('The values are in the app (dataset above), but the plot did not take them: its X axis is of another kind. Use plot "new".');
         if (notes.length) result.note = notes.join(' ');
         return { result };
@@ -2993,7 +3029,7 @@ export function createCommandRunner(app, appHooks) {
             return { result: { plot: id, removed: out, signals: plotSignals(app, pm().plots.get(key)) } };
         }
         if (!args.signal) fail('invalid_arguments', 'Name the signal to take off ("signal").');
-        const { fileId, name } = resolveSignal(args.signal);
+        const { fileId, name } = resolvePlotSignal(args.signal, plot);
         const trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
         if (!trace) {
             fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
@@ -3159,7 +3195,7 @@ export function createCommandRunner(app, appHooks) {
         let trace;
         if (isTime) {
             if (!args.signal) fail('invalid_arguments', `Plot ${id} is a time series: name the signal ("signal").`);
-            const { fileId, name } = resolveSignal(args.signal);
+            const { fileId, name } = resolvePlotSignal(args.signal, plot);
             trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
             if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
         } else {
@@ -3218,7 +3254,7 @@ export function createCommandRunner(app, appHooks) {
             if (!trace) fail('signal_not_in_plot', `Plot ${id} has ${(plot.phaseTraces || []).length} pair(s): no pair ${args.pair}.`);
         } else {
             if (!args.signal) fail('invalid_arguments', `Name the signal ("signal").`);
-            const { fileId, name } = resolveSignal(args.signal);
+            const { fileId, name } = resolvePlotSignal(args.signal, plot);
             trace = (plot.traces || []).find(t => t.fileId === fileId && t.varName === name);
             if (!trace) fail('signal_not_in_plot', `Plot ${id} does not show "${name}" of ${fileId}.`, { signals: signalsOf(plot) });
         }
@@ -3459,6 +3495,16 @@ export function createCommandRunner(app, appHooks) {
         return { result };
     }
 
+    // A pane the plot has not: say which it has, and where a scatter is drawn
+    // (a 2D plot with no analysis; the correlation shows r, issue #584).
+    function chartNotFound(id, plot, wanted, charts) {
+        const ids = charts.map(entry => entry.id);
+        const scatter = wanted === 'scatter' && plot.mode !== 'phase2d'
+            ? ' A scatter is a 2D plot with no analysis: show the pairs on one (create_plot, set_plot_type "phase2d", add_signal "pairs").'
+            : '';
+        fail('chart_not_found', `Plot ${id} has no "${wanted}" pane; it has ${ids.map(name => `"${name}"`).join(', ')}.${scatter}`, { charts: ids });
+    }
+
     async function capturePlot(args) {
         const { id, key, plot } = resolvePlot(args.plot);
         const charts = pm()._exportableCharts(plot);
@@ -3466,9 +3512,7 @@ export function createCommandRunner(app, appHooks) {
         const chart = args.chart
             ? charts.find(entry => entry.id === args.chart)
             : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
-        if (!chart) {
-            fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
-        }
+        if (!chart) chartNotFound(id, plot, args.chart, charts);
         const width = args.width ?? 900;
         const height = Math.max(150, Math.min(1600, Math.round(chart.height * width / Math.max(1, chart.width))));
         let dataUrl;
@@ -3578,7 +3622,7 @@ export function createCommandRunner(app, appHooks) {
             const chart = args.chart
                 ? charts.find(entry => entry.id === args.chart)
                 : charts.find(entry => entry.id === pm()._defaultExportChartId(plot, charts)) || charts[0];
-            if (!chart) fail('chart_not_found', `Plot ${id} has no "${args.chart}" pane.`, { charts: charts.map(entry => entry.id) });
+            if (!chart) chartNotFound(id, plot, args.chart, charts);
             const base = args.file_name ? args.file_name.replace(new RegExp(`\\.${args.format}$`, 'i'), '') : pm()._defaultExportBaseName(plot, args.format, chart, charts.length);
             result = {
                 format: args.format,
