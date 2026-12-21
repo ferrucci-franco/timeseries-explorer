@@ -1677,10 +1677,12 @@ ella el catálogo de la sección 6.2 está completo.
   como objeto: A y B (señal, x, y, unidad), Δx, Δy, la pendiente y 1/Δx en el
   tiempo; frecuencia, período, Δf y 1/Δf en el espectro. `set_cursors` pasa
   por `_setCursorsFor`, que enciende los cursores como el botón y recorta una
-  posición fuera de la señal como un arrastre. En lazy los cursores leen la
-  curva dibujada, como el cuadro (una brecha ya registrada en
-  `docs/any-size-files.md`); la respuesta lo dice en `values_from: "drawn"` y
-  una nota.
+  posición fuera de la señal como un arrastre. En lazy los cursores leen las
+  filas del archivo que los rodean, como el cuadro
+  (`src/plots/methods/cursor-lazy-methods.js`): los dos comandos esperan esas
+  filas y responden `values_from: "file"`; donde no se pueden leer (una
+  columna de fecha mostrada como índice de fila), `values_from: "drawn"` y
+  una nota (`docs/any-size-files.md`, "Cursores").
 - `export` guarda un plot como el diálogo de exportar: PNG o SVG de uno de sus
   paneles (`chart`, con los nombres de `capture_plot`), o CSV con sus datos
   (todas las filas en lazy, como el diálogo). Llama a `_runExport` con la
