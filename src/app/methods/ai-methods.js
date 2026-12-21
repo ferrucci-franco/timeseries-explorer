@@ -59,7 +59,10 @@ const clientName = client => (client.nameKey ? i18n.t(client.nameKey) : client.n
 // The line that says where an app stands. Not installed reads differently
 // for each app.
 function clientStateKey(id, state) {
-    if (state === 'not-installed') return id === 'claude-desktop' ? 'aiConnectStateMissingDesktop' : 'aiConnectStateMissingCode';
+    if (state === 'not-installed') {
+        return { 'claude-desktop': 'aiConnectStateMissingDesktop', codex: 'aiConnectStateMissingCodex' }[id] || 'aiConnectStateMissingCode';
+    }
+    if (state === 'invalid' && id === 'codex') return 'aiConnectStateInvalidCodex';
     return {
         checking: 'aiConnectChecking',
         connected: 'aiConnectStateConnected',
@@ -642,6 +645,11 @@ export function installAiMethods(ViewerApp) {
                         ? `${i18n.t('aiManualClaudeDesktop')}\n${fill('aiManualConfigPath', { path: clientStatus.configPath })}`
                         : i18n.t('aiManualClaudeDesktop');
                     manualCode.pre.textContent = snippets.desktop;
+                } else if (id === 'codex') {
+                    manualLabel.textContent = clientStatus?.configPath
+                        ? `${i18n.t('aiManual_codex')}\n${fill('aiManualConfigPath', { path: clientStatus.configPath })}`
+                        : i18n.t('aiManual_codex');
+                    manualCode.pre.textContent = clientSnippet(client.format, status.bridge);
                 } else {
                     manualLabel.textContent = i18n.t('aiManualClaudeCode');
                     manualCode.pre.textContent = snippets.code;
@@ -749,23 +757,28 @@ export function installAiMethods(ViewerApp) {
         _aiShowClientResult(line, id, action, answer) {
             const ok = !!answer?.ok;
             line.className = `ai-connect-result ${ok ? 'ok' : 'failed'}`;
-            const desktopApp = id === 'claude-desktop';
+            // Claude Desktop and Codex: a settings file the app edits itself.
+            // Claude Code: its own `claude mcp add`.
+            const fileKeys = {
+                'claude-desktop': { added: 'aiAddedToClaudeDesktop', removed: 'aiRemovedFromClaudeDesktop', missing: 'aiClaudeDesktopNotFound', invalid: 'aiClaudeDesktopInvalid' },
+                codex: { added: 'aiAddedToCodex', removed: 'aiRemovedFromCodex', missing: 'aiCodexNotFound', invalid: 'aiCodexInvalid' },
+            }[id];
             if (ok && action === 'connect') {
                 // The next step is in the panel, under "Connected".
-                line.textContent = desktopApp
-                    ? [i18n.t('aiAddedToClaudeDesktop'), answer.backup ? fill('aiConfigBackup', { path: answer.backup }) : '']
+                line.textContent = fileKeys
+                    ? [i18n.t(fileKeys.added), answer.backup ? fill('aiConfigBackup', { path: answer.backup }) : '']
                         .filter(Boolean).join('\n')
                     : fill('aiAddedToClaudeCode', { path: answer.claude || 'claude' });
                 return;
             }
             if (ok) {
-                line.textContent = i18n.t(desktopApp ? 'aiRemovedFromClaudeDesktop' : 'aiRemovedFromClaudeCode');
+                line.textContent = i18n.t(fileKeys ? fileKeys.removed : 'aiRemovedFromClaudeCode');
                 return;
             }
             const reason = answer?.reason;
-            if (reason === 'not-found') line.textContent = i18n.t(desktopApp ? 'aiClaudeDesktopNotFound' : 'aiClaudeCodeNotFound');
+            if (reason === 'not-found') line.textContent = i18n.t(fileKeys ? fileKeys.missing : 'aiClaudeCodeNotFound');
             else if (reason === 'unsafe') line.textContent = i18n.t('aiClaudeCodeUnsafe');
-            else if (reason === 'invalid') line.textContent = fill('aiClaudeDesktopInvalid', { path: answer.configPath || '' });
+            else if (reason === 'invalid') line.textContent = fill(fileKeys ? fileKeys.invalid : 'aiClaudeDesktopInvalid', { path: answer.configPath || '' });
             else if (reason === 'busy') line.textContent = i18n.t('aiConnectBusy');
             else line.textContent = fill('aiConnectFailed', { error: answer?.output || '?' });
         },

@@ -8,12 +8,15 @@
 //        'manual'  — the user sets it up over HTTP with the address and token;
 //        'soon'    — listed, but not offered yet (greyed out in the list).
 //
+// Codex is the Codex app (Windows, macOS) and Codex CLI: both read the same
+// config.toml, so one entry connects both.
+//
 // Product names are not translated; `nameKey` is a translation key instead.
 
 export const AI_CLIENTS = [
     { id: 'claude-code', name: 'Claude Code', how: 'button' },
     { id: 'claude-desktop', name: 'Claude Desktop', how: 'button' },
-    { id: 'codex', name: 'Codex CLI', how: 'snippet', format: 'codex' },
+    { id: 'codex', name: 'Codex', how: 'button', format: 'codex' },
     { id: 'gemini-cli', name: 'Gemini CLI', how: 'snippet', format: 'mcpServers' },
     { id: 'cursor', name: 'Cursor', how: 'snippet', format: 'mcpServers' },
     { id: 'vscode', name: 'VS Code (GitHub Copilot)', how: 'snippet', format: 'vscode' },

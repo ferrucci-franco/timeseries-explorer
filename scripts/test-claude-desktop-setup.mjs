@@ -135,7 +135,7 @@ test('Claude Desktop never ran: not installed, and nothing is created', () => {
 });
 
 test('the registry: the apps it knows, and the statuses after a change', async () => withHome(async ({ where }) => {
-    assert.deepEqual(CLIENT_IDS, ['claude-code', 'claude-desktop']);
+    assert.deepEqual(CLIENT_IDS, ['claude-code', 'claude-desktop', 'codex']);
     assert.equal(isClient('claude-desktop'), true);
     assert.equal(isClient('constructor'), false);
     assert.equal(isClient('__proto__'), false);

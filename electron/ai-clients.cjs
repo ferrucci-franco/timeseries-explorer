@@ -12,6 +12,7 @@ const {
 const {
   addToClaudeDesktop, claudeDesktopStatus, removeFromClaudeDesktop,
 } = require('./claude-desktop-setup.cjs');
+const { addToCodex, codexStatus, removeFromCodex } = require('./codex-setup.cjs');
 
 const CLIENTS = {
   'claude-code': {
@@ -23,6 +24,11 @@ const CLIENTS = {
     status: options => claudeDesktopStatus(options),
     connect: options => addToClaudeDesktop(options),
     disconnect: options => removeFromClaudeDesktop(options),
+  },
+  codex: {
+    status: options => codexStatus(options),
+    connect: options => addToCodex(options),
+    disconnect: options => removeFromCodex(options),
   },
 };
 
