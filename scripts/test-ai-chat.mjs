@@ -404,40 +404,49 @@ await test('cost: built-in Claude prices, dated ids, long prompts, the user\'s o
     assert.ok(Math.abs(estimateCost('openai', 'gpt-x', usage, custom) - (0.002 + 0.2 + 0.04 + 0.02)) < 1e-12);
 });
 
-await test('desktop keys: encrypted when remembered, in memory otherwise, never in the status', () => {
+for (const api of ['async', 'sync']) await test(`desktop keys (${api} safeStorage): encrypted when remembered, in memory otherwise, never in the status`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omv-ai-keys-'));
     const file = path.join(dir, 'ai-keys.json');
     let backend = 'gnome_libsecret';
-    const safeStorage = {
-        isEncryptionAvailable: () => true,
-        getSelectedStorageBackend: () => backend,
-        encryptString: text => Buffer.from(`enc:${[...text].reverse().join('')}`),
-        decryptString: buffer => [...buffer.toString().slice(4)].reverse().join(''),
-    };
+    const encryptString = text => Buffer.from(`enc:${[...text].reverse().join('')}`);
+    const decryptString = buffer => [...buffer.toString().slice(4)].reverse().join('');
+    // Electron 45 deprecates the synchronous calls: the store uses the
+    // asynchronous ones where they exist, and they read the same bytes.
+    const safeStorage = api === 'async'
+        ? {
+            isEncryptionAvailable: () => { throw new Error('deprecated call used'); },
+            encryptString: () => { throw new Error('deprecated call used'); },
+            decryptString: () => { throw new Error('deprecated call used'); },
+            isAsyncEncryptionAvailable: async () => true,
+            getSelectedStorageBackend: () => backend,
+            encryptStringAsync: async text => encryptString(text),
+            decryptStringAsync: async buffer => ({ shouldReEncrypt: false, result: decryptString(buffer) }),
+        }
+        : { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => backend, encryptString, decryptString };
     const store = createKeyStore({ file, safeStorage });
     const none = Object.fromEntries(['anthropic', 'openai', 'google', 'mistral', 'openrouter', 'groq', 'deepseek', 'xai', 'custom'].map(id => [id, null]));
-    assert.deepEqual(store.status(), { keys: none, bases: {}, canRemember: true });
-    assert.equal(store.set('anthropic', 'sk-ant-secret-1', true).ok, true);
+    assert.deepEqual(await store.status(), { keys: none, bases: {}, canRemember: true });
+    assert.equal((await store.set('anthropic', 'sk-ant-secret-1', true)).ok, true);
     const onDisk = fs.readFileSync(file, 'utf8');
     assert.ok(!onDisk.includes('sk-ant-secret-1'));
     if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-    assert.equal(store.get('anthropic'), 'sk-ant-secret-1');
-    assert.equal(store.set('openai', 'sk-openai-2', false).ok, true);
-    const status = store.status();
+    assert.equal(await store.get('anthropic'), 'sk-ant-secret-1');
+    assert.equal((await store.set('openai', 'sk-openai-2', false)).ok, true);
+    const status = await store.status();
     assert.deepEqual(status.keys, { ...none, anthropic: 'saved', openai: 'session' });
     assert.ok(!JSON.stringify(status).includes('secret'));
     assert.ok(!fs.readFileSync(file, 'utf8').includes('openai'));
     // A second store (the next run) has the saved key, not the session one.
     const next = createKeyStore({ file, safeStorage });
-    assert.equal(next.get('anthropic'), 'sk-ant-secret-1');
-    assert.equal(next.get('openai'), '');
-    assert.equal(store.set('anthropic', 'has space', false).reason, 'invalid-key');
-    assert.equal(store.set('nobody', 'abcdefghij', false).reason, 'unknown-provider');
-    store.forget('anthropic');
+    assert.equal(await next.get('anthropic'), 'sk-ant-secret-1');
+    assert.equal(await next.get('openai'), '');
+    assert.equal((await store.set('anthropic', 'has space', false)).reason, 'invalid-key');
+    assert.equal((await store.set('nobody', 'abcdefghij', false)).reason, 'unknown-provider');
+    await store.forget('anthropic');
     assert.equal(fs.existsSync(file), false);
     // No real encryption (Linux without a keyring): nothing is remembered.
     backend = 'basic_text';
-    const weak = store.set('google', 'AIza-key-123', true);
+    const weak = await store.set('google', 'AIza-key-123', true);
     assert.equal(weak.ok, false);
     assert.equal(weak.reason, 'no-encryption');
     assert.equal(weak.canRemember, false);
@@ -838,17 +847,17 @@ await test('"Other": the address the user gives, https only, and its key goes th
         decryptString: buffer => buffer.toString().slice(4),
     };
     const store = createKeyStore({ file, safeStorage });
-    assert.equal(store.set('custom', 'key-12345678', false).reason, 'invalid-base', 'no address, no key');
-    assert.equal(store.set('custom', 'key-12345678', false, 'http://x.example').reason, 'invalid-base');
-    assert.equal(store.set('custom', 'key-12345678', false, 'https://api.together.xyz').ok, true);
+    assert.equal((await store.set('custom', 'key-12345678', false)).reason, 'invalid-base', 'no address, no key');
+    assert.equal((await store.set('custom', 'key-12345678', false, 'http://x.example')).reason, 'invalid-base');
+    assert.equal((await store.set('custom', 'key-12345678', false, 'https://api.together.xyz')).ok, true);
     assert.equal(store.base('custom'), 'https://api.together.xyz');
-    assert.deepEqual(store.status().bases, { custom: 'https://api.together.xyz' });
-    assert.equal(store.set('custom', 'key-87654321', true, 'https://gw.example.com/llm').ok, true);
+    assert.deepEqual((await store.status()).bases, { custom: 'https://api.together.xyz' });
+    assert.equal((await store.set('custom', 'key-87654321', true, 'https://gw.example.com/llm')).ok, true);
     const next = createKeyStore({ file, safeStorage });
-    assert.equal(next.get('custom'), 'key-87654321');
+    assert.equal(await next.get('custom'), 'key-87654321');
     assert.equal(next.base('custom'), 'https://gw.example.com/llm');
     assert.equal(next.base('mistral'), '', 'only "Other" is bound');
-    next.forget('custom');
+    await next.forget('custom');
     assert.equal(fs.existsSync(file), false, 'nothing left on disk');
     fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -697,7 +697,7 @@ gain a row per phase.
 
 ## 4. Open questions for the user
 
-1. **Target hardware.** WebGPU on Electron 42 is fine; on GitHub Pages a
+1. **Target hardware.** WebGPU on the desktop's Electron (45) is fine; on GitHub Pages a
    meaningful share of visitors will not have it. Is the perf target the
    desktop build, the web build, or both equally?
 2. **CSP.** Adding one blocks `new Function` (M4 step 4.3). Ship a CSP and go

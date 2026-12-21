@@ -35,6 +35,7 @@ const {
 } = require('./spellcheck-languages.cjs');
 const { createAiMcpServer } = require('./ai-mcp-server.cjs');
 const { createKeyStore } = require('./ai-keys.cjs');
+const { createDialogPaths } = require('./dialog-paths.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const staticRoot = path.join(projectRoot, 'dist');
@@ -425,7 +426,7 @@ ipcMain.handle('omv:ai-chat-forget-key', (event, provider) => {
 ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request, base } = {}) => {
   if (!fromMainWindow(event)) return null;
   const providers = await aiProviders();
-  const key = aiKeys().get(String(provider || ''));
+  const key = await aiKeys().get(String(provider || ''));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_CHAT_TIMEOUT_MS);
   if (id != null) aiChatRequests.set(id, controller);
@@ -971,10 +972,12 @@ async function createWindow(url) {
 // netCDF the same extensions cover.
 const GRIDDED_FILE_EXTENSIONS = ['nc', 'nc4', 'netcdf', 'cdf', 'zip', 'grib', 'grb', 'grib1', 'grb1', 'grib2', 'grb2'];
 
+const dialogPaths = createDialogPaths();
+
 async function selectResultFilePaths(options = {}, multiple = false) {
   const result = await dialog.showOpenDialog({
     title: typeof options.title === 'string' ? options.title : 'Select result file',
-    defaultPath: typeof options.defaultPath === 'string' && options.defaultPath ? options.defaultPath : undefined,
+    defaultPath: dialogPaths.defaultPath(options.defaultPath),
     properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
     // A caller that can only handle some of these says so. The Parquet
     // converter has no reader for .mat or .pkl, and offering them in its own
@@ -994,13 +997,12 @@ async function selectResultFilePaths(options = {}, multiple = false) {
     ],
   });
   if (result.canceled) return multiple ? [] : null;
+  dialogPaths.remember(result.filePaths[0]);
   return multiple ? result.filePaths : result.filePaths[0];
 }
 
 async function selectParquetOutputPath(options = {}) {
-  const defaultPath = typeof options.defaultPath === 'string' && options.defaultPath
-    ? options.defaultPath
-    : undefined;
+  const defaultPath = dialogPaths.defaultPath(options.defaultPath);
   const result = await dialog.showSaveDialog({
     title: typeof options.title === 'string' ? options.title : 'Save Parquet file',
     defaultPath,
@@ -1010,6 +1012,7 @@ async function selectParquetOutputPath(options = {}) {
     ],
   });
   if (result.canceled || !result.filePath) return null;
+  dialogPaths.remember(result.filePath);
   return result.filePath;
 }
 
