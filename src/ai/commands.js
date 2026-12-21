@@ -1251,6 +1251,21 @@ export function createCommandRunner(app, appHooks) {
         const after = pm().plots.get(key);
         const result = { plot: id, analysis };
         Object.assign(result, analysisSummary(app, id, after));
+        // Where things are, in words: told "left" and "right" of a stacked
+        // FFT, the user looked for panes that were above and below.
+        const spec = ANALYSIS_VIEW[analysis];
+        if (spec && after) {
+            const state = pm()[spec.state](after);
+            const sideBySide = state.layout === 'horizontal';
+            const where = [];
+            if (spec.timeSeries) {
+                where.push(state.timeSeriesHidden ? 'the result alone (time series hidden)'
+                    : sideBySide ? 'the time series on the left, the result on the right'
+                        : 'the time series above, the result below');
+            }
+            if (state.optionsVisible !== false) where.push('its settings in a panel at the plot\'s right');
+            if (where.length) result.on_screen = where.join('; ');
+        }
         if (settled.outcome === 'cancelled') {
             result.status = 'cancelled_by_user';
             result.note = 'Cancel was pressed (in the app, or by cancel_analysis): the previous result and its settings are back (shown above).';
