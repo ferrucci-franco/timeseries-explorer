@@ -72,6 +72,22 @@ Each kernel also has a test of its own against values known in closed form
 data) and of its edge cases: missing values, gaps, repeated timestamps,
 calendar time. They are the `test:*` scripts of `package.json`, in `scripts/`.
 
+## Extreme scales
+
+A double reaches about 1.8e308, and its normal numbers go down to about
+2.2e-308. The second moments of values near 1e77 are near 1e154, so their
+product left that range, and r came out 0 and R² 1 for data whose answer is
+0.8 and 0.64, with nothing to say so. Correlation, the linear fit (in the 2D
+fit, the trend and the curve fit) and the cross-correlation coefficient now
+combine the moments without that product, so their answers hold from about
+1e-150 to 1e150. Past that a moment itself overflows or underflows, and the
+analysis reports the values as out of range rather than a number.
+`test:extreme-scales` checks both, in memory and through DuckDB.
+
+Not covered yet: sums of values near 1e308 (a mean, an integral, an FFT
+there) overflow to Infinity, which shows as such; the RMS of values below
+about 1e-160 underflows to 0.
+
 ## In memory and in memory-saving mode
 
 A file can be held in memory or stay on disk in an embedded DuckDB database

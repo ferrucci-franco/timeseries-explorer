@@ -14,7 +14,7 @@
 // over their arrays, and a lazy file streams its rows through the very same
 // passes, so it gets the same numbers whatever its size.
 
-import { createPairwiseMoments } from './correlation.js';
+import { createPairwiseMoments, momentsInRange, correlationFromMoments } from './correlation.js';
 import { EXP_FAMILY_MODELS, expFamilyFitSteps, predictExpFamily } from './exp-fit.js';
 import { DAMPED_SINE_MODEL, dampedSineFitSteps, predictDampedSine, dampedSineCurvePoints } from './damped-sine-fit.js';
 import { runPassesOnArrays } from './fit-passes.js';
@@ -86,6 +86,11 @@ export function linearFromMoments(m) {
     if (n < LINEAR_MIN_N) {
         return { ...base, status: 'undefined', warning: 'insufficient-n' };
     }
+    if (!momentsInRange(m2x, m2y, cMoment, m)) {
+        // Values beyond about 1e±150: their squares leave the double range,
+        // and any r or R² from them would be invented (0, 1 or NaN).
+        return { ...base, sst: NaN, status: 'undefined', warning: 'out-of-range' };
+    }
     if (!(m2x > 0)) {
         // X constant → slope undefined; a vertical relation is not an OLS Y|X fit.
         return { ...base, status: 'undefined', warning: 'x-constant' };
@@ -93,15 +98,16 @@ export function linearFromMoments(m) {
 
     const b1 = cMoment / m2x;
     const b0 = meanY - b1 * meanX;
-    // SSE = SST − explained; algebraically Σ(y−ŷ)² = m2y − cMoment²/m2x.
-    const sseRaw = m2y - (cMoment * cMoment) / m2x;
+    // SSE = SST − explained; algebraically Σ(y−ŷ)² = m2y − cMoment²/m2x,
+    // written cMoment·b1 so that no moment is squared: cMoment² overflowed
+    // for values past about 1e77 and R² came out 1 (Codex audit M2).
+    const sseRaw = m2y - cMoment * b1;
     const { sse, sst, r2, rmse } = regressionMetrics(sseRaw, m2y, n);
 
     let r = NaN;
     let warning = null;
     if (m2y > 0) {
-        r = cMoment / Math.sqrt(m2x * m2y);
-        if (r > 1) r = 1; else if (r < -1) r = -1;
+        r = correlationFromMoments(m2x, m2y, cMoment);
     } else {
         // Y constant: horizontal line is a valid fit but r/R² are N/A.
         warning = 'y-constant';
