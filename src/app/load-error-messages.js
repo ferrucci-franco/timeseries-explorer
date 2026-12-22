@@ -17,10 +17,22 @@
 
 import { PARQUET_EXTENSION_UNAVAILABLE } from '../data/duckdb-extensions.js';
 
+// A file that was read, and came out with no rows. It is never opened: a file
+// listed with 0 points says nothing about what went wrong.
+export const NO_ROWS = 'NO_ROWS';
+
+export function noRowsError(filename) {
+    return Object.assign(new Error(`No rows could be read from ${filename}.`), { code: NO_ROWS });
+}
+
 // Ordered: the first match wins, so put the specific patterns above the
 // general ones. `test` gets the error itself, not just its message, because
 // some cases are identified by `name` or `code`.
 const RULES = [
+    {
+        key: 'loadErrorNoRows',
+        test: err => err.code === NO_ROWS,
+    },
     {
         key: 'loadErrorParquetUnavailable',
         // Parquet support is a separate module the engine loads on first use

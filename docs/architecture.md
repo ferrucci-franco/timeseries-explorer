@@ -193,6 +193,13 @@ trozos"). A declared variable may carry `extra` for what the generic shape has
 no field for, and a reader `timeKind` for a calendar axis and `buildTree` for a
 format that groups its series its own way.
 
+Every file shares one DuckDB connection, which holds one open result: a
+statement run before the last row of another was read empties that one, with no
+error. `src/data/serial-statements.js` gives each statement its turn on the
+shared connection, `send()` and its reads included; a stream has a connection of
+its own. A file read with no rows is an error (`loadErrorNoRows`), never an entry
+with 0 points.
+
 A lazy dataset with a time column of its own, shown against its row number
 ("Row index"), is read in **row mode** (`DuckDbSource.enterRowAxis` /
 `leaveRowAxis`, driven by `_syncLazyRowAxis` in `data-methods.js` whenever the

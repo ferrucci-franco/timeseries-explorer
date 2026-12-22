@@ -98,6 +98,7 @@ const SECONDS = [
     ['e2e:ai-file-variables', 19],
     ['e2e:audio-window', 19],
     ['e2e:load-batch-errors', 19],
+    ['e2e:load-concurrent', 25],
     ['e2e:open-project-file', 30],
     ['e2e:map-tab', 30],
     ['e2e:python-pip', 27],

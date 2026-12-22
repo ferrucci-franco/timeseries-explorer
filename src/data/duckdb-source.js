@@ -79,6 +79,7 @@ import { buildStateChangesSql, buildStateColumnsSql, buildStateValuesSql } from 
 import { STEP_BINS_PER_EFOLD } from '../utils/sampling-gaps.js';
 import { buildTimeAxisSummarySql, buildTimeAxisStepsSql, rawFromTimeAxisSummary } from './time-axis-diagnostics.js';
 import { pandasColumnPaths } from './parquet-pandas-metadata.js';
+import { serializeStatements } from './serial-statements.js';
 import { collectWindows, doubleLiteral, hashText, quoteIdent, rowIndexWindow, sinkColumn, windowedFromSql } from './lazy-tool-sql.js';
 import {
     buildTemporalProfileFinalSql,
@@ -249,7 +250,11 @@ export default class DuckDbSource {
     }
 
     async init() {
-        if (this._db) return;
+        // `_db` is set before the engine is ready: until the bootstrap ends its
+        // connection may not be there, and with the database in OPFS the
+        // tables a closed session left are still being dropped, by names a
+        // file opened meanwhile would take.
+        if (this._db && !this._initPromise) return;
         if (!this._initPromise) {
             this._initPromise = this._bootstrap();
         }
@@ -277,7 +282,7 @@ export default class DuckDbSource {
             await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
             await this._openDatabase(db);
             this._db = db;
-            this._conn = await db.connect();
+            this._conn = serializeStatements(await db.connect());
         } catch (err) {
             this._db = null;
             this._conn = null;
@@ -3420,6 +3425,13 @@ export default class DuckDbSource {
         await this.init();
         const signal = options?.signal;
         const keepSchema = options?.keepSchema === true;
+        // From the send to the last row read, no other statement may run on the
+        // connection: it would empty this result (serializeStatements).
+        const exclusive = this._conn.exclusive || (run => run());
+        return exclusive(() => this._readStatement(sql, { signal, keepSchema }));
+    }
+
+    async _readStatement(sql, { signal, keepSchema }) {
         if (signal?.aborted) throw this._queryAbortError();
         const active = { cancelled: false, reader: null };
         this._activeInteractiveQuery = active;
@@ -3614,6 +3626,12 @@ export default class DuckDbSource {
             `;
         }
         const dataResult = await query(dataSql);
+        // A table is read whole: fewer rows than were counted is a result cut
+        // short, never the file. Said, so that the CSV is read again by the
+        // other reader and nothing opens with rows missing.
+        if (!viewMode && !lazy && Number(dataResult.numRows) !== totalRows) {
+            throw new Error(`DuckDB read ${Number(dataResult.numRows)} of the ${totalRows} rows of the file.`);
+        }
         // A view (every lazy file) is not counted above, so a profile that
         // reads no row with a time — an offset no clock has (+02:90), a field
         // the reader could not split — would open as an empty file instead of

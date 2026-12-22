@@ -399,6 +399,7 @@
     "e2e:data-tool-gallery": "node scripts/e2e-data-tool-gallery.mjs",
     "e2e:outliers-manual": "node scripts/e2e-outliers-manual.mjs",
     "e2e:fit-visible-traces": "node scripts/e2e-fit-visible-traces.mjs",
+    "e2e:load-concurrent": "node scripts/e2e-load-concurrent.mjs",
     "e2e:load-batch-errors": "node scripts/e2e-load-batch-errors.mjs",
     "e2e:open-project-file": "node scripts/e2e-open-project-file.mjs",
     "e2e:map-tab": "node scripts/e2e-map-tab.mjs",
