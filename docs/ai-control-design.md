@@ -341,7 +341,7 @@ Definiciones comunes:
 | `create_formula` | Crea una variable con una fórmula | — | no | structure | `_createFormulaVariableFor` |
 | `delete_variable` | Borra una variable derivada o de herramienta | D | **siempre** | structure | `_deleteDataToolVariable`, `_removeDerivedVariable` |
 | **Cursores** |||||
-| `set_cursors` | Prende/apaga cursores, los ubica, elige trazas, salta (máx, mín, cruce por cero, muestra), secante; devuelve la lectura | idem | no | results | `_setCursorsFor`, `_jumpCursorTo`, `showSecant` |
+| `set_cursors` | Prende/apaga cursores, los ubica, elige trazas, salta (máx, mín, cruce por cero, muestra), secante; devuelve la lectura, y tras un salto `jumped` dice cuál cursor se movió (el modelo leía el otro) | idem | no | results | `_setCursorsFor`, `_jumpCursorTo`, `showSecant` |
 | **Exportar** |||||
 | `export` | PNG/SVG/CSV/WAV de un plot a un archivo en disco | — | **siempre** (escribe en disco) | structure | `_runExport` con `delivery` a archivo |
 | `save_view` | Guarda la vista (JSON), el proyecto (ZIP) o una copia en CSV de un archivo hecho en la app | — | **siempre** | structure | `saveViewSession`, `saveProjectSession`, `saveInMemoryFile` |

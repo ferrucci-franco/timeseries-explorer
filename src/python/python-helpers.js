@@ -708,6 +708,10 @@ class Load:
                 index = pd.Index(raw)
             index.name = self.time_name
             namespace["df"] = pd.DataFrame(data, index=index, copy=False)
+            # Code written for the data reads np and pd; a name of the
+            # user's own is left as it is.
+            namespace.setdefault("np", np)
+            namespace.setdefault("pd", pd)
             _LOADED["index"] = self.time_name
             _LOADED["objects"]["df"] = namespace["df"]
         else:
@@ -723,6 +727,7 @@ class Load:
             namespace["sig"] = Signals(columns, self.source, self.hint)
             namespace["t"] = t
             namespace["fs"] = info["fs"]
+            namespace.setdefault("np", np)
             _LOADED.update(t=t, kind=self.time_kind, start=info["start"])
             _LOADED["objects"].update(sig=namespace["sig"], t=t, fs=namespace["fs"])
         return json.dumps(info)

@@ -1542,7 +1542,7 @@ export const COMMANDS = [
             'gain, offset), also on a lazy file. Form "numpy" (default) makes sig["name"] (a dict of',
             'read-only arrays: copy before changing), t (seconds; seconds from the first row on a calendar',
             'axis) and fs (Hz, or None when the step is not uniform); form "pandas" makes df["name"] with',
-            'the time as index. A new load of a form replaces what that form held. get_state lists in',
+            'the time as index; np (and pd with pandas) are imported too. A new load of a form replaces what that form held. get_state lists in',
             'python.loaded what is there already. This Python runs inside the app (Pyodide) and cannot',
             'read the user\'s disk: load the signals here, do not look for the data file elsewhere.',
             'Nor can it connect to the internet (get_state python.internet is false) but for the package',

@@ -4030,6 +4030,14 @@ export function createCommandRunner(app, appHooks) {
         app._aiState.lastPanelId = id;
         const out = cursorsOut(id, key, pm().plots.get(key), viewName);
         if (out.enabled && view && !view.isSpectrum) out.secant = !!pm()._viewCursors(view).showSecant;
+        // A jump moves one cursor; the other stays where it was (or where the
+        // app put it). The answer says which one it moved, so the reply reads
+        // that one's x, not the other's.
+        if (out.enabled && args.jump && out[args.jump.cursor]) {
+            const moved = args.jump.cursor;
+            out.jumped = { cursor: moved, to: args.jump.to, x: out[moved].x, y: out[moved].y };
+            out.jumped_note = `Cursor ${moved.toUpperCase()} jumped: its x is the answer to the jump; cursor ${moved === 'a' ? 'B' : 'A'} did not move.`;
+        }
         return { result: out };
     }
 

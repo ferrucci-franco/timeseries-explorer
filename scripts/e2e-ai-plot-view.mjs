@@ -12,7 +12,8 @@
 //   - set_view: a y range and a y2 range, Fit Y and the autoscale of a time
 //     series, the x and y ranges of a 2D plot, a 3D plot's camera presets and
 //     quarter turns; an x range of a time series is set_x_range's (refused).
-//   - set_cursors: "jump" to the maximum and to the next zero crossing, the
+//   - set_cursors: "jump" to the maximum and to the next zero crossing (the
+//     answer names the cursor that moved), the
 //     secant.
 //   - compare_across_files: the same signals from the other open file.
 //   - get_state with detail "full" says each signal's colour, line and
@@ -148,6 +149,9 @@ try {
     result = await ok('set_cursors', { plot: plot1, jump: { cursor: 'b', to: 'zero' } });
     assert.ok(Math.abs(result.b.y) < 0.02, `B on a zero crossing: ${JSON.stringify(result.b)}`);
     assert.ok(result.b.x > 10, 'the next one, after B');
+    assert.deepEqual(result.jumped, { cursor: 'b', to: 'zero', x: result.b.x, y: result.b.y }, 'the answer names the cursor that moved');
+    assert.match(result.jumped_note, /Cursor B jumped.*cursor A did not move/);
+    assert.equal((await ok('set_cursors', { plot: plot1, a: 2 })).jumped, undefined, 'no jump: nothing to say');
     result = await ok('get_cursors', { plot: plot1 });
     assert.equal(result.secant, true);
     await refused('set_cursors', { plot: plot1, enabled: false, secant: false }, 'invalid_arguments');
