@@ -98,10 +98,13 @@ const DATA_TOOL_FIELDS = {
     },
     resample: p => ({
         'resample-grid-mode': p.gridMode ?? 'step',
-        'resample-method': p.method ?? 'linear',
+        // A calendar period is reduced, never read at an instant: its default
+        // is the mean (a point method there is refused).
+        'resample-method': p.method ?? (p.gridMode === 'calendar' ? 'mean' : 'linear'),
         'resample-step': p.step,
         'resample-factor': p.factor ?? 1,
         'resample-count': p.count,
+        'resample-period': p.period ?? 'month',
         'resample-gap-policy': p.gapPolicy ?? 'leave',
     }),
     xcorr: (p, sourceName) => ({

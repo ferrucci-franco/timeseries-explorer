@@ -15,12 +15,12 @@ import {
     DATA_TOOLS, DATA_TOOL_PARAMS, OUTLIER_REPLACEMENT, DERIVATIVE_METHOD, RUNNING_INTEGRAL_METHOD, INTEGRAL_GAP_POLICY,
     INTERPOLATE_METHOD, INTERPOLATE_EDGES, DETREND_METHOD, FILTER_FAMILY, FILTER_RESPONSE, FILTER_MODE, FILTER_INIT,
     INTERARRIVAL_EDGE, INTERARRIVAL_OUTPUT, INTERARRIVAL_PLACEMENT, INTERARRIVAL_RATE_UNIT,
-    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS, DATASET_SHAPES,
+    DATASET_TOOLS, RESAMPLE_GRID, RESAMPLE_PERIOD, RESAMPLE_METHOD, RESAMPLE_GAPS, XCORR_NORMALIZATION, COLLAPSE_AGGREGATE, HELP_TOPIC_SECTIONS, IN_APP_REMOVALS, DATASET_SHAPES,
     EXAMPLE_IDS, mcpToolList, inlineRefs,
 } from '../src/ai/command-catalog.js';
 import { EXAMPLES } from '../src/app/constants.js';
 import { inlineSchema } from '../src/ai/providers.js';
-import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES } from '../src/compute/kernels/regrid.js';
+import { RESAMPLE_GRID_MODES, RESAMPLE_METHODS, RESAMPLE_GAP_POLICIES, RESAMPLE_CALENDAR_PERIODS } from '../src/compute/kernels/regrid.js';
 import { XCORR_NORMALIZATIONS, XCORR_DEFAULT_NORMALIZATION } from '../src/compute/kernels/xcorr.js';
 import { COLLAPSE_AGGREGATES, COLLAPSE_DEFAULT_AGGREGATE } from '../src/compute/kernels/collapse-repeats.js';
 import * as kernelShared from '../src/compute/kernels/shared.js';
@@ -631,6 +631,9 @@ test('the data tools\' choices are the app\'s', () => {
     same(RESAMPLE_GRID, RESAMPLE_GRID_MODES, 'resample grids');
     same(RESAMPLE_METHOD, RESAMPLE_METHODS, 'resample methods');
     same(RESAMPLE_GAPS, RESAMPLE_GAP_POLICIES, 'resample holes');
+    same(RESAMPLE_PERIOD, RESAMPLE_CALENDAR_PERIODS, 'resample calendar periods');
+    // The calendar grid's periods are the integral's "Group by" periods.
+    same(RESAMPLE_PERIOD, [...INTEGRAL_GROUPINGS].filter(g => g !== 'none'), 'resample periods = integral groupings');
     same(XCORR_NORMALIZATION, XCORR_NORMALIZATIONS, 'xcorr normalization');
     same(COLLAPSE_AGGREGATE, COLLAPSE_AGGREGATES, 'collapse');
     assert.equal(SCHEMA_DEFS.XcorrParams.properties.normalization.default, XCORR_DEFAULT_NORMALIZATION);
@@ -647,6 +650,8 @@ test('run_data_tool: a tool, its own params and no other', () => {
     ok('run_data_tool', { tool: 'removeOutliers', signal: { name: 'x' }, params: { method: 'bounds', upper: 5, replacement: 'interpolate' } });
     ok('run_data_tool', { tool: 'resample', signal: { name: 'x' }, params: { step: 0.5, method: 'mean' } });
     ok('run_data_tool', { tool: 'resample', file: 'f1', params: { gridMode: 'factor', factor: 2 } });
+    ok('run_data_tool', { tool: 'resample', file: 'f1', params: { gridMode: 'calendar', period: 'month', method: 'mean' } });
+    bad('run_data_tool', { tool: 'resample', file: 'f1', params: { gridMode: 'calendar', period: 'quarter' } }, /period/);
     ok('run_data_tool', { tool: 'collapse', file: 'f1', params: { aggregate: 'last' } });
     ok('run_data_tool', { tool: 'xcorr', signal: { name: 'x' }, params: { second: 'y', maxLag: 2, removeMean: false } });
     bad('run_data_tool', { tool: 'resample', signal: { name: 'x' }, file: 'f1' });

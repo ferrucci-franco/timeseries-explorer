@@ -320,6 +320,13 @@ try {
         }, output);
     }
     const resampled = await createDataset('resample', '', 'rs', async () => {
+        // Seconds have no calendar months: the option is there, disabled, with why.
+        const calendar = await page.evaluate(() => ({
+            disabled: [...document.getElementById('resample-grid-mode').options].find(o => o.value === 'calendar')?.disabled,
+            note: document.getElementById('resample-calendar-note')?.textContent || '',
+        }));
+        assert.equal(calendar.disabled, true, 'no calendar period on a seconds axis');
+        assert.match(calendar.note, /calendar/i, `and the panel says why (${calendar.note})`);
         await pick(page, 'resample-grid-mode', 'step');
         await pick(page, 'resample-method', 'mean');
         await page.locator('#resample-step').fill('0.1');

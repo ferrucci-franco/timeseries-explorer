@@ -305,6 +305,8 @@ proto._computeLazyResampleDataset = async function(sourceFileId, sourceData, rec
         throw err;
     }
     const params = normalizeResampleParams(recipe.params || {});
+    // What runResample refuses over an array.
+    if (params.gridMode === 'calendar' && time.kind !== 'datetime') throw new DataToolError('dataToolResampleCalendarNotDatetime');
     const gridParams = this._resampleGridParams(params, time.kind);
     const steps = await this._lazyRealAxisSteps(sourceData);
     // What resampleSourceAxis refuses over an array.
@@ -349,6 +351,7 @@ proto._computeLazyResampleDataset = async function(sourceFileId, sourceData, rec
             gapPolicy: params.gapPolicy,
             step: layout.step / scale,
             sourceKind: time.kind,
+            ...(params.gridMode === 'calendar' ? { period: params.period } : {}),
         },
     });
     return {

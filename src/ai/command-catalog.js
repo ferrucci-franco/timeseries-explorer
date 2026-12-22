@@ -125,7 +125,8 @@ export const INTERARRIVAL_EDGE = ['rising', 'falling', 'both'];
 export const INTERARRIVAL_OUTPUT = ['interval', 'rate'];
 export const INTERARRIVAL_PLACEMENT = ['edge', 'hold'];
 export const INTERARRIVAL_RATE_UNIT = ['s', 'min', 'h'];
-export const RESAMPLE_GRID = ['step', 'factor', 'count', 'complete'];
+export const RESAMPLE_GRID = ['step', 'factor', 'count', 'complete', 'calendar'];
+export const RESAMPLE_PERIOD = ['day', 'week', 'month', 'year'];
 export const RESAMPLE_METHOD = ['linear', 'pchip', 'akima', 'nearest', 'previous', 'mean', 'median', 'min', 'max'];
 export const RESAMPLE_GAPS = ['leave', 'bridge'];
 export const XCORR_NORMALIZATION = ['none', 'biased', 'unbiased', 'coeff'];
@@ -297,14 +298,17 @@ const DEFS = {
     ResampleParams: {
         type: 'object', additionalProperties: false,
         description: [
-            'A new file on a regular grid: a step (in the axis unit the file panel shows: seconds on a date-time',
+            'A new file on a new grid: a step (in the axis unit the file panel shows: seconds on a date-time',
             'axis), a factor on the file\'s own rate (2: twice as many samples), a count of samples, or "complete"',
             '(the file\'s own step, every missing instant added). Interpolated (linear, pchip, akima, nearest,',
             'previous) or averaged over each new step (mean, median, min, max). gapPolicy "leave" keeps the',
             'file\'s holes as holes; "bridge" fills across them. The grid starts at the file\'s first sample and',
             'each averaged value covers the step centred on its time: daily means from a file that starts at',
             'midnight run noon to noon, and the first and last cover half a step (fewer samples, maybe biased).',
-            'Say so when you report such means; for calendar days, use Python.',
+            'Say so when you report such means; for calendar days or months, use "calendar". "calendar" (with',
+            'period day, week, month or year; only on a calendar axis): one value per UTC day/week/month/year,',
+            'labelled at its start (weeks start on Monday) — a monthly mean, say; bin methods only (mean,',
+            'median, min, max; method left out: mean), and an empty period comes out NaN.',
         ].join(' '),
         properties: {
             gridMode: { enum: RESAMPLE_GRID, default: 'step' },
@@ -313,6 +317,7 @@ const DEFS = {
             count: { type: 'integer', minimum: 2 },
             method: { enum: RESAMPLE_METHOD, default: 'linear' },
             gapPolicy: { enum: RESAMPLE_GAPS, default: 'leave' },
+            period: { enum: RESAMPLE_PERIOD, default: 'month' },
         },
         allOf: [
             { if: { properties: { gridMode: { const: 'factor' } }, required: ['gridMode'] }, then: { required: ['factor'] } },

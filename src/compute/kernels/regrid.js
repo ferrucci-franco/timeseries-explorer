@@ -1,12 +1,14 @@
-// Resampling: put a series on a NEW, uniform time grid.
+// Resampling: put a series on a NEW time grid — uniform, or (the `calendar`
+// grid) one value per UTC day, week, month or year.
 //
 // Not to be confused with resample.js next door, which is min/max decimation
 // for the *drawing* path — that one throws points away to fit a screen and never
 // touches the stored data. This one produces a genuinely different dataset:
 // fewer samples (downsampling), more samples (upsampling), or the same span at
-// a Δt that is no fraction of the original one. The grid is always uniform,
-// which is the point — an FFT, a correlation and a comparison between two files
-// all want a regular axis, and files rarely arrive with one.
+// a Δt that is no fraction of the original one. The grid is uniform but for the
+// calendar one, which is the point — an FFT, a correlation and a comparison
+// between two files all want a regular axis, and files rarely arrive with one;
+// a monthly mean wants calendar months, which no uniform step gives.
 //
 // Two families of method, and the difference matters more than the names:
 //
@@ -44,6 +46,7 @@
 
 import { asFloat64, DataToolError } from './shared.js';
 import { GAP_THRESHOLD_FACTOR, medianInPlace } from '../../utils/sampling-gaps.js';
+import { utcPeriodStart, utcPeriodEnd } from './definite-integral.js';
 
 export const RESAMPLE_METHODS = new Set([
     'linear', 'pchip', 'akima', 'nearest', 'previous',
@@ -52,7 +55,17 @@ export const RESAMPLE_METHODS = new Set([
 
 export const RESAMPLE_BIN_METHODS = new Set(['mean', 'median', 'min', 'max']);
 
-export const RESAMPLE_GRID_MODES = new Set(['step', 'factor', 'count', 'complete']);
+export const RESAMPLE_GRID_MODES = new Set(['step', 'factor', 'count', 'complete', 'calendar']);
+
+// The `calendar` grid: one value per UTC calendar period, which no uniform grid
+// can give — a month is 28 to 31 days, a year 365 or 366. Each bin is the period
+// itself, [start, start of the next), half-open, and is labelled at its START
+// (pandas' 'MS' / 'AS' convention); weeks start on Monday. The period edges are
+// utcPeriodStart / utcPeriodEnd, the very functions the integral's "Group by"
+// uses, so a month here is the month there. Only a calendar (datetime) axis,
+// whose values are UTC milliseconds, has periods; and only the bin methods
+// apply: a period is an interval to reduce, not an instant to read.
+export const RESAMPLE_CALENDAR_PERIODS = new Set(['day', 'week', 'month', 'year']);
 
 // How far a step may sit from a whole multiple of Δt and still count as that
 // multiple. The same 0.1% the app already requires of a uniform axis before it
@@ -131,9 +144,15 @@ export function normalizeResampleParams(params = {}) {
     const step = Number(params.step);
     const factor = Number(params.factor);
     const count = Math.round(Number(params.count));
+    // `period` only travels with the calendar grid, so the recipes of the other
+    // modes (and the keys their kept results are filed under) are unchanged.
+    const calendar = gridMode === 'calendar'
+        ? { period: RESAMPLE_CALENDAR_PERIODS.has(params.period) ? params.period : 'month' }
+        : {};
     return {
         gridMode,
         method,
+        ...calendar,
         // A definition saved before this policy existed bridged everything, but
         // 'leave' is still the right default to read it as: the honest answer is
         // the one worth reproducing, and nothing has shipped that relied on the
@@ -198,9 +217,10 @@ export function medianStep(x) {
  *
  * @returns {{ step: number, count: number }}
  */
-export function planResampleGrid({ span, sourceStep, params = {}, maxPoints = RESAMPLE_MAX_POINTS }) {
+export function planResampleGrid({ span, sourceStep, params = {}, maxPoints = RESAMPLE_MAX_POINTS, first = NaN }) {
     const settings = normalizeResampleParams(params);
     if (!(span > 0)) throw new DataToolError('dataToolResampleTooShort');
+    if (settings.gridMode === 'calendar') return planCalendarGrid(Number(first), Number(first) + span, settings, maxPoints);
 
     let step;
     if (settings.gridMode === 'count') {
@@ -228,6 +248,46 @@ export function planResampleGrid({ span, sourceStep, params = {}, maxPoints = RE
     return { step, count };
 }
 
+// The calendar grid over [first, last]: the periods from the one holding the
+// first sample to the one holding the last, counted without laying them out.
+// `step` is their mean length — a nominal figure for the summary and the
+// dataset's metadata; the bins themselves are the periods.
+function planCalendarGrid(first, last, settings, maxPoints) {
+    if (!RESAMPLE_BIN_METHODS.has(settings.method)) throw new DataToolError('dataToolResampleCalendarBinOnly');
+    if (!Number.isFinite(first) || !Number.isFinite(last)) throw new DataToolError('dataToolResampleTimeInvalid');
+    const period = settings.period;
+    const start = utcPeriodStart(first, period);
+    const lastStart = utcPeriodStart(last, period);
+    let count;
+    if (period === 'day' || period === 'week') {
+        count = Math.round((lastStart - start) / (period === 'day' ? DAY_MS : 7 * DAY_MS)) + 1;
+    } else {
+        const a = new Date(start);
+        const b = new Date(lastStart);
+        count = period === 'month'
+            ? (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth()) + 1
+            : b.getUTCFullYear() - a.getUTCFullYear() + 1;
+    }
+    if (!Number.isFinite(count) || count < 1) throw new DataToolError('dataToolResampleTimeInvalid');
+    // One period holds the whole recording: a "series" of one value.
+    if (count < 2) throw new DataToolError('dataToolResampleCalendarOnePeriod');
+    if (count > maxPoints) throw new DataToolError('dataToolResampleTooManyPoints');
+    const step = (utcPeriodEnd(lastStart, period) - start) / count;
+    return { step, count, calendar: { period, start } };
+}
+
+const DAY_MS = 86_400_000;
+
+/** The start of the i-th period of a calendar grid that begins at `start`. */
+function calendarGridValue(calendar, i) {
+    const { period, start } = calendar;
+    if (period === 'day') return start + i * DAY_MS;
+    if (period === 'week') return start + i * 7 * DAY_MS;
+    const date = new Date(start);
+    if (period === 'month') return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + i, 1);
+    return Date.UTC(date.getUTCFullYear() + i, 0, 1);
+}
+
 /**
  * Where the grid points go, without laying them out: enough to compute any one
  * of them (resampleGridValue). Shared by buildResampleGrid and by the chunked
@@ -235,7 +295,9 @@ export function planResampleGrid({ span, sourceStep, params = {}, maxPoints = RE
  * @returns {{ first, last, step, count, spanDefined, sourceStep }}
  */
 export function resampleGridLayout(first, last, params = {}, sourceStep = NaN, { maxPoints = RESAMPLE_MAX_POINTS } = {}) {
-    const { step, count } = planResampleGrid({ span: last - first, sourceStep, params, maxPoints });
+    const { step, count, calendar } = planResampleGrid({ span: last - first, sourceStep, params, maxPoints, first });
+    // A calendar grid is placed period by period (calendarGridValue).
+    if (calendar) return { first, last, step, count, spanDefined: false, sourceStep, calendar };
     // Which quantity is authoritative decides how the points are laid out, and it
     // is not a detail. `complete` and `count` are defined by the SPAN — the result
     // must start and end exactly where the file does — so the points are placed by
@@ -257,6 +319,7 @@ export function resampleGridLayout(first, last, params = {}, sourceStep = NaN, {
 
 /** The i-th grid point of a layout. */
 export function resampleGridValue(layout, i) {
+    if (layout.calendar) return calendarGridValue(layout.calendar, i);
     const { first, last, step, count, spanDefined } = layout;
     if (spanDefined) {
         if (i === 0) return first;
@@ -301,9 +364,12 @@ export function resampleValues(sourceValues, x, grid, params = {}) {
     const settings = normalizeResampleParams(params);
     const values = asFloat64(sourceValues);
     const sourceStep = Number(params.sourceStep);
-    return RESAMPLE_BIN_METHODS.has(settings.method)
-        ? resampleByBin(values, x, grid, settings, { gridStep: Number(params.gridStep), closeLastBin: params.closeLastBin !== false })
-        : resampleByPoint(values, x, grid, settings, sourceStep);
+    if (RESAMPLE_BIN_METHODS.has(settings.method)) {
+        return resampleByBin(values, x, grid, settings, { gridStep: Number(params.gridStep), closeLastBin: params.closeLastBin !== false });
+    }
+    // A calendar period is an interval: there is no instant in it to read.
+    if (settings.gridMode === 'calendar') throw new DataToolError('dataToolResampleCalendarBinOnly');
+    return resampleByPoint(values, x, grid, settings, sourceStep);
 }
 
 function resampleByPoint(values, x, grid, settings, sourceStep = NaN) {
@@ -381,13 +447,29 @@ function resampleByPoint(values, x, grid, settings, sourceStep = NaN) {
     return { values: out, emptyCount, gapLeftCount, bridgedCount };
 }
 
-// Bins are centred on their grid point: [t − step/2, t + step/2). Centring
-// rather than trailing keeps the reduced series in phase with the original, so
-// a feature does not shift by half a step on every resample.
+// The edges of the bin at grid point t: [lo, hi).
+//   uniform  centred on the grid point, [t − step/2, t + step/2). Centring
+//            rather than trailing keeps the reduced series in phase with the
+//            original, so a feature does not shift by half a step on every
+//            resample. The last bin closes on its right edge, so the final
+//            sample is never dropped.
+//   calendar the period that starts at the grid point, [start, next start).
+//            The last period holds the last sample by construction, so no bin
+//            closes.
+// One function for the array path and the chunked one, so both cut the rows
+// at the same doubles.
+function binLo(settings, t, half) {
+    return settings.gridMode === 'calendar' ? t : t - half;
+}
+function binHi(settings, t, half) {
+    return settings.gridMode === 'calendar' ? utcPeriodEnd(t, settings.period) : t + half;
+}
+
 function resampleByBin(values, x, grid, settings, { gridStep = NaN, closeLastBin = true } = {}) {
     const n = values.length;
     const m = grid.length;
     const out = new Float64Array(m).fill(NaN);
+    const calendar = settings.gridMode === 'calendar';
     const step = Number.isFinite(gridStep) ? gridStep : (m > 1 ? grid[1] - grid[0] : 0);
     const half = step > 0 ? step / 2 : 0;
     let emptyCount = 0;
@@ -397,11 +479,11 @@ function resampleByBin(values, x, grid, settings, { gridStep = NaN, closeLastBin
     const wantsBucket = settings.method === 'median';
 
     for (let g = 0; g < m; g++) {
-        const lo = grid[g] - half;
-        const hi = grid[g] + half;
+        const lo = binLo(settings, grid[g], half);
+        const hi = binHi(settings, grid[g], half);
         // The last bin closes on its right edge; every other one is half-open, so
         // a sample never lands in two bins and the final sample is never dropped.
-        const closed = closeLastBin && g === m - 1;
+        const closed = !calendar && closeLastBin && g === m - 1;
         while (cursor < n && x[cursor] < lo) cursor++;
         if (wantsBucket) bucket.length = 0;
         let count = 0;
@@ -520,6 +602,7 @@ export function createResampler(layout, params = {}, { columns = 1 } = {}) {
     const gridStep = count > 1 ? resampleGridValue(layout, 1) - resampleGridValue(layout, 0) : 0;
     const half = bin && gridStep > 0 ? gridStep / 2 : 0;
     const grid = i => resampleGridValue(layout, i);
+    if (settings.gridMode === 'calendar' && !bin) throw new DataToolError('dataToolResampleCalendarBinOnly');
 
     let xs = new Float64Array(0);
     let ys = Array.from({ length: columns }, () => new Float64Array(0));
@@ -574,7 +657,8 @@ export function createResampler(layout, params = {}, { columns = 1 } = {}) {
         if (final) {
             end = count;
         } else if (bin) {
-            if (n) while (end < count && grid(end) + half <= xs[n - 1]) end++;
+            // A bin is complete once a row at or past its right edge is in view.
+            if (n) while (end < count && binHi(settings, grid(end), half) <= xs[n - 1]) end++;
         } else if (n >= 2) {
             while (end < count && grid(end) < xs[n - 2]) end++;
         }
@@ -598,7 +682,7 @@ export function createResampler(layout, params = {}, { columns = 1 } = {}) {
         // the first row at or after its left edge.
         if (next < count && !final) {
             const t = grid(next);
-            const keep = bin ? firstAtOrAfter(t - half) : Math.max(0, lastAtOrBefore(t) - 1);
+            const keep = bin ? firstAtOrAfter(binLo(settings, t, half)) : Math.max(0, lastAtOrBefore(t) - 1);
             if (keep > 0) {
                 xs = xs.slice(keep);
                 ys = ys.map(column => column.slice(keep));
