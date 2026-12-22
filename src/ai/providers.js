@@ -702,13 +702,28 @@ const GEMINI_MALFORMED = new Set(['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CA
 // as a part of plain text that opens with the word "thought" ("thoughtThe plot
 // now shows..."), then its answer in another part: that part is left out too.
 // So is such a part that comes with calls and no answer: it is the reasoning
-// that led to them ("thoughtThe stats show... Wait, looking"), not a reply.
+// that led to them ("thoughtThe stats show... Wait, looking"), not a reply;
+// and so is a bare JSON object beside calls.
 const LEAKED_THOUGHT = /^thought(?=[\sA-Z])/;
 function geminiText(parts) {
     const texts = parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text);
     if (texts.length > 1 && LEAKED_THOUGHT.test(texts[0]) && texts.slice(1).join('').trim()) texts.shift();
-    else if (texts.length === 1 && LEAKED_THOUGHT.test(texts[0]) && parts.some(part => part.functionCall)) texts.shift();
+    else if (texts.length === 1 && parts.some(part => part.functionCall)
+        && (LEAKED_THOUGHT.test(texts[0]) || isBareJsonObject(texts[0]))) texts.shift();
     return texts.join('');
+}
+
+// A call's arguments written out as text beside the call itself
+// ({"comment": "...", "plot": "plot 1", ...}): no reply to read.
+function isBareJsonObject(text) {
+    const trimmed = text.trim();
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return false;
+    try {
+        const value = JSON.parse(trimmed);
+        return !!value && typeof value === 'object' && !Array.isArray(value);
+    } catch {
+        return false;
+    }
 }
 
 const google = {
