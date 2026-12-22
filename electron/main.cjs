@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell } = require('electron');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -36,6 +36,7 @@ const {
 const { createAiMcpServer } = require('./ai-mcp-server.cjs');
 const { createKeyStore } = require('./ai-keys.cjs');
 const { createDialogPaths } = require('./dialog-paths.cjs');
+const { titleSaveDialogs } = require('./save-dialog.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const staticRoot = path.join(projectRoot, 'dist');
@@ -135,6 +136,17 @@ ipcMain.on('omv:set-ui-language', (_event, language) => {
     // A preference that cannot be remembered is not worth interrupting over.
     console.error('[desktop] could not save the UI language', err?.message || err);
   }
+});
+
+// ─── Save dialogs ───────────────────────────────────────────────────────────
+//
+// What the exports' dialog is titled (save-dialog.cjs), in the UI language: the
+// page sends it at startup and on every language switch.
+let saveDialogTitle = '';
+
+ipcMain.on('omv:set-save-dialog-title', (event, title) => {
+  if (!fromMainWindow(event)) return;
+  saveDialogTitle = typeof title === 'string' ? title.slice(0, 100) : '';
 });
 
 // The renderer pushes this on startup and on every language switch. It only
@@ -1240,6 +1252,7 @@ app.on('before-quit', flushZoomFactorWrite);
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  titleSaveDialogs(session.defaultSession, () => saveDialogTitle);
   await sweepTemporaryParquetOrphans();
   await fsp.access(path.join(staticRoot, 'index.html'));
   const { port } = await listenOnAvailablePort(preferredPort);
