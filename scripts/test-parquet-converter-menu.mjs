@@ -33,7 +33,7 @@ const from = (source, marker, length = 6000) => {
 // ─── It is reachable ──────────────────────────────────────────────────────
 
 check(() => {
-    const menu = from(uiMethods, 'proto._renderExtraMenu', 9000);
+    const menu = from(uiMethods, 'proto._renderExtraMenu', 14000);
     assert.match(menu, /'extraConvertToParquet'/, 'the menu has an entry for it');
     assert.match(menu, /this\.convertFileToParquet\(\)/, 'which calls the converter');
     // Grouped with the other file operations rather than lost at the bottom.
