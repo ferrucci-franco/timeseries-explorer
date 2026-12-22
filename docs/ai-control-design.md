@@ -2358,6 +2358,11 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   valor; `copy_inspector` copia la lectura. Las extracciones esperan la
   lectura del archivo (el worker del mapa, cancelable: Cancelar del cliente
   pulsa el Cancelar del mapa) y responden el lugar y sus señales.
+- Con el mapa a la vista, los gráficos de su pestaña quedan tapados.
+  `add_signal`, `create_plot` y `plot_python_variable` pasan antes a la
+  pestaña de gráficos vista por última vez (o a una nueva), como cuando el
+  usuario elige otro archivo, y la respuesta (`note`) dice a cuál; si el mapa
+  está sobre los gráficos de la misma pestaña (un teléfono), se cierra.
   `plot` abre las marcadas en una pestaña nueva, como su botón.
 - `remove_map_places` (pregunta siempre) quita lugares o series, como la ✕
   de la lista; `export_map` (pregunta siempre) guarda el mapa o las series

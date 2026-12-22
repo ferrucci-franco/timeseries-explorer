@@ -1798,6 +1798,47 @@ export function createCommandRunner(app, appHooks) {
         return fileId;
     }
 
+    /**
+     * A command that puts something on a plot, run where the user sees it. The
+     * map on screen covers the plots of its tab, and a signal added to one of
+     * them was answered as done with nothing to see (its own plot is empty,
+     * under the map). So the app goes to the tab of plots first, as it does
+     * when the user picks another file (_griddedLeaveMap), and the plot the
+     * call named, which stayed under the map, becomes one there: an empty one,
+     * else the active one. A map over a tab's own plots comes down instead,
+     * and the plot is the one named. The answer says so either way.
+     */
+    const onVisiblePlots = (run) => async (args, context) => {
+        if (!griddedState().visibleFileId) return run(args, context);
+        // What is wrong with the call is said before anything moves.
+        if (args.plot !== undefined && args.plot !== 'new') resolvePlot(args.plot);
+        args.signals?.forEach(resolveSignal);
+        args.pairs?.forEach(pair => Object.values(pair).forEach(resolveSignal));
+        const ownTab = app._griddedMapHoldsTab();
+        await app._griddedLeaveMap();
+        await nextFrame();
+        let onPlot = args;
+        let note = 'The map covered the plots: it was closed to show them.';
+        if (ownTab) {
+            app._aiState.lastPanelId = null;
+            if (args.plot !== undefined && args.plot !== 'new') {
+                const empty = panelIds(app).find(id => !pm()._hasContent(resolvePlot(id).plot));
+                onPlot = { ...args, plot: empty || 'active' };
+            }
+            const tab = tabsSummary(app).find(item => item.current);
+            note = `The map covers its own tab, so this went to the tab of plots, now on screen: tab ${tab.tab}${tab.name ? ` ("${tab.name}")` : ''}. `
+                + 'Its plots are not the ones listed before: call get_state. The map is still open on its tab.';
+        }
+        try {
+            const answer = await run(onPlot, context);
+            answer.result.note = [note, answer.result.note].filter(Boolean).join(' ');
+            return answer;
+        } catch (error) {
+            if (error instanceof CommandError) error.message += ` ${note}`;
+            throw error;
+        }
+    };
+
     const mapEl = (selector) => document.querySelector(`#gridded-view ${selector}`);
     const mapStatus = () => {
         const element = mapEl('[data-role="status"]');
@@ -4653,10 +4694,10 @@ export function createCommandRunner(app, appHooks) {
         set_view: setView,
         compare_across_files: compareAcrossFiles,
         get_state: getState,
-        add_signal: addSignal,
+        add_signal: onVisiblePlots(addSignal),
         set_analysis: setAnalysis,
         run_python: runPython,
-        plot_python_variable: plotPythonVariable,
+        plot_python_variable: onVisiblePlots(plotPythonVariable),
         close_file: closeFile,
         get_cursors: getCursors,
         export: exportPlot,
@@ -4668,7 +4709,7 @@ export function createCommandRunner(app, appHooks) {
         convert_to_parquet: convertToParquet,
         set_variable: setVariable,
         delete_variable: deleteVariable,
-        create_plot: createPlot,
+        create_plot: onVisiblePlots(createPlot),
         set_layout: setLayout,
         set_app_options: setAppOptions,
         set_tab: setTab,
