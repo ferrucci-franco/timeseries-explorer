@@ -248,10 +248,17 @@ Recommended smoke tests:
   browser once with `npx playwright install chromium`.
   Every one of those scripts imports `scripts/support/e2e-navigation-log.mjs`
   for its effect: it prints nothing while a run goes well, and names any
-  navigation the script did not ask for — with the address, so a `?build=` one
-  reads as the version check and the same address as a reload — plus the
-  reason the page gave for it and a renderer that crashed. A page lost in the
-  middle of a check used to leave nothing to go on (#394). A new e2e script
+  navigation to a new document the script did not ask for — with the address,
+  so a `?build=` one reads as the version check and the same address as a
+  reload — plus the reason the page gave for it and a renderer that crashed; a
+  same-document one (`history.pushState`) replaces nothing and is not named.
+  When an evaluate fails with "Execution context was destroyed", it also says
+  whether the page was in fact replaced. And it answers every evaluate whose
+  function returns a promise from a quiet task: the Chromium of the pinned
+  Playwright (141) holds that promise only weakly once it has settled, and a
+  garbage collection before Playwright reads it fails the call with "Promise
+  was collected", which Playwright reports as a destroyed context —
+  `e2e:lazy-mat` lost about one run in three to it (PR #575). A new e2e script
   wants that import line too, and `npm run e2e:navigation-log` is what keeps
   the helper honest.
 
