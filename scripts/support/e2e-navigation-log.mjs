@@ -12,8 +12,11 @@
 // the dev server answers; and Vite's dependency optimizer is not it either,
 // since with a cold cache the first request already bundles all ten of the
 // app's packages whether or not they are declared in `optimizeDeps.include`
-// (measured). What is left needs the next occurrence to say something about
-// itself, which is what this is for.
+// (measured, and again on PR #575: "the scanner found every used
+// dependency"). The same message in `e2e:lazy-mat` (PR #575) turned out not to
+// be a navigation at all, but the browser dropping an evaluate's answer —
+// settleInQuietTask below is why that no longer happens, and the post-mortem
+// of a failed evaluate is how it was told apart.
 //
 // What it prints, each with the seconds since the script started:
 //
