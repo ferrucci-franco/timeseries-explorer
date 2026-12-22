@@ -603,6 +603,64 @@ html.compact .ai-chat-log {
 /* Minimised: its title bar alone, in the bottom right corner, wherever it
    was, or where the user dragged it (finger or mouse); a click on it brings
    the panel back as it was. */
+/* Docked: a column at the right of the plots, in the main container's row
+   (ai-chat-methods.js moves it there), so the plots make room for it. Sized
+   from its left edge; never on a phone, where it is a sheet either way. */
+.ai-chat-dock-handle {
+    display: none;
+}
+
+@media (min-width: 641px) {
+    html:not(.compact) .ai-chat.is-docked:not(.is-minimized) {
+        position: relative;
+        left: auto !important;
+        top: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        flex: 0 0 auto;
+        width: var(--ai-chat-dock-width, 26rem) !important;
+        height: auto !important;
+        max-height: none;
+        min-height: 0;
+        resize: none;
+        z-index: auto;
+        border-width: 0 0 0 1px;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    html:not(.compact) .ai-chat.is-docked:not(.is-minimized) .ai-chat-header {
+        cursor: default;
+    }
+
+    html:not(.compact) .ai-chat.is-docked:not(.is-minimized) .ai-chat-dock-handle {
+        display: block;
+        position: absolute;
+        left: -3px;
+        top: 0;
+        bottom: 0;
+        width: 7px;
+        cursor: ew-resize;
+        z-index: 2;
+        touch-action: none;
+    }
+
+    html:not(.compact) .ai-chat.is-docked .ai-chat-dock-handle:hover,
+    html:not(.compact) .ai-chat.is-dock-resizing .ai-chat-dock-handle {
+        background: color-mix(in srgb, var(--primary-color) 45%, transparent);
+    }
+}
+
+/* Docking is a choice of the desktop layout: no button for it on a phone. */
+@media (max-width: 640px) {
+    .ai-chat .ai-chat-btn-dock { display: none; }
+}
+
+html.compact .ai-chat .ai-chat-btn-dock,
+.ai-chat.is-minimized .ai-chat-btn-dock {
+    display: none;
+}
+
 .ai-chat.is-minimized {
     left: auto !important;
     top: auto !important;
