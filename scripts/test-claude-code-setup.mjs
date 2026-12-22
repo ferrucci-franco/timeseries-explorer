@@ -34,8 +34,8 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 const bridge = {
-    command: 'C:\\Program Files\\Time Series Explorer\\Time Series Explorer.exe',
-    args: ['C:\\Program Files\\Time Series Explorer\\resources\\app.asar.unpacked\\electron\\mcp-stdio-bridge.cjs', '--endpoint', 'C:\\Users\\ana\\AppData\\Roaming\\Time Series Explorer\\mcp.json'],
+    command: 'C:\\Program Files\\Unditas\\Unditas.exe',
+    args: ['C:\\Program Files\\Unditas\\resources\\app.asar.unpacked\\electron\\mcp-stdio-bridge.cjs', '--endpoint', 'C:\\Users\\ana\\AppData\\Roaming\\Unditas\\mcp.json'],
     env: { ELECTRON_RUN_AS_NODE: '1' },
 };
 

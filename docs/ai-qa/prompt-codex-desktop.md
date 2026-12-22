@@ -10,7 +10,7 @@ por `git rev-parse --short HEAD` de esa carpeta.
 ---
 
 ```text
-Vas a probar las herramientas MCP de Time Series Explorer siendo vos el asistente de IA de un usuario. La app está abierta en esta computadora y conectada a vos por MCP (servidor "time-series-explorer").
+Vas a probar las herramientas MCP de Unditas siendo vos el asistente de IA de un usuario. La app está abierta en esta computadora y conectada a vos por MCP (servidor "time-series-explorer").
 
 Reglas de la prueba:
 - Cumplí cada pedido SÓLO con las herramientas MCP de time-series-explorer. No leas el código fuente de la app ni uses la terminal para calcular resultados: un asistente real no los tiene. La excepción es leer los documentos de prueba que te indico abajo, y la terminal para gh al reportar.

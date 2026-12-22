@@ -1,4 +1,4 @@
-name: Deploy Time Series Explorer to GitHub Pages
+name: Deploy Unditas to GitHub Pages
 
 on:
   push:

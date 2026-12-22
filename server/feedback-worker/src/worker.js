@@ -1,7 +1,7 @@
 /**
  * The endpoint behind the app's Send button.
  *
- * It exists for one reason: so that someone reviewing Time Series Explorer can
+ * It exists for one reason: so that someone reviewing Unditas can
  * report a bug with a screenshot without a GitHub account and without a mail
  * client. It holds a GitHub token the page must never see, commits the
  * attachments to a branch of the repository, and opens the issue.

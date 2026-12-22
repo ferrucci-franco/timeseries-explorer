@@ -1,4 +1,4 @@
-# Una IA que maneja Time Series Explorer: diseño
+# Una IA que maneja Unditas: diseño
 
 **Estado: etapa 1 (prototipo) construida, 16 de diciembre de 2026; etapa 2
 replanteada tras la primera prueba real; su PR 2a (Python) hecho el 17 de
@@ -60,7 +60,7 @@ Lo ya decidido **[decidido]**:
 La forma que propone este documento **[propuesto]**:
 
 ```
- Cliente del usuario                      Time Series Explorer (desktop)
+ Cliente del usuario                      Unditas (desktop)
  ┌──────────────────────┐                ┌─────────────────────────────────────────────┐
  │ Claude Desktop ──────┼─ stdio ─┐      │ proceso principal (Electron, Node)          │
  │ Claude Code, Codex,  │         │      │  ┌─────────────────────────┐                │
@@ -928,7 +928,7 @@ mayoría salvo Claude Desktop.** Se ofrecen las dos, con un único servidor.
   no necesita Node. Lee el puerto y el token de `userData/mcp.json`, reenvía
   cada mensaje JSON-RPC por HTTP y devuelve las respuestas por stdout. Si la
   app no está abierta, responde a toda herramienta con un error claro ("abra
-  Time Series Explorer y active los asistentes de IA") **[abierto: o la lanza]**.
+  Unditas y active los asistentes de IA") **[abierto: o la lanza]**.
 - **Instancia única** (`requestSingleInstanceLock`): dos ventanas con dos
   servidores serían ambiguas.
 - **Principal ↔ renderer**: tres canales IPC nuevos.
@@ -947,8 +947,8 @@ real del ejecutable:
 ```json
 // Claude Desktop — claude_desktop_config.json
 { "mcpServers": { "timeseries-explorer": {
-    "command": "C:\\Program Files\\Time Series Explorer\\Time Series Explorer.exe",
-    "args": ["C:\\Program Files\\Time Series Explorer\\resources\\app.asar\\electron\\mcp-stdio-bridge.cjs"],
+    "command": "C:\\Program Files\\Unditas\\Unditas.exe",
+    "args": ["C:\\Program Files\\Unditas\\resources\\app.asar\\electron\\mcp-stdio-bridge.cjs"],
     "env": { "ELECTRON_RUN_AS_NODE": "1" } } } }
 ```
 
@@ -1134,7 +1134,7 @@ en los cinco idiomas y docs **[decidido]**:
 | PR | Qué trae | Por qué en este orden |
 |---|---|---|
 | 2a Python | `run_python` con `script` (pestaña del asistente); `plot_python_variable` con `plot: "new"`; las descripciones que dicen consola para explorar, script para lo que queda, gráficos de la app antes que matplotlib; las dos refactorizaciones de Python de 8.1 | Es lo que la prueba mostró que falta, y las pestañas del editor ya están (#515) |
-| 2b Instalar en un clic | "Agregar a Claude Code" en More ▸ AI assistants (corre `claude mcp add -s user …` si `claude` está en el PATH; si no, muestra el comando); un **plugin** de Time Series Explorer (el servidor y una skill que enseña a usar la app) para Claude Code y Cowork, con el puente publicado como paquete npm de versión fija; para el chat de Claude Desktop, lo que resulte de la prueba de la sección 16; fragmentos para Codex, Gemini CLI, Cursor y VS Code | La prueba se trabó más en instalar que en usar; cada PR siguiente se prueba más fácil |
+| 2b Instalar en un clic | "Agregar a Claude Code" en More ▸ AI assistants (corre `claude mcp add -s user …` si `claude` está en el PATH; si no, muestra el comando); un **plugin** de Unditas (el servidor y una skill que enseña a usar la app) para Claude Code y Cowork, con el puente publicado como paquete npm de versión fija; para el chat de Claude Desktop, lo que resulte de la prueba de la sección 16; fragmentos para Codex, Gemini CLI, Cursor y VS Code | La prueba se trabó más en instalar que en usar; cada PR siguiente se prueba más fácil |
 | 2c Plots y vista | `create_plot`, `remove_plot`, `clear_plot`, `set_plot_type`, `remove_signal`, `set_x_range`, `set_plot_options`, `undo_view`, `capture_plot` | Lo que una persona hace primero; `capture_plot` le da ojos al modelo |
 | 2d Análisis | El resto de los análisis en `set_analysis`, `cancel_analysis`, `get_analysis_result`; los temporizadores de los demás análisis a `null` al dispararse (sección 15) | Cada análisis con su resumen, su lazy y su Cancelar |
 | 2e Datos | `list_variables`, `describe_signal`, `set_file_transform`, `run_data_tool`, `create_formula`, `delete_variable` | Necesita la refactorización de las herramientas de datos (8.1) |
@@ -1393,7 +1393,7 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   - **el paso siguiente, siempre a la vista**: bajo el estado, la línea dice
     lo que toca. Conectada: cómo llega a verla la aplicación (reiniciar
     Claude Desktop del todo; `/mcp ▸ Reconnect` en Claude Code) y qué
-    pedirle para probar, con Time Series Explorer abierto — antes eso solo
+    pedirle para probar, con Unditas abierto — antes eso solo
     aparecía justo después de pulsar Conectar, y bajo "✓ Conectada" seguía
     la explicación de un botón que ya no estaba. No instalada: instalarla y
     volver. Si no, qué hace el botón;

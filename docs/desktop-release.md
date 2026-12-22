@@ -4,14 +4,16 @@
 
 The tagged release workflow builds these Full Desktop artifacts:
 
-- `Time.Series.Explorer-<version>-setup-x64.exe`
-- `Time.Series.Explorer-<version>-portable-x64.exe`
-- `Time.Series.Explorer-<version>-mac-x64.dmg`
-- `Time.Series.Explorer-<version>-mac-x64.zip`
-- `Time.Series.Explorer-<version>-mac-arm64.dmg`
-- `Time.Series.Explorer-<version>-mac-arm64.zip`
-- `Time.Series.Explorer-<version>-linux-amd64.deb`
-- `Time.Series.Explorer-<version>-linux-x86_64.AppImage`
+- `Unditas-<version>-setup-x64.exe`
+- `Unditas-<version>-portable-x64.exe`
+- `Unditas-<version>-mac-x64.dmg`
+- `Unditas-<version>-mac-x64.zip`
+- `Unditas-<version>-mac-arm64.dmg`
+- `Unditas-<version>-mac-arm64.zip`
+- `Unditas-<version>-linux-amd64.deb`
+- `Unditas-<version>-linux-x86_64.AppImage`
+
+The files are named after the product (`build.productName` in `package.json`). Releases up to 0.8.0 were published as `Time.Series.Explorer-<version>-…`, the app's name before 1.0.0.
 
 GitHub Releases is the distribution source. Generated binaries are never committed to Git.
 

@@ -58,7 +58,7 @@ try {
     })));
     await mkdir(outDir, { recursive: true });
     const suffix = lang === MANUAL_DEFAULT_LANG ? '' : `-${lang}`;
-    const outFile = join(outDir, `Time-Series-Explorer-${version}-manual${suffix}.pdf`);
+    const outFile = join(outDir, `Unditas-${version}-manual${suffix}.pdf`);
     await page.pdf({
         path: outFile,
         format: 'A4',

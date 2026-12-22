@@ -917,7 +917,7 @@ async function createWindow(url) {
     const outOfMemory = details?.reason === 'oom';
     dialog.showMessageBox(win, {
       type: 'error',
-      title: 'Time Series Explorer',
+      title: 'Unditas',
       message: outOfMemory
         ? 'The application ran out of memory and had to restart the view.'
         : 'The application view stopped unexpectedly and was restarted.',
@@ -1268,7 +1268,7 @@ app.whenReady().then(async () => {
     stack: err?.stack || '',
   });
   try {
-    dialog.showErrorBox('Time Series Explorer startup failed', err?.message || String(err));
+    dialog.showErrorBox('Unditas startup failed', err?.message || String(err));
   } catch (_) {}
   app.quit();
 });

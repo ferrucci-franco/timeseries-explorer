@@ -2634,7 +2634,7 @@ proto.showFeedbackForm = function() {
     // `fit`: cut a long body to what a GitHub link can carry. The failed-send
     // fallback opens the link it always has; the GitHub link under Send fits.
     const openIssue = (feedback, filename, screenshotNames = [], { fit = false } = {}) => {
-        const subject = `[Time Series Explorer] ${feedback.summary || i18n.t('extraFeedback')}`;
+        const subject = `[Unditas] ${feedback.summary || i18n.t('extraFeedback')}`;
         const body = this._formatFeedbackIssueBody(feedback, false, filename, screenshotNames);
         // What a cut keeps whole: the build details and the files to drag in,
         // which are at the end of the body, after everything typed.
@@ -2896,7 +2896,7 @@ proto._createFeedbackField = function(labelKey, tagName, attributes = {}) {
 // what makes them show up in the report instead of as a link to an archive.
 proto._formatFeedbackIssueBody = function(feedback, includeAttachmentList = false, packageFilename = '', screenshotNames = []) {
     const lines = [
-        'Time Series Explorer feedback',
+        'Unditas feedback',
         '',
         `Category: ${feedback.category}`,
         `Contact: ${feedback.contact || 'not provided'}`,

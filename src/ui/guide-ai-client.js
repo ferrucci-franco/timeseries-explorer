@@ -116,7 +116,7 @@ export function createAiClientStage(d, host, options) {
     const state = { running: false, connected: false };
     const status = () => ({
         enabled: state.running, running: state.running, url: state.running ? ENDPOINT : '', token: 'demo',
-        bridge: { command: 'C:\\Apps\\Time Series Explorer.exe', args: ['mcp-stdio-bridge.cjs'], env: { ELECTRON_RUN_AS_NODE: '1' } },
+        bridge: { command: 'C:\\Apps\\Unditas.exe', args: ['mcp-stdio-bridge.cjs'], env: { ELECTRON_RUN_AS_NODE: '1' } },
     });
     const statuses = () => ({
         'claude-code': { state: 'not-connected' }, 'claude-desktop': { state: 'not-connected' }, codex: { state: 'not-connected' },

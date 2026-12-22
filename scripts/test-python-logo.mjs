@@ -122,7 +122,7 @@ const digest = text => createHash('sha256').update(text).digest('hex');
         const notice = texts.pythonTrademarkNotice;
         assert.ok(notice, `${language} has the trademark notice`);
         assert.ok(notice.includes('Python Software Foundation'), `${language} names the Foundation`);
-        assert.ok(notice.includes('Time Series Explorer'), `${language} says who uses the marks`);
+        assert.ok(notice.includes('Unditas'), `${language} says who uses the marks`);
     }
     assert.match(read('src/app/methods/python-panel-methods.js'), /i18n\.t\('pythonTrademarkNotice'\)/, 'the panel shows the notice');
     // Read as one line: the file wraps its paragraphs.

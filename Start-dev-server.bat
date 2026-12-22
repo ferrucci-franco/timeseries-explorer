@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
-title Timeseries Explorer - Development Server
+title Unditas - Development Server
 
 if /i "%~1"=="--help" goto :help
 
@@ -20,7 +20,7 @@ if "%PORT%"=="" (
 )
 
 echo ============================================================
-echo    Timeseries Explorer - Development Server
+echo    Unditas - Development Server
 echo ============================================================
 echo.
 

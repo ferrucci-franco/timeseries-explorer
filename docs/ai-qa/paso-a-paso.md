@@ -46,7 +46,7 @@ npm.cmd ci
 npm.cmd run desktop
 ```
 
-Se abre Time Series Explorer. Dejá esta terminal abierta.
+Se abre Unditas. Dejá esta terminal abierta.
 
 **En la app** (una sola vez, se recuerda):
 

@@ -1,5 +1,5 @@
 {
-  "name": "Time Series Explorer",
+  "name": "Unditas",
   "short_name": "Time Series",
   "description": "Plot and explore time series in the browser: MATLAB, OpenModelica and Dymola results, CSV, Excel, Parquet, netCDF and GRIB.",
   "start_url": "./",

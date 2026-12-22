@@ -237,7 +237,7 @@ assert.equal(
 // very link it always opened; the link under Send fits GitHub's length.
 const ISSUES = 'https://github.com/ferrucci-franco/timeseries-explorer/issues/new';
 {
-    const params = { title: '[Time Series Explorer] Cursor', body: 'Short body\n\nBuild:\nVersion: 1\n', labels: 'feedback' };
+    const params = { title: '[Unditas] Cursor', body: 'Short body\n\nBuild:\nVersion: 1\n', labels: 'feedback' };
     const unlimited = buildPrefilledIssueUrl(ISSUES, params);
     assert.equal(unlimited.url, `${ISSUES}?${new URLSearchParams(params).toString()}`, 'the fallback link is unchanged');
     assert.equal(unlimited.truncated, false);
@@ -255,15 +255,15 @@ const ISSUES = 'https://github.com/ferrucci-franco/timeseries-explorer/issues/ne
     // characters that encode to several bytes each, before the build block.
     const tail = '\nBuild:\nVersion: 0.7.0\nCommit: abc1234\nUser agent: TestAgent/1.0\n\nDrag these downloaded screenshots into the GitHub issue if they are safe to share:\nscreenshot-1.png\n';
     const typed = 'Le curseur saute — 😀 & 50% "quoted" ' .repeat(600);
-    const body = `Time Series Explorer feedback\n\nDetails:\n${typed}\n${tail}`;
-    const params = { title: '[Time Series Explorer] Long one', body, labels: 'feedback' };
+    const body = `Unditas feedback\n\nDetails:\n${typed}\n${tail}`;
+    const params = { title: '[Unditas] Long one', body, labels: 'feedback' };
     assert.ok(buildPrefilledIssueUrl(ISSUES, params).url.length > GITHUB_PREFILL_URL_MAX, 'the test body is too long for a link');
     const cut = buildPrefilledIssueUrl(ISSUES, params, { maxLength: GITHUB_PREFILL_URL_MAX, keepEnd: tail.length });
     assert.equal(cut.truncated, true, 'a long report is cut');
     assert.ok(cut.url.length <= GITHUB_PREFILL_URL_MAX, `to fit the link (${cut.url.length} characters)`);
     assert.ok(cut.url.length > GITHUB_PREFILL_URL_MAX - 200, `and not much shorter than it needs to be (${cut.url.length})`);
     const got = new URL(cut.url).searchParams.get('body');
-    assert.ok(got.startsWith('Time Series Explorer feedback\n\nDetails:\nLe curseur saute'), 'the beginning is kept');
+    assert.ok(got.startsWith('Unditas feedback\n\nDetails:\nLe curseur saute'), 'the beginning is kept');
     assert.ok(got.endsWith(tail), 'the build details and the files to drag in survive the cut');
     assert.match(got, /\[… The report was cut here to fit the length of a GitHub link: \d+ characters were left out\./,
         'and the body says where it was cut');

@@ -190,7 +190,7 @@ jobs:
           release_args=(
             release create "$GITHUB_REF_NAME"
             --verify-tag
-            --title "Time Series Explorer $GITHUB_REF_NAME"
+            --title "Unditas $GITHUB_REF_NAME"
             --notes-file "$notes_path"
           )
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_args+=(--prerelease); fi

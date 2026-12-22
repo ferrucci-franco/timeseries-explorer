@@ -743,7 +743,7 @@ test('export, save_view and open_file', () => {
 
 test('the clients set up by hand: a snippet in their own format, and where it goes', () => {
     const bridge = {
-        command: 'C:\\Program Files\\TSE\\Time Series Explorer.exe',
+        command: 'C:\\Program Files\\TSE\\Unditas.exe',
         args: ['C:\\Program Files\\TSE\\resources\\app.asar.unpacked\\electron\\mcp-stdio-bridge.cjs', '--endpoint', 'C:\\Users\\ana\\AppData\\Roaming\\TSE\\mcp.json'],
         env: { ELECTRON_RUN_AS_NODE: '1' },
     };
@@ -754,7 +754,7 @@ test('the clients set up by hand: a snippet in their own format, and where it go
     // TOML: the table, the strings with their backslashes escaped, the env table.
     const toml = clientSnippet('codex', bridge).split('\n');
     assert.equal(toml[0], '[mcp_servers.time-series-explorer]');
-    assert.equal(toml[1], 'command = "C:\\\\Program Files\\\\TSE\\\\Time Series Explorer.exe"');
+    assert.equal(toml[1], 'command = "C:\\\\Program Files\\\\TSE\\\\Unditas.exe"');
     const args = JSON.parse(toml[2].replace(/^args = /, ''));
     assert.deepEqual(args, bridge.args, 'a TOML array of basic strings reads as the JSON array');
     assert.deepEqual(toml.slice(4), ['[mcp_servers.time-series-explorer.env]', 'ELECTRON_RUN_AS_NODE = "1"']);

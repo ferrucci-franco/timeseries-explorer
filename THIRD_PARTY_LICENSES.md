@@ -1,6 +1,6 @@
 # Principal third-party software
 
-Time Series Explorer is distributed under the MIT License. Third-party
+Unditas is distributed under the MIT License. Third-party
 components remain the property of their respective authors and retain their
 own licenses. The principal runtime components are:
 
@@ -18,7 +18,7 @@ own licenses. The principal runtime components are:
 | [GoatCounter](https://github.com/arp242/goatcounter) `count.js` | Cookie-free page-view counting in the web version only | ISC (the wider project is EUPL-1.2) |
 
 Build tools and transitive packages are recorded in `package-lock.json`.
-Their inclusion does not change the Time Series Explorer license, and their
+Their inclusion does not change the Unditas license, and their
 copyright and license notices must be preserved as required by each package.
 
 This overview is provided for convenience. The license text distributed with
@@ -71,10 +71,10 @@ always with a "™" beside it (`src/ui/python-logo.js`;
 `scripts/test-python-logo.mjs` fails if either changes). That use is the one the
 PSF Trademark Usage Policy allows without prior approval
 (<https://www.python.org/psf/trademarks/>, "Uses that Never Require Approval").
-It does not mean that the PSF sponsors or endorses Time Series Explorer.
+It does not mean that the PSF sponsors or endorses Unditas.
 
 "Python" and the Python logos are trademarks or registered trademarks of the
-Python Software Foundation, used by Time Series Explorer with permission from
+Python Software Foundation, used by Unditas with permission from
 the Foundation.
 
 ## Natural Earth coastlines and borders (`public/geo/natural-earth-*.json`)

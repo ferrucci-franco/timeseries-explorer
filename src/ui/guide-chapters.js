@@ -2971,11 +2971,11 @@ export const GUIDE_CHAPTERS = [
         id: 'ai-connect', g: 'ai', icon: '🔌', est: 60000, ai: true, size: [1540, 860], beside: 420,
         t: say('Claude drives the app', 'Claude pilote l’application', 'Claude maneja la app', 'Claude guida l’app', '让 Claude 操作应用'),
         d: say(
-            'In the <b>Full Desktop</b> edition, the AI app you already have — Claude Desktop here; Claude Code, Codex and others too — can work in Time Series Explorer, with your subscription and no API key. Your files stay on your computer: the AI gets names and results, as much as you allow, and the app asks before anything is removed. Here Claude’s window is a drawing and its words are scripted; the connection dialog and what happens in the app are real.',
-            'Dans l’édition <b>Full Desktop</b>, l’application d’IA que vous avez déjà — ici Claude Desktop ; Claude Code, Codex et d’autres aussi — peut travailler dans Time Series Explorer, avec votre abonnement et sans clé d’API. Vos fichiers restent sur votre ordinateur : l’IA reçoit des noms et des résultats, autant que vous l’autorisez, et l’application demande avant toute suppression. Ici la fenêtre de Claude est un dessin et ses mots sont écrits d’avance ; la fenêtre de connexion et ce qui se passe dans l’application sont réels.',
-            'En la edición <b>Full Desktop</b>, la app de IA que ya tiene — aquí Claude Desktop; también Claude Code, Codex y otras — puede trabajar en Time Series Explorer, con su suscripción y sin clave de API. Sus archivos quedan en su computadora: la IA recibe nombres y resultados, hasta donde usted lo permita, y la app pregunta antes de quitar algo. Aquí la ventana de Claude es un dibujo y sus palabras están escritas de antemano; el diálogo de conexión y lo que pasa en la app son reales.',
-            'Nell’edizione <b>Full Desktop</b>, l’app di IA che hai già — qui Claude Desktop; anche Claude Code, Codex e altre — può lavorare in Time Series Explorer, con il tuo abbonamento e senza chiave API. I tuoi file restano sul tuo computer: l’IA riceve nomi e risultati, per quanto le consenti, e l’app chiede prima di rimuovere qualcosa. Qui la finestra di Claude è un disegno e le sue parole sono già scritte; la finestra di connessione e ciò che accade nell’app sono reali.',
-            '在<b>完整桌面版（Full Desktop）</b>中，你已有的 AI 应用（这里是 Claude Desktop，也可以是 Claude Code、Codex 等）可以在 Time Series Explorer 里工作，使用你的订阅，无需 API 密钥。文件留在你的电脑上：AI 只按你允许的程度获得名称和结果，移除任何内容前应用都会询问。这里 Claude 的窗口是画出来的，它的话是预先写好的；连接对话框和应用里发生的一切都是真实的。',
+            'In the <b>Full Desktop</b> edition, the AI app you already have — Claude Desktop here; Claude Code, Codex and others too — can work in Unditas, with your subscription and no API key. Your files stay on your computer: the AI gets names and results, as much as you allow, and the app asks before anything is removed. Here Claude’s window is a drawing and its words are scripted; the connection dialog and what happens in the app are real.',
+            'Dans l’édition <b>Full Desktop</b>, l’application d’IA que vous avez déjà — ici Claude Desktop ; Claude Code, Codex et d’autres aussi — peut travailler dans Unditas, avec votre abonnement et sans clé d’API. Vos fichiers restent sur votre ordinateur : l’IA reçoit des noms et des résultats, autant que vous l’autorisez, et l’application demande avant toute suppression. Ici la fenêtre de Claude est un dessin et ses mots sont écrits d’avance ; la fenêtre de connexion et ce qui se passe dans l’application sont réels.',
+            'En la edición <b>Full Desktop</b>, la app de IA que ya tiene — aquí Claude Desktop; también Claude Code, Codex y otras — puede trabajar en Unditas, con su suscripción y sin clave de API. Sus archivos quedan en su computadora: la IA recibe nombres y resultados, hasta donde usted lo permita, y la app pregunta antes de quitar algo. Aquí la ventana de Claude es un dibujo y sus palabras están escritas de antemano; el diálogo de conexión y lo que pasa en la app son reales.',
+            'Nell’edizione <b>Full Desktop</b>, l’app di IA che hai già — qui Claude Desktop; anche Claude Code, Codex e altre — può lavorare in Unditas, con il tuo abbonamento e senza chiave API. I tuoi file restano sul tuo computer: l’IA riceve nomi e risultati, per quanto le consenti, e l’app chiede prima di rimuovere qualcosa. Qui la finestra di Claude è un disegno e le sue parole sono già scritte; la finestra di connessione e ciò che accade nell’app sono reali.',
+            '在<b>完整桌面版（Full Desktop）</b>中，你已有的 AI 应用（这里是 Claude Desktop，也可以是 Claude Code、Codex 等）可以在 Unditas 里工作，使用你的订阅，无需 API 密钥。文件留在你的电脑上：AI 只按你允许的程度获得名称和结果，移除任何内容前应用都会询问。这里 Claude 的窗口是画出来的，它的话是预先写好的；连接对话框和应用里发生的一切都是真实的。',
         ),
         async setup(d) {
             // Claude's window and the desktop edition's side of the connection
@@ -3080,11 +3080,11 @@ export const GUIDE_CHAPTERS = [
             ));
             await d.tap(claude.el.input, { after: 200 });
             await claude.type(d.L(say(
-                'In Time Series Explorer, how does the building’s load differ between workdays and weekends?',
-                'Dans Time Series Explorer, en quoi la charge du bâtiment diffère-t-elle entre jours ouvrés et week-ends ?',
-                'En Time Series Explorer, ¿en qué se diferencia el consumo del edificio entre días laborables y fines de semana?',
-                'In Time Series Explorer, come cambia il carico dell’edificio tra giorni feriali e fine settimana?',
-                '在 Time Series Explorer 里，这栋楼的负荷在工作日和周末有什么不同？',
+                'In Unditas, how does the building’s load differ between workdays and weekends?',
+                'Dans Unditas, en quoi la charge du bâtiment diffère-t-elle entre jours ouvrés et week-ends ?',
+                'En Unditas, ¿en qué se diferencia el consumo del edificio entre días laborables y fines de semana?',
+                'In Unditas, come cambia il carico dell’edificio tra giorni feriali e fine settimana?',
+                '在 Unditas 里，这栋楼的负荷在工作日和周末有什么不同？',
             )));
             await d.tap(claude.el.send, { after: 100 });
             claude.send();
