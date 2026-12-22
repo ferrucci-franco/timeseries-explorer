@@ -338,6 +338,7 @@
     "e2e:ai-data-tools": "node scripts/e2e-ai-data-tools.mjs",
     "e2e:ai-view": "node scripts/e2e-ai-view.mjs",
     "e2e:ai-chat": "node scripts/e2e-ai-chat.mjs",
+    "e2e:ai-chat-dock": "node scripts/e2e-ai-chat-dock.mjs",
     "e2e:ai-layout": "node scripts/e2e-ai-layout.mjs",
     "e2e:ai-options": "node scripts/e2e-ai-options.mjs",
     "e2e:ai-plot-view": "node scripts/e2e-ai-plot-view.mjs",

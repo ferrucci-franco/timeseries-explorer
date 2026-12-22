@@ -473,12 +473,15 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   here** (the chat panel, with the user's API key) and **Connect your AI
   app** (this dialog, over MCP, with the AI app's own subscription), each
   with its state (`_aiConnectSummary`: off, on, at work, paused; the chat
-  open) and a line on what they share (the privacy level, the removals
-  allowed in advance, the activity log). On the web the second entry stays,
+  open) and, under them, **Which one suits me?** (`openAiWhich`): a
+  dialog over the blurred page that compares the two (what each needs, who
+  is paid, where it works, what it is good for), each with its button, the
+  free Gemini key from Google AI Studio for whoever has neither, and the
+  Help's AI topic. On the web the second entry stays,
   marked "Desktop version only", and `openAiConnect` says what it is and
   offers the desktop download. ☰ ends with the same two entries under an
-  **AI** heading (`_renderExtraMenu`, `extraAiChat` and
-  `extraAiAssistants`), and the phone layout's More has an **AI** section
+  **AI** heading (`_renderExtraMenu`, `extraAiChat`, `extraAiAssistants`
+  and `aiWhichButton`), and the phone layout's More has an **AI** section
   (`MENU_GROUPS` in `compact-methods.js`).
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
@@ -537,7 +540,11 @@ from the top bar's ✦, or ☰ ▸ AI ▸ AI chat; the sign is `src/ui/ai-icon.j
 the web and the desktop app): its settings (provider, model, key, prices, privacy level), the
 conversation, a line per command call, the token and cost lines, Stop and
 Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
-its own, the same section the "Connect your AI app" dialog shows.
+its own, the same section the "Connect your AI app" dialog shows. The panel
+floats over the plots, or is docked (◨): moved into `.main-container` as a
+column after the content area, so the plots resize to the room it leaves
+(`_aiChatPlaceDock`, width from its left edge, kept in `omv-ai-chat-dock`);
+on a phone it is a sheet either way.
 
 ### `src/i18n`
 

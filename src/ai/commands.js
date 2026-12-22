@@ -2736,8 +2736,9 @@ export function createCommandRunner(app, appHooks) {
         if (args.assistant_panel) {
             if (!app._aiChatOffered?.()) notes.push('The Assistant panel is not offered in this window.');
             else {
-                const { open, minimized, x_px: x, y_px: y, width_px: width, height_px: height } = args.assistant_panel;
-                app._aiChatSetGeometry({ open, minimized, x, y, width, height });
+                const { open, minimized, docked, x_px: x, y_px: y, width_px: width, height_px: height } = args.assistant_panel;
+                if (docked && app._aiChatIsSheet?.()) notes.push('On a phone layout the Assistant panel is a sheet over the screen: it is not docked.');
+                app._aiChatSetGeometry({ open, minimized, docked, x, y, width, height });
                 done.push('assistant_panel');
             }
         }

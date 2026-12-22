@@ -1144,7 +1144,8 @@ export const COMMANDS = [
             '"scrollable": the plot area scrolls, each plot keeping its own height, or fits the window.',
             '"sidebar" (shown, width 200–600 px), "top_bar" (shown), "python_panel" (open, height_px, view',
             'normal/minimised/maximised, editor shown, panes "columns" or "stacked", their shares),',
-            '"assistant_panel" (the app\'s chat panel: open, minimized to its title bar, position and size in px). "reset": back to one',
+            '"assistant_panel" (the app\'s chat panel: open, minimized to its title bar, docked at the right of the plots, which make',
+            'room for it (width only), or floating over them (position and size in px); not docked on a phone). "reset": back to one',
             'empty plot, closing every other: only when the user asks to start over (to show something new, use',
             'a plot on screen or create_plot); the user is asked first when a plot shows signals. Files stay',
             'open: to start from nothing, close them too (close_file), or tell the user they are still open. The answer',
@@ -1193,6 +1194,7 @@ export const COMMANDS = [
                 properties: {
                     open: { type: 'boolean' },
                     minimized: { type: 'boolean' },
+                    docked: { type: 'boolean' },
                     x_px: { type: 'integer', minimum: 0 },
                     y_px: { type: 'integer', minimum: 0 },
                     width_px: { type: 'integer', minimum: 280, maximum: 10000 },

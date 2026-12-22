@@ -9,7 +9,10 @@
 //     stays, marked "Desktop version only", and says why when picked.
 //
 // The chooser shows each one's state: the chat open or not, the connection
-// off, on, at work or paused. The dot on ✦ is the connection's state.
+// off, on, at work or paused. The dot on ✦ is the connection's state. Under
+// them, "Which one suits me?" opens a dialog that compares the two (what each
+// needs, who is paid, where it works, what it is good for), with the free
+// Gemini key for whoever has neither, and each one's way in.
 // The ☰ menu offers the same two entries under an "AI" heading (ui-methods.js),
 // and the phone layout in a section of its own (compact-methods.js).
 
@@ -17,6 +20,8 @@ import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
 import { aiIcon } from '../../ui/ai-icon.js';
 import { placeTopBarMenu } from '../../ui/top-bar-scroll.js';
+import { HELP_TOPIC_SECTIONS } from '../../ai/command-catalog.js';
+import { aiProviderById } from '../../ai/providers.js';
 
 const fill = (key, values = {}) => Object.entries(values)
     .reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), i18n.t(key));
@@ -72,6 +77,111 @@ export function installAiMenuMethods(ViewerApp) {
             }).then((yes) => {
                 if (yes) this._downloadDesktopPackage?.();
             });
+        },
+
+        /**
+         * "Which one suits me?": the two ways side by side, over the page
+         * blurred, each with its button; the free Gemini key below; the Help's
+         * AI topic for more.
+         */
+        openAiWhich() {
+            document.querySelector('.ai-which-dialog')?.closest('.modal-overlay')?.remove();
+            const previousActive = document.activeElement;
+            const overlay = element('div', 'modal-overlay');
+            const modal = element('div', 'modal-dialog ai-which-dialog');
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            const content = element('div', 'modal-content ai-which-content');
+            const title = element('div', 'modal-title', i18n.t('aiWhichButton'));
+            title.id = 'ai-which-title';
+            modal.setAttribute('aria-labelledby', title.id);
+            const intro = element('p', 'ai-which-intro', i18n.t('aiWhichIntro'));
+
+            const connectHere = this._aiConnectOffered();
+            const card = ({ action, icon, name, rows, buttonText, onPick }) => {
+                const box = element('section', 'ai-which-card');
+                box.dataset.aiWhich = action;
+                const head = element('h3', 'ai-which-card-title');
+                const iconBox = element('span', 'ai-which-card-icon');
+                iconBox.setAttribute('aria-hidden', 'true');
+                if (typeof icon === 'string') iconBox.textContent = icon;
+                else iconBox.append(icon);
+                head.append(iconBox, element('span', '', name));
+                const list = element('dl', 'ai-which-rows');
+                for (const [labelKey, valueKey] of rows) {
+                    list.append(element('dt', '', i18n.t(labelKey)), element('dd', '', i18n.t(valueKey)));
+                }
+                const button = element('button', 'modal-btn modal-btn-confirm ai-which-go', buttonText);
+                button.type = 'button';
+                button.addEventListener('click', () => {
+                    close();
+                    onPick();
+                });
+                box.append(head, list, button);
+                return box;
+            };
+            const cards = element('div', 'ai-which-cards');
+            if (this._aiChatOffered?.()) {
+                cards.append(card({
+                    action: 'chat',
+                    icon: aiIcon(),
+                    name: i18n.t('aiMenuChat'),
+                    rows: [['aiWhichNeed', 'aiWhichChatNeed'], ['aiWhichPay', 'aiWhichChatPay'],
+                        ['aiWhichWhere', 'aiWhichChatWhere'], ['aiWhichBest', 'aiWhichChatBest']],
+                    buttonText: i18n.t('aiMenuChat'),
+                    onPick: () => this.openAiChat(),
+                }));
+            }
+            cards.append(card({
+                action: 'connect',
+                icon: '🔌',
+                name: i18n.t('aiMenuConnect'),
+                rows: [['aiWhichNeed', 'aiWhichConnectNeed'], ['aiWhichPay', 'aiWhichConnectPay'],
+                    ['aiWhichWhere', 'aiWhichConnectWhere'], ['aiWhichBest', 'aiWhichConnectBest']],
+                // On the web: what it is, and the desktop version (openAiConnect).
+                buttonText: connectHere ? i18n.t('aiMenuConnect') : i18n.t('aiConnectWebGet'),
+                onPick: () => this.openAiConnect(),
+            }));
+
+            // Whoever has neither: Gemini's free key.
+            const free = element('div', 'ai-which-free');
+            free.append(element('div', 'ai-which-free-title', i18n.t('aiWhichFreeTitle')), element('p', '', i18n.t('aiWhichFree')));
+            const keyLink = element('a', 'ai-which-free-link', i18n.t('aiWhichFreeLink'));
+            keyLink.href = aiProviderById('google')?.keyPage || 'https://aistudio.google.com/apikey';
+            keyLink.target = '_blank';
+            keyLink.rel = 'noopener noreferrer';
+            free.append(keyLink, element('p', 'ai-which-free-note', i18n.t('aiWhichFreeNote')));
+
+            const buttons = element('div', 'modal-buttons');
+            const helpBtn = element('button', 'modal-btn modal-btn-cancel ai-which-help', i18n.t('aiWhichHelp'));
+            helpBtn.type = 'button';
+            const closeBtn = element('button', 'modal-btn modal-btn-cancel ai-which-close', i18n.t('helpClose'));
+            closeBtn.type = 'button';
+            buttons.append(helpBtn, closeBtn);
+            content.append(title, intro, cards, free, buttons);
+            modal.append(content);
+            overlay.append(modal);
+            document.body.append(overlay);
+
+            const escHandler = (event) => {
+                if (event.key !== 'Escape') return;
+                const top = [...document.querySelectorAll('.modal-overlay.show')].pop();
+                if (!top || top === overlay) close();
+            };
+            const close = () => {
+                document.removeEventListener('keydown', escHandler);
+                Modal.close(overlay, previousActive);
+            };
+            closeBtn.addEventListener('click', close);
+            helpBtn.addEventListener('click', () => {
+                close();
+                this.showHelp?.();
+                document.getElementById(`help-topic-${HELP_TOPIC_SECTIONS.ai}`)?.click();
+            });
+            overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
+            document.addEventListener('keydown', escHandler);
+            requestAnimationFrame(() => overlay.classList.add('show'));
+            setTimeout(() => cards.querySelector('.ai-which-go')?.focus(), 100);
         },
 
         _aiMenuIsOpen() {
@@ -133,8 +243,16 @@ export function installAiMenuMethods(ViewerApp) {
                 stateKind: connect.kind,
                 onPick: () => this.openAiConnect(),
             }));
-            const shared = element('p', 'ai-menu-shared', i18n.t('aiMenuShared'));
-            menu.append(...items, shared);
+            // Under them, what helps choose: a dialog that compares the two.
+            const which = element('button', 'ai-menu-which', i18n.t('aiWhichButton'));
+            which.type = 'button';
+            which.setAttribute('role', 'menuitem');
+            which.dataset.aiAction = 'which';
+            which.addEventListener('click', () => {
+                this._closeAiMenu();
+                this.openAiWhich();
+            });
+            menu.append(...items, which);
         },
 
         _openAiMenu() {
@@ -179,7 +297,7 @@ export function installAiMenuMethods(ViewerApp) {
                 this._openAiMenu();
             });
             menu.addEventListener('keydown', (event) => {
-                const items = [...menu.querySelectorAll('.ai-menu-item')];
+                const items = [...menu.querySelectorAll('[role="menuitem"]')];
                 const at = items.indexOf(document.activeElement);
                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();

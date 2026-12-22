@@ -91,10 +91,14 @@ un millón de filas en mil bloques, pero no la misma escala.
 **#394**, un fallo intermitente del CI en `e2e:gridded-netcdf`: la página se
 pierde mientras carga un proyecto guardado. Dos de sus tres candidatos están
 descartados con evidencia (el chequeo de versión, por construcción; la
-re-optimización de dependencias de Vite, por medición), se reproduce
-localmente, y los e2e ahora registran toda navegación que nadie pidió
-(`scripts/support/e2e-navigation-log.mjs`), que es lo que va a nombrar la
-próxima. Y la velocidad en memoria: se arregló que la página no se congele, no
+re-optimización de dependencias de Vite, por medición). El mismo mensaje en
+`e2e:lazy-mat` (PR #575, una corrida de cada tres en el CI) resultó no ser una
+navegación: el Chromium 141 de Playwright suelta la promesa que espera un
+`page.evaluate` una vez resuelta, y una recolección de basura antes de leerla
+da "Promise was collected", que Playwright informa como contexto destruido. El
+helper de los e2e (`scripts/support/e2e-navigation-log.mjs`) responde ahora
+esas promesas desde una tarea tranquila, y dice si la página fue de verdad
+reemplazada; el paso de #394 es un `evaluate` asíncrono como ese. Y la velocidad en memoria: se arregló que la página no se congele, no
 el tiempo hasta el resultado.
 
 ### Para quien retome
