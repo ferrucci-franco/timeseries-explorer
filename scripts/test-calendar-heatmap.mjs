@@ -25,6 +25,7 @@ import {
     getUtcIsoWeek,
     validateCalendarHeatmapCellLimit,
 } from '../src/utils/calendar-heatmap.js';
+import translations from '../src/i18n/translations.js';
 
 const heatmapMethodsSource = readFileSync(
     new URL('../src/plots/methods/heatmap-methods.js', import.meta.url),
@@ -789,6 +790,48 @@ assert.equal(formatUtcIsoWeek(NaN), '');
     });
     const coarseIntegral = buildCalendarHeatmap({ ...threeHourly, calendarMode: 'day-hour', aggregation: 'integral' });
     close(totalOf(coarseIntegral), totalOf(hourlyIntegral), 1e-6, 'a coarser row integrates the same area');
+}
+
+// The status of a drawn heatmap gives the cells of each signal: three signals
+// of a year of hours are "3 × 8,760", not three times the total of the three.
+{
+    const cut = (from, to) => {
+        const start = heatmapMethodsSource.indexOf(from);
+        const end = heatmapMethodsSource.indexOf(to, start + 1);
+        assert.ok(start >= 0 && end > start, `${from} can be isolated`);
+        return heatmapMethodsSource.slice(start, end);
+    };
+    const isolatedProto = {};
+    vm.runInNewContext(
+        cut('function gridCellCount', '\n// A lazy file is aggregated')
+        + cut('proto._noteCalendarHeatmapReady = function', '\n// Resized to its pane'),
+        {
+            proto: isolatedProto,
+            text: key => translations.en[key],
+            i18n: { formatNumber: value => value.toLocaleString('en-US') },
+        },
+    );
+    const status = (...columns) => {
+        let message = '';
+        const plot = {
+            _calendarHeatmapModels: columns.map(count => ({
+                grid: { z: Array.from({ length: 24 }, () => new Array(count).fill(1)) },
+            })),
+        };
+        isolatedProto._noteCalendarHeatmapReady.call({
+            _ensureCalendarHeatmapState: () => ({ warnings: [] }),
+            _setCalendarHeatmapStatus: (_plot, said) => { message = said; },
+            _syncCalendarHeatmapSummary() {},
+            _syncCalendarHeatmapRowStepControl() {},
+        }, plot);
+        return message;
+    };
+    assert.match(status(365, 365, 365), / 3 × 8,760 cells$/, 'three signals of a year');
+    assert.match(status(365), / 1 × 8,760 cells$/, 'one signal');
+    assert.match(status(365, 181, 365), / 2 × 8,760 \+ 1 × 4,344 cells$/, 'grids of different sizes are named apart');
+    for (const [lang, strings] of Object.entries(translations)) {
+        assert.ok(strings.heatmapCells.includes('{cells}') && !strings.heatmapCells.includes('{signals}'), `${lang}: heatmapCells`);
+    }
 }
 
 console.log('Calendar heatmap kernel tests passed.');
