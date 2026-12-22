@@ -138,7 +138,7 @@ export function installShareLinkMethods(TargetClass) {
             this._discardGeneratedFile(fileId);
             throw err;
         }
-        this._showGeneratedDataset(fileId);
+        await this._showGeneratedDataset(fileId);
         // Drawn as Create draws it.
         const display = new Map((recipe.display || []).map(item => [item.name, { stairs: !!item.stairs, points: !!item.points }]));
         let shown = names;

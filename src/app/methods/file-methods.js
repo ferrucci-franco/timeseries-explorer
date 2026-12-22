@@ -370,6 +370,7 @@ proto.loadFile = async function(file, options = {}) {
             this._clearVariableSelection();
             this.renderVariablesTree(data.tree);
             this._updateActionButtons();
+            if (this._gridded?.visibleFileId) await this._griddedLeaveMap();
         }
         if (hideParquetOverlayAfterLoad && !options.deferUi) {
             this._hideFileLoadingOverlay();
@@ -530,11 +531,11 @@ proto.loadFiles = async function(items = []) {
     }
 
     // The last gridded dataset of the batch opens on its map. A batch with no
-    // map in it is now the active file, and the map of a file loaded before
-    // comes down: it would otherwise stay over the new file's plots.
+    // map in it is now the active file: the app leaves the map of a file
+    // loaded before, which keeps its tab, for a tab of plots.
     const lastGridded = [...loaded].reverse().find(result => result.gridded);
     if (lastGridded) this._openGriddedMap(lastGridded.fileId);
-    else if (loaded.length && this._gridded?.visibleFileId) this._hideGriddedView();
+    else if (loaded.length && this._gridded?.visibleFileId) await this._griddedLeaveMap();
 
     for (const result of loaded) {
         if (result.gridded) continue;
@@ -4597,9 +4598,10 @@ proto._releaseQueryEngineIfIdle = async function() {
 
 proto.setActiveFile = function(fileId) {
     if (!this.files.has(fileId)) return;
-    // The map belongs to its file: picking another file takes it down, or it
-    // would stay over that file's plots. Its file row's Map button reopens it.
-    if (this._gridded?.visibleFileId && this._gridded.visibleFileId !== fileId) this._hideGriddedView();
+    // The map belongs to its file, and keeps its tab: picking another file
+    // goes to a tab of plots. Settled when the promise returned is.
+    const settled = this._gridded?.visibleFileId && this._gridded.visibleFileId !== fileId
+        ? this._griddedLeaveMap() : undefined;
     this.plotManager.setActiveFile(fileId);
     this._clearVariableSelection();
     const d = this.plotManager.files.get(fileId)?.data;
@@ -4607,6 +4609,7 @@ proto.setActiveFile = function(fileId) {
     this._updateActionButtons();
     this._updateTopBar();
     this._renderFilesList();
+    return settled;
 };
 
 proto._updateTopBar = function() {

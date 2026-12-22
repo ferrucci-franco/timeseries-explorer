@@ -275,10 +275,11 @@ proto._registerGeneratedDataset = function(recipeIn, name, options = {}) {
     return fileId;
 };
 
-// The new dataset becomes the active file, as a file just opened does.
+// The new dataset becomes the active file, as a file just opened does. To be
+// awaited before plotting: from a map's tab, it goes to a tab of plots.
 proto._showGeneratedDataset = function(fileId) {
     if (typeof document !== 'undefined') document.getElementById('drop-zone')?.classList.remove('active');
-    this.setActiveFile(fileId);
+    return this.setActiveFile(fileId);
 };
 
 /**

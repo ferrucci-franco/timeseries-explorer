@@ -1799,6 +1799,48 @@ export function installGriddedMethods(TargetClass) {
         this._showGriddedView(fileId);
     };
 
+    // The map on screen has the tab to itself: opened on a tab of its own, or
+    // on one with no plots under it (a view saved with its map open). Never on
+    // a phone, where the tabs are not on screen.
+    proto._griddedMapHoldsTab = function() {
+        const fileId = this._griddedState().visibleFileId;
+        const tabs = this.tabs;
+        const item = tabs?.items?.[tabs.activeIndex];
+        return !!fileId && !!item && !!this._tabsEnabled?.() && !!this.addTabAtEnd
+            && !document.documentElement.classList.contains('compact')
+            && (item.mapTabFor === fileId || !this.plotManager.hasAnyTraces?.());
+    };
+
+    /**
+     * Another file is the one to work on, opened or picked in the list. The
+     * map keeps its tab: the app goes to the tab of plots seen last — or to a
+     * new one, when every tab is a map's — which blinks so the change is seen.
+     * A map over a tab's plots (a phone, an old view) comes down instead.
+     */
+    proto._griddedLeaveMap = async function() {
+        const state = this._griddedState();
+        if (!state.visibleFileId) return;
+        if (!this._griddedMapHoldsTab()) {
+            this._hideGriddedView();
+            return;
+        }
+        const tabs = this._ensureTabsState();
+        const isMapTab = (item, index) => index === tabs.activeIndex || state.views.has(item.mapTabFor)
+            || (state.views.has(item.mapFileId) && !this._tabHasContent(index));
+        const plots = tabs.items
+            .map((item, index) => ({ index, seen: item.lastShown || 0, map: isMapTab(item, index) }))
+            .filter(tab => !tab.map)
+            .sort((a, b) => b.seen - a.seen)[0];
+        if (plots) await this.switchTab(plots.index);
+        else await this.addTabAtEnd();
+        this.flashTab(tabs.activeIndex);
+        // The charts of a tab brought back are being sized (once by the tab,
+        // once by the map coming down): what is drawn next must not find them
+        // half way, so settled is when they have their size.
+        await new Promise(resolve => setTimeout(resolve, 40));
+        await this.plotManager.resizeAll?.();
+    };
+
     // The map's own tab, with nothing under the map: closing the map closes it.
     proto._griddedClosesTab = function() {
         const tabs = this.tabs;

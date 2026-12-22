@@ -96,7 +96,9 @@ the two ends (typed by hand), the palette, and the fits (whole period, exact
 period, current step, visible area; optional percentile clipping and centring
 on zero), with the one in use marked in blue. On a desktop the map opens in a
 tab of its own ("Map 1", or the empty tab on screen), so the plots of the other
-tabs stay as they were; its variable and level open the side panel, and the
+tabs stay as they were, and the map keeps that tab: opening or picking another
+file while it is on screen goes to the tab of plots used last (a new one when
+there is none), which blinks; its variable and level open the side panel, and the
 colour range, the download and Close map end the map's title line (on the
 map's own tab, Close closes the tab, and the file's Map button blinks to show
 where the map comes back from). The map opens in **Navigate** (a thin cross
