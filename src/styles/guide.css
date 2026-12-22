@@ -167,6 +167,17 @@ body.theme-dark .guide {
     border-top: 2px solid #0b1220;
     background: linear-gradient(180deg, #33415c 0%, #1f2a40 100%);
 }
+/* The same at the right of the app (`beside`): the AI app of the "Claude" demo. */
+.guide-beside {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    border-left: 2px solid #0b1220;
+    background: linear-gradient(180deg, #33415c 0%, #1f2a40 100%);
+}
 .guide-veil {
     position: absolute;
     inset: 0;

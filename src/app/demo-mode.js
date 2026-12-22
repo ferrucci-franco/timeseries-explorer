@@ -18,6 +18,10 @@
 // with a finger (touch events) on a computer that may have none, and the plots
 // and the tree only listen to fingers where there is a touch screen. `?demo`
 // alone is the desktop layout played with a mouse, as it always was.
+//
+// `ai=1` offers the AI there (the ✦ button, the chat): two demos show it. What
+// the model says is scripted by the demo (src/ui/guide-ai-model.js); without
+// `ai=1` there is no AI in the frame, and no request ever leaves it.
 
 const params = (() => {
     try {
@@ -38,6 +42,9 @@ export const DEMO_LAYOUT = DEMO_MODE && ['compact', 'auto'].includes(params.get(
 
 /** The guide's frame is played with a finger. */
 export const DEMO_TOUCH = DEMO_MODE && params.get('touch') === '1';
+
+/** The guide's frame shows the AI: the ✦ button and the chat are there. */
+export const DEMO_AI = DEMO_MODE && params.get('ai') === '1';
 
 // isTouchCapable() (src/ui/touch-drag.js) asks for this property, or for
 // touch points the browser reports; a script cannot give it the second.
@@ -72,4 +79,34 @@ export function writeLocal(key, value) {
 export function removeLocal(key) {
     if (DEMO_MODE) return;
     try { globalThis.localStorage?.removeItem(key); } catch (_) { /* not kept */ }
+}
+
+/** Storage's own calls over a Map: what a demo's frame uses for storage. */
+function memoryStorage() {
+    const kept = new Map();
+    return {
+        getItem: key => (kept.has(String(key)) ? kept.get(String(key)) : null),
+        setItem: (key, value) => { kept.set(String(key), String(value)); },
+        removeItem: (key) => { kept.delete(String(key)); },
+    };
+}
+
+const demoLocal = DEMO_MODE ? memoryStorage() : null;
+const demoSession = DEMO_MODE ? memoryStorage() : null;
+
+/**
+ * The browser's storage for settings the app reads back as it goes — the AI
+ * chat's provider, key and conversation. In demo mode it is a storage of the
+ * frame's own, in memory: it starts empty, works as the real one while the
+ * demo plays, and goes with the frame, so a demo neither sees the person's
+ * key nor leaves its own behind. Outside the guide, the browser's: it can be
+ * unavailable, and then reading the property throws, so callers guard it.
+ */
+export function localStore() {
+    return demoLocal || globalThis.localStorage;
+}
+
+/** The same for what the browser keeps with the tab (sessionStorage). */
+export function sessionStore() {
+    return demoSession || globalThis.sessionStorage;
 }

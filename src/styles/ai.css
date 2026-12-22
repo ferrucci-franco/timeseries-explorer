@@ -224,8 +224,26 @@
     line-height: 1.4;
 }
 
-.ai-which-go {
-    align-self: flex-start;
+.ai-which-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+}
+
+/* The way's demo in the animated guide: a link, second to the button. */
+.ai-which-demo {
+    border: 0;
+    padding: 0.3rem 0;
+    background: none;
+    color: var(--primary-text, var(--primary-color));
+    font: inherit;
+    font-size: 0.88rem;
+    cursor: pointer;
+}
+
+.ai-which-demo:hover {
+    text-decoration: underline;
 }
 
 .ai-which-free {

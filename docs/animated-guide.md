@@ -35,6 +35,8 @@ entry) points at it; the only thing remembered is that it was opened
 | `src/ui/guide-file-dialog.js` | The stand-in Open dialog, and what keeps the browser's own picker out of a demo. |
 | `src/ui/guide-om-result.js` | Three runs of `ExampleSimplePendulum`, written as OpenModelica result files in the browser. |
 | `src/ui/guide-live-logger.js` | The stand-in data logger of the "Live Update" demo, and the file reads of the desktop edition it is followed through (below). |
+| `src/ui/guide-ai-model.js` | The scripted model of the "AI chat" demo (below). |
+| `src/ui/guide-ai-client.js` | The stand-in Claude window of the "Claude drives the app" demo, and the desktop edition's side of its connection (below). |
 | `src/app/demo-mode.js` | `?demo`: what the copy of the app inside the frame does differently. |
 | `src/styles/guide.css` | The window's styles. |
 | `scripts/gen-guide-pypsa-example.py` | Writes `public/examples/guide/island_grid.nc` (needs `pypsa`, `highspy`, `netcdf4`). |
@@ -55,7 +57,13 @@ loop starts from a clean app. In that mode the app:
   panel's height, a hint already seen — goes through `readLocal`, `writeLocal`
   and `removeLocal` of `src/app/demo-mode.js`, which do nothing in demo mode;
   `scripts/e2e-guide.mjs` compares the storage before and after every demo, and
-  that is how the gridded view's own `localStorage` calls were caught;
+  that is how the gridded view's own `localStorage` calls were caught. The AI
+  features, which read back what they write, take their storage from
+  `localStore()` and `sessionStore()` of the same file: the browser's, or in
+  demo mode one in memory that goes with the frame;
+- has no AI chat, except in the demos that ask for it (`ai: true` on the
+  chapter, `&ai=1` in the frame's address), and there the chat has no way to
+  reach a provider: its transport is the demo's scripted model or an error;
 - does not count a page view and shows no first-visit hint;
 - uses the desktop layout whatever the screen — except in the two demos played
   on a device, a phone and a tablet (next section);
@@ -194,6 +202,9 @@ Rules of thumb: one idea per demo, 25–40 seconds, a caption of a few words per
 step — the demo shows, the caption only names what is happening. `est` is the
 expected duration in milliseconds, for the progress bar of the first run. `device: 'phone'`
 or `'tablet'` plays the chapter on that device, with a finger (the section above).
+`size: [width, height]` gives the picture another size than the usual one,
+`below` and `beside` keep a strip of it, in pixels, under or at the right of the
+app for a stand-in window, and `ai: true` turns the AI chat on in the frame.
 
 ### What a demo can do (`d`)
 
@@ -224,6 +235,8 @@ or `'tablet'` plays the chapter on that device, with a finger (the section above
 | `d.om()` | The stand-in for the simulation tool (next section). |
 | `d.fileDialog()` | The stand-in Open dialog — and the browser's own picker made harmless. |
 | `d.liveLogger(options)` | The stand-in data logger and its file (the section after next). |
+| `d.aiModel(steps)` | The scripted model behind the app's AI chat (the section on the AI demos). |
+| `d.aiClient(options)` | The stand-in AI app beside the app and its connection (same section). |
 | `d.$(sel)`, `d.$$(sel)`, `d.panel(i)`, `d.app` | The frame's document and app, for anything else. |
 
 Helpers in `guide-chapters.js` turn what a plot draws into a place to point
@@ -348,10 +361,52 @@ The demo waits for the rows to arrive (`d.until` on the number of rows the
 app holds) and throws when they do not, so `npm run e2e:guide` fails if the
 live path breaks.
 
+## The two demos with an AI
+
+The group "With an AI" shows the two entries of the top bar's ✦ button. In both
+**only the words of the AI are scripted**. What it does in the app goes through
+the app's own commands (`src/ai/commands.js`), and the numbers it says are read
+from what those commands answered: a demo whose analysis stops finding them
+throws, and `npm run e2e:guide` fails.
+
+**"Ask your data: the AI chat"** (`ai-chat`) is the web version's: ✦ → Chat
+here, the provider and a key (made-up, shown as dots), the panel docked, a
+question about a vibration. The assistant plots the signal, turns the FFT on
+and answers with the two strongest peaks. The panel, its loop
+(`src/ai/chat-loop.js`) and the adapter of the provider are the app's; the
+model is `d.aiModel(steps)` (`guide-ai-model.js`), one step per request, each a
+function of the answers so far, `{ call, args }` or `{ text }`, in Gemini's
+format. Nothing is sent and no key is read or kept (the section on demo mode).
+
+**"Claude drives the app"** (`ai-connect`) is the Full Desktop edition's: ✦ →
+Connect your AI app, the switch, Claude Desktop, **Connect**; Claude quit and
+opened again, since it looks for its connections when it starts; a question
+asked there and answered with a temporal profile; and a plot that Claude asks
+to close, which the app puts to the person first. `d.aiClient(options)`
+(`guide-ai-client.js`) stands in for the two things a web page does not have:
+
+- **A window with a chat**, in the strip the chapter keeps at the right of the
+  app (`beside: 420`), in the guide's own page. It is a picture in HTML: its
+  title says "Claude Desktop — simulated" in the reader's language, it has no
+  logo, and it resembles the real one only as far as a reader needs to know
+  where they are. The pointer crosses from one window to the other.
+- **The bridge** `omvDesktop.ai`, which the desktop app's preload provides
+  (`electron/preload.cjs`): on and off, the list of AI apps, connecting one,
+  and the calls, in the shape the main process hands them to the page. The menu,
+  the dialog, the question before a plot is closed and the activity log are the
+  app's own. It refuses any page but the guide's frame, and touches no settings
+  file of any AI app.
+
+Both need a wider app than the other demos (`size: [width, height]` on the
+chapter: the whole picture, the strip included): below 1000 px or so the top
+bar folds the ✦ button away.
+
+**Which one suits me?** (✦ menu) has a link to each demo, "See how it works".
+
 ## Opening one demo from elsewhere
 
 ```js
-app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'remove-outliers', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'python-filter', 'phone', 'tablet'
+app.openGuide('fft');   // 'csv-parsing', 'time-dashboard', 'phase-plots', 'data-tools', 'remove-outliers', 'derived-variables', 'create-data', 'create-data-heatmap', 'fft', 'temporal-profile', 'curve-fit', 'trend', 'measure', 'modelica', 'load-as-new', 'pypsa', 'era5-maps', 'live-update', 'ai-chat', 'ai-connect', 'python-filter', 'phone', 'tablet'
 ```
 
 opens the guide on that demo. A "tip of the day", or a "show me" link next to a

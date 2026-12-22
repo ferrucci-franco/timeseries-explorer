@@ -23,6 +23,7 @@ export const GUIDE_GROUPS = {
     signals: say('New signals', 'Nouveaux signaux', 'Nuevas señales', 'Nuovi segnali', '新信号'),
     analysis: say('Analysis', 'Analyse', 'Análisis', 'Analisi', '分析'),
     tools: say('With your tools', 'Avec vos outils', 'Con sus herramientas', 'Con i tuoi strumenti', '配合你的工具'),
+    ai: say('With an AI', 'Avec une IA', 'Con una IA', 'Con un’IA', '配合 AI'),
     python: say('With Python', 'Avec Python', 'Con Python', 'Con Python', '配合 Python'),
     phone: say('On a phone or a tablet', 'Sur téléphone ou tablette', 'En un teléfono o una tableta', 'Su telefono o tablet', '在手机或平板上'),
 };
@@ -328,6 +329,26 @@ async function dragRangeEdge(d, key, to, { fy = 0.5, panelIndex = 0 } = {}) {
     const [left, right] = plotAreaEdges(gd);
     from[0] = Math.min(Math.max(from[0], Math.ceil(left) + EDGE_PRESS_INSET_PX), Math.floor(right) - EDGE_PRESS_INSET_PX);
     await d.drag(from, plotAt(gd, to, fy), { ms: 1100 });
+}
+
+/** What a command of the AI answered; one that failed stops the demo. */
+function answerOf(answer) {
+    if (!answer || answer.ok === false) throw new Error(`guide: a command failed: ${JSON.stringify(answer?.error || answer)}`);
+    return answer.result;
+}
+
+/** The highest peaks an FFT's summary lists (set_analysis), as { frequency, amplitude }. */
+function strongestPeaks(analysis, count) {
+    const peaks = analysis?.result?.spectra?.[0]?.peaks || [];
+    if (peaks.length < count) throw new Error(`guide: the spectrum has no such peaks: ${JSON.stringify(analysis)?.slice(0, 900)}`);
+    return peaks.slice(0, count);
+}
+
+/** The highest bin of a daily profile's summary for a kind of day: { bin: '19:00', mean }. */
+function highestBin(analysis, category) {
+    const profile = analysis?.result?.signals?.find((entry) => entry.category === category)?.profile || [];
+    if (!profile.length) throw new Error(`guide: no profile of ${category}: ${JSON.stringify(analysis)?.slice(0, 900)}`);
+    return profile.reduce((best, bin) => (bin.mean > best.mean ? bin : best));
 }
 
 // The script the Python demo types: the app's designed filter, done again
@@ -2793,6 +2814,386 @@ export const GUIDE_CHAPTERS = [
             await d.park(500);
             await d.wait(1400);
             line.on = false;
+        },
+    },
+
+    {
+        id: 'ai-chat', g: 'ai', icon: '✦', est: 48000, ai: true, size: [1360, 790],
+        t: say('Ask your data: the AI chat', 'Interroger vos données : le chat IA', 'Preguntar a los datos: el chat con IA', 'Interroga i tuoi dati: la chat IA', '向数据提问：AI 聊天'),
+        d: say(
+            'Write what you want to know and the assistant does it in the app: it opens plots, turns analyses on and reads their results, with the same tools you have. <b>AI → Chat here</b> works in the web and the desktop version, with your own API key — Gemini’s can be free — or with a model on your computer. In this demo the model’s words are scripted and nothing is sent; what it does in the app is real.',
+            'Écrivez ce que vous voulez savoir et l’assistant le fait dans l’application : il ouvre des graphiques, active des analyses et lit leurs résultats, avec les mêmes outils que vous. <b>IA → Discuter ici</b> fonctionne dans les versions web et de bureau, avec votre propre clé d’API — celle de Gemini peut être gratuite — ou un modèle sur votre ordinateur. Dans cette démo, les mots du modèle sont écrits d’avance et rien n’est envoyé ; ce qu’il fait dans l’application est réel.',
+            'Escriba lo que quiere saber y el asistente lo hace en la app: abre gráficos, activa análisis y lee sus resultados, con las mismas herramientas que usted. <b>IA → Chatear aquí</b> funciona en la versión web y en la de escritorio, con su propia clave de API — la de Gemini puede ser gratuita — o con un modelo en su computadora. En esta demo las palabras del modelo están escritas de antemano y no se envía nada; lo que hace en la app es real.',
+            'Scrivi che cosa vuoi sapere e l’assistente lo fa nell’app: apre grafici, attiva analisi e ne legge i risultati, con gli stessi strumenti che hai tu. <b>IA → Conversare qui</b> funziona nella versione web e in quella desktop, con la tua chiave API — quella di Gemini può essere gratuita — o con un modello sul tuo computer. In questa demo le parole del modello sono già scritte e non viene inviato nulla; ciò che fa nell’app è reale.',
+            '写下你想知道的，助手就在应用里完成：打开图表、启用分析并读取结果，用的是与你相同的工具。<b>AI → 在这里聊天</b>在网页版和桌面版都可用，使用你自己的 API 密钥（Gemini 的密钥可以免费）或本机上的模型。本演示中模型的话是预先写好的，不会发送任何内容；它在应用里做的操作是真实的。',
+        ),
+        async setup(d) {
+            await d.loadText('motor_vibration.csv', motorCsv());
+            const fileId = d.app.activeFileId;
+            let plot = null;
+            d.peaks = null;
+            // What the model answers, request by request: three calls, then the
+            // peaks the FFT found, read from its answer.
+            d.aiModel([
+                () => ({ call: 'get_state', ms: 1100 }),
+                (answers) => {
+                    plot = answerOf(answers.get_state).plots[0].id;
+                    return { call: 'add_signal', args: { plot, signals: [{ file: fileId, name: 'vibration' }] } };
+                },
+                () => ({ call: 'set_analysis', args: { plot, analysis: 'fft', params: { windowType: 'hann' } } }),
+                (answers) => {
+                    d.peaks = strongestPeaks(answerOf(answers.set_analysis), 2);
+                    const [a, b] = d.peaks.map((peak) => `**${Math.round(peak.frequency)} Hz**`);
+                    return {
+                        ms: 1300,
+                        text: d.L(say(
+                            'Two frequencies stand out: {a}, the strongest, and {b}, about half as high. The rest of the spectrum is noise.',
+                            'Deux fréquences se détachent : {a}, la plus forte, et {b}, environ deux fois plus basse en amplitude. Le reste du spectre est du bruit.',
+                            'Se destacan dos frecuencias: {a}, la más fuerte, y {b}, con cerca de la mitad de amplitud. El resto del espectro es ruido.',
+                            'Spiccano due frequenze: {a}, la più forte, e {b}, con circa metà dell’ampiezza. Il resto dello spettro è rumore.',
+                            '有两个频率很突出：{a} 最强，{b} 的幅值约为它的一半。频谱的其余部分是噪声。',
+                        )).replace('{a}', a).replace('{b}', b),
+                    };
+                },
+            ]);
+        },
+        async run(d) {
+            const app = d.app;
+            const chat = () => d.$('#ai-chat');
+            d.say(say(
+                'A noisy vibration was just opened. What is in it?',
+                'Une vibration bruitée vient d’être ouverte. Que contient-elle ?',
+                'Se acaba de abrir una vibración con ruido. ¿Qué hay en ella?',
+                'È appena stata aperta una vibrazione rumorosa. Che cosa contiene?',
+                '刚打开一条带噪声的振动信号。里面有什么？',
+            ));
+            await d.wait(1900);
+
+            // ── The AI button, and its chat ──
+            await d.tap('#ai-chat-btn', { after: 200 });
+            const entry = () => d.$('#ai-menu [data-ai-action="chat"]');
+            if (!await d.until(() => entry()?.getClientRects().length, 3000)) throw new Error('guide: no AI menu');
+            await d.cam('#ai-menu', 1.35, 700);
+            d.say(say(
+                '<b>AI → Chat here</b>: in the web version too',
+                '<b>IA → Discuter ici</b> : dans la version web aussi',
+                '<b>IA → Chatear aquí</b>: también en la versión web',
+                '<b>IA → Conversare qui</b>: anche nella versione web',
+                '<b>AI → 在这里聊天</b>：网页版也能用',
+            ));
+            await d.wait(1700);
+            await d.tap(entry(), { after: 0 });
+            if (!await d.until(() => chat()?.querySelector('.ai-chat-setup')?.getClientRects().length, 3000)) throw new Error('guide: the chat did not open');
+            await d.cam(chat(), 1.25, 800);
+
+            // ── Once: the provider and the key ──
+            d.say(say(
+                'Only the first time: the provider and your API key. Gemini’s can be free',
+                'La première fois seulement : le fournisseur et votre clé d’API. Celle de Gemini peut être gratuite',
+                'Solo la primera vez: el proveedor y su clave de API. La de Gemini puede ser gratuita',
+                'Solo la prima volta: il fornitore e la tua chiave API. Quella di Gemini può essere gratuita',
+                '只需第一次设置：服务商和你的 API 密钥。Gemini 的密钥可以免费',
+            ));
+            await d.choose('#ai-chat-provider', 'google');
+            const key = await d.reveal('#ai-chat-key');
+            // (not a key: letters of the demo, shown as dots like any other)
+            await d.type(key, 'demo-only-not-a-key', { enter: false, speed: 45 });
+            await d.tap(await d.reveal('#ai-chat-free-tier'), { after: 500 });
+            const start = await d.reveal('.ai-chat-start');
+            await d.tap(start, { after: 300 });
+            if (!await d.until(() => app._aiChat?.view === 'chat', 4000)) throw new Error('guide: the chat did not start');
+            await d.cam(null, null, 700);
+            d.say(say(
+                '<b>◨</b> docks it beside the plots',
+                '<b>◨</b> l’ancre à côté des graphiques',
+                '<b>◨</b> lo acopla al lado de los gráficos',
+                '<b>◨</b> lo aggancia accanto ai grafici',
+                '<b>◨</b> 可把它停靠在图表旁边',
+            ));
+            await d.tap('.ai-chat-btn-dock', { after: 700 });
+
+            // ── The question ──
+            await d.cam('.ai-chat-form', 1.35, 700);
+            d.say(say(
+                'Ask in your own words, in your language',
+                'Demandez avec vos mots, dans votre langue',
+                'Pregunte con sus palabras, en su idioma',
+                'Chiedi con parole tue, nella tua lingua',
+                '用你自己的话、你的语言提问',
+            ));
+            await d.type('.ai-chat-input', d.L(say(
+                'Which frequencies dominate the vibration?',
+                'Quelles fréquences dominent la vibration ?',
+                '¿Qué frecuencias dominan en la vibración?',
+                'Quali frequenze dominano la vibrazione?',
+                '振动信号里哪些频率占主导？',
+            )), { speed: 45 });
+            await d.cam(null, null, 700);
+            d.say(say(
+                'It works in the app with the tools you have: it plots the signal, turns the <b>FFT</b> on…',
+                'Il travaille dans l’application avec vos outils : il trace le signal, active la <b>FFT</b>…',
+                'Trabaja en la app con las mismas herramientas: grafica la señal, activa la <b>FFT</b>…',
+                'Lavora nell’app con gli stessi strumenti: traccia il segnale, attiva la <b>FFT</b>…',
+                '它用与你相同的工具在应用里工作：绘制信号、启用 <b>FFT</b>……',
+            ));
+            const spectrum = () => d.$('.fft-spectrum-pane .js-plotly-plot');
+            if (!await d.until(() => d.peaks && !app._aiChat?.busy, 20000) || !spectrum()?._fullLayout) {
+                throw d.modelError || new Error('guide: the assistant did not finish');
+            }
+            await d.wait(700);
+            // The calls it made and its answer, to be read.
+            const lines = d.$$('.ai-chat-log .ai-chat-msg');
+            await d.cam([d.$('.ai-chat-log .ai-chat-tool'), lines[lines.length - 1]], 1.45, 800);
+            d.say(say(
+                '…and answers with what it measured, not with a guess',
+                '…et répond avec ce qu’il a mesuré, sans deviner',
+                '…y responde con lo que midió, no con una suposición',
+                '…e risponde con ciò che ha misurato, senza tirare a indovinare',
+                '……并用实际测得的结果回答，而不是猜测',
+            ));
+            await d.wait(4200);
+            await d.cam(null, null, 800);
+            d.say(say(
+                'The two peaks are there to check, on a plot like any other',
+                'Les deux pics sont là, à vérifier, sur un graphique comme les autres',
+                'Los dos picos están ahí para comprobarlos, en un gráfico como cualquier otro',
+                'I due picchi sono lì da verificare, su un grafico come tutti gli altri',
+                '两个峰就在那里，可在普通图表上自行核对',
+            ));
+            for (const peak of d.peaks) {
+                await d.move(plotPoint(spectrum(), peak.frequency, peak.amplitude * 0.9));
+                await d.wait(1200);
+            }
+            await d.park(500);
+            await d.wait(700);
+        },
+    },
+
+    {
+        id: 'ai-connect', g: 'ai', icon: '🔌', est: 60000, ai: true, size: [1540, 860], beside: 420,
+        t: say('Claude drives the app', 'Claude pilote l’application', 'Claude maneja la app', 'Claude guida l’app', '让 Claude 操作应用'),
+        d: say(
+            'In the <b>Full Desktop</b> edition, the AI app you already have — Claude Desktop here; Claude Code, Codex and others too — can work in Time Series Explorer, with your subscription and no API key. Your files stay on your computer: the AI gets names and results, as much as you allow, and the app asks before anything is removed. Here Claude’s window is a drawing and its words are scripted; the connection dialog and what happens in the app are real.',
+            'Dans l’édition <b>Full Desktop</b>, l’application d’IA que vous avez déjà — ici Claude Desktop ; Claude Code, Codex et d’autres aussi — peut travailler dans Time Series Explorer, avec votre abonnement et sans clé d’API. Vos fichiers restent sur votre ordinateur : l’IA reçoit des noms et des résultats, autant que vous l’autorisez, et l’application demande avant toute suppression. Ici la fenêtre de Claude est un dessin et ses mots sont écrits d’avance ; la fenêtre de connexion et ce qui se passe dans l’application sont réels.',
+            'En la edición <b>Full Desktop</b>, la app de IA que ya tiene — aquí Claude Desktop; también Claude Code, Codex y otras — puede trabajar en Time Series Explorer, con su suscripción y sin clave de API. Sus archivos quedan en su computadora: la IA recibe nombres y resultados, hasta donde usted lo permita, y la app pregunta antes de quitar algo. Aquí la ventana de Claude es un dibujo y sus palabras están escritas de antemano; el diálogo de conexión y lo que pasa en la app son reales.',
+            'Nell’edizione <b>Full Desktop</b>, l’app di IA che hai già — qui Claude Desktop; anche Claude Code, Codex e altre — può lavorare in Time Series Explorer, con il tuo abbonamento e senza chiave API. I tuoi file restano sul tuo computer: l’IA riceve nomi e risultati, per quanto le consenti, e l’app chiede prima di rimuovere qualcosa. Qui la finestra di Claude è un disegno e le sue parole sono già scritte; la finestra di connessione e ciò che accade nell’app sono reali.',
+            '在<b>完整桌面版（Full Desktop）</b>中，你已有的 AI 应用（这里是 Claude Desktop，也可以是 Claude Code、Codex 等）可以在 Time Series Explorer 里工作，使用你的订阅，无需 API 密钥。文件留在你的电脑上：AI 只按你允许的程度获得名称和结果，移除任何内容前应用都会询问。这里 Claude 的窗口是画出来的，它的话是预先写好的；连接对话框和应用里发生的一切都是真实的。',
+        ),
+        async setup(d) {
+            // Claude's window and the desktop edition's side of the connection
+            // (guide-ai-client.js): a stand-in beside the app's window.
+            d.aiClient({
+                id: 'claude-desktop', client: 'Claude',
+                title: d.L(say('Claude Desktop — simulated', 'Claude Desktop — simulé', 'Claude Desktop — simulado', 'Claude Desktop — simulato', 'Claude Desktop——模拟')),
+                hello: d.L(say('How can I help?', 'Comment puis-je aider ?', '¿En qué puedo ayudar?', 'Come posso aiutare?', '有什么可以帮忙的？')),
+                placeholder: d.L(say('Write a message…', 'Écrire un message…', 'Escriba un mensaje…', 'Scrivi un messaggio…', '输入消息……')),
+                allow: d.L(say('Allow', 'Autoriser', 'Permitir', 'Consenti', '允许')),
+                deny: d.L(say('Deny', 'Refuser', 'Rechazar', 'Rifiuta', '拒绝')),
+            });
+            await d.loadText('building_2025.csv', buildingCsv());
+            const pm = d.app.plotManager;
+            pm._handleVariableDrop(d.panel(0).dataset.id, ['load_kW'], d.panel(0), { axis: 'y' });
+            await d.until(() => d.panel(0).querySelector('.js-plotly-plot')?._fullLayout, 6000);
+            await d.wait(300);
+            d.app.layoutManager.splitPanel(d.panel(0).dataset.id, 'h');
+            await d.until(() => d.panels().length === 2, 3000);
+            pm._handleVariableDrop(d.panel(1).dataset.id, ['pv_kW'], d.panel(1), { axis: 'y' });
+            await d.until(() => d.panels().every((panel) => panel.querySelector('.js-plotly-plot')?._fullLayout), 8000);
+        },
+        async run(d) {
+            const claude = d.aiClient();
+            d.say(say(
+                'Two programs on one computer: the app and <b>Claude</b>. Let’s connect them',
+                'Deux programmes sur un ordinateur : l’application et <b>Claude</b>. Connectons-les',
+                'Dos programas en una computadora: la app y <b>Claude</b>. Vamos a conectarlos',
+                'Due programmi su un computer: l’app e <b>Claude</b>. Colleghiamoli',
+                '同一台电脑上的两个程序：本应用和 <b>Claude</b>。把它们连接起来',
+            ));
+            await d.wait(2400);
+
+            // ── In the app: AI → Connect your AI app ──
+            await d.tap('#ai-chat-btn', { after: 200 });
+            const entry = () => d.$('#ai-menu [data-ai-action="connect"]');
+            if (!await d.until(() => entry()?.getClientRects().length, 3000)) throw new Error('guide: no AI menu');
+            await d.cam('#ai-menu', 1.35, 700);
+            d.say(say(
+                '<b>AI → Connect your AI app</b>, in the <b>Full Desktop</b> edition',
+                '<b>IA → Connecter votre application d’IA</b>, dans l’édition <b>Full Desktop</b>',
+                '<b>IA → Conectar tu app de IA</b>, en la edición <b>Full Desktop</b>',
+                '<b>IA → Collegare la tua app di IA</b>, nell’edizione <b>Full Desktop</b>',
+                '<b>AI → 连接你的 AI 应用</b>，在<b>完整桌面版（Full Desktop）</b>中',
+            ));
+            await d.wait(1600);
+            await d.tap(entry(), { after: 0 });
+            await d.cam(null, null, 0);
+            const dialog = () => d.$('.ai-settings-dialog');
+            if (!await d.until(() => dialog()?.getClientRects().length, 3000)) throw new Error('guide: the connection dialog did not open');
+            await d.wait(350);
+            await d.cam(dialog(), 1.15, 800);
+            d.say(say(
+                'Turn it on: only programs on this computer can reach the app',
+                'Activez : seuls les programmes de cet ordinateur peuvent joindre l’application',
+                'Se enciende: solo los programas de esta computadora pueden llegar a la app',
+                'Attiva: solo i programmi di questo computer possono raggiungere l’app',
+                '打开开关：只有本机的程序能访问应用',
+            ));
+            await d.tap('#ai-enable', { after: 900 });
+            const picker = () => d.$('#ai-client');
+            if (!await d.until(() => picker()?.getClientRects().length, 3000)) throw new Error('guide: the connection did not turn on');
+            await d.cam(dialog(), 1.15, 500);
+            d.say(say(
+                'Choose <b>Claude Desktop</b>, then <b>Connect</b>',
+                'Choisissez <b>Claude Desktop</b>, puis <b>Connecter</b>',
+                'Se elige <b>Claude Desktop</b> y luego <b>Conectar</b>',
+                'Scegli <b>Claude Desktop</b>, poi <b>Collega</b>',
+                '选择 <b>Claude Desktop</b>，然后点<b>连接</b>',
+            ));
+            await d.choose(picker(), 'claude-desktop');
+            await d.tap(await d.reveal('#ai-connect'), { after: 300 });
+            if (!await d.until(() => claude.state.connected && d.$('#ai-connect-state.connected'), 6000)) throw new Error('guide: Claude was not connected');
+            await d.wait(1500);
+            await d.tap(await d.reveal('.ai-settings-foot .modal-btn-confirm, .ai-settings-dialog .modal-buttons .modal-btn-confirm'), { after: 500 });
+
+            // ── Claude reads its settings when it starts ──
+            await d.cam(null, null, 700);
+            d.say(say(
+                'Quit Claude completely and open it again: it looks for the app when it starts',
+                'Quittez complètement Claude et rouvrez-le : il cherche l’application au démarrage',
+                'Se cierra Claude por completo y se vuelve a abrir: busca la app al arrancar',
+                'Chiudi del tutto Claude e riaprilo: cerca l’app all’avvio',
+                '完全退出 Claude 再重新打开：它在启动时查找应用',
+            ));
+            await d.tap(claude.el.close, { after: 100 });
+            await claude.quit();
+            await d.wait(700);
+            await d.tap(claude.el.icon, { after: 100 });
+            await claude.start();
+            await d.move(claude.el.chip);
+            await d.wait(1500);
+
+            // ── The request ──
+            await d.cam(claude.el.box, 1.3, 700);
+            d.say(say(
+                'Now ask Claude, in your own words',
+                'Demandez maintenant à Claude, avec vos mots',
+                'Ahora, pídale algo a Claude con sus palabras',
+                'Ora chiedi a Claude, con parole tue',
+                '现在用你自己的话向 Claude 提问',
+            ));
+            await d.tap(claude.el.input, { after: 200 });
+            await claude.type(d.L(say(
+                'In Time Series Explorer, how does the building’s load differ between workdays and weekends?',
+                'Dans Time Series Explorer, en quoi la charge du bâtiment diffère-t-elle entre jours ouvrés et week-ends ?',
+                'En Time Series Explorer, ¿en qué se diferencia el consumo del edificio entre días laborables y fines de semana?',
+                'In Time Series Explorer, come cambia il carico dell’edificio tra giorni feriali e fine settimana?',
+                '在 Time Series Explorer 里，这栋楼的负荷在工作日和周末有什么不同？',
+            )));
+            await d.tap(claude.el.send, { after: 100 });
+            claude.send();
+            await d.cam(null, null, 700);
+            const question = claude.ask(d.L(say(
+                'Use <b>time-series-explorer</b>?',
+                'Utiliser <b>time-series-explorer</b> ?',
+                '¿Usar <b>time-series-explorer</b>?',
+                'Usare <b>time-series-explorer</b>?',
+                '使用 <b>time-series-explorer</b>？',
+            )));
+            d.say(say(
+                'Claude asks before it uses the app',
+                'Claude demande avant d’utiliser l’application',
+                'Claude pregunta antes de usar la app',
+                'Claude chiede prima di usare l’app',
+                'Claude 在使用应用之前会先询问',
+            ));
+            await d.wait(1300);
+            await d.tap(question.yes, { after: 200 });
+            question.done();
+            d.say(say(
+                'It works in your window, on your file: you see every step',
+                'Il travaille dans votre fenêtre, sur votre fichier : vous voyez chaque étape',
+                'Trabaja en su ventana, con su archivo: se ve cada paso',
+                'Lavora nella tua finestra, sul tuo file: vedi ogni passo',
+                '它在你的窗口里、用你的文件工作：每一步都看得见',
+            ));
+            const plots = answerOf(await claude.call('get_state')).plots.map((plot) => plot.id);
+            const profile = answerOf(await claude.call('set_analysis', {
+                plot: plots[0], analysis: 'temporal-profile',
+                params: { period: 'day', resolutionMinutes: 60, renderMode: 'line', dayGrouping: 'day-type', combineWeekends: true, workdays: true, weekends: true },
+            }));
+            const [work, rest] = ['workday', 'weekend'].map((category) => highestBin(profile, category));
+            await d.wait(900);
+            await d.cam(d.panel(0), 1.05, 800);
+            await d.wait(1800);
+            await d.cam([claude.el.log.lastElementChild, claude.el.box], 1.4, 800);
+            d.say(say(
+                'The answer comes from the app’s own result',
+                'La réponse vient du résultat calculé par l’application',
+                'La respuesta sale del resultado que calculó la app',
+                'La risposta viene dal risultato calcolato dall’app',
+                '答案来自应用自己算出的结果',
+            ));
+            await claude.answer(d.L(say(
+                'On workdays the load peaks at <b>{wt}</b>, at about <b>{wv} kW</b>. On weekends it is flatter and peaks earlier, at <b>{rt}</b>, at about <b>{rv} kW</b>.',
+                'Les jours ouvrés, la charge culmine à <b>{wt}</b>, à environ <b>{wv} kW</b>. Le week-end elle est plus plate et culmine plus tôt, à <b>{rt}</b>, à environ <b>{rv} kW</b>.',
+                'Los días laborables el consumo llega a su máximo a las <b>{wt}</b>, con unos <b>{wv} kW</b>. Los fines de semana es más plano y el máximo es más temprano, a las <b>{rt}</b>, con unos <b>{rv} kW</b>.',
+                'Nei giorni feriali il carico tocca il massimo alle <b>{wt}</b>, con circa <b>{wv} kW</b>. Nel fine settimana è più piatto e il massimo arriva prima, alle <b>{rt}</b>, con circa <b>{rv} kW</b>.',
+                '工作日的负荷在 <b>{wt}</b> 达到峰值，约 <b>{wv} kW</b>。周末更平缓，峰值更早，在 <b>{rt}</b>，约 <b>{rv} kW</b>。',
+            )).replace('{wt}', work.bin).replace('{wv}', String(Math.round(work.mean))).replace('{rt}', rest.bin).replace('{rv}', String(Math.round(rest.mean))));
+            await d.wait(2200);
+
+            // ── Something removed: the app asks ──
+            d.say(say(
+                'And if you ask it to remove something…',
+                'Et si vous lui demandez de supprimer quelque chose…',
+                'Y si se le pide quitar algo…',
+                'E se gli chiedi di rimuovere qualcosa…',
+                '如果让它移除某些内容……',
+            ));
+            await d.tap(claude.el.input, { after: 150 });
+            await claude.type(d.L(say(
+                'Close the solar plot',
+                'Ferme le graphique du solaire',
+                'Cierra el gráfico de la energía solar',
+                'Chiudi il grafico del solare',
+                '关闭光伏那张图',
+            )));
+            await d.tap(claude.el.send, { after: 100 });
+            claude.send();
+            await d.cam(null, null, 700);
+            const removal = claude.call('remove_plot', { plot: plots[1] });
+            // (told of a failure below, where the answer is awaited)
+            removal.catch(() => {});
+            const asked = () => d.$('.modal-dialog-ai .modal-btn-confirm');
+            if (!await d.until(() => asked()?.getClientRects().length, 5000)) throw new Error('guide: the app did not ask');
+            d.say(say(
+                '…the app asks you first: you have the last word',
+                '…l’application vous demande d’abord : vous avez le dernier mot',
+                '…la app pregunta primero: usted tiene la última palabra',
+                '…l’app chiede prima a te: l’ultima parola è tua',
+                '……应用会先问你：最后由你决定',
+            ));
+            await d.wait(300);
+            await d.cam('.modal-dialog-ai', 1.2, 700);
+            await d.wait(2000);
+            await d.tap(asked(), { after: 300 });
+            if ((await removal)?.ok === false || !await d.until(() => d.panels().length === 1, 3000)) throw new Error('guide: the plot was not closed');
+            await d.cam(null, null, 700);
+            await claude.answer(d.L(say(
+                'Done: only the daily profile is left.',
+                'C’est fait : il ne reste que le profil journalier.',
+                'Listo: solo queda el perfil diario.',
+                'Fatto: resta solo il profilo giornaliero.',
+                '完成：只剩下日变化曲线。',
+            )));
+            d.say(say(
+                'Your data and your plots, with the AI you already use',
+                'Vos données et vos graphiques, avec l’IA que vous utilisez déjà',
+                'Sus datos y sus gráficos, con la IA que ya usa',
+                'I tuoi dati e i tuoi grafici, con l’IA che usi già',
+                '你的数据和图表，配上你已在使用的 AI',
+            ));
+            await d.park(500);
+            await d.wait(1500);
         },
     },
 
