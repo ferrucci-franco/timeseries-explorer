@@ -225,7 +225,7 @@ async function copyPortableLauncher(packageDir) {
 
 async function writeOfflineReadme(packageDir, folderName, launcherName) {
   const text = [
-    `Time Series Explorer portable package`,
+    `Unditas portable package`,
     ``,
     `Folder: ${folderName}`,
     `Version: ${pkg.version}`,

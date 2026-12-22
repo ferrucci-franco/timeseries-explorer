@@ -1,6 +1,6 @@
 # CSV dialect detection benchmark
 
-This folder compares Time Series Explorer's CSV reader with CleverCSV and the
+This folder compares Unditas's CSV reader with CleverCSV and the
 detectors published with it. The corpus and the reference dialects are those of
 van den Burg, Nazabal and Sutton, "Wrangling messy CSV files by detecting row
 and type patterns", *Data Mining and Knowledge Discovery* 33 (2019) 1799-1820,
@@ -40,7 +40,7 @@ Accuracy in %, on the files available:
 
 | Detector | Half B (held out, 2,113) | Half A (development, 1,912) | All (4,025) |
 |---|---|---|---|
-| Time Series Explorer | **96.83** | **97.38** | **97.09** |
+| Unditas | **96.83** | **97.38** | **97.09** |
 | CleverCSV 0.8.5 | 95.22 | 93.67 | 94.48 |
 | CleverCSV, paper (published) | 94.27 | 93.10 | 93.71 |
 | Python csv.Sniffer (published) | 86.32 | 84.41 | 85.42 |
@@ -50,7 +50,7 @@ Half B by file type, in %:
 
 | Detector | Standard (1,711) | Messy (402) | No result |
 |---|---|---|---|
-| Time Series Explorer | 98.25 | 90.80 | 0 |
+| Unditas | 98.25 | 90.80 | 0 |
 | CleverCSV 0.8.5 | 96.79 | 88.56 | 21 |
 
 Paired comparison with CleverCSV 0.8.5, using McNemar's exact test:

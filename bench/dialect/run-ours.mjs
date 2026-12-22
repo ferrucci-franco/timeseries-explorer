@@ -1,4 +1,4 @@
-// The dialect Time Series Explorer's CSV reader detects for every file of the
+// The dialect Unditas's CSV reader detects for every file of the
 // benchmark, written as JSON lines in the format of the CSV_Wrangling results
 // (delimiter, quotechar, escapechar), so score.py compares them directly.
 //

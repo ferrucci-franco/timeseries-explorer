@@ -1,6 +1,6 @@
 # How the numbers are verified
 
-Time Series Explorer computes spectra, fits, integrals, statistics and filters
+Unditas computes spectra, fits, integrals, statistics and filters
 in its own JavaScript code. This page says how those results are checked.
 
 ## Against NumPy and SciPy

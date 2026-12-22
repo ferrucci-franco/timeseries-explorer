@@ -77,14 +77,14 @@ SERVER_URL="http://localhost:${PORT}/index.html"
 if command -v npm >/dev/null 2>&1 && [ -f package.json ]; then
     if [ ! -x node_modules/.bin/vite ]; then
         echo
-        echo "Preparing Time Series Explorer dependencies..."
+        echo "Preparing Unditas dependencies..."
         echo "This may take a few minutes the first time."
         echo
         npm install
     fi
 
     echo
-    echo "Starting Time Series Explorer Light Web with Vite:"
+    echo "Starting Unditas Light Web with Vite:"
     echo "  $SERVER_URL"
     echo
     echo "This mode matches the web version: no local API and no Live Update."
@@ -95,7 +95,7 @@ fi
 
 if command -v node >/dev/null 2>&1 && [ -f scripts/portable-server.mjs ]; then
     echo
-    echo "Starting Time Series Explorer Web Preview:"
+    echo "Starting Unditas Web Preview:"
     echo "  $SERVER_URL"
     echo
     echo "This mode matches the web version: no local API and no Live Update."
@@ -117,7 +117,7 @@ else
 fi
 
 echo
-echo "Starting Time Series Explorer Light Web with Python:"
+echo "Starting Unditas Light Web with Python:"
 echo "  $SERVER_URL"
 echo
 echo "This mode matches the web version: no local API and no Live Update."

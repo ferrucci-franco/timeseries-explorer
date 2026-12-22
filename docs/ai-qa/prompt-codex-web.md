@@ -8,7 +8,7 @@ quiera probar.
 ---
 
 ```text
-Vas a probar el asistente de IA de Time Series Explorer en la versión web, haciendo de usuario real. No vas a modificar el repositorio.
+Vas a probar el asistente de IA de Unditas en la versión web, haciendo de usuario real. No vas a modificar el repositorio.
 
 Leé primero AGENTS.md, docs/ai-qa/README.md (secciones 1 a 4) y docs/ai-qa/escenarios.md.
 

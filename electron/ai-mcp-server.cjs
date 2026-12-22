@@ -116,11 +116,11 @@ function createAiMcpServer(options) {
     const tools = (catalog.mcpToolList || catalog.toolList)();
     const factory = () => {
       const mcp = new Server(
-        { name: 'time-series-explorer', title: 'Time Series Explorer', version: options.version || '0' },
+        { name: 'time-series-explorer', title: 'Unditas', version: options.version || '0' },
         {
           capabilities: { tools: { listChanged: false } },
           instructions: [
-            'Time Series Explorer is a desktop app for exploring time-series files.',
+            'Unditas is a desktop app for exploring time-series files.',
             'Call get_state first: it lists the open files and plots with their ids.',
             'Keep the user\'s work: show something new by adding it to a plot on screen (add_signal) or in a',
             'plot opened next to one (create_plot); clear, close or reset plots, the layout or tabs only when',
@@ -168,7 +168,7 @@ function createAiMcpServer(options) {
     const auth = String(req.headers.authorization || '');
     const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
     if (!sameToken(token, options.getToken())) {
-      return rpcError(res, 401, -32001, 'Unauthorized: the token is the one shown in Time Series Explorer, More ▸ AI assistants.');
+      return rpcError(res, 401, -32001, 'Unauthorized: the token is the one shown in Unditas, More ▸ AI assistants.');
     }
     if (req.method !== 'POST') {
       // Stateless: no stream of the server's own, no session to delete.

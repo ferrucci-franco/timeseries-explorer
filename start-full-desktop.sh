@@ -13,13 +13,13 @@ fi
 
 if [ ! -d node_modules/electron ]; then
     echo
-    echo "Preparing Time Series Explorer Full Desktop dependencies..."
+    echo "Preparing Unditas Full Desktop dependencies..."
     echo "This may take a while the first time."
     echo
     npm install
 fi
 
 echo
-echo "Starting Time Series Explorer Full Desktop..."
+echo "Starting Unditas Full Desktop..."
 echo
 npm run desktop

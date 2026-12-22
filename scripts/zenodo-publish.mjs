@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Archive a release of Time Series Explorer on Zenodo, through its REST API.
+// Archive a release of Unditas on Zenodo, through its REST API.
 //
 //   ZENODO_TOKEN=… node scripts/zenodo-publish.mjs --tag v1.0.0 dist/source.zip [dist/manual.pdf …]
 //

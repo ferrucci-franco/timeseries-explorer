@@ -485,7 +485,7 @@
   },
   "build": {
     "appId": "io.github.ferrucci-franco.timeseries-explorer",
-    "productName": "Time Series Explorer",
+    "productName": "Unditas",
     "copyright": "Copyright © 2026 Franco Ferrucci",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "icon": "build/icons/timeseries-explorer-icon.png",

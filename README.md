@@ -1,6 +1,6 @@
-# Time Series Explorer
+# Unditas
 
-Time Series Explorer is a browser and desktop application to explore time
+Unditas is a browser and desktop application to explore time
 series: simulation results, measurements and tabular data. Files are opened by
 drag and drop, their signals are plotted in a workspace of linked panels, and
 each panel can turn into an analysis (spectrum, distribution, curve fit, …)
@@ -12,6 +12,9 @@ uploaded**.
 (Windows, macOS, Linux)
 
 ![A Modelica simulation result in four linked panels: time series, phase plots and energies](public/manual/img/pendulum.webp)
+
+Unditas was called *Time Series Explorer* up to version 0.8.0; the repository and
+the MCP server (`time-series-explorer`) keep that name.
 
 Created by [Franco Ferrucci](https://github.com/ferrucci-franco) (GEPASUD
 Laboratory, University of French Polynesia). MIT License.
@@ -187,7 +190,7 @@ A publication describing the application is [in preparation](PUBLICATION.md).
 Until it is available, please cite the software, using the metadata in
 [CITATION.cff](CITATION.cff) (GitHub shows it under "Cite this repository"):
 
-> Ferrucci, Franco. *Time Series Explorer*. GitHub repository:
+> Ferrucci, Franco. *Unditas*. GitHub repository:
 > <https://github.com/ferrucci-franco/timeseries-explorer>
 
 ## Versions and local runs
@@ -251,8 +254,8 @@ npm run desktop:dist
 
 The generated files are written to `desktop-dist/`:
 
-- `Time Series Explorer-<version>-setup-x64.exe`: Windows installer.
-- `Time Series Explorer-<version>-portable-x64.exe`: portable executable.
+- `Unditas-<version>-setup-x64.exe`: Windows installer.
+- `Unditas-<version>-portable-x64.exe`: portable executable.
 
 The tagged release workflow also builds the Full Desktop edition for Linux and macOS:
 
@@ -394,7 +397,7 @@ the [folder's history in the original repository](https://github.com/ferrucci-fr
 
 ## License
 
-Time Series Explorer's own source code is licensed under the permissive
+Unditas's own source code is licensed under the permissive
 [MIT License](LICENSE). It may be used, modified, and redistributed, including
 for commercial purposes, provided that the copyright and license notice are
 preserved. Third-party components retain their own licenses; the principal

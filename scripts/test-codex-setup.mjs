@@ -41,7 +41,7 @@ const bridge = {
     args: ['C:\\Users\\ana\\repos\\timeseries-explorer\\electron\\mcp-stdio-bridge.cjs', '--endpoint', 'C:\\Users\\ana\\AppData\\Roaming\\Electron\\mcp.json'],
     env: { ELECTRON_RUN_AS_NODE: '1' },
 };
-const other = { ...bridge, command: 'C:\\Program Files\\Time Series Explorer\\Time Series Explorer.exe' };
+const other = { ...bridge, command: 'C:\\Program Files\\Unditas\\Unditas.exe' };
 
 /** A home with Codex's folder, and the file's path. */
 async function withHome(fn) {

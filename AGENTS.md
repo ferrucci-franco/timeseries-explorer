@@ -6,7 +6,7 @@ Este archivo lo lee Codex (y otros agentes que siguen la convención
 ## Tu rol aquí: probar el asistente de IA como un usuario real
 
 Por ahora Codex trabaja en este repositorio **sólo como tester** del asistente
-de IA de Time Series Explorer, en dos modos:
+de IA de Unditas, en dos modos:
 
 - **Prueba web**: la app en el navegador, con el *chat de IA* (✦ → Chatear aquí) y una clave
   de Gemini (o un modelo local con Ollama).

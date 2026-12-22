@@ -90,13 +90,13 @@ def main():
                     help='our reader before the changes measured here (main at 25b6229)')
     ap.add_argument('--list', help='list the files a tool gets wrong')
     args = ap.parse_args()
-    tools = {'Time Series Explorer': load_ours(args.ours)}
+    tools = {'Unditas': load_ours(args.ours)}
     if os.path.exists(args.before):
-        tools['Time Series Explorer (before)'] = load_ours(args.before)
+        tools['Unditas (before)'] = load_ours(args.before)
     if os.path.exists(args.baselines):
         b = load_baselines(args.baselines)
         tools.update({'CleverCSV 0.8.5': b['clevercsv'], 'pandas (sep=None)': b['pandas-sniff'], 'pandas (defaults)': b['pandas']})
-    present = [p for p in labels if p in tools['Time Series Explorer']]
+    present = [p for p in labels if p in tools['Unditas']]
     tables = [p for p in present if labels[p]['structure'] == 'table']
     metrics = ['encoding', 'delimiter', 'decimal', 'data start', 'useful read', 'right first time']
     print(f'{len(present)} files ({len(tables)} single tables)\n')
@@ -114,10 +114,10 @@ def main():
 
     # Paired comparison on "right first time", McNemar's exact test: only the
     # files one reader gets right and the other wrong count.
-    ours = tools['Time Series Explorer']
-    print('\nright first time, paired with Time Series Explorer (McNemar exact, two-sided)')
+    ours = tools['Unditas']
+    print('\nright first time, paired with Unditas (McNemar exact, two-sided)')
     for name, res in tools.items():
-        if name == 'Time Series Explorer': continue
+        if name == 'Unditas': continue
         a = sum(1 for p in tables if checks(labels[p], ours.get(p))['right first time'] and not checks(labels[p], res.get(p))['right first time'])
         b = sum(1 for p in tables if not checks(labels[p], ours.get(p))['right first time'] and checks(labels[p], res.get(p))['right first time'])
         n = a + b

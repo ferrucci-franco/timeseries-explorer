@@ -187,7 +187,7 @@ try {
     const githubUrl = new URL(await page.evaluate(() => window.__openedUrls.at(-1)));
     assert.equal(`${githubUrl.origin}${githubUrl.pathname}`, 'https://github.com/ferrucci-franco/timeseries-explorer/issues/new',
         'the link is GitHub’s new-issue form');
-    assert.equal(githubUrl.searchParams.get('title'), '[Time Series Explorer] The cursor jumps one sample', 'with the title filled in');
+    assert.equal(githubUrl.searchParams.get('title'), '[Unditas] The cursor jumps one sample', 'with the title filled in');
     const githubBody = githubUrl.searchParams.get('body');
     assert.match(githubBody, /Details:\nOpened a csv, dragged the cursor across the plot\./, 'and the body');
     assert.match(githubBody, /Version: .+\nCommit: /, 'with the build');
@@ -210,7 +210,7 @@ try {
     const longUrl = await page.evaluate(() => window.__openedUrls.at(-1));
     assert.ok(longUrl.length <= 8000, `the link fits GitHub's limit (${longUrl.length} characters)`);
     const longBody = new URL(longUrl).searchParams.get('body');
-    assert.match(longBody, /^Time Series Explorer feedback[\s\S]*Details:\nThe cursor jumps/, 'it keeps the beginning');
+    assert.match(longBody, /^Unditas feedback[\s\S]*Details:\nThe cursor jumps/, 'it keeps the beginning');
     assert.match(longBody, /\[… The report was cut here to fit the length of a GitHub link: \d+ characters were left out\./, 'says where it was cut');
     assert.match(longBody, new RegExp(`Commit: [\\s\\S]*${attached[0].replace('.', '\\.')}\\n$`), 'and keeps the build and the screenshot’s name');
     assert.ok(!longBody.includes('�'), 'no character is cut in half');

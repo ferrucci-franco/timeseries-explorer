@@ -19,7 +19,7 @@ const check = (condition, message) => { assert.ok(condition, message); checks++;
 
 // ── CITATION.cff ────────────────────────────────────────────────────────────
 const citation = readCitation(readFileSync(new URL('../CITATION.cff', import.meta.url), 'utf8'));
-check(citation.title === 'Time Series Explorer', 'the title');
+check(citation.title === 'Unditas', 'the title');
 check(citation.authors.length >= 1 && citation.authors[0]['family-names'] === 'Ferrucci', 'the authors, as mappings');
 check(/^https:\/\/orcid\.org\//.test(citation.authors[0].orcid), 'with their ORCID');
 check(citation.license === 'MIT', 'the licence');

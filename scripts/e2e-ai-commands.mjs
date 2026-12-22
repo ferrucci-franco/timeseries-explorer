@@ -162,7 +162,7 @@ async function checkConnectClients(page) {
     assert.match(options.find(o => o.id === 'claude-desktop').text, /✓/);
     assert.ok(await shown('#ai-disconnect') && !(await shown('#ai-connect')));
     // Connected: the line under the state says the next step, not what a button does.
-    assert.match(await text('#ai-connect-hint'), /Claude Desktop.*Time Series Explorer/s);
+    assert.match(await text('#ai-connect-hint'), /Claude Desktop.*Unditas/s);
     // On: a switch in a card that says so, and the pause beside it.
     assert.equal(await page.getAttribute('#ai-enable', 'role'), 'switch');
     assert.ok(await page.isChecked('#ai-enable'));

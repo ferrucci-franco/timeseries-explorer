@@ -77,7 +77,7 @@ if [ -z "$PORT" ]; then
 fi
 
 echo "============================================================"
-echo "   Timeseries Explorer - Development Server"
+echo "   Unditas - Development Server"
 echo "============================================================"
 echo
 
