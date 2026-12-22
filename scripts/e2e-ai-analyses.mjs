@@ -393,19 +393,30 @@ try {
         const rows = ['time,v'];
         let t = 0;
         for (let i = 0; i < 70000; i++) { rows.push(`${t},${Math.sin(t / 10).toFixed(6)}`); t += i < 35000 ? 1 : 1.5; }
-        await page.setInputFiles('#file-input', [{ name: 'uneven.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n') + '\n') }]);
-        await page.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 120000 });
+        // Two files with long names: the status then names its file, and the
+        // advice at its end must still reach the assistant whole (#591).
+        const csv = Buffer.from(rows.join('\n') + '\n');
+        await page.setInputFiles('#file-input', [
+            { name: 'a_long_recording_name_with_an_uneven_time_axis.csv', mimeType: 'text/csv', buffer: csv },
+            { name: 'another_long_recording_name_with_the_same_axis.csv', mimeType: 'text/csv', buffer: csv },
+        ]);
+        await page.waitForFunction(() => [...window.app.plotManager.files.values()].filter(f => f.data).length === 2, null, { timeout: 120000 });
         assert.equal(await page.evaluate(() => !![...window.app.plotManager.files.values()][0].data._duckdb), mode === 'lazy', `${mode}: opened as asked`);
         const call = (name, args) => page.evaluate(
             ({ name, args, client }) => window.app._aiRunner().call(name, args, { client, connection: 'conn-1' }),
             { name, args, client: CLIENT },
         );
-        assert.ok((await call('add_signal', { plot: 'active', signals: [{ name: 'v' }] })).ok);
+        const ids = await page.evaluate(() => [...window.app.plotManager.files.keys()]);
+        const added = await call('add_signal', { plot: 'active', signals: ids.map(file => ({ file, name: 'v' })) });
+        assert.ok(added.ok, JSON.stringify(added));
         const answer = await call('set_analysis', { plot: 'active', analysis: 'fft', range: { full: true }, wait_s: 60 });
         assert.ok(answer.ok, JSON.stringify(answer));
         const text = answer.result.status_text || '';
         assert.match(text, /not uniform/, `${mode}: ${text}`);
-        assert.match(text, /Select a shorter span where the samples are evenly spaced/, `${mode}: says what to do: ${text}`);
+        assert.match(text, /Select a shorter span where the samples are evenly spaced \(Marks ▸ Samples shows them\) to run the FFT\.$/, `${mode}: says what to do, whole: ${text}`);
+        assert.ok(text.length > 200, `${mode}: a status longer than the old cut: ${text.length}`);
+        const again = await call('get_analysis_result', { plot: 'active' });
+        assert.equal(again.result.status_text, text, `${mode}: get_analysis_result gives it whole too`);
         await page.context().close();
     }
     console.log('e2e ai-analyses: an uneven FFT says what to do, in memory and lazy');

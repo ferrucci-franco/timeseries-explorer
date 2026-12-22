@@ -95,10 +95,16 @@ Una tanda completa: todos.
 
 ### E10 — Promedios mensuales
 - **Modo**: ambos
-- **Preparación**: abrir `test-files/csv/02_daily_min_temperatures.csv`.
+- **Preparación**: abrir `test-files/csv/02_daily_min_temperatures.csv`. Ese
+  archivo (64 kB) abre en memoria con cualquier límite; para el modo ahorro de
+  memoria, abrir `test-files/csv/02_daily_min_temperatures_hourly.csv` con el
+  límite de CSV en 1 MB: los mismos días, cada valor repetido en sus 24 horas
+  (2 MB), así que sus medias mensuales son las mismas.
 - **Pedido**: «Pasá la temperatura a promedios mensuales y graficala.»
 - **Verificar**: un punto por mes, con el mes completo (no cortado a mitad);
-  los valores son promedios, no sumas ni muestras.
+  los valores son promedios, no sumas ni muestras; 120 meses de 1981-01 a
+  1990-12, el primero 17,7129… y el último 14,3677…, en los dos modos y con
+  los dos archivos (#597).
 
 ### E11 — Python: media móvil
 - **Modo**: ambos
