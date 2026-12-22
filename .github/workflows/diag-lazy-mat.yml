@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [alone]
-        n: [1, 2, 3, 4, 5, 6]
+        variant: [baseline, held]
+        n: [1, 2, 3, 4, 5]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -32,9 +32,11 @@ jobs:
       - env:
           OMV_REQUIRE_PYODIDE: '1'
         run: npm run fetch:pyodide
-      - name: create-data first
-        if: matrix.variant == 'after-create-data'
-        run: npm run e2e:create-data
+      - name: hold a reference to the call's promise
+        if: matrix.variant == 'held'
+        run: |
+          perl -0pi -e "s/\(\{ name, args \}\) => window\.app\._aiRunner\(\)\.call\(name, args, \{ client: 'e2e', connection: 'mat' \}\),/({ name, args }) => { const p = window.app._aiRunner().call(name, args, { client: 'e2e', connection: 'mat' }); (window.__held ||= new Set()).add(p); p.finally(() => window.__held.delete(p)); return p; },/" scripts/e2e-lazy-mat.mjs
+          grep -n "__held" scripts/e2e-lazy-mat.mjs
       - name: lazy-mat x4, protocol errors shown
         shell: bash
         run: |
