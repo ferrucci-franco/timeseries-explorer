@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -28,10 +28,10 @@ jobs:
       - name: loop
         run: |
           fails=0
-          for i in 1 2 3 4 5; do
+          for i in 1 2; do
             for s in ai-data-tools lazy-mat; do
               echo "===== $s round $i"
-              DEBUG=pw:protocol node scripts/e2e-$s.mjs > out.log 2> proto.log || { fails=$((fails+1)); echo "FAILED $s round $i"; grep -v "pw:protocol" proto.log | tail -n 30; grep 'RECV' proto.log | grep '"error":{'  | cut -c1-600 | tail -n 8; }
+              DEBUG=pw:protocol node --import ./scripts/tmp-hunt/gc-preload.mjs scripts/e2e-$s.mjs > out.log 2> proto.log || { fails=$((fails+1)); echo "FAILED $s round $i"; grep -v "pw:protocol" proto.log | tail -n 30; grep 'RECV' proto.log | grep '"error":{'  | cut -c1-600 | tail -n 8; }
               grep -vE "^(e2e ai-data-tools|Lazy MAT)" out.log | head -n 80
             done
           done
