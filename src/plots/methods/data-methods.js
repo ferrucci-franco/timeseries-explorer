@@ -1153,7 +1153,7 @@ proto._timeAxisTitle = function(fileId, fallback = 'Time') {
 };
 
 proto._timeAxisTitleForVar = function(fileId, timeVar = null, fallback = 'Time', effectiveDisplay = null) {
-    const name = timeVar?.name || fallback;
+    const name = timeVar?.displayName || timeVar?.name || fallback;
     if (timeVar?.timeSourceStrategy === 'index-column') return name;
     // An axis of its own that names no unit (a frequency handed over from
     // Python) is not seconds: its name alone, not "f [s]".

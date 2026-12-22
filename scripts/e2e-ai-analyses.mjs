@@ -102,6 +102,8 @@ async function scenario(mode) {
         params: { calendarMode: 'day-hour', rowStepMode: 'fixed', rowStepMinutes: 60, aggregation: 'max' },
     }));
     assert.equal(result.settings.calendarMode, 'day-hour');
+    // Where the panes are, in words, so the reply names them where they are.
+    assert.match(result.on_screen || '', /the time series (above|on the left)/, JSON.stringify(result.on_screen));
     assert.equal(result.settings.rowStepMinutes, 60);
     assert.equal(result.settings.aggregation, 'max');
     let heat = result.result.signals[0];

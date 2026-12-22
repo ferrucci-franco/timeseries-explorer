@@ -5,7 +5,8 @@
 // commands of src/ai/commands.js run it here, with the code the GUI runs, and
 // the answer goes back. The user turns the server on, picks how much of their
 // data the answers may carry, pauses it and sees what was done, in the dialog
-// below (More ▸ AI assistants); a button in the top bar says it is on.
+// below (AI ▸ Connect your AI app, from the top bar's AI button or ☰ → AI;
+// ai-menu-methods.js); a dot on that button says it is on.
 // Nothing here exists in the web build: there is no server there.
 
 import i18n from '../../i18n/index.js';

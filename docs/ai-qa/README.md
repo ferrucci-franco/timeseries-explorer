@@ -23,8 +23,8 @@ modelo simulado: aquí el modelo es real y los pedidos son de usuario.
 
 ### Prueba web: Codex hace de usuario
 
-La app corre en el navegador (`npm run dev`), con el panel **Asistente**
-(botón ✦ de la barra de arriba) conectado a **Gemini** con una clave gratuita
+La app corre en el navegador (`npm run dev`), con el **chat de IA**
+(botón ✦ de la barra de arriba → **Chatear aquí**) conectado a **Gemini** con una clave gratuita
 de Google AI Studio, o a **Ollama** en la misma computadora. Codex maneja el
 navegador con Playwright: abre un ejemplo o carga un archivo como lo haría una
 persona, escribe el pedido en el chat, espera la respuesta y mira qué pasó en
@@ -36,8 +36,9 @@ Así se prueba la cadena completa: el panel de chat, el bucle del proveedor
 
 ### Prueba desktop (MCP): Codex es el asistente
 
-La app de escritorio (`npm run desktop`) con **☰ → Asistentes de IA →
-Permitir asistentes de IA en esta computadora**. Codex (CLI o la app de
+La app de escritorio (`npm run desktop`) con **✦ → Conectar tu app de IA →
+Permitir que se conecten las apps de IA de esta computadora** (también en
+☰ → IA). Codex (CLI o la app de
 escritorio en modo Codex) se conecta como cliente MCP y recibe el pedido como
 si se lo hiciera el usuario. Cumple el pedido **sólo con las herramientas
 MCP** de la app, y después reporta dónde las herramientas no le alcanzaron,

@@ -172,7 +172,7 @@ proto._addFftTrace = function(panelId, varName, panelEl, plot) {
     if (!plot.div) {
         this._createFftChart(panelId, panelEl);
     } else {
-        this._refreshFftTimePlot(panelId, plot, { preserveView: true });
+        this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         this._scheduleFftRecompute(panelId, { immediate: true });
     }
 };
@@ -542,7 +542,7 @@ proto._removeFftTraceFromLegend = function(panelId, plot, trace) {
     // the analyzed span, so the range is clamped first; rebuilding the time plot
     // then redraws the selection band and the windowed overlay from it.
     this._ensureFftRange(plot);
-    this._refreshFftTimePlot(panelId, plot, { preserveView: true });
+    this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: false });
     // Rendered, not synced: the range sliders are built from the time domain,
     // which the removed curve may have been the one to stretch.
     this._renderFftOptionsPanel(panelId, plot);

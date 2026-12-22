@@ -354,7 +354,9 @@ proto.initEventListeners = function() {
     // Python's panel, from the top bar (python-panel-methods.js).
     document.getElementById('python-btn')?.addEventListener('click', () => this.togglePythonPanel?.());
     this._pythonSyncTopbar?.();
-    // The Assistant, from the top bar (ai-chat-methods.js).
+    // AI, from the top bar: a chooser between the chat and the connection of
+    // an AI app (ai-menu-methods.js); its state (ai-chat-methods.js).
+    this._initAiMenu?.();
     this._aiChatSyncTopbar?.();
 
     const mouseWheelZoomToggle = document.getElementById('mouse-wheel-zoom');
@@ -619,6 +621,7 @@ proto._closePeerMenus = function(except = '') {
     if (except !== 'example') this._closeExampleMenu?.();
     if (except !== 'extra') this._closeExtraMenu?.();
     if (except !== 'language') this._closeLanguageMenu?.();
+    if (except !== 'ai') this._closeAiMenu?.();
 };
 
 proto._setReloadAsNewVersionMode = function(enabled) {
@@ -2031,17 +2034,33 @@ proto._renderExtraMenu = function() {
         ? makeAction(pythonLogo(), 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
         : null;
 
-    // AI assistants (ai-methods.js): the MCP server of the desktop app.
-    // It lets an app connect: a plug.
-    const aiItem = this.capabilities?.isDesktop && globalThis.omvDesktop?.ai
-        ? makeAction('🔌', 'extraAiAssistants', () => this.openAiSettings(), { titleKey: 'extraAiAssistantsTooltip' })
-        : null;
-    // The Assistant panel (ai-chat-methods.js): a chat with the user's own
-    // key, on the web and the desktop. The sign of the AI (ui/ai-icon.js), as
-    // on its button of the top bar.
+    // AI: the same two entries as the chooser of the top bar's AI button
+    // (ai-menu-methods.js), under a heading of their own, so the menu says
+    // what the button says when the bar has no room for it. The chat panel
+    // (ai-chat-methods.js), with the user's API key, wears the sign of the AI
+    // (ui/ai-icon.js); the connection of an AI app (ai-methods.js), over MCP,
+    // a plug — on the web too, where it says it is the desktop's.
     const aiChatItem = this._aiChatOffered?.()
-        ? makeAction(aiIcon(), 'extraAiChat', () => this.toggleAiChat(), { titleKey: 'extraAiChatTooltip' })
+        ? makeAction(aiIcon(), 'extraAiChat', () => this.openAiChat(), { titleKey: 'extraAiChatTooltip' })
         : null;
+    let aiItem = null;
+    if (aiChatItem || this._aiConnectOffered?.()) {
+        aiItem = makeAction('🔌', 'extraAiAssistants', () => this.openAiConnect(), { titleKey: 'extraAiAssistantsTooltip' });
+        if (!this._aiConnectOffered?.()) {
+            const note = document.createElement('span');
+            note.className = 'extra-menu-note';
+            note.textContent = i18n.t('aiMenuDesktopOnly');
+            aiItem.appendChild(note);
+        }
+    }
+    const aiHeading = aiItem ? document.createElement('div') : null;
+    if (aiHeading) {
+        aiHeading.className = 'extra-menu-heading';
+        aiHeading.setAttribute('role', 'presentation');
+        aiHeading.textContent = i18n.t('aiMenuButton');
+        aiChatItem?.classList.add('extra-menu-ai-item');
+        aiItem.classList.add('extra-menu-ai-item');
+    }
 
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
@@ -2128,8 +2147,6 @@ proto._renderExtraMenu = function() {
 
     const items = [createDataItem];
     if (pythonItem) items.push(pythonItem);
-    if (aiChatItem) items.push(aiChatItem);
-    if (aiItem) items.push(aiItem);
     items.push(saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem);
     if (phoneLayoutItem) items.push(phoneLayoutItem);
     const zoomRow = this._createZoomRow();
@@ -2142,6 +2159,8 @@ proto._renderExtraMenu = function() {
     items.push(feedbackItem, versionRow);
     if (guideItem) items.push(guideItem);
     items.push(helpItem);
+    // AI closes the menu, under its heading, apart from the rest.
+    if (aiHeading) items.push(aiHeading, ...[aiChatItem, aiItem].filter(Boolean));
     menu.append(...items);
 };
 

@@ -86,6 +86,8 @@
 !/test-files/pypsa/vetea_example_01.nc
 !/test-files/netcdf/
 !/test-files/netcdf/**
+!/test-files/hdf5/
+!/test-files/hdf5/**
 !/test-files/grib/
 !/test-files/grib/**
 !/test-files/pickle/

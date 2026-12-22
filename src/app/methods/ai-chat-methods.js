@@ -424,18 +424,16 @@ export function installAiChatMethods(ViewerApp) {
         // ─── The panel ────────────────────────────────────────────────────
 
         /**
-         * The Assistant button of the top bar: there where the panel is
-         * offered, pressed while it is open. On the desktop it also carries
-         * the state of the server AI apps connect to (_aiTopbarServerState
-         * in ai-methods.js): a dot, and a line of its name.
+         * The AI button of the top bar (ai-menu-methods.js opens its chooser):
+         * there where the chat is offered, marked while the chat panel is
+         * open. On the desktop it also carries the state of the connection of
+         * an AI app (_aiTopbarServerState in ai-methods.js): a dot, and a line
+         * of its name. An open chooser is drawn again with the new state.
          */
         _aiChatSyncTopbar() {
             const button = document.getElementById('ai-chat-btn');
             if (!button) return;
-            if (!button.dataset.wired) {
-                button.dataset.wired = '1';
-                button.addEventListener('click', () => this.toggleAiChat());
-            }
+            this._initAiMenu?.();
             const glyph = button.querySelector('.icon');
             if (glyph && !glyph.firstChild) glyph.append(aiIcon());
             const hidden = !this._aiChatOffered();
@@ -444,15 +442,20 @@ export function installAiChatMethods(ViewerApp) {
                 // The bar weighs its room again (top-bar-scroll.js).
                 button.closest('.top-bar')?.dispatchEvent(new Event('top-bar-content-change'));
             }
-            button.setAttribute('aria-pressed', String(this._aiChatIsOpen()));
+            button.classList.toggle('ai-chat-open', this._aiChatIsOpen());
             const server = this._aiTopbarServerState?.() || null;
             button.classList.toggle('ai-server-on', !!server);
             button.classList.toggle('ai-server-active', !!server?.active && !server.paused);
             button.classList.toggle('ai-server-paused', !!server?.paused);
-            const name = i18n.t('extraAiChat');
-            const tip = i18n.t('extraAiChatTooltip');
+            const name = i18n.t('aiMenuButton');
+            const tip = i18n.t('aiMenuButtonTooltip');
             button.title = server ? `${tip}\n${server.title}` : tip;
             button.setAttribute('aria-label', server ? `${name} — ${server.title}` : name);
+            if (this._aiMenuIsOpen?.()) {
+                const focused = document.activeElement?.dataset?.aiAction;
+                this._renderAiMenu();
+                if (focused) document.querySelector(`#ai-menu [data-ai-action="${focused}"]`)?.focus();
+            }
         },
 
         toggleAiChat() {
@@ -468,7 +471,7 @@ export function installAiChatMethods(ViewerApp) {
 
         /**
          * Down to its title bar in the bottom right corner: the conversation
-         * and a turn at work go on; its title bar, or ✦, brings it back where
+         * and a turn at work go on; its title bar, or AI ▸ Chat here, brings it back where
          * it was.
          */
         minimizeAiChat() {
@@ -1220,6 +1223,13 @@ export function installAiChatMethods(ViewerApp) {
             case 'too_large': return fill('aiChatErrorTooLarge', { provider: name, error: said });
             case 'key_elsewhere': return i18n.t('aiChatKeyElsewhere');
             case 'rate_limited': {
+                // A daily allowance used up: waiting a moment is no use, and
+                // another model has an allowance of its own.
+                if (/per ?day|daily/i.test(said)) {
+                    const wait = /retry in (?:(\d+)h)?(?:(\d+)m)?/i.exec(said);
+                    const hours = wait && (wait[1] || wait[2]) ? Math.max(1, Math.round(Number(wait[1] || 0) + Number(wait[2] || 0) / 60)) : null;
+                    return fill('aiChatErrorRateDaily', { provider: name, wait: hours ? fill('aiChatErrorRateDailyWait', { hours }) : '' });
+                }
                 const text = fill('aiChatErrorRate', { provider: name });
                 const free = { google: 'aiChatErrorRateFree', groq: 'aiChatErrorRateFreeGroq' }[provider];
                 return free ? `${text} ${i18n.t(free)}` : text;
@@ -1331,6 +1341,10 @@ export function installAiChatMethods(ViewerApp) {
             const conversation = chat.conversation;
             const { provider, model } = conversation;
             const client = this._aiChatClientName(provider);
+            // A Try again or Continue left from before is stale now; the error a
+            // Try again answers goes with it (if it fails again, it says so anew).
+            if (again) chat.log.querySelectorAll('.ai-chat-error-retryable').forEach(node => node.remove());
+            chat.log.querySelectorAll('.ai-chat-continue').forEach(node => node.remove());
             if (!again) this._aiChatLine('ai-chat-user', text);
             const controller = new AbortController();
             chat.busy = controller;
@@ -1466,6 +1480,7 @@ export function installAiChatMethods(ViewerApp) {
                             again.disabled = true;
                             if (!chat.busy && chat.conversation === conversation) this._aiChatSend('', { again: true });
                         });
+                        line.classList.add('ai-chat-error-retryable');
                         line.append(again);
                     }
                 }

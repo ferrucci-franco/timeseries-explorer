@@ -4618,6 +4618,10 @@ class PlotManager {
     _canAddTraceWithFileTime(plot, fileId, options = {}) {
         if (!plot || !fileId) return true;
         if (!this._plotModeRequiresCompatibleTime(plot.mode)) return true;
+        // An empty plot takes any file: its axis is the first file's. (Its
+        // "primary" falls back to the active file, which a signal dropped from
+        // the list always is, but a command naming another file is not.)
+        if (!this._hasContent(plot)) return true;
         const primaryFileId = this._primaryTimeFileId(plot);
         if (!primaryFileId || primaryFileId === fileId) return true;
         // Compatible iff both files render on the same effective x-axis (v4 §4.1):
@@ -5312,7 +5316,10 @@ class PlotManager {
         if (!plot) return;
         const panelEl = document.querySelector(`.layout-panel[data-id="${panelId}"]`);
         if (!panelEl) return;
-        const restoreView = options.restoreView || (options.preserveView ? this._capturePlotView(plot) : null);
+        const captured = options.restoreView || (options.preserveView ? this._capturePlotView(plot) : null);
+        // A signal taken off: the time axis keeps its zoom, Y fits what is left
+        // (the one removed may have been the only one that needed the room).
+        const restoreView = captured && options.refitY ? { ...captured, yRange: null, y2Range: null } : captured;
         this._destroyChart(panelId);
         if (restoreView) plot._pendingViewRestore = restoreView;
         plot.markerTraceIdx = null;

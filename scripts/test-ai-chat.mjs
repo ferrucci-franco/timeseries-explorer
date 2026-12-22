@@ -197,6 +197,12 @@ await test('Gemini: request, reply, results with a picture', () => {
     adapter.appendResults(history, [toolResult(reply.calls[0], { ok: true, images: [IMAGE] })]);
     assert.deepEqual(history[1].parts[0], { functionResponse: { name: 'get_state', response: { output: { ok: true } } } });
     assert.deepEqual(history[1].parts[1], { inlineData: { mimeType: 'image/png', data: IMAGE.data } });
+    // A thought written as plain text, before the answer in a part of its own, is left out.
+    const leaked = (parts) => adapter.parse({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts } }] }).text;
+    assert.equal(leaked([{ text: 'thoughtThe plot shows it. I should confirm.' }, { text: 'Sí, se ven.' }]), 'Sí, se ven.');
+    assert.equal(leaked([{ text: 'thought\nCheck the axis.' }, { text: 'Done.' }]), 'Done.');
+    assert.equal(leaked([{ text: 'thoughtful answer' }, { text: ' here' }]), 'thoughtful answer here', 'a word that only starts so stays');
+    assert.equal(leaked([{ text: 'thought it was' }]), 'thought it was', 'a lone part stays');
     assert.equal(adapter.parse({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }).stop, 'refusal');
     assert.deepEqual(adapter.modelIds({ models: [{ name: 'models/gemini-a', supportedGenerationMethods: ['generateContent'] },
         { name: 'models/embedding-1', supportedGenerationMethods: ['embedContent'] }] }), ['gemini-a']);

@@ -154,14 +154,17 @@
             <button id="python-btn" class="icon-btn python-topbar-btn" type="button" aria-pressed="false" title="Python" aria-label="Python" data-i18n-title="extraPythonTooltip" hidden>
                 <span class="icon" aria-hidden="true"></span>
             </button>
-            <!-- The Assistant (app/methods/ai-chat-methods.js): the chat with an
-                 AI model, on the web and the desktop. Pressed while its panel is
-                 open; on the desktop a dot on it says an AI app is connected
-                 (ai-methods.js). Its icon is put there when it is shown
+            <!-- AI (app/methods/ai-menu-methods.js): a chooser between the two
+                 ways of working with an AI — "Chat here" (the panel of
+                 ai-chat-methods.js, with the user's API key) and "Connect your
+                 AI app" (the MCP server of the desktop, ai-methods.js; on the
+                 web, said to be the desktop's). The dot on it is the
+                 connection's state. Its icon is put there when it is shown
                  (ui/ai-icon.js). -->
-            <button id="ai-chat-btn" class="icon-btn ai-chat-topbar-btn top-bar-optional" type="button" aria-pressed="false" title="Assistant" aria-label="Assistant" hidden>
+            <button id="ai-chat-btn" class="icon-btn ai-chat-topbar-btn top-bar-optional" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="ai-menu" title="AI" aria-label="AI" hidden>
                 <span class="icon" aria-hidden="true"></span>
             </button>
+            <div id="ai-menu" class="example-menu ai-menu" role="menu" hidden></div>
             <!-- Full screen: the page's own (ui/app-fullscreen.js), not F11's.
                  Its icon and title are set by the module, with its state. -->
             <button id="fullscreen-btn" class="icon-btn fullscreen-btn" type="button" aria-pressed="false" title="Full screen" aria-label="Full screen">

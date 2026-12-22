@@ -1,6 +1,6 @@
 // The sign the app gives its AI assistants: two four-pointed sparkles, the
 // mark most AI tools now share. Drawn where the app says "this is the AI": the
-// Assistant button of the top bar, ☰ → Assistant, and the Assistant panel's
+// AI button of the top bar and its "Chat here", ☰ → AI → AI chat, and the AI chat panel's
 // title. One drawing, so the web and the desktop app show the same sign.
 //
 // The sparkles are filled with a gradient. Each drawing gets a gradient of its
