@@ -24,7 +24,7 @@
 }
 
 /* Where the bar has no room for it and the brand's logo (top-bar-scroll.js):
-   ☰ → AI still offers both entries. */
+   ☰ has an AI section then, and only then. */
 .ai-chat-topbar-btn.top-bar-dropped {
     display: none;
 }

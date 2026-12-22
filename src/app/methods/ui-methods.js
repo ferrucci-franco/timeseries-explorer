@@ -2034,17 +2034,20 @@ proto._renderExtraMenu = function() {
         ? makeAction(pythonLogo(), 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
         : null;
 
-    // AI: the same two entries as the chooser of the top bar's AI button
-    // (ai-menu-methods.js), under a heading of their own, so the menu says
-    // what the button says when the bar has no room for it. The chat panel
+    // AI: the entries of the chooser of the top bar's AI button
+    // (ai-menu-methods.js), under a heading of their own, only while that
+    // button is not on screen: where the bar has no room for it, and on the
+    // phone layout, whose More page is made of this menu. The chat panel
     // (ai-chat-methods.js), with the user's API key, wears the sign of the AI
     // (ui/ai-icon.js); the connection of an AI app (ai-methods.js), over MCP,
     // a plug — on the web too, where it says it is the desktop's.
-    const aiChatItem = this._aiChatOffered?.()
+    const aiInTopBar = !this._compactIsActive?.()
+        && !!document.getElementById('ai-chat-btn')?.getClientRects().length;
+    const aiChatItem = !aiInTopBar && this._aiChatOffered?.()
         ? makeAction(aiIcon(), 'extraAiChat', () => this.openAiChat(), { titleKey: 'extraAiChatTooltip' })
         : null;
     let aiItem = null;
-    if (aiChatItem || this._aiConnectOffered?.()) {
+    if (!aiInTopBar && (aiChatItem || this._aiConnectOffered?.())) {
         aiItem = makeAction('🔌', 'extraAiAssistants', () => this.openAiConnect(), { titleKey: 'extraAiAssistantsTooltip' });
         if (!this._aiConnectOffered?.()) {
             const note = document.createElement('span');

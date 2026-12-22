@@ -167,9 +167,9 @@ async function waitIdle(page) {
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) });
     });
 
-    // ☰ ▸ AI chat
-    await page.click('#extra-menu-btn');
-    await page.locator('.extra-menu button, .extra-menu [role="menuitem"]').filter({ hasText: 'AI chat (your API key)' }).first().click();
+    // ✦ ▸ Chat here
+    await page.click('#ai-chat-btn');
+    await page.locator('#ai-menu [data-ai-action="chat"]').click();
     await page.waitForSelector('#ai-chat:not([hidden]) .ai-chat-setup:not([hidden])');
     const privacy = await page.textContent('.ai-chat-privacy');
     assert.match(privacy, /go to the provider you choose/);
@@ -890,12 +890,8 @@ async function waitIdle(page) {
     const ids = await page.evaluate(() => [...document.querySelectorAll('.ai-icon-art linearGradient')].map(g => g.id));
     assert.ok(ids.length >= 3, `the top bar, the menu and the panel draw it (${ids.length})`);
     assert.equal(new Set(ids).size, ids.length, 'no two share a gradient id');
-    // ☰: the same two entries, under an AI heading.
-    assert.equal(await page.locator('#extra-menu .extra-menu-heading').innerText().then(t => t.trim().toUpperCase()), 'AI', '☰ has an AI heading');
-    assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → AI chat carries the sign');
-    assert.match(await page.locator('#extra-menu [data-action="extraAiChat"]').innerText(), /AI chat \(your API key\)/);
-    assert.match(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Connect your AI app \(your subscription\)[\s\S]*Desktop version only/, '☰ → the connection, the desktop\'s');
-    assert.equal(await page.locator('#extra-menu [data-action="aiWhichButton"]').innerText().then(t => t.replace(/^\?\s*/, '').trim()), 'Which one suits me?', '☰ → AI → Which one suits me?');
+    // ☰ does not repeat what the button on screen offers.
+    assert.equal(await page.locator('#extra-menu .extra-menu-heading, #extra-menu .extra-menu-ai-item').count(), 0, '☰ has no AI section while the button is there');
     await page.keyboard.press('Escape');
     // Minimised: its title bar in the corner; the title bar or AI ▸ Chat here brings it back.
     await page.evaluate(() => window.app.openAiChat());
@@ -927,12 +923,17 @@ async function waitIdle(page) {
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.app.setLanguage('en'));
     // Where the bar has no room for it and the logo (1024 px), it steps
-    // aside; ☰ → AI still offers both. Back with the room.
+    // aside, and ☰ has its entries under an AI heading. Back with the room.
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.waitForFunction(() => document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
     assert.equal(await button.isVisible(), false, 'no room: the button steps aside');
     assert.equal(await page.evaluate(() => document.querySelector('.top-bar-left').classList.contains('as-logo')), true, 'the logo keeps its place');
     await page.click('#extra-menu-btn');
+    assert.equal(await page.locator('#extra-menu .extra-menu-heading').innerText().then(t => t.trim().toUpperCase()), 'AI', '☰ has an AI heading');
+    assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → AI chat carries the sign');
+    assert.match(await page.locator('#extra-menu [data-action="extraAiChat"]').innerText(), /AI chat \(your API key\)/);
+    assert.match(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Connect your AI app \(your subscription\)[\s\S]*Desktop version only/, '☰ → the connection, the desktop\'s');
+    assert.equal(await page.locator('#extra-menu [data-action="aiWhichButton"]').innerText().then(t => t.replace(/^\?\s*/, '').trim()), 'Which one suits me?', '☰ → AI → Which one suits me?');
     await page.locator('#extra-menu [data-action="extraAiChat"]').click();
     await page.waitForSelector('#ai-chat:not([hidden])');
     await page.evaluate(() => window.app.closeAiChat());
@@ -941,7 +942,7 @@ async function waitIdle(page) {
     assert.equal(await button.isVisible(), true, 'room again: the button is back');
     assert.deepEqual(errors, [], errors.join('\n'));
     await context.close();
-    console.log('ok - the top bar: the AI button opens a chooser (chat here with an API key; connect your AI app, the desktop\'s on the web), by keyboard too; ☰ → AI the same; marked while the chat is open, minimised to its title bar, aside where there is no room; no server dot on the web');
+    console.log('ok - the top bar: the AI button opens a chooser (chat here with an API key; connect your AI app, the desktop\'s on the web), by keyboard too; ☰ → AI only where the bar has no room for the button; marked while the chat is open, minimised to its title bar, aside where there is no room; no server dot on the web');
 }
 
 // ─── A phone: the panel is a sheet over the screen ─────────────────────────
@@ -1090,6 +1091,9 @@ async function waitIdle(page) {
     assert.equal(await page.textContent('#ai-settings-title'), 'Connect your AI app', 'its settings');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.ai-settings-dialog'));
+    // ☰ → AI, where the bar has no room for the button.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() => document.getElementById('ai-chat-btn').classList.contains('top-bar-dropped'));
     await page.click('#extra-menu-btn');
     assert.doesNotMatch(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Desktop version only/);
     await page.locator('#extra-menu [data-action="extraAiAssistants"]').click();

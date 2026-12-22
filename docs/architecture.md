@@ -485,9 +485,10 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   free Gemini key from Google AI Studio for whoever has neither, and the
   Help's AI topic. On the web the second entry stays,
   marked "Desktop version only", and `openAiConnect` says what it is and
-  offers the desktop download. ☰ ends with the same two entries under an
-  **AI** heading (`_renderExtraMenu`, `extraAiChat`, `extraAiAssistants`
-  and `aiWhichButton`), and the phone layout's More has an **AI** section
+  offers the desktop download. While the button is not on screen (no room
+  for it in the bar, `top-bar-scroll.js`), and only then, ☰ ends with the
+  same entries under an **AI** heading (`_renderExtraMenu`, `extraAiChat`,
+  `extraAiAssistants` and `aiWhichButton`); and the phone layout's More has an **AI** section
   (`MENU_GROUPS` in `compact-methods.js`).
 - `../../electron/ai-mcp-server.cjs`, `../../electron/mcp-stdio-bridge.cjs` —
   the server (official SDK, stateless Streamable HTTP on 127.0.0.1 with a
@@ -542,7 +543,7 @@ uses the same runner:
   `desktop-security.md`, "AI assistants (chat panel)".
 
 The panel itself is `src/app/methods/ai-chat-methods.js` (AI ▸ Chat here
-from the top bar's ✦, or ☰ ▸ AI ▸ AI chat; the sign is `src/ui/ai-icon.js`, the same on
+from the top bar's ✦; the sign is `src/ui/ai-icon.js`, the same on
 the web and the desktop app): its settings (provider, model, key, prices, privacy level), the
 conversation, a line per command call, the token and cost lines, Stop and
 Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on

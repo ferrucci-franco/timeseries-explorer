@@ -1280,8 +1280,9 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   chat, con la clave de API del usuario) y **Conectar tu app de IA** (este
   diálogo, por MCP, con la suscripción de la app), cada uno con su estado;
   en la web la segunda entrada dice "Solo en la versión de escritorio" y
-  explica por qué. ☰ termina con las mismas dos entradas bajo un título
-  **IA**, y el diseño de teléfono tiene una sección **IA** en Más.
+  explica por qué. ☰ termina con las mismas entradas bajo un título **IA**
+  sólo cuando el botón no entra en la barra (desde el 2026-12-22; antes,
+  siempre, y repetía lo del botón), y el diseño de teléfono tiene una sección **IA** en Más.
   `src/app/methods/ai-menu-methods.js`. Debajo de las dos, **¿Cuál me
   conviene?** abre una comparación sobre la página difuminada —qué
   necesita cada una, a quién se paga, dónde funciona, para qué sirve—, con
