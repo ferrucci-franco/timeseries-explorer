@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('omvDesktop', {
   // renderer because the translations live in src/i18n, where one consistency
   // guard covers all four languages.
   setSpellcheck: payload => ipcRenderer.send('omv:set-spellcheck', payload || {}),
+  // The title of the save dialogs, in the UI language (electron/save-dialog.cjs).
+  setSaveDialogTitle: title => ipcRenderer.send('omv:set-save-dialog-title', String(title || '')),
   getZoom: () => ipcRenderer.invoke('omv:get-zoom'),
   // 'in' | 'out' | 'reset' -- the ladder lives in the main process.
   setZoom: action => ipcRenderer.invoke('omv:set-zoom', { action }),

@@ -187,6 +187,8 @@ class OpenModelicaViewer {
                 spellcheckNoSuggestions: i18n.t('spellcheckNoSuggestions'),
             },
         });
+        // The desktop's save dialogs are titled by the main process too.
+        window.omvDesktop?.setSaveDialogTitle?.(i18n.t('desktopSaveDialogTitle'));
     }
 
     // The language to open in: a choice made by hand (the desktop's settings
