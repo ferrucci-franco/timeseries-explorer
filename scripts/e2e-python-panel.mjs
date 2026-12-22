@@ -365,6 +365,45 @@ try {
         await page.keyboard.press('Enter');
         await consoleHas(page, '>>> x.argmin()');
         await idle(page);
+        // Python slow to answer (as on a loaded CI machine): a late answer
+        // for a shorter name never replaces the list for `x.arg`, and one
+        // that comes after an arrow key keeps the name it chose.
+        const slowComplete = slow => page.evaluate(slow => {
+            const engine = window.app._pythonEngine();
+            engine._realComplete ??= engine.complete;
+            engine.complete = (text, options) => {
+                const wait = slow.includes(text) ? 1200 : 0;
+                return new Promise(resolve => setTimeout(resolve, wait)).then(() => engine._realComplete(text, options));
+            };
+        }, slow);
+        const argNames = ['argmax', 'argmin', 'argpartition', 'argsort'];
+        await slowComplete(['x.', 'x.a']);
+        await page.keyboard.type('x.arg');
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => document.querySelectorAll('.python-complete:not([hidden]) .python-complete-item').length === 4);
+        await page.waitForTimeout(1600);
+        assert.deepEqual(await listed(), argNames, 'a late answer for `x.a` does not replace the one for `x.arg`');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        assert.equal(await input.inputValue(), '');
+        // An arrow pressed before the answer for `x.argm` keeps its name.
+        await slowComplete(['x.argm']);
+        await page.keyboard.type('x.arg');
+        await page.waitForFunction(() => document.querySelectorAll('.python-complete:not([hidden]) .python-complete-item').length === 4);
+        await page.keyboard.type('m');
+        assert.deepEqual(await listed(), ['argmax', 'argmin']);
+        await page.keyboard.press('ArrowDown');
+        await page.waitForTimeout(1600);
+        assert.deepEqual(await listed(), ['argmax', 'argmin']);
+        await page.keyboard.press('Enter');
+        assert.equal(await input.inputValue(), 'x.argmin', 'the answer, once back, keeps the name chosen');
+        await page.keyboard.press('Escape');
+        assert.equal(await input.inputValue(), '');
+        await page.evaluate(() => {
+            const engine = window.app._pythonEngine();
+            delete engine.complete;
+            delete engine._realComplete;
+        });
         // The list is under the caret or over it, inside the window.
         await page.keyboard.type('np.');
         await page.keyboard.press('Tab');

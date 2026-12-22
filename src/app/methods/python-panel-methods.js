@@ -2895,7 +2895,11 @@ export function installPythonPanelMethods(ViewerApp) {
                     return;
                 }
             }
-            panel.complete = { textarea, items, index: 0, target: asked, byDot };
+            // An arrow pressed while the answer was on its way chose a name
+            // and made the list the user's: the answer keeps both.
+            const current = panel.complete?.textarea === textarea ? panel.complete : null;
+            const chosen = current?.index > 0 ? items.indexOf(current.items[current.index]) : -1;
+            panel.complete = { textarea, items, index: Math.max(0, chosen), target: asked, byDot: byDot && current?.byDot !== false };
             this._pythonShowCompletion();
         },
 
