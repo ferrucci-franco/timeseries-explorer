@@ -410,49 +410,95 @@ export function installAiMethods(ViewerApp) {
             modal.setAttribute('aria-labelledby', title.id);
             content.append(title, element('p', 'ai-settings-intro', i18n.t('aiSettingsIntro')));
 
-            // On / off
-            const enableRow = element('label', 'ai-settings-row ai-settings-enable');
-            const enable = element('input');
+            // On / off: a switch, what it means beside it, and the pause, in
+            // one card at the top that takes the state's colour.
+            const stateCard = element('div', 'ai-settings-state');
+            const enableRow = element('label', 'ai-settings-enable');
+            const enable = element('input', 'ai-switch');
             enable.type = 'checkbox';
             enable.id = 'ai-enable';
-            enableRow.append(enable, element('span', '', i18n.t('aiEnable')));
-            const statusLine = element('div', 'ai-settings-status');
+            enable.setAttribute('role', 'switch');
+            const enableText = element('span', 'ai-settings-enable-text');
+            enableText.append(element('span', 'ai-settings-enable-label', i18n.t('aiEnable')));
+            const statusLine = element('span', 'ai-settings-status');
             statusLine.id = 'ai-settings-status';
             statusLine.setAttribute('role', 'status');
             enable.setAttribute('aria-describedby', statusLine.id);
-            content.append(enableRow, statusLine);
+            enableText.append(statusLine);
+            enableRow.append(enable, enableText);
 
-            // What the AI app can see, and what that means: the label above
-            // the list, so the level chosen is read whole, and the note under it.
-            const privacyRow = element('div', 'ai-settings-privacy');
-            const privacyLabel = element('label', 'ai-settings-section-title', i18n.t('aiPrivacyLabel'));
-            privacyLabel.htmlFor = 'ai-privacy';
-            const privacy = element('select');
-            privacy.id = 'ai-privacy';
-            privacy.setAttribute('aria-describedby', 'ai-privacy-note');
-            const privacyKeys = { structure: 'aiPrivacyStructure', results: 'aiPrivacyResults', python: 'aiPrivacyPython' };
-            for (const level of PRIVACY_LEVELS) {
-                const option = element('option', '', i18n.t(privacyKeys[level]));
-                option.value = level;
-                privacy.append(option);
-            }
-            privacy.value = this._aiPrivacyLevel();
-            privacy.addEventListener('change', () => writeLocal(PRIVACY_KEY, privacy.value));
-            const privacyNote = element('p', 'ai-settings-note', i18n.t('aiSettingsPrivacyNote'));
-            privacyNote.id = 'ai-privacy-note';
-            privacyRow.append(privacyLabel, privacy, privacyNote);
-
-            // The pause belongs to the switch: it stands under it.
-            const pauseRow = element('label', 'ai-settings-row ai-settings-pause');
+            // The pause belongs to the switch: a toggle beside it.
+            const pauseRow = element('label', 'ai-settings-pause');
+            pauseRow.title = i18n.t('aiPause');
             const pause = element('input');
             pause.type = 'checkbox';
             pause.id = 'ai-pause';
+            pause.setAttribute('aria-label', i18n.t('aiPause'));
             pause.checked = !!this._aiPaused;
+            const pauseText = element('span', 'ai-settings-pause-text');
+            pauseText.setAttribute('aria-hidden', 'true');
+            const showPause = () => {
+                pauseText.textContent = pause.checked ? `▶ ${i18n.t('aiPausedChip')}` : `⏸ ${i18n.t('aiPauseChip')}`;
+                stateCard.classList.toggle('paused', pause.checked);
+            };
             pause.addEventListener('change', () => {
                 this._aiPaused = pause.checked;
+                showPause();
                 this._aiSyncTopbar();
             });
-            pauseRow.append(pause, element('span', '', i18n.t('aiPause')));
+            pauseRow.append(pause, pauseText);
+            showPause();
+            stateCard.append(enableRow, pauseRow);
+            content.append(stateCard);
+
+            // Privacy and permissions, folded under a line that says what is
+            // chosen: what the AI app can see, as three cards, what that
+            // means, and the removals allowed in advance.
+            const privacyFold = element('details', 'ai-settings-privacy');
+            privacyFold.id = 'ai-privacy-fold';
+            const privacySummary = element('summary');
+            const privacySummaryLine = element('span', 'ai-settings-privacy-summary');
+            privacySummary.append(element('span', 'ai-settings-section-title', i18n.t('aiPrivacySection')), privacySummaryLine);
+            const privacy = element('fieldset', 'ai-privacy-levels');
+            privacy.id = 'ai-privacy';
+            privacy.setAttribute('aria-describedby', 'ai-privacy-note');
+            privacy.append(element('legend', 'ai-privacy-legend', i18n.t('aiPrivacyLabel')));
+            const levelCards = element('div', 'ai-privacy-cards');
+            for (const level of PRIVACY_LEVELS) {
+                const card = element('label', 'ai-privacy-card');
+                const radio = element('input');
+                radio.type = 'radio';
+                radio.name = 'ai-privacy-level';
+                radio.value = level;
+                radio.checked = level === this._aiPrivacyLevel();
+                radio.addEventListener('change', () => {
+                    if (!radio.checked) return;
+                    writeLocal(PRIVACY_KEY, level);
+                    showPrivacy();
+                });
+                card.append(radio, element('b', 'ai-privacy-card-name', i18n.t(`aiPrivacyName_${level}`)),
+                    element('span', 'ai-privacy-card-desc', i18n.t(`aiPrivacyDesc_${level}`)));
+                levelCards.append(card);
+            }
+            privacy.append(levelCards);
+            const privacyNote = element('p', 'ai-settings-note', i18n.t('aiSettingsPrivacyNote'));
+            privacyNote.id = 'ai-privacy-note';
+            const removalsRow = this._aiRemovalsRow();
+            const showPrivacy = () => {
+                const level = this._aiPrivacyLevel();
+                for (const card of levelCards.children) card.classList.toggle('chosen', card.querySelector('input').value === level);
+                privacySummaryLine.textContent = fill('aiPrivacySummary', {
+                    level: i18n.t(`aiPrivacyName_${level}`),
+                    removals: i18n.t(this._aiRemovalsAllowed() ? 'aiPrivacyRemovalsYes' : 'aiPrivacyRemovalsNo'),
+                });
+            };
+            removalsRow.querySelector('input').addEventListener('change', showPrivacy);
+            privacyFold.append(privacySummary, privacy, privacyNote, removalsRow);
+            // Open while the server is off, so whoever turns it on first sees
+            // what it shares; folded once it is on, unless the user opens it.
+            let privacyTouched = false;
+            privacySummary.addEventListener('click', () => { privacyTouched = true; });
+            showPrivacy();
 
             // Connect an app: one list, and below it what the app picked needs.
             const setup = element('div', 'ai-settings-setup');
@@ -537,14 +583,17 @@ export function installAiMethods(ViewerApp) {
             panel.append(state, hint, actions, result, manual, httpBox);
             setup.append(setupOff, pickRow, panel);
 
-            // What was done
-            const logSection = this._aiLogSection();
-            content.append(pauseRow, privacyRow, this._aiRemovalsRow(), setup, ...logSection.nodes);
+            content.append(setup, privacyFold);
 
-            const buttons = element('div', 'modal-buttons');
+            // What was done: its own dialog, from a link at the foot.
+            const buttons = element('div', 'modal-buttons ai-settings-foot');
+            const logLink = element('button', 'ai-settings-log-link');
+            logLink.type = 'button';
+            logLink.id = 'ai-activity-open';
+            logLink.addEventListener('click', () => this.openAiActivityLog());
             const closeBtn = element('button', 'modal-btn modal-btn-confirm', i18n.t('helpClose'));
             closeBtn.type = 'button';
-            buttons.append(closeBtn);
+            buttons.append(logLink, closeBtn);
             content.append(buttons);
             modal.append(content);
             overlay.append(modal);
@@ -667,9 +716,11 @@ export function installAiMethods(ViewerApp) {
                     ? fill('aiStatusError', { error: errorText })
                     : status.running ? fill('aiStatusOn', { url: status.url }) : i18n.t('aiStatusOff');
                 statusLine.classList.toggle('on', !!status.running);
+                stateCard.classList.toggle('on', !!status.running);
                 // Off: nothing to pause, and nothing to connect yet.
                 pause.disabled = !status.running;
-                pauseRow.classList.toggle('disabled', !status.running);
+                pauseRow.hidden = !status.running;
+                if (!privacyTouched) privacyFold.open = !status.running;
                 setupOff.hidden = !!status.running;
                 pickRow.hidden = !status.running;
                 panel.hidden = !status.running;
@@ -677,7 +728,7 @@ export function installAiMethods(ViewerApp) {
                     loadStatuses();
                     showClient(status);
                 }
-                logSection.refresh();
+                logLink.textContent = `📋 ${fill('aiActivityOpen', { count: (this._aiLog || []).length })}`;
             };
             enable.addEventListener('change', async () => {
                 enable.disabled = true;

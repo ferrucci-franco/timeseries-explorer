@@ -100,7 +100,11 @@ async function activityLog(page, call, plot) {
         window.app._aiStatus = status;
         window.app.openAiSettings();
     }, status);
-    await page.waitForSelector('#ai-activity-log li details', { timeout: 5000 });
+    // What the assistants did: a link at the settings' foot, with the count, to its own dialog.
+    await page.waitForSelector('#ai-activity-open');
+    assert.match(await page.textContent('#ai-activity-open'), /What the assistants did \(\d+\)/);
+    await page.click('#ai-activity-open');
+    await page.waitForSelector('.ai-log-dialog #ai-activity-log li details', { timeout: 5000 });
     const lines = () => page.$$eval('#ai-activity-log > li', list => list.map(li => li.querySelector('summary')?.textContent || li.textContent));
     let shown = await lines();
     assert.equal(shown.length, 10, 'the last ten');
@@ -139,6 +143,8 @@ async function activityLog(page, call, plot) {
     assert.ok(copied[1].images[0].bytes > 0 && !('data' in copied[1].images[0]));
     await page.click('.ai-log-actions button:last-child');
     assert.deepEqual(await lines(), ['None yet.']);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ai-log-dialog'));
     await page.keyboard.press('Escape');
     await page.evaluate(() => { delete window.omvDesktop; });
 }

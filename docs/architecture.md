@@ -462,8 +462,12 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   user was asked with their answers, and the whole answer that went back.
 - `../app/methods/ai-methods.js` — the glue: the calls the main process hands
   over (`omvDesktop.ai`), the confirmation (`Modal.confirm` with `requester`,
-  `focusCancel`, `timeoutMs`), the settings dialog ("Connect your AI app"),
-  its activity log (the last 200 calls, in the page's memory only: each opens
+  `focusCancel`, `timeoutMs`), the settings dialog ("Connect your AI app":
+  a card with the on/off switch, `role="switch"`, and the pause beside it;
+  the app to connect; **Privacy and permissions** folded under a line that
+  says what is chosen, open while the server is off, the level as three
+  radio cards and the removals allowed in advance; the activity log from a
+  link at its foot), the activity log (the last 200 calls, in the page's memory only: each opens
   on what came in, what the user was asked and exactly what went back) and
   the server's state as a dot on the top bar's AI button
   (`_aiTopbarServerState`; the button is drawn by `_aiChatSyncTopbar`).
@@ -540,7 +544,7 @@ from the top bar's ✦, or ☰ ▸ AI ▸ AI chat; the sign is `src/ui/ai-icon.j
 the web and the desktop app): its settings (provider, model, key, prices, privacy level), the
 conversation, a line per command call, the token and cost lines, Stop and
 Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
-its own, the same section the "Connect your AI app" dialog shows. The panel
+its own; the "Connect your AI app" dialog opens it from its foot. The panel
 floats over the plots, or is docked (◨): moved into `.main-container` as a
 column after the content area, so the plots resize to the room it leaves
 (`_aiChatPlaceDock`, width from its left edge, kept in `omv-ai-chat-dock`);
