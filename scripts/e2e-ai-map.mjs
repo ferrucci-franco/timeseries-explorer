@@ -301,6 +301,10 @@ try {
     // A file that is not a map.
     await page.setInputFiles('#file-input', { name: 'plain.csv', mimeType: 'text/csv', buffer: Buffer.from('t,x\n0,1\n1,2\n2,3\n') });
     await page.waitForFunction(() => window.app.plotManager.files.size === 2, null, { timeout: 60000 });
+    // Opened to the end: the app leaves the map for a tab of plots, and its
+    // loading cover, over the whole window, is gone (it fades after the load).
+    await page.waitForFunction(() => document.getElementById('gridded-view').hidden
+        && !document.getElementById('file-loading-overlay') && !window.app._tabSwitching, null, { timeout: 60000 });
     state = await ok('get_state', {});
     const plain = state.files.find(f => f.id !== fileId);
     assert.equal(plain.gridded, undefined);
