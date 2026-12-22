@@ -941,6 +941,11 @@ html.compact:not(.compact-python-room) .content-area.python-docked > .gridded-vi
     font-size: var(--python-font-size);
     line-height: var(--python-line);
     outline: none;
+    /* What the console says is text to copy (a result, a traceback), unlike
+       the rest of the app, where a press is a click or a drag (base.css). */
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
 }
 
 .python-out {
