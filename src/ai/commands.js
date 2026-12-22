@@ -4288,7 +4288,7 @@ export function createCommandRunner(app, appHooks) {
         if (args.as_new_version !== undefined && !args.reload) fail('invalid_arguments', '"as_new_version" goes with "reload": true.');
         const out = { file: fileId };
         if (args.active || args.reload) {
-            if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+            if (pm().activeFileId !== fileId) await app.setActiveFile(fileId);
             out.active = true;
         }
         if (args.reload_mode !== undefined) {
@@ -4365,7 +4365,7 @@ export function createCommandRunner(app, appHooks) {
     async function transposeMatrix(fileId, name, variable) {
         const path = variable?.matlab?.path;
         if (!path) fail('not_available', `"${name}" is not a column of a MATLAB matrix.`);
-        if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+        if (pm().activeFileId !== fileId) await app.setActiveFile(fileId);
         const find = (node) => {
             if (!node || typeof node !== 'object') return null;
             if (node._matlabMatrix?.path === path) return node;
@@ -4439,7 +4439,7 @@ export function createCommandRunner(app, appHooks) {
         }
         if (args.formula !== undefined || (args.rename !== undefined && formulaEntry)) {
             // The ✎ edit of the formula editor, on the active file, as a user does.
-            if (pm().activeFileId !== fileId) app.setActiveFile(fileId);
+            if (pm().activeFileId !== fileId) await app.setActiveFile(fileId);
             app._editDerivedVariable(name);
             document.getElementById('derived-name').value = args.rename ?? name;
             document.getElementById('derived-formula').value = args.formula ?? formulaEntry.formula;

@@ -3363,7 +3363,8 @@ proto.loadExample = async function(exampleId = 'pendulum') {
     // used to clear the plots of the one workspace there was and warn about
     // it; with tabs there is nothing to clear and nothing to warn about.
     const isProjectExample = !!ex.projectPath;
-    const useNewTab = !isProjectExample && this._tabsEnabled?.() && this.plotManager.hasAnyTraces();
+    const useNewTab = !isProjectExample && this._tabsEnabled?.()
+        && (this.plotManager.hasAnyTraces() || !!this._griddedMapHoldsTab?.());
     const needsConfirm = isProjectExample
         ? (this.files.size > 0 || this.plotManager.hasAnyTraces())
         : (!useNewTab && this.plotManager.hasAnyTraces());

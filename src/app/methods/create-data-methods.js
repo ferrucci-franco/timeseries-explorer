@@ -2689,7 +2689,7 @@ export function installCreateDataMethods(TargetClass) {
                 }
             }
             this.closeCreateData();
-            this._showGeneratedDataset(fileId);
+            await this._showGeneratedDataset(fileId);
             // The new signals are drawn together, in one panel: beside a
             // signal of the dataset that is already drawn, when there is one.
             const drawn = editing
