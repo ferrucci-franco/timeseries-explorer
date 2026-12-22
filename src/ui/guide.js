@@ -17,6 +17,8 @@ import { GUIDE_CHAPTERS, GUIDE_GROUPS } from './guide-chapters.js';
 import { createOmStage } from './guide-om-stage.js';
 import { createFileDialogStage } from './guide-file-dialog.js';
 import { createLiveLoggerStage } from './guide-live-logger.js';
+import { createScriptedModel } from './guide-ai-model.js';
+import { createAiClientStage } from './guide-ai-client.js';
 
 const ABORT = { abort: true };
 
@@ -72,7 +74,7 @@ class Demo {
         this.app = W.app;
         // A finger instead of a mouse: touch events, and a dot for a pointer.
         this.touch = !!opts.touch;
-        this.x = guide.VW * 0.6;
+        this.x = guide.AW * 0.6;
         this.y = guide.AH * 0.55;
         this.isDown = false;
         this.downEl = null;
@@ -117,10 +119,35 @@ class Demo {
         return this.$$(selector).find((e) => e.getClientRects().length && test(e.textContent || '')) || null;
     }
 
-    // The pointer and the effects drawn inside the frame.
+    // The pointer and the effects drawn inside the frame — or, when another
+    // program stands beside the app, over both, so the pointer goes from one
+    // window to the other.
     inject() {
-        const doc = this.doc;
+        const beside = this.guide.AW < this.guide.VW;
+        this.host = beside ? this.guide.camEl : this.doc.body;
+        this.host.querySelectorAll(':scope > #gcur, :scope > #gcur2, :scope > .grip').forEach((e) => e.remove());
+        this.injectStyle(this.doc);
+        if (beside && !document.getElementById('gcur-style')) this.injectStyle(document);
+        const doc = this.host.ownerDocument;
+        const c = doc.createElement('div');
+        c.id = 'gcur';
+        c.innerHTML = '<svg class="arr" viewBox="0 0 26 30"><path d="M3 2 L3 24 L8.6 18.6 L12.6 27.6 L16.4 26 L12.5 17.2 L20.5 17.2 Z" fill="#111" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><i class="dot"></i><span class="chip"></span>';
+        if (this.touch) c.classList.add('finger');
+        this.host.appendChild(c);
+        // The second finger of a pinch.
+        const second = doc.createElement('div');
+        second.id = 'gcur2';
+        this.host.appendChild(second);
+        this.cur2 = second;
+        this.cur = c;
+        this.chip = c.querySelector('.chip');
+        this.k();
+        this.draw();
+    }
+
+    injectStyle(doc) {
         const st = doc.createElement('style');
+        st.id = 'gcur-style';
         st.textContent = `
 #gcur{position:fixed; left:0; top:0; z-index:2147483646; pointer-events:none; will-change:transform}
 #gcur .arr{position:absolute; left:-3px; top:-2px; width:26px; height:30px; transform-origin:3px 2px; transform:scale(var(--k)); transition:transform .1s}
@@ -142,20 +169,6 @@ class Demo {
 body.theme-dark .gmenu{background:#2b2b2b; color:#eee; border-color:rgba(255,255,255,.25)}
 html.demo *{scroll-behavior:auto !important}`;
         doc.head.appendChild(st);
-        const c = doc.createElement('div');
-        c.id = 'gcur';
-        c.innerHTML = '<svg class="arr" viewBox="0 0 26 30"><path d="M3 2 L3 24 L8.6 18.6 L12.6 27.6 L16.4 26 L12.5 17.2 L20.5 17.2 Z" fill="#111" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg><i class="dot"></i><span class="chip"></span>';
-        if (this.touch) c.classList.add('finger');
-        doc.body.appendChild(c);
-        // The second finger of a pinch.
-        const second = doc.createElement('div');
-        second.id = 'gcur2';
-        doc.body.appendChild(second);
-        this.cur2 = second;
-        this.cur = c;
-        this.chip = c.querySelector('.chip');
-        this.k();
-        this.draw();
     }
 
     // The pointer keeps a comfortable size on screen whatever the scale of the frame.
@@ -166,13 +179,24 @@ html.demo *{scroll-behavior:auto !important}`;
     }
     draw() { this.cur.style.transform = `translate(${this.x}px, ${this.y}px)`; }
     ripple() {
-        const r = this.doc.createElement('div');
+        const r = this.host.ownerDocument.createElement('div');
         r.className = 'grip';
         r.style.left = `${this.x}px`;
         r.style.top = `${this.y}px`;
         r.style.setProperty('--k', this.cur.style.getPropertyValue('--k'));
-        this.doc.body.appendChild(r);
+        this.host.appendChild(r);
         setTimeout(() => r.remove(), 700);
+    }
+
+    // Where an element is, in pixels of the screen (which starts where the
+    // frame does). One of the program beside the app is in the guide's own
+    // page, drawn scaled by the camera.
+    box(e) {
+        const r = e.getBoundingClientRect();
+        if (e.ownerDocument === this.doc) return r;
+        const cam = this.guide.camEl.getBoundingClientRect();
+        const s = cam.width / this.guide.camEl.offsetWidth || 1;
+        return { left: (r.left - cam.left) / s, top: (r.top - cam.top) / s, right: (r.right - cam.left) / s, bottom: (r.bottom - cam.top) / s, width: r.width / s, height: r.height / s };
     }
 
     // A target: [x, y] pixels of the frame · 'selector' · element ·
@@ -191,7 +215,7 @@ html.demo *{scroll-behavior:auto !important}`;
             t = { ...t, el: e };
         }
         if (t && t.el) {
-            const r = t.el.getBoundingClientRect();
+            const r = this.box(t.el);
             return {
                 x: r.left + r.width * (t.ax != null ? t.ax : 0.5) + (t.dx || 0),
                 y: r.top + r.height * (t.ay != null ? t.ay : 0.5) + (t.dy || 0),
@@ -217,7 +241,7 @@ html.demo *{scroll-behavior:auto !important}`;
             t = e;
         }
         if (t && t.nodeType === 1) {
-            const r = t.getBoundingClientRect();
+            const r = this.box(t);
             return { x: r.left, y: r.top, w: r.width, h: r.height };
         }
         if (Array.isArray(t)) return { x: t[0], y: t[1], w: t[2], h: t[3] };
@@ -227,7 +251,12 @@ html.demo *{scroll-behavior:auto !important}`;
 
     // ── Events ──
 
-    under() { return this.doc.elementFromPoint(this.x, this.y) || this.doc.body; }
+    under() {
+        // Over the program beside the app: that picture hears the events,
+        // and does nothing with them (the demo tells it what happens).
+        if (this.x >= this.guide.AW) return this.guide.besideEl;
+        return this.doc.elementFromPoint(this.x, this.y) || this.doc.body;
+    }
 
     ptr(type, target, extra) {
         const W = this.W;
@@ -662,7 +691,7 @@ html.demo *{scroll-behavior:auto !important}`;
         const mh = menu.getBoundingClientRect().height;
         const mw = menu.getBoundingClientRect().width;
         const top = r.bottom + 2 + mh > this.guide.AH - 6 ? Math.max(6, r.top - 2 - mh) : r.bottom + 2;
-        menu.style.left = `${Math.max(6, Math.min(r.left, this.guide.VW - mw - 6))}px`;
+        menu.style.left = `${Math.max(6, Math.min(r.left, this.guide.AW - mw - 6))}px`;
         menu.style.top = `${top}px`;
         try {
             await this.wait(opts.read != null ? opts.read : 450);
@@ -843,6 +872,25 @@ html.demo *{scroll-behavior:auto !important}`;
     }
 
     /**
+     * Answer for the model of the app's own AI chat with a script
+     * (guide-ai-model.js): the chat, its loop and its tools are the app's.
+     */
+    aiModel(steps) {
+        this.app._aiDemoModel = createScriptedModel(this, steps);
+        return this.app._aiDemoModel;
+    }
+
+    /**
+     * The stand-in for an AI app (Claude Desktop) in its window beside the
+     * app's, and for the main process of the desktop edition that connects
+     * the two (guide-ai-client.js). Built the first time a demo asks for it.
+     */
+    aiClient(options) {
+        if (!this._aiClient) this._aiClient = createAiClientStage(this, this.guide.besideEl, options);
+        return this._aiClient;
+    }
+
+    /**
      * Close the dialog on screen by its button, as a person would.
      *
      * A dialog is the app answering, and it opens in the middle of the frame
@@ -994,6 +1042,8 @@ class Guide {
         // The height the app has of it: all, unless a chapter keeps a strip
         // under the app for another program (`below`).
         this.AH = FRAME_HEIGHT;
+        // And the width: all, unless a program stands beside it (`beside`).
+        this.AW = FRAME_WIDTH;
     }
 
     build() {
@@ -1011,7 +1061,7 @@ class Guide {
         <section class="guide-main">
           <div class="guide-stagewrap">
             <div class="guide-screen">
-              <div class="guide-cam"><iframe title="demo" tabindex="-1" aria-hidden="true"></iframe><div class="guide-below" hidden></div></div>
+              <div class="guide-cam"><iframe title="demo" tabindex="-1" aria-hidden="true"></iframe><div class="guide-below" hidden></div><div class="guide-beside" hidden></div></div>
               <div class="guide-veil"><span>${esc(L(TX.loading))}</span></div>
               <div class="guide-keys"></div>
               <div class="guide-prog"><i></i></div>
@@ -1036,6 +1086,7 @@ class Guide {
         this.camEl = q('.guide-cam');
         this.frame = q('iframe');
         this.belowEl = q('.guide-below');
+        this.besideEl = q('.guide-beside');
         this.veil = q('.guide-veil');
         this.cap = q('.guide-cap');
         this.keys = q('.guide-keys');
@@ -1092,7 +1143,7 @@ class Guide {
         this.screen.style.height = `${this.FH + 2 * B}px`;
         this.camEl.style.width = `${this.VW}px`;
         this.camEl.style.height = `${this.VH}px`;
-        this.frame.style.width = `${this.VW}px`;
+        this.frame.style.width = `${this.AW}px`;
         this.frame.style.height = `${this.AH}px`;
         this.applyCam(false);
         if (this.demo) this.demo.k();
@@ -1167,24 +1218,35 @@ class Guide {
     // not the app — the stand-in data logger of the Live Update demo. The
     // screen is then a desktop with two windows, the app above and that
     // program below, and nothing of the stand-in lies over the app.
-    setDevice(device, below = 0) {
+    //
+    // `beside`: the same at the right of the app, for the AI app of the
+    // "Claude" demo. `size`: a larger screen than the usual one, [width,
+    // height], where the app shares it with something wide (that program, or
+    // its own AI chat docked beside the plots); the camera makes up for the
+    // smaller scale.
+    setDevice(device, { below = 0, beside = 0, size: screen = null } = {}) {
         const size = DEVICES[device] || null;
         this.device = size;
-        this.VW = size ? size.width : FRAME_WIDTH;
-        this.VH = size ? size.height : FRAME_HEIGHT;
+        this.VW = size ? size.width : screen ? screen[0] : FRAME_WIDTH;
+        this.VH = size ? size.height : screen ? screen[1] : FRAME_HEIGHT;
         this.AH = this.VH - below;
+        this.AW = this.VW - beside;
         this.belowEl.hidden = !below;
         this.belowEl.style.height = `${below}px`;
         this.belowEl.replaceChildren();
+        this.besideEl.hidden = !beside;
+        this.besideEl.style.width = `${beside}px`;
+        this.besideEl.replaceChildren();
+        this.camEl.querySelectorAll(':scope > #gcur, :scope > #gcur2, :scope > .grip').forEach((e) => e.remove());
         this.screen.classList.toggle('guide-screen-phone', device === 'phone');
         this.screen.classList.toggle('guide-screen-tablet', device === 'tablet');
         this.layout();
     }
 
     // Load the frame afresh (a clean app for every run).
-    loadFrame() {
+    loadFrame({ ai = false } = {}) {
         const theme = document.body.classList.contains('theme-dark') ? 'dark' : 'light';
-        const q = `demo${this.device ? `&${this.device.query}` : ''}&lang=${encodeURIComponent(i18n.currentLang)}&theme=${theme}`;
+        const q = `demo${this.device ? `&${this.device.query}` : ''}${ai ? '&ai=1' : ''}&lang=${encodeURIComponent(i18n.currentLang)}&theme=${theme}`;
         const f = this.frame;
         return new Promise((resolve) => {
             const done = () => {
@@ -1227,9 +1289,9 @@ class Guide {
         this.caption(null);
         this.setProg(0, false);
         this.camR = null;
-        this.setDevice(ch.device, ch.below || 0);
+        this.setDevice(ch.device, ch);
         this.applyCam(false);
-        const W = await this.loadFrame();
+        const W = await this.loadFrame(ch);
         if (my !== this.runId || !W) return;
         const d = new Demo(this, W, { touch: !!this.device?.touch });
         this.demo = d;

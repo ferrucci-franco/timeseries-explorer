@@ -22,12 +22,12 @@
 
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
-import { DEMO_MODE } from '../demo-mode.js';
+import { DEMO_AI, DEMO_MODE, localStore, sessionStore } from '../demo-mode.js';
 import { aiIcon } from '../../ui/ai-icon.js';
 import { briefDescriptions, toolList, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
 import { parseChatText } from '../../ai/chat-text.js';
 import {
-    AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, SUGGESTED_MODELS, addUsage, aiProviderById,
+    AI_PROVIDERS, DEFAULT_EFFORT, EFFORTS, FEW_TOOLS, LOCAL_DEFAULT_BASE, ProviderError, SUGGESTED_MODELS, addUsage, aiProviderById,
     chatTools, compactTools, customBase, pricesAsOf, emptyUsage, estimateCost, localBase, modelPrices, priceScope, promptLooksCut, providerAdapter,
 } from '../../ai/providers.js';
 import { CHAT_SYSTEM_PROMPT, MAX_STEPS, runChatTurn } from '../../ai/chat-loop.js';
@@ -67,11 +67,11 @@ function element(tag, className, text) {
 }
 
 function readJson(key) {
-    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { return null; }
+    try { return JSON.parse(localStore().getItem(key) || 'null'); } catch (_) { return null; }
 }
 
 function writeJson(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* private mode */ }
+    try { localStore().setItem(key, JSON.stringify(value)); } catch (_) { /* private mode */ }
 }
 
 function shown(value) {
@@ -147,9 +147,9 @@ export function renderChatText(text) {
 
 export function installAiChatMethods(ViewerApp) {
     Object.assign(ViewerApp.prototype, {
-        /** Offered where the app runs its commands: not in the demo. */
+        /** Offered everywhere but in the guide's demos, unless the demo is about it. */
         _aiChatOffered() {
-            return !DEMO_MODE;
+            return !DEMO_MODE || DEMO_AI;
         },
 
         _aiChatSettings() {
@@ -261,18 +261,18 @@ export function installAiChatMethods(ViewerApp) {
             const chat = this._aiChat;
             try {
                 if (!chat?.conversation) {
-                    sessionStorage.removeItem(CONVERSATION_KEY);
+                    sessionStore().removeItem(CONVERSATION_KEY);
                     return;
                 }
                 const { used, ...conversation } = chat.conversation;
-                sessionStorage.setItem(CONVERSATION_KEY, JSON.stringify({
+                sessionStore().setItem(CONVERSATION_KEY, JSON.stringify({
                     conversation: { ...conversation, used: [...(used || [])], loaded: [...(conversation.loaded || [])] },
                     log: chat.log.innerHTML,
                 }));
             } catch (_) {
                 // Too big for the tab's storage (pictures of plots): the
                 // conversation goes on, only a reload loses it.
-                try { sessionStorage.removeItem(CONVERSATION_KEY); } catch (__) { /* */ }
+                try { sessionStore().removeItem(CONVERSATION_KEY); } catch (__) { /* */ }
             }
         },
 
@@ -280,7 +280,7 @@ export function installAiChatMethods(ViewerApp) {
         _aiChatRestore() {
             const chat = this._aiChat;
             let stored = null;
-            try { stored = JSON.parse(sessionStorage.getItem(CONVERSATION_KEY) || 'null'); } catch (_) { stored = null; }
+            try { stored = JSON.parse(sessionStore().getItem(CONVERSATION_KEY) || 'null'); } catch (_) { stored = null; }
             const conversation = stored?.conversation;
             if (!conversation || !Array.isArray(conversation.history) || !aiProviderById(conversation.provider)) return false;
             chat.conversation = { ...conversation, used: new Set(conversation.used || []), loaded: new Set(conversation.loaded || []) };
@@ -333,8 +333,8 @@ export function installAiChatMethods(ViewerApp) {
             let stored = '';
             let base = '';
             try {
-                stored = localStorage.getItem(WEB_KEY_PREFIX + provider) || '';
-                base = localStorage.getItem(`${WEB_KEY_PREFIX}${provider}-base`) || '';
+                stored = localStore().getItem(WEB_KEY_PREFIX + provider) || '';
+                base = localStore().getItem(`${WEB_KEY_PREFIX}${provider}-base`) || '';
             } catch (_) { /* private mode */ }
             return { state: stored ? 'browser' : null, base: stored ? base : '', canRemember: true };
         },
@@ -359,16 +359,16 @@ export function installAiChatMethods(ViewerApp) {
             };
             try {
                 if (remember) {
-                    localStorage.setItem(WEB_KEY_PREFIX + provider, key);
-                    if (bound) localStorage.setItem(`${WEB_KEY_PREFIX}${provider}-base`, bound);
-                    else localStorage.removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
+                    localStore().setItem(WEB_KEY_PREFIX + provider, key);
+                    if (bound) localStore().setItem(`${WEB_KEY_PREFIX}${provider}-base`, bound);
+                    else localStore().removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
                     delete this._aiChatMemoryKeys[provider];
                     keepBase('');
                 } else {
                     this._aiChatMemoryKeys[provider] = key;
                     keepBase(bound);
-                    localStorage.removeItem(WEB_KEY_PREFIX + provider);
-                    localStorage.removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
+                    localStore().removeItem(WEB_KEY_PREFIX + provider);
+                    localStore().removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
                 }
             } catch (_) {
                 this._aiChatMemoryKeys[provider] = key;
@@ -383,8 +383,8 @@ export function installAiChatMethods(ViewerApp) {
             if (this._aiChatMemoryKeys) delete this._aiChatMemoryKeys[provider];
             if (this._aiChatMemoryBases) delete this._aiChatMemoryBases[provider];
             try {
-                localStorage.removeItem(WEB_KEY_PREFIX + provider);
-                localStorage.removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
+                localStore().removeItem(WEB_KEY_PREFIX + provider);
+                localStore().removeItem(`${WEB_KEY_PREFIX}${provider}-base`);
             } catch (_) { /* private mode */ }
             return { ok: true };
         },
@@ -395,8 +395,8 @@ export function installAiChatMethods(ViewerApp) {
             let keyBase = key ? this._aiChatMemoryBases?.[provider] || '' : '';
             if (!key) {
                 try {
-                    key = localStorage.getItem(WEB_KEY_PREFIX + provider) || '';
-                    keyBase = localStorage.getItem(`${WEB_KEY_PREFIX}${provider}-base`) || '';
+                    key = localStore().getItem(WEB_KEY_PREFIX + provider) || '';
+                    keyBase = localStore().getItem(`${WEB_KEY_PREFIX}${provider}-base`) || '';
                 } catch (_) { return ''; }
             }
             if (!aiProviderById(provider)?.custom) return key;
@@ -404,6 +404,17 @@ export function installAiChatMethods(ViewerApp) {
         },
 
         _aiChatTransport(provider, base = '') {
+            // In the guide's frame the demo answers for the model
+            // (src/ui/guide-ai-model.js): nothing is sent from there, ever.
+            if (DEMO_MODE) {
+                return {
+                    send: async (request, signal) => {
+                        if (!this._aiDemoModel) throw new ProviderError('No model in a demo.', { code: 'no_answer' });
+                        return this._aiDemoModel(request, signal);
+                    },
+                    listModels: async () => [],
+                };
+            }
             const entry = aiProviderById(provider);
             const settings = () => this._aiChatSettings();
             const getBase = () => (entry?.local ? base || settings().localBase
@@ -963,7 +974,7 @@ export function installAiChatMethods(ViewerApp) {
             modelInput.addEventListener('input', showPrices);
             customInput.addEventListener('change', showPrices);
             freeTier.addEventListener('change', showPrices);
-            levelSelect.addEventListener('change', () => { try { localStorage.setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
+            levelSelect.addEventListener('change', () => { try { localStore().setItem(PRIVACY_KEY, levelSelect.value); } catch (_) { /* */ } });
             /**
              * The server's address (a local one, or "Other"'s), checked, and
              * the key typed, kept: null when one is wrong (said in the panel).
@@ -1317,7 +1328,7 @@ export function installAiChatMethods(ViewerApp) {
             chat.modelLabel.textContent = settings.on ? `${this._aiChatProviderName(provider)} · ${model}` : '';
             if (view === 'setup') {
                 chat.providerSelect.value = settings.provider;
-                chat.levelSelect.value = PRIVACY_LEVELS.includes(localStorage.getItem(PRIVACY_KEY)) ? localStorage.getItem(PRIVACY_KEY) : 'results';
+                chat.levelSelect.value = PRIVACY_LEVELS.includes(localStore().getItem(PRIVACY_KEY)) ? localStore().getItem(PRIVACY_KEY) : 'results';
                 chat.start.textContent = i18n.t(settings.on ? 'aiChatSave' : 'aiChatStart');
                 chat.back.hidden = !settings.on;
                 chat.root.querySelector('.ai-chat-btn-settings').setAttribute('aria-pressed', 'true');

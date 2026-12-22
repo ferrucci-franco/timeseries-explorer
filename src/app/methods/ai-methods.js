@@ -11,6 +11,7 @@
 
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
+import { localStore } from '../demo-mode.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { createCommandRunner } from '../../ai/commands.js';
 import { CONFIRM_TIMEOUT_MS, DEFAULT_PRIVACY_LEVEL, PRIVACY_LEVELS } from '../../ai/command-catalog.js';
@@ -32,11 +33,11 @@ const fill = (key, values = {}) => Object.entries(values)
     .reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), i18n.t(key));
 
 function readLocal(key) {
-    try { return localStorage.getItem(key); } catch (_) { return null; }
+    try { return localStore().getItem(key); } catch (_) { return null; }
 }
 
 function writeLocal(key, value) {
-    try { localStorage.setItem(key, value); } catch (_) { /* private mode */ }
+    try { localStore().setItem(key, value); } catch (_) { /* private mode */ }
 }
 
 function element(tag, className, text) {
