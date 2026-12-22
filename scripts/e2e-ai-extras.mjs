@@ -246,6 +246,23 @@ async function datasetScenario() {
     near(stats.max, 3, 1e-9, 'and its peak is 3');
     assert.equal(stats.total ?? stats.points ?? stats.rows, 2000, JSON.stringify(stats));
 
+    // Two open files with a signal of one name: drawing one says the other is
+    // there, so the reply can say which file's was drawn.
+    const waves = made.file;
+    const twin = await ok('create_dataset', {
+        name: 'Waves again',
+        axis: { kind: 'seconds', duration_s: 1, rate_hz: 100 },
+        signals: [{ name: 'wave', formula: 'cos(2*pi*t)' }],
+    });
+    const fresh = (await ok('create_plot', {})).created[0];
+    const drawn = await ok('add_signal', { plot: fresh, signals: [{ file: waves, name: 'wave' }] });
+    assert.deepEqual(drawn.same_name, [`"wave" of Waves again.mat (${twin.file})`], JSON.stringify(drawn));
+    assert.match(drawn.same_name_note, /say which file/);
+    const both = await ok('add_signal', { plot: fresh, signals: [{ file: twin.file, name: 'wave' }] });
+    assert.equal(both.same_name, undefined, 'both drawn: nothing to say');
+    const lone = await ok('add_signal', { plot: fresh, signals: [{ file: waves, name: 'twice' }] });
+    assert.equal(lone.same_name, undefined, 'a name no other file has');
+
     // A calendar axis with the solar scenario.
     made = await ok('create_dataset', {
         axis: { kind: 'calendar', duration_s: 7 * 86400, step_s: 600, start_date: '2025-06-01T00:00' },
