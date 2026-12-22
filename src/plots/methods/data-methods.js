@@ -1014,7 +1014,10 @@ proto._highResolutionCalendarAxisConfig = function(fileId, timeVar = null, range
         type: 'linear',
         tickmode: 'array',
         tickvals,
-        ticktext: tickvals.map(value => this._formatGeneratedCalendarDateTime(fileId, value, timeVar)),
+        // The clock over the date, as on every date axis: on one line the
+        // label is too long to lie level (utils/date-axis-fit.js).
+        ticktext: tickvals.map(value => this._formatGeneratedCalendarDateTime(fileId, value, timeVar)
+            .replace(/^(\S+) (.+?)( UTC)$/, '$2<br>$1$3')),
     };
 };
 
