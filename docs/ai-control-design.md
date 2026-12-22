@@ -1282,7 +1282,11 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   en la web la segunda entrada dice "Solo en la versión de escritorio" y
   explica por qué. ☰ termina con las mismas dos entradas bajo un título
   **IA**, y el diseño de teléfono tiene una sección **IA** en Más.
-  `src/app/methods/ai-menu-methods.js`.)
+  `src/app/methods/ai-menu-methods.js`. Debajo de las dos, **¿Cuál me
+  conviene?** abre una comparación sobre la página difuminada —qué
+  necesita cada una, a quién se paga, dónde funciona, para qué sirve—, con
+  la clave gratis de Gemini de Google AI Studio para quien no tiene
+  ninguna.)
 - **`add_signal`** sólo en un gráfico de serie temporal (o sus análisis) y en
   el tablero; en los demás tipos responde `not_available_in_mode` (llegan con
   `set_plot_type` en la etapa 2). El eje Y derecho sólo si el gráfico lo tiene

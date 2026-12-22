@@ -2053,6 +2053,10 @@ proto._renderExtraMenu = function() {
             aiItem.appendChild(note);
         }
     }
+    // Which one suits me? (ai-menu-methods.js): the two compared.
+    const aiWhichItem = aiItem
+        ? makeAction('?', 'aiWhichButton', () => this.openAiWhich(), { titleKey: 'aiWhichIntro' })
+        : null;
     const aiHeading = aiItem ? document.createElement('div') : null;
     if (aiHeading) {
         aiHeading.className = 'extra-menu-heading';
@@ -2060,6 +2064,7 @@ proto._renderExtraMenu = function() {
         aiHeading.textContent = i18n.t('aiMenuButton');
         aiChatItem?.classList.add('extra-menu-ai-item');
         aiItem.classList.add('extra-menu-ai-item');
+        aiWhichItem.classList.add('extra-menu-ai-item');
     }
 
     const helpItem = makeAction('?', 'help', () => {
@@ -2160,7 +2165,7 @@ proto._renderExtraMenu = function() {
     if (guideItem) items.push(guideItem);
     items.push(helpItem);
     // AI closes the menu, under its heading, apart from the rest.
-    if (aiHeading) items.push(aiHeading, ...[aiChatItem, aiItem].filter(Boolean));
+    if (aiHeading) items.push(aiHeading, ...[aiChatItem, aiItem, aiWhichItem].filter(Boolean));
     menu.append(...items);
 };
 
