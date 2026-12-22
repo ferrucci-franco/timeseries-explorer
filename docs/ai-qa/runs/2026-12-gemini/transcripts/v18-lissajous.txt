@@ -1,0 +1,137 @@
+# v18-lissajous  files=['lissajous.csv'] lazy=False
+# setup: [{"name":"lissajous","lazy":false}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: mostrame x contra y
+[ai-chat-msg ai-chat-meta] 25,579 tokens in (22,325 from the cache) · 101 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "a36d0878",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "lissajous.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 5027,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 25.13
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "x",
+              "unit": ""
+            },
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_obxc2jb",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,905 tokens in (22,319 from the cache) · 196 out
+[TOOL] ⚙ set_plot_type · done · 3019 ms
+What the assistant sent
+{
+  "type": "phase2d",
+  "plot": "p_obxc2jb"
+}
+What went back to the assistant (3019 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_obxc2jb",
+    "type": "phase2d",
+    "previous": "timeseries",
+    "changed": true,
+    "signals": [],
+    "note": "add_signal fills it with \"pairs\" ({x, y})."
+  }
+}
+[TOOL] ⚙ add_signal · done · 103 ms
+What the assistant sent
+{
+  "plot": "p_obxc2jb",
+  "pairs": [
+    {
+      "x": {
+        "file": "f1",
+        "name": "x"
+      },
+      "y": {
+        "file": "f1",
+        "name": "y"
+      }
+    }
+  ]
+}
+What went back to the assistant (103 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_obxc2jb",
+    "added": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "pairs": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Aquí tienes el gráfico con x contra y (un diagrama de fase).
+[ai-chat-msg ai-chat-meta] 26,249 tokens in (22,307 from the cache) · 44 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-105-v18-lissajous-t1.png
+
+## ERRORS []

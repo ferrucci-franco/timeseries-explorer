@@ -1,0 +1,109 @@
+[
+ {
+  "id": "t01-example",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "abrí algún ejemplo de la app que tenga una FFT interesante"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t02-new-tab",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "turns": [
+   "poné run1 en una pestaña y run2 en otra"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t03-create-sine",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "creá una señal senoidal de 5 Hz de 2 segundos y graficala"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t04-save-project",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "graficá temperatura y humedad",
+   "guardá todo como proyecto para seguir mañana"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t05-guide",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "mostrame cómo se usa la FFT, con una animación"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t06-lazy-big",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "¿cuánta energía se consumió en total?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t07-crop",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "quedate solo con los primeros 100 segundos",
+   "no, volvé a todo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t08-compare-runs",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "¿cuál de las tres corridas tiene más ruido?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t09-dark",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "poné el modo oscuro"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "t10-zh-howto",
+  "files": [
+   "oven.csv"
+  ],
+  "applang": "zh",
+  "turns": [
+   "我怎么自己测量温度上升的时间常数？"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

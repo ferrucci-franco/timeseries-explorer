@@ -1,0 +1,47 @@
+[
+ {
+  "id": "s01-example",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "abrí algún ejemplo de la app que tenga una FFT interesante"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "s02-guide",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "mostrame cómo se usa la FFT, con una animación"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "s03-noisier",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "¿cuál de las tres corridas tiene más ruido?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "s04-example-no",
+  "files": [
+   "oven.csv"
+  ],
+  "answers": [
+   "no"
+  ],
+  "turns": [
+   "abrí el ejemplo de correlación"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

@@ -1,0 +1,318 @@
+# 27-undo-delete  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (16s, retries 0) USER: Abrí tres gráficos: load_kW, temp_C y los dos juntos.
+[ai-chat-msg ai-chat-meta] 25,043 tokens in · 85 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "e22a7b99",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_stmzge4",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,402 tokens in (22,315 from the cache) · 314 out
+[TOOL] ⚙ add_signal · done · 107 ms
+What the assistant sent
+{
+  "plot": "p_stmzge4",
+  "signals": [
+    {
+      "name": "load_kW",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (107 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_stmzge4",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ create_plot · done · 47 ms
+What the assistant sent
+{
+  "direction": "below",
+  "plot": "p_stmzge4"
+}
+What went back to the assistant (47 ms)
+{
+  "ok": true,
+  "result": {
+    "created": [
+      "p_4b4xuni"
+    ],
+    "next_to": "p_stmzge4",
+    "direction": "below",
+    "plots": [
+      "p_stmzge4",
+      "p_4b4xuni"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,855 tokens in · 94 out
+[TOOL] ⚙ add_signal · done · 40 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "temp_C",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_4b4xuni"
+}
+What went back to the assistant (40 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_4b4xuni",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ create_plot · done · 69 ms
+What the assistant sent
+{
+  "direction": "below",
+  "plot": "p_4b4xuni"
+}
+What went back to the assistant (69 ms)
+{
+  "ok": true,
+  "result": {
+    "created": [
+      "p_3292zy1"
+    ],
+    "next_to": "p_4b4xuni",
+    "direction": "below",
+    "plots": [
+      "p_stmzge4",
+      "p_4b4xuni",
+      "p_3292zy1"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,102 tokens in · 71 out
+[TOOL] ⚙ add_signal · done · 91 ms
+What the assistant sent
+{
+  "plot": "p_3292zy1",
+  "signals": [
+    {
+      "name": "load_kW",
+      "file": "f1"
+    },
+    {
+      "file": "f1",
+      "name": "temp_C"
+    }
+  ]
+}
+What went back to the assistant (91 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3292zy1",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He abierto los tres gráficos que pediste:1.El primer gráfico muestra load_kW.2.El segundo gráfico muestra temp_C.3.El tercer gráfico muestra ambos.
+[ai-chat-msg ai-chat-meta] 26,277 tokens in · 49 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}, {'an': '', 'traces': 1}, {'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-024-27-undo-delete-t1.png
+
+## TURN 2 (6s, retries 0) USER: Borrá el segundo gráfico.
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Close a plot?Assistant (Google (Gemini)) wants to close plot 2, which shows: temp_C.Don’t allowClose it
+[ai-chat-msg ai-chat-meta] 25,972 tokens in (22,287 from the cache) · 122 out
+[TOOL] ⚙ remove_plot · done · 516 ms
+What the assistant sent
+{
+  "plot": "p_4b4xuni"
+}
+What went back to the assistant (516 ms)
+{
+  "ok": true,
+  "result": {
+    "removed": "p_4b4xuni",
+    "plots": [
+      "p_stmzge4",
+      "p_3292zy1"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He borrado el segundo gráfico. Ahora solo quedan visibles el primero (load_kW) y el tercero (ambos, load_kW y temp_C).
+[ai-chat-msg ai-chat-meta] 26,144 tokens in · 68 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}, {'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-025-27-undo-delete-t2.png
+
+## TURN 3 (30s, retries 0) USER: Deshacé lo último.
+[ai-chat-msg ai-chat-meta] 26,088 tokens in (22,276 from the cache) · 132 out
+[TOOL] ⚙ create_plot · done · 104 ms
+What the assistant sent
+{
+  "plot": "p_stmzge4",
+  "direction": "below"
+}
+What went back to the assistant (104 ms)
+{
+  "ok": true,
+  "result": {
+    "created": [
+      "p_nctav8y"
+    ],
+    "next_to": "p_stmzge4",
+    "direction": "below",
+    "plots": [
+      "p_stmzge4",
+      "p_nctav8y",
+      "p_3292zy1"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,300 tokens in (22,270 from the cache) · 207 out
+[TOOL] ⚙ add_signal · done · 40 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "temp_C",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_nctav8y"
+}
+What went back to the assistant (40 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_nctav8y",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He restaurado el gráfico que contenía temp_C. Ahora vuelves a tener la disposición anterior de tres gráficos.
+[ai-chat-msg ai-chat-meta] 26,580 tokens in · 50 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}, {'an': '', 'traces': 2}, {'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-026-27-undo-delete-t3.png
+
+## ERRORS []

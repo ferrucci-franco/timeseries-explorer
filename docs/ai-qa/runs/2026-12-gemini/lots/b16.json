@@ -1,0 +1,32 @@
+[
+ {
+  "id": "x04b-motor90",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "¿cuánto tarda la velocidad en llegar al 90% de su valor final?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x06b-report",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "necesito para mi informe: tiempo de subida, sobrepico y tiempo de establecimiento de y"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x07-py-np",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "con python calculá el valor RMS de x_m"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

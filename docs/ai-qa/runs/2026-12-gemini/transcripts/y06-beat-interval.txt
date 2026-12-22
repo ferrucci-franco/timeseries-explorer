@@ -1,0 +1,161 @@
+# y06-beat-interval  files=['ecg.csv'] lazy=False
+# setup: [{"name":"ecg","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: medí el tiempo entre dos latidos con los cursores
+[ai-chat-msg ai-chat-meta] 25,163 tokens in (22,322 from the cache) · 114 out
+[TOOL] ⚙ get_state · done · 8 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (8 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "190114c1",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "ecg.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 15000,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 59.996
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "ecg_mV",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_qeyvudn",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_a
+[ai-chat-msg ai-chat-meta] 25,990 tokens in (22,320 from the cache) · 172 out
+[TOOL] ⚙ add_signal · done · 106 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "ecg_mV"
+    }
+  ],
+  "plot": "p_qeyvudn"
+}
+What went back to the assistant (106 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_qeyvudn",
+    "added": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,237 tokens in (22,313 from the cache) · 43 out
+[TOOL] ⚙ set_cursors · done · 14 ms
+What the assistant sent
+{
+  "enabled": true,
+  "plot": "p_qeyvudn"
+}
+What went back to the assistant (14 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_qeyvudn",
+    "view": "time",
+    "enabled": true,
+    "a": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 14.999,
+      "y": -0.04702539532
+    },
+    "b": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 44.997,
+      "y": -0.1234596964
+    },
+    "dy": -0.07643430109,
+    "dx": 29.998,
+    "dx_unit": "",
+    "slope": -0.002547979902,
+    "inverse_dx": 0.0333355557,
+    "inverse_dx_unit": "",
+    "secant": false
+  }
+}
+[ai-chat-msg ai-chat-assistant] He añadido la señal de ECG al gráfico y he activado los cursores.Para medir el tiempo entre dos latidos:1.Arrastra el cursor A sobre el pico de un latido.2.Arrastra el cursor B sobre el pico del siguiente latido.El cuadro de los cursores (que aparece en el gráfico) te mostrará el valor Δx, que es la diferencia de tiempo entre ambos picos.
+[ai-chat-msg ai-chat-meta] 26,487 tokens in (24,335 from the cache) · 127 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-013-y06-beat-interval-t1.png
+
+## ERRORS []

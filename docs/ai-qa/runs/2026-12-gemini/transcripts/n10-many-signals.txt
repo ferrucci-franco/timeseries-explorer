@@ -1,0 +1,155 @@
+# n10-many-signals  files=['power_meter.csv'] lazy=True
+# setup: [{"name":"power_meter","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: mostrame tensión y corriente en el mismo gráfico pero que se vean bien las dos
+[ai-chat-msg ai-chat-meta] 25,519 tokens in (22,325 from the cache) · 109 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "959570f6",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "power_meter.csv",
+        "format": "csv",
+        "mode": "lazy",
+        "rows": 2000000,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 199.9999
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "v_V",
+              "unit": ""
+            },
+            {
+              "name": "i_A",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_azqvzk6",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,865 tokens in (22,319 from the cache) · 384 out
+[TOOL] ⚙ add_signal · done · 166 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "v_V"
+    },
+    {
+      "file": "f1",
+      "name": "i_A"
+    }
+  ],
+  "plot": "p_azqvzk6"
+}
+What went back to the assistant (166 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_azqvzk6",
+    "added": [
+      {
+        "file": "f1",
+        "name": "v_V"
+      },
+      {
+        "file": "f1",
+        "name": "i_A"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "v_V"
+      },
+      {
+        "file": "f1",
+        "name": "i_A"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_trace · done · 256 ms
+What the assistant sent
+{
+  "axis": "y2",
+  "plot": "p_azqvzk6",
+  "signal": {
+    "file": "f1",
+    "name": "i_A"
+  }
+}
+What went back to the assistant (256 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_azqvzk6",
+    "signals": [
+      {
+        "file": "f1",
+        "name": "v_V",
+        "color": "#2196F3",
+        "line": "linear"
+      },
+      {
+        "file": "f1",
+        "name": "i_A",
+        "axis": "y2",
+        "color": "#FF5722",
+        "line": "linear"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He añadido las señales v_V y i_A al gráfico. Para que se vean claramente, he colocado la corriente (i_A) en un eje secundario (y2) a la derecha, de modo que cada una tenga su propia escala y sea fácil distinguir sus valores.
+[ai-chat-msg ai-chat-meta] 26,452 tokens in (24,336 from the cache) · 108 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-074-n10-many-signals-t1.png
+
+## ERRORS []

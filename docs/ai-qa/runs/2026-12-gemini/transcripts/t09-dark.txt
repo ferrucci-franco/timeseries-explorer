@@ -1,0 +1,72 @@
+# t09-dark  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: poné el modo oscuro
+[ai-chat-msg ai-chat-meta] 25,300 tokens in · 92 out
+[TOOL] ⚙ set_app_options · done · 194 ms
+What the assistant sent
+{
+  "theme": "dark"
+}
+What went back to the assistant (194 ms)
+{
+  "ok": true,
+  "result": {
+    "changed": [
+      "theme"
+    ],
+    "options": {
+      "theme": "dark",
+      "language": "en",
+      "fullscreen": false,
+      "window_zoom_percent": null,
+      "phone_layout": false,
+      "link_time_axes": true,
+      "hover_proximity": true,
+      "hover_run_parameters": true,
+      "sync_hover": false,
+      "sync_hover_corner": "bottom_left",
+      "mouse_wheel_zoom": true,
+      "slider_wheel": true,
+      "legend": {
+        "position": "overlay",
+        "corner": "top_left",
+        "units": false
+      },
+      "variable_list": {
+        "descriptions": false,
+        "point_counts": true,
+        "numeric_only": false,
+        "alphabetical": true,
+        "filter": ""
+      },
+      "display": {
+        "time_points": 2000,
+        "trajectory_points": 4000,
+        "pan_zoom_refresh": "auto",
+        "decimal_separator": "auto",
+        "thousands_separator": "auto",
+        "full_load_mb": {
+          "csv": 300,
+          "parquet": 100,
+          "matlab": 250,
+          "excel": 50,
+          "pickle": 80,
+          "pypsa_netcdf": 250,
+          "audio": 400
+        },
+        "lazy_results_mb": 1024,
+        "lazy_results_storage": "disk",
+        "compact_hint_mb": 500
+      }
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] OK. He activado el modo oscuro.
+[ai-chat-msg ai-chat-meta] 25,674 tokens in · 9 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-044-t09-dark-t1.png
+
+## ERRORS []

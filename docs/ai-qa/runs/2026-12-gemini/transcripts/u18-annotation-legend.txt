@@ -1,0 +1,315 @@
+# u18-annotation-legend  files=['run1.csv', 'run2.csv', 'run3.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false},{"name":"run3","lazy":false}]
+chat ready
+
+
+## TURN 1 (8s, retries 0) USER: superponé las tres corridas y poné en la leyenda 'ganancia 1', 'ganancia 2' y 'ganancia 3'
+[ai-chat-msg ai-chat-meta] 25,327 tokens in (22,323 from the cache) · 126 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "a65fcb7a",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f3",
+        "name": "run3.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "va
+[ai-chat-msg ai-chat-meta] 26,335 tokens in (22,322 from the cache) · 950 out
+[TOOL] ⚙ create_formula · done · 5 ms
+What the assistant sent
+{
+  "formula": "y",
+  "name": "ganancia 1",
+  "file": "f1"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "ganancia 1",
+    "formula": "y"
+  }
+}
+[TOOL] ⚙ create_formula · done · 2 ms
+What the assistant sent
+{
+  "formula": "y",
+  "file": "f2",
+  "name": "ganancia 2"
+}
+What went back to the assistant (2 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f2",
+    "name": "ganancia 2",
+    "formula": "y"
+  }
+}
+[TOOL] ⚙ create_formula · done · 7 ms
+What the assistant sent
+{
+  "name": "ganancia 3",
+  "formula": "y",
+  "file": "f3"
+}
+What went back to the assistant (7 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f3",
+    "name": "ganancia 3",
+    "formula": "y"
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,395 tokens in (24,337 from the cache) · 97 out
+[TOOL] ⚙ add_signal · done · 182 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "ganancia 1",
+      "file": "f1"
+    },
+    {
+      "name": "ganancia 2",
+      "file": "f2"
+    },
+    {
+      "name": "ganancia 3",
+      "file": "f3"
+    }
+  ],
+  "plot": "p_3sguzyo"
+}
+What went back to the assistant (182 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3sguzyo",
+    "added": [
+      {
+        "file": "f1",
+        "name": "ganancia 1"
+      },
+      {
+        "file": "f2",
+        "name": "ganancia 2"
+      },
+      {
+        "file": "f3",
+        "name": "ganancia 3"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ganancia 1"
+      },
+      {
+        "file": "f2",
+        "name": "ganancia 2"
+      },
+      {
+        "file": "f3",
+        "name": "ganancia 3"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He superpuesto las tres corridas en el gráfico, creando señales nuevas con los nombres "ganancia 1", "ganancia 2" y "ganancia 3" para que aparezcan correctamente en la leyenda.
+[ai-chat-msg ai-chat-meta] 27,631 tokens in (24,331 from the cache) · 68 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-041-u18-annotation-legend-t1.png
+
+## TURN 2 (3s, retries 0) USER: cambiá los colores: rojo, verde y azul
+[ai-chat-msg ai-chat-meta] 26,702 tokens in (24,326 from the cache) · 300 out
+[TOOL] ⚙ set_trace · done · 219 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f1",
+    "name": "ganancia 1"
+  },
+  "plot": "p_3sguzyo",
+  "color": "#ff0000"
+}
+What went back to the assistant (219 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3sguzyo",
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ganancia 1",
+        "color": "#ff0000",
+        "line": "linear"
+      },
+      {
+        "file": "f2",
+        "name": "ganancia 2",
+        "color": "#FF5722",
+        "line": "linear"
+      },
+      {
+        "file": "f3",
+        "name": "ganancia 3",
+        "color": "#4CAF50",
+        "line": "linear"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_trace · done · 208 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f2",
+    "name": "ganancia 2"
+  },
+  "plot": "p_3sguzyo",
+  "color": "#00ff00"
+}
+What went back to the assistant (208 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3sguzyo",
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ganancia 1",
+        "color": "#ff0000",
+        "line": "linear"
+      },
+      {
+        "file": "f2",
+        "name": "ganancia 2",
+        "color": "#00ff00",
+        "line": "linear"
+      },
+      {
+        "file": "f3",
+        "name": "ganancia 3",
+        "color": "#4CAF50",
+        "line": "linear"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_trace · done · 210 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f3",
+    "name": "ganancia 3"
+  },
+  "plot": "p_3sguzyo",
+  "color": "#0000ff"
+}
+What went back to the assistant (210 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3sguzyo",
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ganancia 1",
+        "color": "#ff0000",
+        "line": "linear"
+      },
+      {
+        "file": "f2",
+        "name": "ganancia 2",
+        "color": "#00ff00",
+        "line": "linear"
+      },
+      {
+        "file": "f3",
+        "name": "ganancia 3",
+        "color": "#0000ff",
+        "line": "linear"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He cambiado los colores de las señales: "ganancia 1" ahora es rojo, "ganancia 2" es verde y "ganancia 3" es azul.
+[ai-chat-msg ai-chat-meta] 27,389 tokens in (24,309 from the cache) · 61 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-042-u18-annotation-legend-t2.png
+
+## ERRORS []

@@ -1,0 +1,12 @@
+# w09-howto-filter  files=['ecg.csv'] lazy=False
+# setup: [{"name":"ecg","lazy":false}]
+chat ready
+
+
+## TURN 1 (2s, retries 0) USER: ¿cómo filtro el ruido de 50 Hz a mano, sin que lo hagas vos? decime dónde hago clic
+[ai-chat-msg ai-chat-assistant] Para filtrar el ruido de 50 Hz manualmente usando las herramientas de la aplicación, sigue estos pasos:1.Abre el panel de herramientas: En la barra lateral izquierda, busca la sección Data tools (Herramientas de datos).2.Selecciona la señal: Haz clic en la señal que quieres filtrar para que se marque como activa.3.Elige el filtro: En el panel de herramientas, selecciona Filter (Filtro).4.Configura el filtro:•En Design (Diseño), elige la familia de filtro que prefieras (por ejemplo, Butterworth es común).•En Response (Respuesta), selecciona Bandstop (Banda eliminada) para eliminar específicamente el ruido de 50 Hz, o Lowpass (Pasa bajos) si quieres eliminar todo lo que está por encima de esa frecuencia.•Si elegiste Bandstop, coloca 50 en Cutoff (frecuencia de corte).•Ajusta el Order (Orden) del filtro (un valor entre 2 y 4 suele ser suficiente para empezar).5.Aplica: Haz clic en el botón de aplicar o ejecutar (normalmente un icono de verificación o "Run") en la parte inferior del panel. La herramienta creará automáticamente una nueva señal limpia en tu archivo.Si necesitas ayuda para ver la frecuencia del ruido antes de filtrar, puedes usar la herramienta de Análisis en la barra superior de la gráfica y seleccionar FFT (Transformada de Fourier) para confirmar que el pico de ruido está efectivamente en 50 Hz.
+[ai-chat-msg ai-chat-meta] 25,898 tokens in (22,327 from the cache) · 460 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-124-w09-howto-filter-t1.png
+
+## ERRORS []

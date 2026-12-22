@@ -1,0 +1,87 @@
+[
+ {
+  "id": "u01-daily-pattern",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "¿cómo es el consumo típico a lo largo del día?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u02-heatmap",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "mostrame un mapa de calor del consumo por hora y día"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u03-corr",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "¿están relacionadas la temperatura y la humedad?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u04-trend",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "¿el consumo sube o baja a lo largo del año?",
+   "¿cuánto por mes?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u05-hist-range",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "histograma de la temperatura solo cuando ya está estable, después de los 300 s"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u06-fit-tau",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "ajustá un primer orden a la temperatura y decime la constante de tiempo",
+   "¿qué tan bueno es el ajuste?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u07-change-mind",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "hacé la FFT de x_m",
+   "no, mejor un histograma",
+   "bueno, sacá todo el análisis"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "u08-two-files-same-name",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "turns": [
+   "graficá y"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

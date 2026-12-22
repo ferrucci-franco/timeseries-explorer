@@ -1,0 +1,172 @@
+# z01-axis-names  files=['step_response.csv'] lazy=False
+# setup: [{"name":"step_response","lazy":false}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: graficá todo y poneles nombres lindos a los ejes
+[ai-chat-msg ai-chat-meta] 25,260 tokens in (22,322 from the cache) · 368 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "c38dc07d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "step_response.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 10000,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 9.999
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "u",
+              "unit": ""
+            },
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_t0geu8a",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      
+[ai-chat-msg ai-chat-meta] 26,348 tokens in (22,322 from the cache) · 337 out
+[TOOL] ⚙ add_signal · done · 244 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "u",
+      "file": "f1"
+    },
+    {
+      "name": "y",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_t0geu8a"
+}
+What went back to the assistant (244 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_t0geu8a",
+    "added": [
+      {
+        "file": "f1",
+        "name": "u"
+      },
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "u"
+      },
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_variable · done · 104 ms
+What the assistant sent
+{
+  "unit": "V",
+  "signal": {
+    "file": "f1",
+    "name": "u"
+  }
+}
+What went back to the assistant (104 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "u",
+    "unit": "V",
+    "inverted": false
+  }
+}
+[TOOL] ⚙ set_variable · done · 95 ms
+What the assistant sent
+{
+  "unit": "m",
+  "signal": {
+    "file": "f1",
+    "name": "y"
+  }
+}
+What went back to the assistant (95 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "y",
+    "unit": "m",
+    "inverted": false
+  }
+}
+[ai-chat-msg ai-chat-assistant] Grafiqué las señales u y y del archivo step_response.csv y les asigné unidades ("V" para la entrada y "m" para la salida) para que los ejes se vean claros.
+[ai-chat-msg ai-chat-meta] 26,855 tokens in (24,333 from the cache) · 103 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-018-z01-axis-names-t1.png
+
+## ERRORS []

@@ -1,0 +1,219 @@
+# v02-export-month  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: poné una ganancia de 2 al archivo
+[ai-chat-msg ai-chat-meta] 25,584 tokens in (22,325 from the cache) · 140 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "19b79e18",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_yjyhbnh",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "var
+[ai-chat-msg ai-chat-meta] 26,484 tokens in (24,353 from the cache) · 56 out
+[TOOL] ⚙ set_file_transform · done · 3 ms
+What the assistant sent
+{
+  "file": "f1",
+  "gain": 2
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "transform": {
+      "time_shift": 0,
+      "gain": 2,
+      "y_offset": 0,
+      "crop_start": null,
+      "crop_end": null,
+      "time_source": "file",
+      "time_display": "calendar",
+      "clock": "24h"
+    },
+    "time": {
+      "name": "timestamp",
+      "kind": "calendar",
+      "unit": "datetime",
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-12-31T23:00:00.000Z"
+    },
+    "note": "crop_start and crop_end are on the file's own x axis, before time_shift is added. Plots and analyses of this file follow the change."
+  }
+}
+[ai-chat-msg ai-chat-assistant] He aplicado una ganancia de 2 al archivo building.csv (f1). Todas las visualizaciones y análisis ahora reflejarán este cambio en los valores.
+[ai-chat-msg ai-chat-meta] 26,724 tokens in (24,346 from the cache) · 51 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-083-v02-export-month-t1.png
+
+## TURN 2 (5s, retries 0) USER: exportá a CSV solo enero de load_kW
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Save a file?Assistant (Google (Gemini)) wants to save plot 2 as “enero_load_kW.csv” (CSV) on this computer.Don’t allowSave it
+[ai-chat-msg ai-chat-meta] 26,614 tokens in (24,345 from the cache) · 145 out
+[TOOL] ⚙ create_plot · done · 12 ms
+What the assistant sent
+{
+  "plot": "p_yjyhbnh",
+  "direction": "below"
+}
+What went back to the assistant (12 ms)
+{
+  "ok": true,
+  "result": {
+    "created": [
+      "p_p6u3b7z"
+    ],
+    "next_to": "p_yjyhbnh",
+    "direction": "below",
+    "plots": [
+      "p_yjyhbnh",
+      "p_p6u3b7z"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,832 tokens in (24,338 from the cache) · 201 out
+[TOOL] ⚙ add_signal · done · 133 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ],
+  "plot": "p_p6u3b7z"
+}
+What went back to the assistant (133 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_p6u3b7z",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,108 tokens in (24,331 from the cache) · 116 out
+[TOOL] ⚙ set_x_range · done · 392 ms
+What the assistant sent
+{
+  "plot": "p_p6u3b7z",
+  "range": {
+    "end": "2025-02-01T00:00:00.000Z",
+    "start": "2025-01-01T00:00:00.000Z"
+  }
+}
+What went back to the assistant (392 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_p6u3b7z",
+    "x_range": {
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-02-01T00:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,323 tokens in (24,324 from the cache) · 329 out
+[TOOL] ⚙ export · done · 480 ms
+What the assistant sent
+{
+  "file_name": "enero_load_kW.csv",
+  "plot": "p_p6u3b7z",
+  "format": "csv"
+}
+What went back to the assistant (480 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_p6u3b7z",
+    "format": "csv",
+    "file_name": "enero_load_kW.csv",
+    "note": "Handed to the app's download: where it lands is the user's choice (the desktop may ask them)."
+  }
+}
+[ai-chat-msg ai-chat-assistant] He configurado el gráfico para mostrar únicamente enero (del 1 al 31 de enero de 2025) y he iniciado la exportación a CSV con el nombre enero_load_kW.csv. La aplicación debería solicitarte dónde guardar el archivo en breve.
+[ai-chat-msg ai-chat-meta] 27,731 tokens in (24,319 from the cache) · 72 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}, {'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-084-v02-export-month-t2.png
+
+## ERRORS []

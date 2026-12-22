@@ -1,0 +1,157 @@
+# t07-crop  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: quedate solo con los primeros 100 segundos
+[ai-chat-msg ai-chat-meta] 25,307 tokens in (22,323 from the cache) · 106 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "04d65b0d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "oven.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 1200,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 599.5
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "T_oven",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_8xot82x",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_ar
+[ai-chat-msg ai-chat-meta] 26,124 tokens in (22,321 from the cache) · 514 out
+[TOOL] ⚙ set_file_transform · done · 3 ms
+What the assistant sent
+{
+  "crop_end": 100,
+  "file": "f1"
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "transform": {
+      "time_shift": 0,
+      "gain": 1,
+      "y_offset": 0,
+      "crop_start": null,
+      "crop_end": 100,
+      "time_source": "file",
+      "numeric_display": "seconds"
+    },
+    "time": {
+      "name": "t_s",
+      "kind": "seconds",
+      "unit": "",
+      "start": 0,
+      "end": 100
+    },
+    "note": "crop_start and crop_end are on the file's own x axis, before time_shift is added. Plots and analyses of this file follow the change."
+  }
+}
+[ai-chat-msg ai-chat-assistant] He recortado el archivo "oven.csv" para mostrar únicamente los primeros 100 segundos.
+[ai-chat-msg ai-chat-meta] 26,775 tokens in (24,346 from the cache) · 37 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-041-t07-crop-t1.png
+
+## TURN 2 (6s, retries 0) USER: no, volvé a todo
+[ai-chat-msg ai-chat-meta] 26,227 tokens in · 110 out
+[TOOL] ⚙ set_file_transform · done · 2 ms
+What the assistant sent
+{
+  "file": "f1",
+  "uncrop": true
+}
+What went back to the assistant (2 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "transform": {
+      "time_shift": 0,
+      "gain": 1,
+      "y_offset": 0,
+      "crop_start": null,
+      "crop_end": null,
+      "time_source": "file",
+      "numeric_display": "seconds"
+    },
+    "time": {
+      "name": "t_s",
+      "kind": "seconds",
+      "unit": "",
+      "start": 0,
+      "end": 599.5
+    },
+    "note": "crop_start and crop_end are on the file's own x axis, before time_shift is added. Plots and analyses of this file follow the change."
+  }
+}
+[ai-chat-msg ai-chat-assistant] He revertido el recorte; ahora el archivo muestra todo su rango original (hasta 599.5 segundos).
+[ai-chat-msg ai-chat-meta] 26,468 tokens in · 24 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-042-t07-crop-t2.png
+
+## ERRORS []

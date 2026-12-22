@@ -1,0 +1,168 @@
+[
+ {
+  "id": "x01-dock-ask",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "el chat me tapa el gráfico, ¿se puede poner al costado?",
+   "graficá la temperatura"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x02-docked-work",
+  "files": [
+   "step_response.csv"
+  ],
+  "pre_js": "localStorage.setItem('omv-ai-chat-dock', JSON.stringify({docked:true,width:420})); window.app._aiChatPlaceDock(); return 1",
+  "turns": [
+   "mostrame la respuesta al escalón y medí el sobrepico",
+   "¿dónde veo el resultado?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x03-undo",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "graficá todas las señales",
+   "uy no, demasiadas. volvé a como estaba antes"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x04-vague",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "mostrame lo interesante de este archivo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x05-other-signal",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "graficá la temperatura",
+   "no, la otra, la de humedad",
+   "y ahora las dos juntas pero cada una en su eje"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x06-howto",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "¿cómo hago yo mismo, sin vos, para medir la frecuencia cardíaca en esta app?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x07-lazy-fft",
+  "files": [
+   "vibration.h5"
+  ],
+  "lazy": true,
+  "turns": [
+   "hacé la FFT de la aceleración",
+   "cambiá la ventana a Hann"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x08-paper",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "dejá el gráfico listo para un paper",
+   "exportalo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x09-denoise",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "sacale el ruido a la señal",
+   "más suave todavía"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x10-welch",
+  "files": [
+   "power_meter.csv"
+  ],
+  "turns": [
+   "con python calculá la PSD con welch de la primera señal y mostrámela"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x11-pip",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "instalá statsmodels y hacé una descomposición estacional diaria de load_kW"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x12-units",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "¿en qué unidades están estas señales?",
+   "pasá el nivel a centímetros"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x13-startover-no",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "answers": [
+   "no"
+  ],
+  "turns": [
+   "superponé run1 y run2",
+   "borrá todo y empezamos de cero"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x14-fr",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "Peux-tu tracer la température et me dire sa valeur maximale ?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x15-axis-names",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "graficá todo y poneles nombres lindos a los ejes"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

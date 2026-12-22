@@ -1,0 +1,52 @@
+# s02-guide  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: mostrame cómo se usa la FFT, con una animación
+[ai-chat-msg ai-chat-meta] 25,414 tokens in (22,324 from the cache) · 131 out
+[TOOL] ⚙ show_help · done · 28 ms
+What the assistant sent
+{
+  "chapter": "fft",
+  "what": "guide"
+}
+What went back to the assistant (28 ms)
+{
+  "ok": true,
+  "result": {
+    "shown": "guide",
+    "chapter": "fft",
+    "chapters": [
+      "csv-parsing",
+      "time-dashboard",
+      "phase-plots",
+      "data-tools",
+      "remove-outliers",
+      "derived-variables",
+      "create-data",
+      "create-data-heatmap",
+      "fft",
+      "temporal-profile",
+      "curve-fit",
+      "trend",
+      "measure",
+      "modelica",
+      "load-as-new",
+      "pypsa",
+      "era5-maps",
+      "live-update",
+      "ai-chat",
+      "ai-connect",
+      "python-filter",
+      "phone",
+      "tablet"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Para ver cómo se utiliza la Transformada de Fourier (FFT) en Time Series Explorer, he abierto la guía animada sobre el tema. La verás desplegada en la pantalla.En resumen:1.Selecciona una señal de tiempo en una gráfica.2.Usa el menú Análisis en la barra superior de la gráfica y elige FFT.3.El panel de la derecha te permitirá ajustar los parámetros, como el tipo de ventana (hann, blackman, etc.) o la escala del eje de amplitudes (normal, dB, dB relativo).La animación que se ha abierto te mostrará paso a paso cómo realizar estos ajustes para analizar las frecuencias de tus datos. ¿Necesitas ayuda con alguna señal en particular una vez que hayas visto la guía?
+[ai-chat-msg ai-chat-meta] 25,708 tokens in (22,317 from the cache) · 219 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-047-s02-guide-t1.png
+
+## ERRORS []

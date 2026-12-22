@@ -1,0 +1,177 @@
+# w12-wrong-file  files=['building.csv', 'weather.csv'] lazy=False
+# setup: [{"name":"building","lazy":false},{"name":"weather","lazy":false}]
+chat ready
+
+
+## TURN 1 (36s, retries 0) USER: graficá la temperatura
+[ai-chat-msg ai-chat-meta] 25,051 tokens in · 68 out
+[TOOL] ⚙ get_state · done · 8 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (8 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "7a6c7476",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "weather.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8604,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-03-01T00:00:00.000Z",
+          "end": "2025-04-29T23:50:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "humidity_pct",
+              "unit": ""
+            }
+          ]
+       
+[ai-chat-msg ai-chat-meta] 26,043 tokens in (22,320 from the cache) · 235 out
+[TOOL] ⚙ add_signal · done · 112 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "temp_C",
+      "file": "f2"
+    }
+  ],
+  "plot": "p_qj6rg2j"
+}
+What went back to the assistant (112 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_qj6rg2j",
+    "added": [
+      {
+        "file": "f2",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f2",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Grafiqué temp_C del archivo weather.csv. ¿Te gustaría que agregue también la temperatura de building.csv en el mismo gráfico?
+[ai-chat-msg ai-chat-meta] 26,352 tokens in (22,314 from the cache) · 93 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-005-w12-wrong-file-t1.png
+
+## TURN 2 (3s, retries 0) USER: no, la del otro archivo
+[ai-chat-msg ai-chat-meta] 26,148 tokens in (22,312 from the cache) · 140 out
+[TOOL] ⚙ remove_signal · done · 14 ms
+What the assistant sent
+{
+  "plot": "p_qj6rg2j",
+  "signal": {
+    "file": "f2",
+    "name": "temp_C"
+  }
+}
+What went back to the assistant (14 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_qj6rg2j",
+    "removed": {
+      "file": "f2",
+      "name": "temp_C"
+    },
+    "signals": []
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,338 tokens in (22,306 from the cache) · 54 out
+[TOOL] ⚙ add_signal · done · 74 ms
+What the assistant sent
+{
+  "plot": "p_qj6rg2j",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "temp_C"
+    }
+  ]
+}
+What went back to the assistant (74 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_qj6rg2j",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Listo, cambié la señal por temp_C de building.csv.
+[ai-chat-msg ai-chat-meta] 26,466 tokens in (24,325 from the cache) · 42 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-006-w12-wrong-file-t2.png
+
+## ERRORS []

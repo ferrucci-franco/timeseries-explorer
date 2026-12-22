@@ -1,0 +1,128 @@
+# v01-same-name  files=['run1.csv', 'run2.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: graficá y
+[ai-chat-msg ai-chat-meta] 25,407 tokens in · 114 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "d31045ab",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_sm3wdya",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log
+[ai-chat-msg ai-chat-meta] 26,314 tokens in (22,322 from the cache) · 176 out
+[TOOL] ⚙ add_signal · done · 101 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f2",
+      "name": "y"
+    }
+  ],
+  "plot": "p_sm3wdya"
+}
+What went back to the assistant (101 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_sm3wdya",
+    "added": [
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ],
+    "same_name": [
+      "\"y\" of run1.mat (f1)"
+    ],
+    "same_name_note": "Other open files have a signal of the same name, not drawn: say which file's you drew, and offer the others (unless the user named the file)."
+  }
+}
+[ai-chat-msg ai-chat-assistant] Grafiqué y del archivo run2.csv (f2). El archivo run1.csv (f1) también tiene una señal llamada y; ¿te gustaría que la agregue también para comparar?
+[ai-chat-msg ai-chat-meta] 26,620 tokens in (24,345 from the cache) · 110 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-062-v01-same-name-t1.png
+
+## ERRORS []

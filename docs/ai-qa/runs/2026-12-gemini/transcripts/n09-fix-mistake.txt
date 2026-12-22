@@ -1,0 +1,171 @@
+# n09-fix-mistake  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: graficá temp_C
+[ai-chat-msg ai-chat-meta] 25,509 tokens in (22,324 from the cache) · 54 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "27856638",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_7uou1m1",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,839 tokens in · 96 out
+[TOOL] ⚙ add_signal · done · 109 ms
+What the assistant sent
+{
+  "plot": "p_7uou1m1",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "temp_C"
+    }
+  ]
+}
+What went back to the assistant (109 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_7uou1m1",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado temp_C en el gráfico activo.
+[ai-chat-msg ai-chat-meta] 26,009 tokens in (22,311 from the cache) · 34 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-072-n09-fix-mistake-t1.png
+
+## TURN 2 (5s, retries 0) USER: me equivoqué, era load_kW, no temperatura
+[ai-chat-msg ai-chat-meta] 25,943 tokens in (22,311 from the cache) · 222 out
+[TOOL] ⚙ remove_signal · done · 16 ms
+What the assistant sent
+{
+  "plot": "p_7uou1m1",
+  "signal": {
+    "name": "temp_C",
+    "file": "f1"
+  }
+}
+What went back to the assistant (16 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_7uou1m1",
+    "removed": {
+      "file": "f1",
+      "name": "temp_C"
+    },
+    "signals": []
+  }
+}
+[TOOL] ⚙ add_signal · done · 56 ms
+What the assistant sent
+{
+  "plot": "p_7uou1m1",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ]
+}
+What went back to the assistant (56 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_7uou1m1",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He cambiado la señal en el gráfico: ahora muestra load_kW.
+[ai-chat-msg ai-chat-meta] 26,287 tokens in · 15 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-073-n09-fix-mistake-t2.png
+
+## ERRORS []
