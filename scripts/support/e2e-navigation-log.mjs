@@ -42,6 +42,39 @@ const REASON = /outdated optimize dep|page reload|server connection lost|hmr upd
 
 const WATCHED = Symbol.for('omv.e2e.navigationLog');
 
+// An evaluate whose function returns a promise answers from a quiet task.
+//
+// Why: in the Chromium the pinned Playwright runs (141), the browser's
+// debugger holds the promise an evaluate waits for only weakly. Once that
+// promise has settled, nothing else holds it; if a garbage collection comes
+// before the debugger's own callback has run — after the microtasks queued
+// ahead of it, which the app's work leaves plenty of — the promise is
+// collected and the call fails with "Promise was collected", which Playwright
+// reports as "Execution context was destroyed, most likely because of a
+// navigation". The page is untouched and the call itself was answered.
+// `e2e:lazy-mat` lost its second `run_data_tool` this way in about one run in
+// two on CI (PR #575; measured with the protocol log), while newer Chromium,
+// which keeps the promise until it is read, never does.
+//
+// So the answer is handed back from a timer task of its own: by then the app's
+// microtasks have run, and between the promise settling and the debugger's
+// callback there is nothing left to allocate, so nothing to collect it. The
+// function runs exactly as Playwright would run it (the same `String(fn)`, in
+// the page, with the same argument); one that does not return a promise is
+// answered as before, at once.
+function settleInQuietTask({ source, arg, hasArg }) {
+    // eslint-disable-next-line no-eval
+    const fn = (0, eval)(`(${source})`);
+    const value = hasArg ? fn(arg) : fn();
+    if (!value || typeof value.then !== 'function') return value;
+    return Promise.resolve(value).then(result => new Promise(resolve => setTimeout(() => resolve(result), 0)));
+}
+
+// A function written as an expression: an arrow, `function`, `async`. A
+// method's shorthand (`name() {}`) is not one, and goes to Playwright as is.
+const EXPRESSION = /^\s*(?:async\b\s*)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>)/;
+const settles = body => typeof body === 'function' && EXPRESSION.test(String(body));
+
 function watchPage(page) {
     // Once per page: `browser.newPage()` goes through the public
     // `newContext()` and `context.newPage()`, both wrapped below, so a page
@@ -64,24 +97,13 @@ function watchPage(page) {
             }
         };
     }
-    // And so is a reload the script asks for from inside the page, which
-    // several checks do to see what survives one:
-    // `page.evaluate(() => location.reload())`. That is the same navigation as
-    // `page.reload()` as far as this log is concerned, and counting it is what
-    // makes the rest of the log mean something: a run of the suite printed
-    // seven of those, from a check that passed.
-    //
-    // Only an evaluate whose own source navigates counts — `String(fn)` is that
-    // source — because every check calls evaluate constantly, and a blanket
-    // grace after each one would blind this. The grace is for the navigation
-    // itself, which commits after the call has returned.
     // "Execution context was destroyed" is not always a navigation:
     // Playwright gives that message to any error the browser answers an
-    // evaluate with that is not the page's own exception — a promise the page
-    // dropped ("Promise was collected"), a result it could not send. So when
-    // an evaluate fails with it, wait for the events still on their way (a
-    // navigation, a crash) and say which it was, before the script's uncaught
-    // error ends the process and takes them with it.
+    // evaluate with that is not the page's own exception — "Promise was
+    // collected" (see settleInQuietTask below), a result it could not send. So
+    // when an evaluate fails with it, wait for the events still on their way
+    // (a navigation, a crash) and say which it was, before the script's
+    // uncaught error ends the process and takes them with it.
     let documents = 0;
     let crashed = false;
     page.on('crash', () => { crashed = true; });
@@ -93,7 +115,7 @@ function watchPage(page) {
         const replaced = documents - before;
         let state = '';
         try {
-            state = JSON.stringify(await page.evaluate(() => ({
+            state = JSON.stringify(await evaluate(() => ({
                 url: location.href,
                 app: !!globalThis.app,
                 files: globalThis.app?.plotManager?.files?.size ?? null,
@@ -104,10 +126,22 @@ function watchPage(page) {
         }
         say(replaced
             ? `the evaluate failed: the page was replaced (${replaced} navigation${replaced > 1 ? 's' : ''} of the main frame)`
-            : 'the evaluate failed but the page was not replaced: an error from the browser, not a navigation', state);
+            : 'the evaluate failed but the page was not replaced: the browser dropped the answer, not a navigation', state);
     };
+    // And a reload the script asks for from inside the page is not news
+    // either, which several checks do to see what survives one:
+    // `page.evaluate(() => location.reload())`. That is the same navigation as
+    // `page.reload()` as far as this log is concerned, and counting it is what
+    // makes the rest of the log mean something: a run of the suite printed
+    // seven of those, from a check that passed.
+    //
+    // Only an evaluate whose own source navigates counts — `String(fn)` is that
+    // source — because every check calls evaluate constantly, and a blanket
+    // grace after each one would blind this. The grace is for the navigation
+    // itself, which commits after the call has returned.
     const NAVIGATES = /location\s*\.\s*(?:reload|replace|assign|href)|\blocation\s*=|\.submit\s*\(/;
     const NAVIGATION_GRACE_MS = 2000;
+    const evaluate = page.evaluate.bind(page);
     for (const name of ['evaluate', 'evaluateHandle']) {
         const original = page[name]?.bind(page);
         if (!original) continue;
@@ -115,6 +149,15 @@ function watchPage(page) {
             if (!NAVIGATES.test(typeof body === 'function' ? String(body) : String(body ?? ''))) {
                 const before = documents;
                 try {
+                    if (name === 'evaluate' && settles(body)) {
+                        try {
+                            return await original(settleInQuietTask, { source: String(body), arg: rest[0], hasArg: rest.length > 0 });
+                        } catch (error) {
+                            // A page whose policy forbids eval never ran the
+                            // function: Playwright runs it its own way.
+                            if (!/EvalError|unsafe-eval/.test(error?.message || '')) throw error;
+                        }
+                    }
                     return await original(body, ...rest);
                 } catch (error) {
                     await postMortem(error, before);
