@@ -426,11 +426,15 @@ const DEFS = {
             windowType: {
                 enum: FFT_WINDOWS,
                 description: 'To read a tone\'s amplitude, "flattop": it reads within 0.1% wherever the tone falls between '
-                    + 'bins (the record is padded to a power of two), where "none" reads up to 36% low and "hann" up to 15% low. '
+                    + 'bins, where "none" reads up to 36% low and "hann" up to 15% low. '
                     + '"hann" or "blackman" to tell close frequencies apart.',
             },
             removeMean: { type: 'boolean' },
-            zeroPaddingFactor: { enum: FFT_ZERO_PADDING },
+            zeroPaddingFactor: {
+                enum: FFT_ZERO_PADDING,
+                description: 'Length of the transform over the number of samples: 1 (no padding) reads a tone of a whole number of '
+                    + 'periods exactly; 2 to 16 are exact multiples, a denser grid with the same bins in it.',
+            },
             amplitudeScale: {
                 enum: FFT_AMPLITUDE_SCALES,
                 description: 'The amplitude axis: "normal" (linear, in the signal\'s unit), "db" (20·log10 of the amplitude: '

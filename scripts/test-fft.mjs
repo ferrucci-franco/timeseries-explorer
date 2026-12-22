@@ -187,23 +187,23 @@ for (const windowType of ['hann', 'hamming', 'blackman']) {
     const amplitude = 2;
     const signal = sine({ n, fs, frequency, amplitude });
     const spectrum = computeAmplitudeSpectrum(signal);
-    assert.equal(spectrum.ok, true, 'non-power-of-two zero-padded spectrum succeeds');
-    assert.equal(spectrum.nfft, 1024, 'non-power-of-two uses next power of two');
+    assert.equal(spectrum.ok, true, 'non-power-of-two spectrum succeeds');
+    assert.equal(spectrum.nfft, 600, 'the transform has the length of the record');
     const p = peak(spectrum);
-    close(p.frequency, frequency, 1e-12, 'zero-padded peak frequency');
-    close(p.amplitude, amplitude, amplitude * 0.01, 'zero-padded peak amplitude');
+    close(p.frequency, frequency, 1e-12, 'non-power-of-two peak frequency');
+    close(p.amplitude, amplitude, amplitude * 0.01, 'non-power-of-two peak amplitude');
 }
 
 {
     const signal = sine({ n: 513, fs: 1024, frequency: 128, amplitude: 1 });
-    const accepted = computeAmplitudeSpectrum({ ...signal, maxNfft: 1024 });
+    const accepted = computeAmplitudeSpectrum({ ...signal, maxNfft: 513 });
     assert.equal(accepted.ok, true, 'NFFT equal to max is accepted');
-    assert.equal(accepted.nfft, 1024, 'NFFT reaches the configured cap');
+    assert.equal(accepted.nfft, 513, 'NFFT reaches the configured cap');
 
     const rejected = computeAmplitudeSpectrum({ ...signal, maxNfft: 512 });
     assert.equal(rejected.ok, false, 'NFFT above max is rejected');
     assert.equal(rejected.reason, 'tooManyPoints');
-    assert.equal(rejected.nfft, 1024, 'rejection reports requested NFFT');
+    assert.equal(rejected.nfft, 513, 'rejection reports requested NFFT');
     assert.equal(rejected.maxNfft, 512, 'rejection reports configured cap');
 }
 

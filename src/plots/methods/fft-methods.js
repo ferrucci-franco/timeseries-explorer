@@ -8,7 +8,7 @@ import {
     computeAmplitudeSpectrum,
     windowSpectrumForDisplay,
     fftWindowCoefficients,
-    nextPowerOfTwo,
+    fftLength,
     normalizeFftScale,
     normalizeFftWindow,
     normalizeZeroPaddingFactor,
@@ -1412,8 +1412,7 @@ proto._prepareFftAutoRange = async function(panelId, plot, token, options = {}) 
     const selectedCount = Math.max(0, selectionEnd - selectionStart);
     if (selectedCount < 2) return false;
     const estimatedMs = estimateFftDurationMs(selectedCount, state.zeroPaddingFactor);
-    const estimatedNfft = nextPowerOfTwo(selectedCount)
-        * normalizeZeroPaddingFactor(state.zeroPaddingFactor);
+    const estimatedNfft = fftLength(selectedCount, state.zeroPaddingFactor);
     // A panel built again over a range the user set — the data read again, a
     // Python dataset refreshed, the mode entered again — is not an opening:
     // the range is theirs (`rangeByUser`), and only what cannot be computed at
@@ -2121,7 +2120,7 @@ proto._computeFftSpectrumForSeries = async function(plot, series, state) {
     const n = parts
         ? Number(parts.length) || 0
         : Math.min(series.times?.length || 0, series.values?.length || 0);
-    const estimatedNfft = nextPowerOfTwo(n) * zeroPaddingFactor;
+    const estimatedNfft = fftLength(n, zeroPaddingFactor);
     const offMainThread = estimatedNfft > this._fftWorkerThresholdNfft() && this._canUseFftWorker();
     let times = null;
     let values = null;
@@ -3521,8 +3520,7 @@ proto._largestFittingFftRange = function(plot, state = this._ensureFftState(plot
     const maxNfft = this._canUseFftWorker()
         ? this._fftComputationMaxNfft()
         : this._fftLiveMaxNfft();
-    // Both are powers of two, so this bound is itself one and survives the
-    // preflight's own nextPowerOfTwo rounding without a further margin.
+    // The transform is exactly `padding` times the samples (fftLength).
     const maxSamples = Math.floor(maxNfft / padding);
     if (maxSamples < 2) return null;
 

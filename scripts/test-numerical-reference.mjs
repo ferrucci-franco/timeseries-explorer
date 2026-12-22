@@ -88,6 +88,18 @@ const maxAbs = values => values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
         near(`spectrum (${windowType}): amplitudes`, spectrum.rawAmplitudes, amplitudes, windowType === 'flattop' ? 1e-7 : 1e-12, maxAbs(amplitudes));
     }
 }
+// Lengths of every kind, a prime among them, padded and not: NFFT is exactly
+// the factor times the samples.
+for (const { input, expected } of take('amplitude_spectrum_lengths').spectra) {
+    const label = `spectrum, N = ${input.values.length} x${input.zeroPaddingFactor}`;
+    for (const [windowType, amplitudes] of Object.entries(expected.amplitudes)) {
+        const spectrum = computeAmplitudeSpectrum({ ...input, windowType, removeMean: true });
+        assert.equal(spectrum.ok, true, `${label} (${windowType}) is computed`);
+        assert.equal(spectrum.nfft, expected.nfft, `${label}: NFFT`);
+        near(`${label} (${windowType}): frequencies`, spectrum.frequencies, expected.frequencies, 1e-12, 50);
+        near(`${label} (${windowType}): amplitudes`, spectrum.rawAmplitudes, amplitudes, 1e-13, maxAbs(amplitudes));
+    }
+}
 
 // ─── Correlation and fits ─────────────────────────────────────────────────
 {

@@ -31,7 +31,7 @@ SciPy are needed only to regenerate it.
 | --- | --- | --- |
 | FFT (complex, 256 points) | `numpy.fft.fft` | 2 × 10⁻¹⁵ |
 | Window functions (Hann, Hamming, Blackman, flat top) | `scipy.signal.get_window` | 3 × 10⁻¹⁶ |
-| Amplitude spectrum (zero-padded, three windows) | `numpy.fft.rfft` | 6 × 10⁻¹⁵ |
+| Amplitude spectrum (N even, odd and prime, without padding and at 4 N, with and without a window) | `numpy.fft.rfft` | 1 × 10⁻¹⁵ |
 | Pearson correlation | `scipy.stats.pearsonr` | 3 × 10⁻¹⁶ |
 | Linear fit (intercept, slope, r, R², SSE, RMSE) | `scipy.stats.linregress` | 5 × 10⁻¹⁵ |
 | Quadratic fit | `numpy.polyfit` | 3 × 10⁻¹⁴ |
@@ -57,6 +57,12 @@ Conventions worth knowing when comparing with another tool:
 - Windows are periodic (SciPy's `fftbins=True`), not symmetric.
 - The amplitude spectrum is single-sided: `|FFT| / sum(window)`, doubled except
   at DC and at the Nyquist frequency, so a sinusoid of amplitude A reads A.
+- The transform has exactly N points at zero padding x1, whatever N is (even,
+  odd, a large prime), and exactly 2, 4, 8 or 16 times N at x2 … x16:
+  `numpy.fft.rfft(x, factor * N)`. Nothing is rounded up to a power of two, so
+  the bins of x1 are part of every denser grid. Lengths whose prime factors are
+  13 or less go through a mixed-radix FFT, the others through Bluestein's
+  algorithm (`src/utils/real-dft.js`, `scripts/test-real-dft.mjs`).
 - A positive cross-correlation lag k pairs `x[n + k]` with `y[n]`.
 - The Bessel filter is normalised to −3 dB at the cut-off (SciPy's
   `norm="mag"`).
