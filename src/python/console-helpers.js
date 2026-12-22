@@ -268,6 +268,35 @@ export function completionLabel(item, target) {
     return text.slice(text.lastIndexOf('.') + 1);
 }
 
+/**
+ * The answer for `target` narrowed to what is typed now (`now`), without
+ * asking Python: of the names for `x.a`, those that go on with `x.arg`. A list
+ * that follows the typing shows its last answer until the next one is back;
+ * narrowed at once, it never lists names the text no longer leads to, and a
+ * key pressed in between (Enter, ↓, Tab) picks from what is typed.
+ *
+ * Null when the old answer cannot say: another place, a token that is not a
+ * longer one, a new dot, bracket or quote (another object), and the first
+ * underscore after a dot or at the start (Python leaves those names out
+ * until one is typed). The caller then waits for Python's answer.
+ *
+ * @param {string[]} items
+ * @param {{ from: number, token: string, kind?: string }} target what `items` answer
+ * @param {{ from: number, token: string, kind?: string } | null} now
+ * @returns {string[] | null}
+ */
+export function narrowCompletion(items, target, now) {
+    if (!target || !now || now.from !== target.from || (now.kind || '') !== (target.kind || '')) return null;
+    if (!now.token.startsWith(target.token)) return null;
+    const added = now.token.slice(target.token.length);
+    if (/[.[\]"'\\]/.test(added)) return null;
+    if (now.kind !== 'key') {
+        const tail = target.token.slice(target.token.lastIndexOf('.') + 1);
+        if (!tail && added.startsWith('_')) return null;
+    }
+    return items.filter(item => String(item).startsWith(now.token));
+}
+
 /** What every one of `items` starts with. */
 export function commonPrefix(items) {
     if (!items.length) return '';

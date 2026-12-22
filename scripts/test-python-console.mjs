@@ -32,6 +32,7 @@ import {
     inStringOrComment,
     inputIsComplete,
     moveLinesEdit,
+    narrowCompletion,
     openAtEnd,
     outputBudget,
     pipCommand,
@@ -151,6 +152,26 @@ check('the name under the caret', () => {
     assert.equal(commonPrefix(['abc']), 'abc');
     assert.equal(commonPrefix(['abc', 'xyz']), '');
     assert.equal(commonPrefix([]), '');
+});
+
+check('a list follows the typing at once', () => {
+    const t = text => completionTarget(text, text.length);
+    const forXa = ['x.all', 'x.any', 'x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort', 'x.astype'];
+    // The CI flake of e2e:python-panel: the answer for `x.a` was still listed
+    // after `x.arg` and Tab, until Python's next answer came back.
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.arg')), ['x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort']);
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.argm')), ['x.argmax', 'x.argmin']);
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.a')), forXa, 'the same token keeps the list');
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.az')), [], 'nothing left: the list hides until Python says');
+    assert.deepEqual(narrowCompletion(['np.arange', 'np.argmax'], t('np.'), t('np.arg')), ['np.argmax'], 'from a list the dot opened');
+    assert.deepEqual(narrowCompletion(['df["speed"]', 'df["sum"]'], t('df["s'), t('df["sp')), ['df["speed"]'], 'a key being typed');
+    assert.equal(narrowCompletion(forXa, t('x.a'), t('x.'), ), null, 'a shorter token: Python is asked');
+    assert.equal(narrowCompletion(forXa, t('x.a'), t('x.all.')), null, 'a new dot is another object');
+    assert.equal(narrowCompletion(['np.arange'], t('np.'), t('np._')), null, 'the names with an underscore were left out of the old answer');
+    assert.equal(narrowCompletion(forXa, t('x.a'), t('y = x.ar')), null, 'another place');
+    assert.equal(narrowCompletion(forXa, t('x.a'), null), null);
+    assert.equal(narrowCompletion(forXa, null, t('x.ar')), null);
+    assert.equal(narrowCompletion(['df["sp"]'], t('df["s'), t('df["s"')), null, 'a closing quote');
 });
 
 check('a dot typed opens the list', () => {
