@@ -295,7 +295,7 @@ Definiciones comunes:
 | **Estado** |||||
 | `get_state` | El resumen de la sección 5 | RO | no | structure | `_seenColumnsInfo`, `_createSessionSnapshot` |
 | `list_variables` | Variables de un archivo, paginadas y filtradas | RO | no | structure | `data.variables`, `_seenColumnsInfo` |
-| `describe_signal` | Unidad, tipo, filas, rango; con `stats`, mín/máx/media/desvío/NaN sobre **todas** las filas | RO | no | structure; `stats` → results | `_showPanelStats` y su versión lazy (`stats-lazy-methods.js`) |
+| `describe_signal` | Unidad, tipo, filas, rango; con `stats`, mín/máx (y dónde ocurren: `min_at`, `max_at`, para poner un cursor ahí)/media/desvío/primero/último/NaN sobre **todas** las filas | RO | no | structure; `stats` → results | `_showPanelStats` y su versión lazy (`stats-lazy-methods.js`) |
 | `get_analysis_result` | Resultado resumido del análisis de un plot (6.3) | RO | no | results | `plot._fftSpectra`, `_curveFitResults`, … |
 | `get_cursors` | Lectura de los cursores A/B (valores, Δx, Δy) | RO | no | results | lectura separada de `_updateCursorBox` |
 | `capture_plot` | PNG de un plot o de una de sus vistas | RO | no | python* | `_exportPlotImage` a memoria |
@@ -1991,7 +1991,13 @@ interfaz todavía (la 3b):
   recuperan el ancho. La elección y el ancho se recuerdan
   (`omv-ai-chat-dock`). En un teléfono es la hoja de siempre, sin el botón.
   `set_layout` `assistant_panel.docked` (y `width_px`), y `get_state` lo dice.
-  `scripts/e2e-ai-chat-dock.mjs`.
+  Vacío y flotante en una pantalla de escritorio, el chat dice que ◨ lo
+  acopla (las pruebas de usabilidad: tapaba el panel del análisis o la figura
+  de Python y nadie encontraba el botón). `scripts/e2e-ai-chat-dock.mjs`.
+- **Ids en las respuestas.** Un modelo chico escribe el id de un plot
+  (`p_` y siete letras) aunque se le diga que no: el panel lo muestra como la
+  app nombra ese plot en sus diálogos ("plot 2", su lugar en el layout). Sólo
+  lo que se ve; la conversación guarda el texto del modelo.
 - **Precios.** Los de Anthropic vienen con la app (su lista del 3 de
   noviembre de 2026). De OpenAI y Google, sólo los de los modelos que el
   panel sugiere (`gpt-6-luna`, `gemini-2.5-flash-lite`,

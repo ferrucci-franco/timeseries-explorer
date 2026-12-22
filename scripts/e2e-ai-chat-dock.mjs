@@ -49,6 +49,8 @@ const boxes = page => page.evaluate(() => {
         inContainer: chat?.parentElement?.classList.contains('main-container') || false,
         docked: chat?.classList.contains('is-docked') || false,
         svg: rect(plotDiv?.querySelector('.main-svg')),
+        // The empty chat's line pointing to ◨ (the chat view, not its setup).
+        hint: (() => { const h = chat?.querySelector('.ai-chat-dock-hint'); return h ? h.checkVisibility() : null; })(),
         dockButton: (() => { const b = chat?.querySelector('.ai-chat-btn-dock'); return b ? { shown: getComputedStyle(b).display !== 'none', pressed: b.getAttribute('aria-pressed') } : null; })(),
         stored: JSON.parse(localStorage.getItem('omv-ai-chat-dock') || 'null'),
     };
@@ -65,6 +67,10 @@ await page.evaluate(() => window.app.openAiChat());
 await settle(page);
 let b = await boxes(page);
 assert.equal(b.docked, false, 'it floats by default');
+// The empty conversation says where to dock it, while it floats.
+await page.evaluate(() => window.app._aiChatShow('chat'));
+b = await boxes(page);
+assert.equal(b.hint, true, 'floating, the empty chat points to ◨');
 near(b.content.right, b.width, 'floating, the plots run to the window\'s edge');
 assert.ok(b.chat.left < b.content.right, 'and the panel lies over them');
 const fullSvg = b.svg.width;
@@ -77,6 +83,7 @@ b = await boxes(page);
 assert.equal(b.docked, true);
 assert.equal(b.inContainer, true, 'the panel is in the main container\'s row');
 assert.equal(b.dockButton.pressed, 'true');
+assert.equal(b.hint, false, 'docked, the line is gone');
 near(b.chat.right, b.width, 'docked at the right edge');
 assert.ok(b.content.right <= b.chat.left + 1, `the plots end where the panel begins (${b.content.right} ≤ ${b.chat.left})`);
 assert.ok(b.svg.right <= b.chat.left + 1, 'the drawn plot is not under the panel');
@@ -150,6 +157,13 @@ answer = await call('set_layout', { assistant_panel: { docked: false } });
 assert.equal(answer.result.layout.assistant_panel.docked, false);
 answer = await call('set_layout', { assistant_panel: { docked: true } });
 assert.equal(answer.result.layout.assistant_panel.docked, true);
+// A plot's id in a reply is shown as the app names the plot; an id of no plot stays.
+const named = await page.evaluate(() => {
+    const id = [...window.app.plotManager.plots.keys()].map(String)[0];
+    const line = window.app._aiChatLine('ai-chat-assistant', `In \`${id}\` and ${id}, not p_zzzzzzz.`);
+    return line.textContent;
+});
+assert.equal(named, 'In plot 1 and plot 1, not p_zzzzzzz.', named);
 assert.deepEqual(errors, []);
 await context.close();
 
@@ -163,6 +177,8 @@ await small.evaluate(() => window.app.openAiChat());
 await settle(small);
 b = await boxes(small);
 assert.equal(b.dockButton.shown, false, 'no dock button on a phone');
+await small.evaluate(() => window.app._aiChatShow('chat'));
+assert.equal((await boxes(small)).hint, false, 'nor the line that points to it');
 assert.ok(b.chat.width > 360 && b.chat.left < 20, `the panel is the phone's sheet (${JSON.stringify(b.chat)})`);
 const geometry = await small.evaluate(() => window.app._aiChatGeometry());
 assert.equal(geometry.docked, false, `not reported docked on a phone: ${JSON.stringify(geometry)}`);
@@ -170,4 +186,4 @@ await phone.close();
 
 await browser.close();
 await server.close();
-console.log('e2e ai-chat-dock: docked beside the plots, sized from its edge, kept, given back when minimised or closed, set by set_layout; a sheet on a phone');
+console.log('e2e ai-chat-dock: docked beside the plots, sized from its edge, kept, given back when minimised or closed, set by set_layout; ids in replies named; a sheet on a phone');

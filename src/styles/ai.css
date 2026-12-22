@@ -1031,11 +1031,15 @@ html.compact .ai-chat-log {
     }
 }
 
-/* Docking is a choice of the desktop layout: no button for it on a phone. */
+/* Docking is a choice of the desktop layout: no button for it on a phone,
+   nor the empty chat's line that points to it. */
 @media (max-width: 640px) {
-    .ai-chat .ai-chat-btn-dock { display: none; }
+    .ai-chat .ai-chat-btn-dock,
+    .ai-chat .ai-chat-dock-hint { display: none; }
 }
 
+.ai-chat.is-docked .ai-chat-dock-hint,
+html.compact .ai-chat .ai-chat-dock-hint,
 html.compact .ai-chat .ai-chat-btn-dock,
 .ai-chat.is-minimized .ai-chat-btn-dock {
     display: none;

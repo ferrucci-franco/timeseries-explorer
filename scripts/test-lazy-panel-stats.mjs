@@ -161,7 +161,8 @@ function harness(files, transform = {}, inverted = []) {
 }
 
 // What _showPanelStats computes in memory, and over the file.
-const inMemory = (h, entries) => entries.map(({ fileId, varName }) => seriesStats(h._getTransformedVariableData(fileId, varName)));
+// With each value's x, as describe_signal reads it: where the max and min first occur.
+const inMemory = (h, entries) => entries.map(({ fileId, varName }) => seriesStats(h._getTransformedVariableData(fileId, varName), h._getTransformedTimeDataForVariable(fileId, varName)));
 async function overFile(h, entries, options = {}) {
     for (const entry of entries) assert.equal(h._isLazyStatsEntry(entry), true, `${entry.varName} lives in a lazy file`);
     const got = await h._lazyPanelStats(entries, options);
@@ -171,9 +172,11 @@ function assertSameStats(got, want, label) {
     assert.equal(got.length, want.length, `${label}: rows`);
     got.forEach((stats, i) => {
         assert.ok(stats && want[i], `${label}: row ${i} has statistics`);
-        for (const key of ['min', 'max', 'mean', 'rms', 'std', 'first', 'last', 'missing', 'total']) {
+        for (const key of ['min', 'max', 'mean', 'rms', 'std', 'first', 'last', 'minAt', 'maxAt', 'missing', 'total']) {
             assert.ok(Object.is(stats[key], want[i][key]), `${label}: row ${i} ${key} is ${stats[key]}, in memory ${want[i][key]}`);
         }
+        // Where the extremes are is a place on the axis whenever there are extremes.
+        if (Number.isFinite(want[i].max)) assert.ok(Number.isFinite(stats.maxAt) && Number.isFinite(stats.minAt), `${label}: row ${i} says where its max and min are`);
     });
 }
 

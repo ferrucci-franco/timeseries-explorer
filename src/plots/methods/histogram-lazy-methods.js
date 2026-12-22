@@ -129,14 +129,17 @@ proto._lazyHistogramPass = async function(traces, range, visit, { signal = null,
                     if (t >= lo && t <= hi) keep.push(i);
                 }
             }
+            const pick = (array) => {
+                if (!keep) return array;
+                const picked = new Float64Array(keep.length);
+                for (let k = 0; k < keep.length; k++) picked[k] = array[keep[k]];
+                return picked;
+            };
+            // The chunk's x, for a visitor that wants it (where a peak is).
+            const time = pick(transformed.time);
             for (const trace of fileTraces) {
-                let values = isTime(trace.varName) ? transformed.time : transformed.valuesByVar.get(trace.varName);
-                if (keep) {
-                    const picked = new Float64Array(keep.length);
-                    for (let k = 0; k < keep.length; k++) picked[k] = values[keep[k]];
-                    values = picked;
-                }
-                visit(trace, values);
+                const values = isTime(trace.varName) ? time : pick(transformed.valuesByVar.get(trace.varName));
+                visit(trace, values, time);
             }
             rowsRead += n;
             onRows?.(rowsRead);

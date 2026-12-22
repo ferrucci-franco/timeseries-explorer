@@ -665,7 +665,8 @@ export const COMMANDS = [
         description: [
             'One signal: unit, description, type, rows, and how the app made it if it did (a data tool, a',
             'formula). With "stats": true, also its minimum, maximum, mean, RMS, standard deviation (÷n), first and last values (a step response\'s initial and final value),',
-            'count of missing samples',
+            'where the minimum and maximum first occur on the x axis ("min_at", "max_at": to show the user a peak you report, put',
+            'a cursor there with set_cursors "a"), count of missing samples',
             'over every row, as plotted (the file\'s crop, shift, gain and offset applied) — on a file in',
             'memory-saving mode read from the file, which can take a while; the user can stop it. Over part',
             'of the time: an analysis with set_analysis "range" (a histogram, an integral). Statistics',
@@ -752,9 +753,11 @@ export const COMMANDS = [
             'each reads (one drawn in the plot). A position outside the signal\'s span is moved to its end, as',
             'a drag is. "jump" moves a cursor as the box\'s buttons do: to the next relative maximum or',
             'minimum of its signal (the nearest local peak past the cursor, which on a noisy signal is a',
-            'sample or two away: not the largest value; describe_signal "stats" gives that), its next zero',
+            'sample or two away: not the largest value; describe_signal "stats" gives that and its "max_at", where to put "a"), its next zero',
             'crossing or its next sample ("direction" prev for the one before). "secant" draws the line',
-            'through A and B. Answers what get_cursors answers.',
+            'through A and B. Answers what get_cursors answers. Asked to measure (the time between two beats or',
+            'peaks), measure, do not hand the user the steps: place A and B yourself (a peak at describe_signal',
+            '"max_at"); every interval of a noisy signal comes from run_data_tool "interarrival" (crossings of a level).',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
@@ -785,7 +788,8 @@ export const COMMANDS = [
             'Returns a PNG of a plot as the user sees it, drawn as its PNG export draws it: the way to look',
             'at a result (the shape of a spectrum, an outlier, whether a fit follows the data). "chart"',
             'picks one pane of a plot that has several ("time", "spectrum", "histogram", …); left out, the',
-            'pane the user works in. An image shows the data, so it needs the highest privacy level.',
+            'pane the user works in. The A|B cursors and their box are drawn over the plot, not in it: an image has',
+            'none (get_cursors reads them). An image shows the data, so it needs the highest privacy level.',
         ].join(' '),
         inputSchema: objectSchema({
             plot: { $ref: '#/$defs/PlotRef' },
@@ -2077,7 +2081,8 @@ export const COMMANDS = [
         title: 'Change a signal of a file',
         description: [
             'What a signal\'s row in the variable list offers: "unit" (shown in legends, axes and cards; empty',
-            'string: the file\'s own), "invert_sign" (plots and analyses read −value), "rename" (a signal made in',
+            'string: the file\'s own; only a unit the user gives or the data states, as a name like level_cm does: never a guess, which',
+            'would print on every axis as a fact), "invert_sign" (plots and analyses read −value), "rename" (a signal made in',
             'the app: a formula or a data tool\'s; whatever reads it follows the name) and "formula" (a formula',
             'signal\'s new formula, as its ✎ edit: what is built on it is computed again); "transpose" swaps the',
             'rows and columns of the MATLAB matrix the signal is a column of. A file\'s own signals',
