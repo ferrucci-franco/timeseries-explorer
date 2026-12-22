@@ -3237,6 +3237,10 @@ class PlotManager {
             // The spectrum, not the samples under it: see
             // _appendFftExportColumns.
             this._appendFftExportColumns(plot, headers, columns);
+        } else if (plot.mode === 'histogram') {
+            const table = this._histogramExportTable(plot);
+            headers.push(...table.headers);
+            columns.push(...table.columns);
         } else if (plot.mode === 'phase2dt') {
             for (const pt of plot.phaseTraces) {
                 this._appendPhaseCSVTrace(headers, columns, pt, ['x', 'y']);

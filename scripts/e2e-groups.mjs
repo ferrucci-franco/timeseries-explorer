@@ -125,7 +125,7 @@ const SECONDS = [
     ['e2e:calendar-tick-seconds', 13],
     ['e2e:lazy-fft-responsive', 13],
     ['e2e:hover-readout', 12],
-    ['e2e:lazy-histogram', 12],
+    ['e2e:lazy-histogram', 20],
     ['e2e:ai-voice', 11],
     ['e2e:cursor-stairs', 11],
     ['e2e:dashboard', 11],

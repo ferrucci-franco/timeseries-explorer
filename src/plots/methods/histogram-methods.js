@@ -20,6 +20,7 @@ import {
     normalizeHistogramCounts,
     histogramBinGeometry,
 } from '../../utils/histogram.js';
+import { buildHistogramExportColumns } from '../../utils/histogram-export.js';
 import { histogramCountsOf, histogramStatsOf } from '../../compute/analysis/histogram.js';
 
 const HIST_LAYOUTS = new Set(['horizontal', 'vertical']);
@@ -457,6 +458,14 @@ proto._histogramValueUnit = function(plot) {
     return { unit: '', mixed: false };
 };
 
+// The panel's data table: the bars as they are drawn. No columns, no bars.
+proto._histogramExportTable = function(plot) {
+    return buildHistogramExportColumns(plot?.histogramDiv?.data, {
+        unit: this._histogramValueUnit(plot).unit,
+        nameFor: bar => this._traceName(bar.meta.varName, bar.meta.fileId, { units: false }),
+    });
+};
+
 proto._buildHistogramBarLayout = function(plot) {
     const { bg, gridColor, fontColor, legendBg } = this._colors();
     const state = this._ensureHistogramState(plot);
@@ -790,6 +799,8 @@ proto._recomputeHistogramNow = async function(panelId, plot, token, signal) {
             width: Array.from(widths),
             name,
             visible: trace.visible ?? true,
+            // Which signal it is, for the CSV's headers.
+            meta: { fileId: trace.fileId, varName: trace.varName },
             // Semi-transparent, so overlaid distributions read through each
             // other and a stack still shows its parts.
             marker: { color: trace.color, opacity: HISTOGRAM_DEFAULT_OPACITY, line: { color: trace.color, width: 1 } },
