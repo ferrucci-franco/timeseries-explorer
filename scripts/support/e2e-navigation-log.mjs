@@ -23,12 +23,22 @@
 //     reload", an outdated optimize dep or a lost connection to the console
 //     before it replaces the page, so the server's reason arrives here;
 //   · a crashed page, and a worker that died — a renderer that goes down
-//     reads as a destroyed context too.
+//     reads as a destroyed context too;
+//   · when an evaluation fails with a lost context all the same, whether the
+//     page is still the document it was: the same one means nothing navigated.
+//
+// It also gives every page the `evaluate` of ./e2e-held-evaluate.mjs. The
+// failure of #394 came back in e2e:ai-data-tools and e2e:lazy-mat, and this log
+// showed no navigation at all: the protocol's answer was "Promise was
+// collected", a race in V8's inspector between a resolved promise that nothing
+// holds and a garbage collection, which Playwright reports as a destroyed
+// context. That file says how, and holds the promise.
 //
 // It patches the `chromium.launch` the scripts already call, which is why
 // importing it is enough: the module hands back the same object this wraps.
 
 import { chromium } from 'playwright';
+import { heldEvaluate } from './e2e-held-evaluate.mjs';
 
 const started = Date.now();
 const at = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
@@ -74,118 +84,60 @@ function watchPage(page) {
     // source — because every check calls evaluate constantly, and a blanket
     // grace after each one would blind this. The grace is for the navigation
     // itself, which commits after the call has returned.
+    //
+    // Such an evaluate also keeps Playwright's own `evaluate`: the held one
+    // (./e2e-held-evaluate.mjs) answers in a second call, which a navigation
+    // committed in between would cut off.
     const NAVIGATES = /location\s*\.\s*(?:reload|replace|assign|href)|\blocation\s*=|\.submit\s*\(/;
     const NAVIGATION_GRACE_MS = 2000;
-    const LOST = /Execution context was destroyed|Target crashed|Target page, context or browser has been closed/;
-    let rootFrameId = '';
+    const originals = {
+        evaluate: page.evaluate.bind(page),
+        evaluateHandle: page.evaluateHandle.bind(page),
+    };
+    const held = heldEvaluate(originals.evaluate, originals.evaluateHandle);
     for (const name of ['evaluate', 'evaluateHandle']) {
-        const original = page[name]?.bind(page);
-        if (!original) continue;
-        const guarded = async (body, rest) => {
-            try {
-                return await original(body, ...rest);
-            } catch (error) {
-                if (LOST.test(error?.message || '')) await explainLoss(error);
-                throw error;
-            }
-        };
+        const original = originals[name];
+        const ordinary = name === 'evaluate' ? held : original;
         page[name] = async (body, ...rest) => {
             if (!NAVIGATES.test(typeof body === 'function' ? String(body) : String(body ?? ''))) {
-                return guarded(body, rest);
+                return explained(() => ordinary(body, ...rest));
             }
             asked += 1;
             try {
-                return await guarded(body, rest);
+                return await explained(() => original(body, ...rest));
             } finally {
                 setTimeout(() => { asked = Math.max(0, asked - 1); }, NAVIGATION_GRACE_MS).unref?.();
             }
         };
     }
-    // The page went while the script was talking to it. Everything above is
-    // printed as it happens, but the events of the navigation that destroyed
-    // the context can reach Node after the rejection, and a script that dies
-    // on it never prints them. So: wait for them, then say what is known.
-    const recent = [];
-    const remember = (line) => {
-        recent.push(`${at()} ${line}`);
-        if (recent.length > 40) recent.shift();
-    };
-    let crashed = false;
-    let explained = false;
-    async function explainLoss(error) {
-        if (explained) return;
-        explained = true;
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        say('page lost', String(error?.message || error).split('\n')[0]);
-        let url = '?';
-        try { url = page.url(); } catch { /* closed */ }
-        console.log(`  url now: ${url}${crashed ? ' (the page crashed)' : ''}${page.isClosed?.() ? ' (the page is closed)' : ''}`);
-        try {
-            const now = await page.evaluate(() => ({
-                timeOrigin: performance.timeOrigin,
-                marker: globalThis.__e2eNavigationMarker ?? null,
-                readyState: document.readyState,
-                app: !!globalThis.app,
-                navigationType: performance.getEntriesByType('navigation')[0]?.type ?? null,
-                heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
-                trace: globalThis.__huntTrace?.slice(-80) ?? null,
-            }));
-            if (now.trace) { for (const line of now.trace) console.log(`    trace ${line}`); delete now.trace; }
-            console.log(`  the page now: ${JSON.stringify(now)} (it was ${JSON.stringify(firstDocument)})`);
-        } catch (err) {
-            console.log(`  the page does not answer: ${String(err?.message || err).split('\n')[0]}`);
-        }
-        console.log('  last events (navigations, navigation requests and their initiator, contexts, console):');
-        for (const line of recent) console.log(`    ${line}`);
-    }
-    let firstDocument = null;
-    page.on('load', async () => {
-        try {
-            if (firstDocument) return;
-            firstDocument = await page.evaluate(() => {
-                globalThis.__e2eNavigationMarker = Math.random();
-                return { timeOrigin: performance.timeOrigin, marker: globalThis.__e2eNavigationMarker };
-            });
-        } catch { /* gone again */ }
+    // The document the page holds, by its time origin: a navigation makes a
+    // new one, and nothing else does.
+    let documentOrigin = null;
+    page.on('load', () => {
+        originals.evaluate(() => performance.timeOrigin).then((origin) => { documentOrigin = origin; }, () => {});
     });
-    // Who started a navigation: Chromium says, before the navigation commits,
-    // why (a script, a reload, a form, a link) and, through the request's
-    // initiator, the stack of the script that asked for it.
-    (async () => {
+    // An evaluation that fails with a lost context: was it a navigation?
+    const LOST = /Execution context was destroyed|Target crashed/;
+    let crashed = false;
+    let explainedOnce = false;
+    async function explained(run) {
         try {
-            const cdp = await page.context().newCDPSession(page);
-            cdp.on('Page.frameRequestedNavigation', (event) => {
-                if (event.frameId !== rootFrameId) return;
-                const line = `navigation requested (${event.reason}${event.disposition ? `, ${event.disposition}` : ''}): ${event.url}`;
-                remember(line);
-                if (asked === 0) say(line);
-            });
-            cdp.on('Network.requestWillBeSent', (event) => {
-                if (event.type !== 'Document' || event.frameId !== rootFrameId) return;
-                const frames = (event.initiator?.stack?.callFrames || []).slice(0, 12)
-                    .map(f => `${f.functionName || '(anonymous)'} ${f.url.replace(/^https?:\/\/[^/]+/, '')}:${f.lineNumber + 1}`);
-                const line = `document request: ${event.request.url} (initiator ${event.initiator?.type || '?'}${frames.length ? `; ${frames.join(' <- ')}` : ''})`;
-                remember(line);
-                if (asked === 0) say(line);
-            });
-            for (const name of ['Runtime.executionContextDestroyed', 'Runtime.executionContextsCleared', 'Inspector.targetCrashed',
-                'Inspector.detached', 'Page.documentOpened', 'Page.frameStartedLoading', 'Page.loadEventFired', 'Page.frameDetached',
-                'Page.frameNavigated', 'Page.navigatedWithinDocument', 'Page.lifecycleEvent']) {
-                cdp.on(name, (event) => {
-                    if (name === 'Page.lifecycleEvent' && !['init', 'load', 'DOMContentLoaded'].includes(event.name)) return;
-                    remember(`cdp ${name} ${JSON.stringify(event).slice(0, 200)}`);
-                });
+            return await run();
+        } catch (error) {
+            if (!explainedOnce && LOST.test(error?.message || '')) {
+                explainedOnce = true;
+                // The events of a navigation can reach Node after the failure.
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                let now = null;
+                try { now = await originals.evaluate(() => performance.timeOrigin); } catch { /* gone */ }
+                const same = now !== null && documentOrigin !== null && now === documentOrigin;
+                say('page lost', `${String(error.message).split('\n')[0]} — ${crashed ? 'the page crashed'
+                    : same ? `but it is the same document as before, at ${page.url()}: nothing navigated`
+                        : `now at ${page.url()}${now === null ? ', not answering' : ', a new document'}`}`);
             }
-            const tree = await cdp.send('Page.getFrameTree');
-            rootFrameId = tree.frameTree.frame.id;
-            await cdp.send('Page.enable');
-            await cdp.send('Page.setLifecycleEventsEnabled', { enabled: true });
-            await cdp.send('Runtime.enable');
-            await cdp.send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
-        } catch {
-            // Not Chromium, or the page went first: the rest of the log stands.
+            throw error;
         }
-    })();
+    }
     // Chromium raises this twice for one navigation of its own (the
     // same-document hop and the commit), and a line repeated is a line that
     // reads as two incidents.
@@ -201,17 +153,13 @@ function watchPage(page) {
         lastAt = now;
         say('main frame navigated on its own', url);
     });
-    page.on('framenavigated', (frame) => {
-        if (frame === page.mainFrame()) remember(`main frame navigated${asked > 0 ? ' (asked)' : ''}: ${frame.url()}`);
-    });
     page.on('console', (message) => {
         const text = message.text() || '';
-        if (/^\[vite\]|error/i.test(text) || message.type() === 'error') remember(`console ${message.type()}: ${text.slice(0, 300)}`);
         if (REASON.test(text)) say('page says', text.slice(0, 300));
     });
     // A renderer that goes down reads as a destroyed context too. Its workers
     // closing is not a signal: the app ends them whenever a file is released.
-    page.on('crash', () => { crashed = true; remember('page crashed'); say('page crashed'); });
+    page.on('crash', () => { crashed = true; say('page crashed'); });
     return page;
 }
 
