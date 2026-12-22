@@ -29,7 +29,7 @@ import {
 import WorkerPool, { canUseWorkers, spawnWorker } from '../../core/worker-pool.js';
 import { APP_VERSION, BUILD_DATE, BUILD_SHA, GRIB_EXTENSIONS } from '../constants.js';
 import { checkDecodedAudioLimit, checkFullLoadLimit, checkLoadedNetcdfLimit } from '../file-size-limits.js';
-import { describeLoadError, formatLoadErrorMessage } from '../load-error-messages.js';
+import { describeLoadError, formatLoadErrorMessage, noRowsError } from '../load-error-messages.js';
 import {
     SPREADSHEET_EXTENSIONS,
     TEXT_TABLE_EXTENSIONS,
@@ -134,6 +134,14 @@ function isTransientFileReadError(err) {
     return name === 'NotReadableError'
         || name === 'NotFoundError'
         || (name === 'TypeError' && /fetch|network|load failed|terminated/i.test(message));
+}
+
+// The data of a file just read, or an error when it has no rows. Readers that
+// do not count their rows (null, undefined) are taken at their word.
+function requireRows(data, filename) {
+    if (data?.metadata?.numTimesteps !== 0) return data;
+    Promise.resolve(data._duckdb?.source?.release?.(data)).catch(() => null);
+    throw noRowsError(filename);
 }
 
 function waitForFileRetry(attempt) {
@@ -325,6 +333,7 @@ proto.loadFile = async function(file, options = {}) {
                     await data?._duckdb?.source?.release?.(data);
                     return null;
                 }
+                requireRows(data, currentFile.name);
                 break;
             } catch (err) {
                 if (isTransientFileReadError(err) && attempt < 4) {
@@ -1404,6 +1413,7 @@ proto.reloadActiveFile = async function() {
             excelSheetName: entry.excel?.sheetName || null,
             matSelection: entry.matlab || null,
         });
+        requireRows(data, this._fileDisplayName(entry));
         if (data?.metadata?.excel) entry.excel = { ...entry.excel, ...data.metadata.excel };
         if (data?.metadata?.matlab) entry.matlab = { ...data.metadata.matlab };
         this._reapplyDerivedVariables(id, data);
@@ -1559,6 +1569,7 @@ proto.reloadActiveFileAsNewVersion = async function() {
             excelSheetName: source.excel?.sheetName || null,
             matSelection: source.matlab || null,
         });
+        requireRows(data, this._fileDisplayName(source));
 
         const fileId = `f${this._nextFileId++}`;
         this._copyDerivedDefinitions(sourceId, fileId);
@@ -4283,6 +4294,7 @@ proto._parseCsvResultBuffer = async function(filename, buffer, file = null, opti
     // it is in memory (issue #587), never silently.
     let wholeReason = null;
     const attachCsvProfile = data => {
+        requireRows(data, filename);
         if (data?.metadata && csvProfile) data.metadata.csvProfile = csvProfile;
         if (data?.metadata && wholeReason && !data._duckdb) data.metadata.wholeReason = wholeReason;
         return data;

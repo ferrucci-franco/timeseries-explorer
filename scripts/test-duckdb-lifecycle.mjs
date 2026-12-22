@@ -13,6 +13,7 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 register(new URL('./support/vite-asset-url-hooks.mjs', import.meta.url));
+const { serializeStatements } = await import(new URL('../src/data/serial-statements.js', import.meta.url));
 const DuckDbSource = (await import(new URL('../src/data/duckdb-source.js', import.meta.url))).default;
 
 // ── init() must not cache a rejection ────────────────────────────────────────
@@ -32,6 +33,66 @@ const DuckDbSource = (await import(new URL('../src/data/duckdb-source.js', impor
     await source.init();
     assert.equal(attempts, 2, 'the next call really retries instead of rethrowing the stale error');
     assert.deepEqual(source._db, { fake: true }, 'and the engine ends up available');
+}
+
+// ── init() waits for the whole bootstrap ─────────────────────────────────────
+// `_db` is set part way through it. A file opened at that moment used to find
+// no connection, or an old database still having its tables dropped.
+{
+    const source = Object.create(DuckDbSource.prototype);
+    source._db = null;
+    source._initPromise = null;
+    let finish;
+    let ready = false;
+    source._bootstrap = async () => {
+        source._db = { fake: true };
+        await new Promise(resolve => { finish = resolve; });
+        ready = true;
+    };
+    const first = source.init();
+    let secondDone = false;
+    const second = source.init().then(() => { secondDone = true; assert.equal(ready, true, 'the engine is ready'); });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(secondDone, false, 'a second file waits for the engine the first one is starting');
+    finish();
+    await Promise.all([first, second]);
+}
+
+// ── one statement at a time on the connection ────────────────────────────────
+// The engine keeps one open result per connection: a statement run before the
+// last row was read empties it, with no error. This connection does the same.
+{
+    const tick = () => new Promise(resolve => setImmediate(resolve));
+    const makeConnection = () => {
+        let open = null;
+        return {
+            async query(sql) { open = null; await tick(); return sql; },
+            async send() {
+                const mine = {};
+                open = mine;
+                await tick();
+                return { async readAll() { await tick(); return open === mine ? ['row'] : []; } };
+            },
+            async cancelSent() { return true; },
+        };
+    };
+    const readWhile = async (conn) => {
+        const run = conn.exclusive || (work => work());
+        const reading = run(async () => (await conn.send('SELECT')).readAll());
+        const other = conn.query('DESCRIBE');
+        return [await reading, await other];
+    };
+    assert.deepEqual(await readWhile(makeConnection()), [[], 'DESCRIBE'], 'unprotected, the result is lost');
+    const conn = serializeStatements(makeConnection());
+    assert.deepEqual(await readWhile(conn), [['row'], 'DESCRIBE'], 'a statement waits until the rows are read');
+    await assert.rejects(conn.exclusive(async () => { throw new Error('failed'); }), /failed/);
+    assert.equal(await conn.query('NEXT'), 'NEXT', 'a statement that fails gives up its turn');
+
+    // The source goes through it, both ways of running a statement.
+    const text = readFileSync(new URL('../src/data/duckdb-source.js', import.meta.url), 'utf8');
+    assert.match(text, /this\._conn = serializeStatements\(await db\.connect\(\)\)/);
+    assert.equal(text.match(/this\._conn\.send\(/g).length, 1, 'one place sends on the shared connection');
+    assert.match(text, /return exclusive\(\(\) => this\._readStatement\(sql/, 'and holds the turn until it has read');
 }
 
 // ── a failed bootstrap terminates the worker it spawned ──────────────────────

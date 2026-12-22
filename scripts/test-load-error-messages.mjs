@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { describeLoadError, formatLoadErrorMessage } from '../src/app/load-error-messages.js';
+import { describeLoadError, formatLoadErrorMessage, noRowsError } from '../src/app/load-error-messages.js';
 import translations from '../src/i18n/translations.js';
 import { PARQUET_EXTENSION_UNAVAILABLE, parquetUnavailableError } from '../src/data/duckdb-extensions.js';
 
@@ -48,6 +48,12 @@ check(() => {
     // The specific pickle rule must win over the general out-of-memory one.
     const described = describeLoadError(new Error('Unsupported ndarray size 67500000.'));
     assert.equal(described.params.count, (67500000).toLocaleString(), 'the array size is extracted for the message');
+});
+
+check(() => {
+    const described = describeLoadError(noRowsError('empty.csv'));
+    assert.equal(described.key, 'loadErrorNoRows', 'a file read with no rows is explained');
+    assert.match(described.raw, /empty\.csv/);
 });
 
 check(() => {
