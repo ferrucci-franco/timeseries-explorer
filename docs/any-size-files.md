@@ -92,7 +92,7 @@ un millón de filas en mil bloques, pero no la misma escala.
 pierde mientras carga un proyecto guardado. Dos de sus tres candidatos están
 descartados con evidencia (el chequeo de versión, por construcción; la
 re-optimización de dependencias de Vite, por medición). El mismo mensaje en
-`e2e:lazy-mat` (PR #575, una corrida de cada dos en el CI) resultó no ser una
+`e2e:lazy-mat` (PR #575, una corrida de cada tres en el CI) resultó no ser una
 navegación: el Chromium 141 de Playwright suelta la promesa que espera un
 `page.evaluate` una vez resuelta, y una recolección de basura antes de leerla
 da "Promise was collected", que Playwright informa como contexto destruido. El

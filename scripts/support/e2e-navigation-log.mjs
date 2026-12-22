@@ -56,7 +56,7 @@ const WATCHED = Symbol.for('omv.e2e.navigationLog');
 // reports as "Execution context was destroyed, most likely because of a
 // navigation". The page is untouched and the call itself was answered.
 // `e2e:lazy-mat` lost its second `run_data_tool` this way in about one run in
-// two on CI (PR #575; measured with the protocol log), while newer Chromium,
+// three on CI (PR #575; measured with the protocol log), while newer Chromium,
 // which keeps the promise until it is read, never does.
 //
 // So the answer is handed back from a timer task of its own: by then the app's

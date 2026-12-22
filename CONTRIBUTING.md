@@ -258,7 +258,7 @@ Recommended smoke tests:
   Playwright (141) holds that promise only weakly once it has settled, and a
   garbage collection before Playwright reads it fails the call with "Promise
   was collected", which Playwright reports as a destroyed context —
-  `e2e:lazy-mat` lost about one run in two to it (PR #575). A new e2e script
+  `e2e:lazy-mat` lost about one run in three to it (PR #575). A new e2e script
   wants that import line too, and `npm run e2e:navigation-log` is what keeps
   the helper honest.
 
