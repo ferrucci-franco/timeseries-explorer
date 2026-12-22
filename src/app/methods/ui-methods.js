@@ -3349,7 +3349,29 @@ proto._showDesktopDownloadDialog = function(manifest, publishedAssets = null) {
     setTimeout(() => closeButton.focus(), 100);
 };
 
-proto.loadExample = async function(exampleId = 'pendulum') {
+/**
+ * Whether opening an example asks first, and why: a project example replaces
+ * the workspace; a single-file one clears the plots where there are no tabs
+ * to open it in. null: it asks nothing.
+ */
+proto._exampleConfirmKey = function(exampleId) {
+    const ex = EXAMPLES.find(entry => entry.id === exampleId);
+    if (!ex) return null;
+    const isProjectExample = !!ex.projectPath;
+    const useNewTab = !isProjectExample && this._tabsEnabled?.()
+        && (this.plotManager.hasAnyTraces() || !!this._griddedMapHoldsTab?.());
+    const needsConfirm = isProjectExample
+        ? (this.files.size > 0 || this.plotManager.hasAnyTraces())
+        : (!useNewTab && this.plotManager.hasAnyTraces());
+    if (!needsConfirm) return null;
+    return isProjectExample ? 'loadProjectExampleWarning' : 'loadExampleWarning';
+};
+
+/**
+ * `confirmed`: whoever asked has asked the user already (the assistant asks in
+ * its own dialog, which names it): the app does not ask a second time.
+ */
+proto.loadExample = async function(exampleId = 'pendulum', { confirmed = false } = {}) {
     if (this._exampleLoading) return;
     const ex = EXAMPLES.find(e => e.id === exampleId);
     if (!ex) throw new Error(`Unknown example: ${exampleId}`);
@@ -3365,14 +3387,9 @@ proto.loadExample = async function(exampleId = 'pendulum') {
     const isProjectExample = !!ex.projectPath;
     const useNewTab = !isProjectExample && this._tabsEnabled?.()
         && (this.plotManager.hasAnyTraces() || !!this._griddedMapHoldsTab?.());
-    const needsConfirm = isProjectExample
-        ? (this.files.size > 0 || this.plotManager.hasAnyTraces())
-        : (!useNewTab && this.plotManager.hasAnyTraces());
-    if (needsConfirm) {
-        const ok = await Modal.confirm(
-            i18n.t(isProjectExample ? 'loadProjectExampleWarning' : 'loadExampleWarning'),
-            { icon: '🎓' },
-        );
+    const confirmKey = this._exampleConfirmKey(exampleId);
+    if (confirmKey && !confirmed) {
+        const ok = await Modal.confirm(i18n.t(confirmKey), { icon: '🎓' });
         if (!ok) return;
     }
 

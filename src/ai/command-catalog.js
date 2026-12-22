@@ -1999,7 +1999,8 @@ export const COMMANDS = [
         description: [
             'Opens a file in the app: one of this computer by its full path (the desktop app; the user is asked',
             'first), or one of the app\'s examples by id (it opens in a new tab when the workspace has plots;',
-            'a project example replaces the workspace, so the app asks the user first when something is open);',
+            'a project example replaces the whole workspace, files included, so the user is asked first when something is',
+            'open: open one only when the user asks for an example, never to show how something works);',
             'with "workspace", a saved view (.json) or project (.zip) by its path, whose plots and',
             'settings replace the ones on screen (the user is asked). A path works in the desktop app only: in a',
             'browser, the user opens a file of this computer (a view saved before included) with the Open button.',
