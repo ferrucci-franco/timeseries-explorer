@@ -3890,7 +3890,7 @@ proto.initDragAndDrop = function() {
     const hideDropTarget = () => {
         dragDepth = 0;
         dropZone.classList.remove('dragging', 'subsequent-drop', 'initial-file-drop');
-        if (!wasInitiallyVisible && this.files?.size) dropZone.classList.remove('active');
+        if (!wasInitiallyVisible) dropZone.classList.remove('active');
     };
 
     // The initial drop zone is hidden after the first load, so file drops must

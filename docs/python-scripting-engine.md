@@ -900,7 +900,9 @@ figura se vuelve a tomar con `npm run manual:figures -- --only python-panel`
   segundos, índice, calendario); lo que no es una señal y por qué; que son
   fotos (la consola no cambia nada; Actualizar, Ejecutar y Recargar sí);
   desactualizado y "Volver a cargar y ejecutar"; pandas y fechas; que una
-  vista guarda el guion y no los valores; sin ningún archivo abierto; y el
+  vista guarda el guion y no los valores; sin ningún archivo abierto (con el
+  panel abierto la pantalla de inicio deja a la vista los gráficos, donde se
+  sueltan las variables, `_syncStartScreen`; cerrado y sin archivos, vuelve); y el
   tiempo de un archivo abierto como eje: qué ofrece el cuadro y qué trae
   elegido, que nada del archivo entra en Python, el aviso con "Actualizar
   gráficos" tras un desplazamiento (y ninguno tras una ganancia), la lectura

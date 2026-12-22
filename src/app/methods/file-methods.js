@@ -4559,7 +4559,7 @@ proto.removeFile = async function(fileId, options = {}) {
         else this.renderVariablesTree(null);
     } else {
         this.renderVariablesTree(null);
-        document.getElementById('drop-zone').classList.add('active');
+        this._syncStartScreen();
     }
     if (!options.cascade) this._resetLayoutWhenNoFilesLeft();
     this._updateTopBar();
@@ -4686,6 +4686,15 @@ proto._updateActionButtons = function() {
  * purpose: every panel is empty by the time we get here, so there is nothing
  * to confirm and nothing to lose.
  */
+// The start screen covers the plots. It is there while there is nothing to
+// plot: no file, and no Python panel, whose variables are drawn by dragging
+// them onto a plot, which has to be in sight.
+proto._syncStartScreen = function() {
+    if (typeof document === 'undefined') return;
+    const show = this.files.size === 0 && !this._pythonPanel?.open;
+    document.getElementById('drop-zone')?.classList.toggle('active', show);
+};
+
 proto._resetLayoutWhenNoFilesLeft = function() {
     if (this.files.size > 0) return;
     if (this.layoutManager?.root?.type !== 'split') return;

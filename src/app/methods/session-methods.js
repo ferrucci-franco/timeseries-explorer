@@ -734,9 +734,7 @@ proto._applySessionSnapshot = async function(session, options = {}) {
     // map of a session that was saved with one open.
     this._showRestoredGriddedView();
     this._resetDataToolPicker?.();
-    if (typeof document !== 'undefined') {
-        document.getElementById('drop-zone')?.classList.toggle('active', this.files.size === 0);
-    }
+    this._syncStartScreen?.();
 
     if (!options.silent) {
         let body = i18n.t(options.source === 'project' ? 'sessionProjectLoadedBody' : 'sessionViewAppliedBody');
