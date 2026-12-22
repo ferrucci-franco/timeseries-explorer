@@ -321,56 +321,291 @@
     flex-wrap: wrap;
 }
 
-.ai-settings-enable {
-    font-weight: 600;
-}
-
 .ai-settings-label {
     font-weight: 600;
     font-size: 0.9rem;
 }
 
-/* What the AI app can see: the label, the list as wide as the dialog so the
-   level chosen is read whole, and under it what that means. */
-.ai-settings-privacy,
-.ai-settings-setup {
-    border-top: 1px solid var(--border-color);
-    margin-top: 0.8rem;
-    padding-top: 0.2rem;
+/* On / off: the switch, what it means beside it, and the pause, in a card
+   that takes the state's colour (green on, orange paused). */
+.ai-settings-state {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0.2rem 0 0.4rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.6rem;
+    background: var(--bg-secondary);
 }
 
-.ai-settings-privacy .ai-settings-section-title {
-    display: block;
+.ai-settings-state.on {
+    border-color: color-mix(in srgb, var(--success-color) 45%, transparent);
+    background: color-mix(in srgb, var(--success-color) 11%, var(--bg-primary));
 }
 
-.ai-settings-privacy select {
-    display: block;
-    width: 100%;
-    margin: 0.35rem 0 0.45rem;
+.ai-settings-state.on.paused {
+    border-color: color-mix(in srgb, var(--warning-color) 55%, transparent);
+    background: color-mix(in srgb, var(--warning-color) 12%, var(--bg-primary));
 }
 
-.ai-settings-privacy .ai-settings-note {
-    margin-bottom: 0.2rem;
+.ai-settings-enable {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    cursor: pointer;
+}
+
+.ai-settings-enable-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.ai-settings-enable-label {
+    font-weight: 600;
 }
 
 .ai-settings-status {
-    font-size: 0.88rem;
+    font-size: 0.86rem;
     color: var(--ai-muted);
-    margin: 0 0 0.35rem 1.6rem;
 }
 
 .ai-settings-status.on {
     color: var(--ai-ok);
 }
 
-/* The pause, under the switch it belongs to. */
-.ai-settings-pause {
-    margin: 0.35rem 0 0.35rem 1.6rem;
-    font-size: 0.92rem;
+.ai-settings-state.paused .ai-settings-status.on {
+    color: var(--ai-warn);
 }
 
-.ai-settings-pause.disabled {
+/* A checkbox drawn as a switch. */
+.ai-switch {
+    appearance: none;
+    flex: none;
+    position: relative;
+    width: 2.6rem;
+    height: 1.5rem;
+    margin: 0;
+    border-radius: 0.75rem;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.ai-switch::after {
+    content: '';
+    position: absolute;
+    top: 0.15rem;
+    left: 0.15rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transition: transform 0.15s;
+}
+
+.ai-switch:checked {
+    background: var(--success-color);
+    border-color: var(--success-color);
+}
+
+.ai-switch:checked::after {
+    transform: translateX(1.1rem);
+}
+
+.ai-switch:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.ai-switch:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+/* The pause: a toggle drawn as a chip; the box stays for the keyboard and
+   screen readers. */
+.ai-settings-pause {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-primary);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.ai-settings-pause[hidden] {
+    display: none;
+}
+
+.ai-settings-pause input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+
+.ai-settings-pause:has(input:checked) {
+    border-color: var(--warning-color);
+    color: var(--ai-warn);
+    font-weight: 600;
+}
+
+.ai-settings-pause:has(input:focus-visible) {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+/* Privacy and permissions: folded under a line that says what is chosen. */
+.ai-settings-privacy {
+    margin-top: 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.6rem;
+}
+
+.ai-settings-privacy > summary {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.7rem;
+    padding: 0.6rem 0.9rem;
+    cursor: pointer;
+}
+
+.ai-settings-privacy > summary::before {
+    content: '▸';
     color: var(--ai-muted);
+}
+
+.ai-settings-privacy[open] > summary::before {
+    content: '▾';
+}
+
+.ai-settings-privacy > summary::-webkit-details-marker {
+    display: none;
+}
+
+.ai-settings-privacy > summary .ai-settings-section-title {
+    margin: 0;
+}
+
+.ai-settings-privacy-summary {
+    font-size: 0.85rem;
+    color: var(--ai-muted);
+}
+
+.ai-settings-privacy[open] .ai-settings-privacy-summary {
+    display: none;
+}
+
+.ai-settings-privacy > :not(summary) {
+    margin-left: 0.9rem;
+    margin-right: 0.9rem;
+}
+
+.ai-settings-privacy .ai-allow-removals {
+    margin-bottom: 0.6rem;
+}
+
+/* What the AI app can see: three cards, the one chosen marked. */
+.ai-privacy-levels {
+    border: none;
+    padding: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+.ai-privacy-legend {
+    padding: 0;
+    margin-bottom: 0.4rem;
+    font-size: 0.88rem;
+    color: var(--ai-muted);
+}
+
+.ai-privacy-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
+}
+
+.ai-privacy-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    background: var(--bg-primary);
+    cursor: pointer;
+    line-height: 1.3;
+}
+
+.ai-privacy-card input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+
+.ai-privacy-card-name {
+    font-size: 0.9rem;
+}
+
+.ai-privacy-card-desc {
+    font-size: 0.82rem;
+    color: var(--ai-muted);
+}
+
+.ai-privacy-card.chosen {
+    border: 2px solid var(--primary-color);
+    padding: calc(0.55rem - 1px) calc(0.7rem - 1px);
+    background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-primary));
+}
+
+.ai-privacy-card:has(input:focus-visible) {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+.ai-settings-privacy .ai-settings-note {
+    margin-top: 0.5rem;
+    margin-bottom: 0.4rem;
+}
+
+/* The foot: what the assistants did, as a link, and Close. */
+.ai-settings-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.ai-settings-log-link {
+    border: none;
+    background: none;
+    padding: 0.2rem 0;
+    color: var(--primary-text, var(--primary-color));
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+    text-align: left;
+}
+
+.ai-settings-log-link:hover {
+    text-decoration: underline;
 }
 
 .ai-settings-setup [hidden] {
@@ -403,6 +638,13 @@
 .ai-connect-pick select {
     flex: 1 1 16rem;
     min-width: 0;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.45rem;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.92rem;
 }
 
 .ai-connect-panel {

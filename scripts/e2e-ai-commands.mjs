@@ -163,8 +163,36 @@ async function checkConnectClients(page) {
     assert.ok(await shown('#ai-disconnect') && !(await shown('#ai-connect')));
     // Connected: the line under the state says the next step, not what a button does.
     assert.match(await text('#ai-connect-hint'), /Claude Desktop.*Time Series Explorer/s);
-    // The level chosen is read whole: the list is as wide as the dialog.
+    // On: a switch in a card that says so, and the pause beside it.
+    assert.equal(await page.getAttribute('#ai-enable', 'role'), 'switch');
+    assert.ok(await page.isChecked('#ai-enable'));
+    assert.match(await page.getAttribute('.ai-settings-state', 'class'), /\bon\b/);
+    assert.ok(await shown('.ai-settings-pause'), 'the pause, once it is on');
+    await page.check('#ai-pause');
+    assert.equal(await page.evaluate(() => window.app._aiPaused), true);
+    assert.match(await page.getAttribute('.ai-settings-state', 'class'), /\bpaused\b/);
+    assert.match(await text('.ai-settings-pause'), /Paused/);
+    await page.uncheck('#ai-pause');
+    assert.equal(await page.evaluate(() => window.app._aiPaused), false);
+    // Privacy and permissions: folded once on, under a line that says what is chosen.
+    assert.equal(await page.$eval('#ai-privacy-fold', d => d.open), false, 'folded while on');
+    const level = await page.evaluate(() => window.app._aiPrivacyLevel());
+    const levelName = { structure: 'Structure only', results: '+ Results', python: '+ Python and pictures' }[level];
+    assert.equal(await text('.ai-settings-privacy-summary'), `Sees: ${levelName} · asks before removing`);
+    await page.click('#ai-privacy-fold > summary');
+    // The three levels as cards as wide as the dialog, the one chosen marked.
     assert.ok(await page.$eval('#ai-privacy', el => el.getBoundingClientRect().width > 0.8 * el.closest('.ai-settings-content').clientWidth));
+    assert.deepEqual(await page.$$eval('.ai-privacy-card', cards => cards.map(c => [c.querySelector('input').value, c.classList.contains('chosen')])),
+        ['structure', 'results', 'python'].map(value => [value, value === level]));
+    await page.click('.ai-privacy-card:has(input[value="python"])');
+    assert.equal(await page.evaluate(() => window.app._aiPrivacyLevel()), 'python');
+    assert.ok(await page.$eval('.ai-privacy-card:has(input[value="python"])', c => c.classList.contains('chosen')));
+    await page.check('#ai-privacy-fold .ai-allow-removals-box');
+    assert.match(await text('.ai-settings-privacy-summary'), /Sees: \+ Python and pictures · removes without asking/);
+    await page.uncheck('#ai-privacy-fold .ai-allow-removals-box');
+    await page.click('.ai-privacy-card:has(input[value="results"])');
+    assert.equal(await page.evaluate(() => window.app._aiPrivacyLevel()), 'results');
+    await page.click(`.ai-privacy-card:has(input[value="${level}"])`);
     // The manual way is folded; opened, it names the file.
     assert.equal(await page.$eval('#ai-connect-manual', d => d.open), false);
     await page.click('#ai-connect-manual summary');
@@ -255,6 +283,7 @@ async function checkConnectClients(page) {
     });
     assert.ok(await shown('.ai-connect-off') && !(await shown('#ai-client')) && !(await shown('.ai-connect-panel')));
     assert.ok(await page.isDisabled('#ai-pause'));
+    assert.ok(!(await shown('.ai-settings-pause')), 'off: no pause');
     assert.ok(await shown('#ai-privacy'), 'what the AI app can see is there before it is turned on');
     await page.keyboard.press('Escape');
     await page.evaluate(() => { delete window.omvDesktop; localStorage.removeItem('omv-ai-client'); });
