@@ -84,6 +84,7 @@ async function variables(mode) {
     const before = (await ok('describe_signal', { signal: { file: f, name: 'a' }, stats: true })).stats;
     let v = await ok('set_variable', { signal: { file: f, name: 'a' }, unit: 'mV' });
     assert.equal(v.unit, 'mV');
+    assert.match(v.note || '', /"mV" now shows on every axis.*your guess/, 'a unit is said to be shown as a fact');
     assert.equal((await ok('describe_signal', { signal: { file: f, name: 'a' } })).unit, 'mV');
     v = await ok('set_variable', { signal: { file: f, name: 'a' }, invert_sign: true });
     assert.equal(v.inverted, true);
@@ -92,6 +93,7 @@ async function variables(mode) {
     close(after.max, -before.min, `${mode}: the max is the old min`);
     v = await ok('set_variable', { signal: { file: f, name: 'a' }, invert_sign: false, unit: '' });
     assert.deepEqual([v.inverted, v.unit], [false, '']);
+    assert.equal(v.note, undefined, 'the file\'s own unit back: nothing to say');
     await refused('set_variable', { signal: { file: f, name: 'a' }, rename: 'alpha' }, 'not_renamable');
     await refused('set_variable', { signal: { file: f, name: 'a' }, formula: 'b' }, 'not_available');
     await refused('set_variable', { signal: { file: f, name: 't' }, invert_sign: true }, 'signal_is_time_axis');

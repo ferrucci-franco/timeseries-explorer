@@ -524,6 +524,12 @@ async function scenario(mode) {
     assert.equal(answer.images?.[0]?.mimeType, 'image/png');
     const png = Buffer.from(answer.images[0].data, 'base64');
     assert.equal(png.readUInt32BE(16), 640, 'a PNG 640 pixels wide');
+    assert.equal(answer.result.note, undefined, 'no cursors, no note about them');
+    // The cursors are drawn over the plot, not in the image: the answer says so.
+    assert.ok((await call('set_cursors', { plot: 'active' })).ok);
+    answer = await call('capture_plot', { plot: 'active', width: 640 });
+    assert.match(answer.result.note || '', /cursors are on .* an image draws neither them nor their box/, JSON.stringify(answer.result));
+    assert.ok((await call('set_cursors', { plot: 'active', enabled: false })).ok);
     answer = await call('capture_plot', { plot: 'active', chart: 'spectrum' });
     assert.equal(answer.error?.code, 'chart_not_found');
     assert.deepEqual(answer.error.charts, ['plot']);

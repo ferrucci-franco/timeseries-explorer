@@ -47,11 +47,18 @@ export function createSeriesStatsAccumulator() {
     // initial and final value of a step response, read without a script.
     let first = NaN;
     let last = NaN;
+    // Where the extremes first occur, on the x values given beside the
+    // chunk (NaN when none are): a cursor put there shows the peak that the
+    // max reports.
+    let minAt = NaN;
+    let maxAt = NaN;
     return {
-        add(values) {
+        /** `x`, optional: each value's x, the same length as `values`. */
+        add(values, x = null) {
             if (!values) return;
             total += values.length;
-            for (const value of values) {
+            for (let i = 0; i < values.length; i++) {
+                const value = values[i];
                 if (!Number.isFinite(value)) {
                     if (value !== Infinity && value !== -Infinity) missing++;
                     continue;
@@ -64,8 +71,14 @@ export function createSeriesStatsAccumulator() {
                 deviations += delta * (value - runningMean);
                 sum += value;
                 sumSq += value * value;
-                if (value < min) min = value;
-                if (value > max) max = value;
+                if (value < min) {
+                    min = value;
+                    minAt = x ? Number(x[i]) : NaN;
+                }
+                if (value > max) {
+                    max = value;
+                    maxAt = x ? Number(x[i]) : NaN;
+                }
                 const magnitude = value < 0 ? -value : value;
                 if (magnitude !== 0 && (k === -Infinity || magnitude * unit >= 2)) {
                     const next = Math.min(1023, Math.max(-1022, Math.floor(Math.log2(magnitude))));
@@ -87,9 +100,9 @@ export function createSeriesStatsAccumulator() {
         /** null only when there was nothing at all to describe. */
         result() {
             if (!total) return null;
-            if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, std: NaN, first: NaN, last: NaN, missing, total };
+            if (!n) return { min: NaN, max: NaN, mean: NaN, rms: NaN, std: NaN, first: NaN, last: NaN, minAt: NaN, maxAt: NaN, missing, total };
             const std = Number.isFinite(deviations) ? Math.sqrt(deviations / n) : NaN;
-            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), std, first, last, missing, total };
+            return { min, max, mean: seriesMean(sum, scaledSum, k, n), rms: seriesRms(sumSq, scaledSq, k, n, min, max), std, first, last, minAt, maxAt, missing, total };
         },
     };
 }
@@ -114,13 +127,14 @@ function seriesRms(sumSq, scaledSq, k, n, min, max) {
 
 /**
  * @param {ArrayLike<number>|null|undefined} values
- * @returns {{min:number,max:number,mean:number,rms:number,std:number,first:number,last:number,missing:number,total:number}|null}
+ * @param {ArrayLike<number>|null} [x] each value's x: gives minAt and maxAt
+ * @returns {{min:number,max:number,mean:number,rms:number,std:number,first:number,last:number,minAt:number,maxAt:number,missing:number,total:number}|null}
  *          null only when there is nothing at all to describe.
  */
-export function seriesStats(values) {
+export function seriesStats(values, x = null) {
     if (!values || !values.length) return null;
     const stats = createSeriesStatsAccumulator();
-    stats.add(values);
+    stats.add(values, x);
     return stats.result();
 }
 

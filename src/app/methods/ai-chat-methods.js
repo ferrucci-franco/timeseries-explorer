@@ -36,6 +36,7 @@ import {
     PYTHON_TOOLS, privacyPrompt, pythonPrompt, toolsRefusedAt,
 } from '../../ai/lean-catalog.js';
 import { createChatTransport } from '../../ai/chat-transport.js';
+import { panelIds } from '../../ai/state-summary.js';
 
 const SETTINGS_KEY = 'omv-ai-chat';
 // Where the minimised panel was dragged to: { right, bottom } in pixels.
@@ -1338,7 +1339,10 @@ export function installAiChatMethods(ViewerApp) {
             } else {
                 chat.root.querySelector('.ai-chat-btn-settings').setAttribute('aria-pressed', 'false');
                 if (!chat.conversation) {
-                    chat.log.replaceChildren(element('p', 'ai-chat-empty', i18n.t('aiChatEmpty')));
+                    // Floating, it covers part of the plots: where to dock it
+                    // (ai.css hides the line docked and on a phone).
+                    chat.log.replaceChildren(element('p', 'ai-chat-empty', i18n.t('aiChatEmpty')),
+                        element('p', 'ai-chat-empty ai-chat-dock-hint', i18n.t('aiChatDockHint')));
                     chat.total.textContent = '';
                 }
             }
@@ -1383,12 +1387,27 @@ export function installAiChatMethods(ViewerApp) {
 
         _aiChatLine(className, text) {
             const chat = this._aiChat;
-            chat.log.querySelector('.ai-chat-empty')?.remove();
+            chat.log.querySelectorAll('.ai-chat-empty').forEach(node => node.remove());
             const line = element('div', `ai-chat-msg ${className}`);
-            if (text !== undefined) line.append(className.includes('assistant') ? renderChatText(text) : element('div', 'ai-chat-text', text));
+            if (text !== undefined) line.append(className.includes('assistant') ? renderChatText(this._aiChatNamePlots(text)) : element('div', 'ai-chat-text', text));
             chat.log.append(line);
             chat.log.scrollTop = chat.log.scrollHeight;
             return line;
+        },
+
+        /**
+         * A plot's id in a reply (p_ and seven letters, for the tools), named
+         * as the app names it to the user ("plot 2", its place in the
+         * layout): a small model writes ids however it is told not to. Only
+         * what the panel shows; the conversation keeps the model's text.
+         */
+        _aiChatNamePlots(text) {
+            if (typeof text !== 'string' || !text.includes('p_')) return text;
+            const ids = panelIds(this);
+            return text.replace(/`?\b(p_[a-z0-9]{7})\b`?/g, (whole, id) => {
+                const index = ids.indexOf(id);
+                return index < 0 ? whole : fill('aiChatPlotName', { index: index + 1 });
+            });
         },
 
         _aiChatToolLine(call) {

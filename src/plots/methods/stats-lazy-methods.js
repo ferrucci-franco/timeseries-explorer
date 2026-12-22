@@ -44,8 +44,8 @@ export function installPlotStatsLazyMethods(TargetClass) {
     proto._lazyPanelStats = async function(entries, { signal = null, onRows = null } = {}) {
         const readable = entries.filter(entry => this._lazyStatsEntryHasSource(entry));
         const accumulators = new Map(readable.map(entry => [entry, createSeriesStatsAccumulator()]));
-        await this._lazyHistogramPass(readable, null, (entry, values) => {
-            accumulators.get(entry).add(values);
+        await this._lazyHistogramPass(readable, null, (entry, values, time) => {
+            accumulators.get(entry).add(values, time);
         }, { signal, onRows });
         // Cancelled after the last chunk is still cancelled: no figures from a
         // read the user stopped.

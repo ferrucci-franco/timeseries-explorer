@@ -3583,10 +3583,13 @@ export function createCommandRunner(app, appHooks) {
         }
         const data = String(dataUrl).slice(String(dataUrl).indexOf(',') + 1);
         if (data.length * 0.75 > MAX_FIGURE_BYTES) fail('capture_failed', 'The image is too large: ask for a smaller width.');
-        return {
-            result: { plot: id, chart: chart.id, charts: charts.map(entry => entry.id), width, height },
-            images: [{ mimeType: 'image/png', data }],
-        };
+        const result = { plot: id, chart: chart.id, charts: charts.map(entry => entry.id), width, height };
+        // The cursors are drawn over the plot, not in it: an image has none,
+        // and a model that looks for them concludes they are off.
+        let cursorsOn = false;
+        try { cursorsOn = ['time', 'spectrum'].some(view => pm()._cursorReadout(key, view)?.enabled); } catch (_) { cursorsOn = false; }
+        if (cursorsOn) result.note = 'The A|B cursors are on in the app, but an image draws neither them nor their box: get_cursors reads them. They are on the user\'s screen.';
+        return { result, images: [{ mimeType: 'image/png', data }] };
     }
 
     // The view steps settle a moment after the last relayout
@@ -4044,11 +4047,15 @@ export function createCommandRunner(app, appHooks) {
             }
             stats = read.get(entry);
         } else {
-            stats = seriesStats(pm()._getTransformedVariableData(fileId, name));
+            stats = seriesStats(pm()._getTransformedVariableData(fileId, name), pm()._getTransformedTimeDataForVariable(fileId, name));
         }
+        const xKind = timeKindOf(app, fileId);
         result.stats = stats
             ? {
                 min: finiteOrNull(stats.min), max: finiteOrNull(stats.max),
+                // Where they first occur on the x axis: a cursor put there
+                // shows the user the value reported.
+                min_at: axisValueOut(stats.minAt, xKind), max_at: axisValueOut(stats.maxAt, xKind),
                 mean: finiteOrNull(stats.mean), rms: finiteOrNull(stats.rms),
                 std: finiteOrNull(stats.std),
                 first: finiteOrNull(stats.first), last: finiteOrNull(stats.last),
@@ -4474,6 +4481,10 @@ export function createCommandRunner(app, appHooks) {
         };
         const formula = app.derivedByFile?.get(fileId)?.get(current)?.formula;
         if (formula) result.formula = formula;
+        // A unit prints on every axis, legend and card as a fact: one the
+        // model supposed must be said to be supposed (a small model fills one
+        // in for "nicer axes").
+        if (args.unit) result.note = `"${args.unit}" now shows on every axis, legend and card of ${current}. Unless the user gave it or the data states it, tell them it is your guess and that unit "" puts back the file's own.`;
         return { result };
     }
 

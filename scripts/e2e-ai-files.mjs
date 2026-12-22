@@ -130,6 +130,15 @@ async function scenario(mode) {
     answer = await call('describe_signal', { signal: { name: 'a' }, stats: true });
     assert.ok(answer.ok, JSON.stringify(answer));
     checkStats(answer.result.stats, expectedStats(aValues), 'a');
+    // Where the max and min first occur, on the calendar axis: an ISO time, to put a cursor at.
+    {
+        const finite = aValues.map((v, i) => [v, i]).filter(([v]) => Number.isFinite(v));
+        const firstAt = target => new Date(T0 + finite.find(([v]) => v === target)[1] * 1000).toISOString();
+        const max = Math.max(...finite.map(([v]) => v));
+        const min = Math.min(...finite.map(([v]) => v));
+        assert.equal(answer.result.stats.max_at, firstAt(max), `${mode}: max_at`);
+        assert.equal(answer.result.stats.min_at, firstAt(min), `${mode}: min_at`);
+    }
     out.stats = answer.result.stats;
     answer = await call('describe_signal', { signal: { name: 'label' }, stats: true });
     assert.equal(answer.error?.code, 'not_plottable');
