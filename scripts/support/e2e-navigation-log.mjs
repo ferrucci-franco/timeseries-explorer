@@ -120,9 +120,32 @@ function watchPage(page) {
         let url = '?';
         try { url = page.url(); } catch { /* closed */ }
         console.log(`  url now: ${url}${crashed ? ' (the page crashed)' : ''}${page.isClosed?.() ? ' (the page is closed)' : ''}`);
-        console.log('  last events (navigations, navigation requests and their initiator, console):');
+        try {
+            const now = await page.evaluate(() => ({
+                timeOrigin: performance.timeOrigin,
+                marker: globalThis.__e2eNavigationMarker ?? null,
+                readyState: document.readyState,
+                app: !!globalThis.app,
+                navigationType: performance.getEntriesByType('navigation')[0]?.type ?? null,
+                heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+            }));
+            console.log(`  the page now: ${JSON.stringify(now)} (it was ${JSON.stringify(firstDocument)})`);
+        } catch (err) {
+            console.log(`  the page does not answer: ${String(err?.message || err).split('\n')[0]}`);
+        }
+        console.log('  last events (navigations, navigation requests and their initiator, contexts, console):');
         for (const line of recent) console.log(`    ${line}`);
     }
+    let firstDocument = null;
+    page.on('load', async () => {
+        try {
+            if (firstDocument) return;
+            firstDocument = await page.evaluate(() => {
+                globalThis.__e2eNavigationMarker = Math.random();
+                return { timeOrigin: performance.timeOrigin, marker: globalThis.__e2eNavigationMarker };
+            });
+        } catch { /* gone again */ }
+    });
     // Who started a navigation: Chromium says, before the navigation commits,
     // why (a script, a reload, a form, a link) and, through the request's
     // initiator, the stack of the script that asked for it.
@@ -143,9 +166,19 @@ function watchPage(page) {
                 remember(line);
                 if (asked === 0) say(line);
             });
+            for (const name of ['Runtime.executionContextDestroyed', 'Runtime.executionContextsCleared', 'Inspector.targetCrashed',
+                'Inspector.detached', 'Page.documentOpened', 'Page.frameStartedLoading', 'Page.loadEventFired', 'Page.frameDetached',
+                'Page.frameNavigated', 'Page.navigatedWithinDocument', 'Page.lifecycleEvent']) {
+                cdp.on(name, (event) => {
+                    if (name === 'Page.lifecycleEvent' && !['init', 'load', 'DOMContentLoaded'].includes(event.name)) return;
+                    remember(`cdp ${name} ${JSON.stringify(event).slice(0, 200)}`);
+                });
+            }
             const tree = await cdp.send('Page.getFrameTree');
             rootFrameId = tree.frameTree.frame.id;
             await cdp.send('Page.enable');
+            await cdp.send('Page.setLifecycleEventsEnabled', { enabled: true });
+            await cdp.send('Runtime.enable');
             await cdp.send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
         } catch {
             // Not Chromium, or the page went first: the rest of the log stands.
