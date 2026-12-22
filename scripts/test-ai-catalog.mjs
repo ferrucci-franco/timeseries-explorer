@@ -147,6 +147,16 @@ test('MCP clients get every schema with its $refs written out (issue #581)', () 
     assert.match(histogram.description, /"histogram"/);
     assert.ok(histogram.properties.binCount && histogram.properties.binMode);
     assert.match(params.description, /"histogram" takes HistogramParams/);
+    // run_data_tool the same, and the calendar resample is in its description:
+    // Codex showed its forms as "unknown" and found no "calendar" (#585).
+    const run = mcp.find(tool => tool.name === 'run_data_tool');
+    const toolParams = run.inputSchema.properties.params;
+    assert.deepEqual(toolParams.anyOf.map(form => form.title), Object.values(DATA_TOOL_PARAMS));
+    const resample = toolParams.anyOf.find(form => form.title === 'ResampleParams');
+    assert.match(resample.description, /"resample"/);
+    assert.ok(resample.properties.gridMode.enum.includes('calendar') && resample.properties.period);
+    assert.match(toolParams.description, /"resample" takes ResampleParams/);
+    assert.match(run.description, /gridMode "calendar", period "month"/);
 });
 
 test('export says it saves one plot, and how to get several signals in one file (issue #586)', () => {
