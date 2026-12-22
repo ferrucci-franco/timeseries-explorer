@@ -128,7 +128,9 @@ function watchPage(page) {
                 app: !!globalThis.app,
                 navigationType: performance.getEntriesByType('navigation')[0]?.type ?? null,
                 heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+                trace: globalThis.__huntTrace?.slice(-80) ?? null,
             }));
+            if (now.trace) { for (const line of now.trace) console.log(`    trace ${line}`); delete now.trace; }
             console.log(`  the page now: ${JSON.stringify(now)} (it was ${JSON.stringify(firstDocument)})`);
         } catch (err) {
             console.log(`  the page does not answer: ${String(err?.message || err).split('\n')[0]}`);
