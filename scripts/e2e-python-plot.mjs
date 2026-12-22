@@ -487,6 +487,20 @@ try {
         assert.equal(await page.evaluate(() => window.app.activeFileId), sets['Python · x'].id, 'the first file is the active one');
         assert.deepEqual(await traces(page), [`${sets['Python · x'].id}:square`]);
         assert.equal(await page.evaluate(() => document.getElementById('drop-zone').classList.contains('active')), false);
+        // The most a drag brings has its own limit, not a load's: at it, drawn;
+        // past it (2 columns of 5 rows), said and not drawn.
+        await page.evaluate(() => {
+            window.app._pythonLoadMaxValuesForTest = 1;
+            window.app._pythonPlotMaxValuesForTest = 10;
+        });
+        await run(page, 'x2 = np.arange(5.0) + 1\nfive = x2 * 3\n');
+        await dragOver(page, 'five', 'x2');
+        assert.ok((await datasets(page))['Python · x2'], 'as many numbers as the limit are drawn');
+        await page.evaluate(() => { window.app._pythonPlotMaxValuesForTest = 9; });
+        await run(page, 'x3 = np.arange(5.0) + 2\n');
+        await dragOver(page, 'five', 'x3');
+        await consoleHas(page, 'Not drawn: 5 rows are more than the app takes from Python at once (9 numbers in all)');
+        assert.equal((await datasets(page))['Python · x3'], undefined);
         assert.deepEqual(errors, [], 'no page error (no file)');
         await context.close();
     }

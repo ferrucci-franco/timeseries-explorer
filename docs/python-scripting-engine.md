@@ -670,8 +670,9 @@ ocupado.
 
 Límites, dichos:
 
-- Un arrastre lleva como mucho lo que una carga: 50 millones de números
-  (filas × (variables del conjunto + el eje)). Más allá no se dibuja, y la
+- Un arrastre lleva como mucho 100 millones de números
+  (filas × (variables del conjunto + el eje)), 800 MB: el doble que una carga,
+  porque acá Python no arma columnas nuevas (`PYTHON_PLOT_MAX_VALUES`). Más allá no se dibuja, y la
   consola lo dice. Vale igual cuando el eje es el tiempo de un archivo: la
   lectura se detiene al pasar el límite.
 - **Mezclar clases.** Un índice de fila sobre un panel de tiempo se rechaza
