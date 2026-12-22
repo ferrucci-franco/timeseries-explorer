@@ -701,10 +701,13 @@ const GEMINI_MALFORMED = new Set(['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CA
 // Thoughts come flagged and are left out. A small model sometimes writes them
 // as a part of plain text that opens with the word "thought" ("thoughtThe plot
 // now shows..."), then its answer in another part: that part is left out too.
+// So is such a part that comes with calls and no answer: it is the reasoning
+// that led to them ("thoughtThe stats show... Wait, looking"), not a reply.
 const LEAKED_THOUGHT = /^thought(?=[\sA-Z])/;
 function geminiText(parts) {
     const texts = parts.filter(part => typeof part.text === 'string' && !part.thought).map(part => part.text);
     if (texts.length > 1 && LEAKED_THOUGHT.test(texts[0]) && texts.slice(1).join('').trim()) texts.shift();
+    else if (texts.length === 1 && LEAKED_THOUGHT.test(texts[0]) && parts.some(part => part.functionCall)) texts.shift();
     return texts.join('');
 }
 
