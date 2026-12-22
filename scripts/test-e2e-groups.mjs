@@ -39,6 +39,18 @@ assert.match(workflow, /npm run e2e:group -- \$\{\{ matrix\.group \}\}/, 'each j
 assert.ok(workflow.includes(`Browser checks (\${{ matrix.group }}/${E2E_GROUPS.length})`), 'the job names say which group of how many');
 assert.match(workflow, /fail-fast: false/, 'one group failing does not cancel the others');
 
+// The two checks main's branch protection requires, by name. Each stands for
+// every job of a matrix, runs even when one failed (a skipped required check
+// counts as passed), and passes on success alone.
+for (const [id, name, needs] of [['tests-passed', 'Tests and build', 'test'], ['e2e-passed', 'Browser checks', 'e2e']]) {
+    const job = workflow.split(/^(?=  [\w-]+:\s*$)/m).find(part => part.startsWith(`  ${id}:`));
+    assert.ok(job, `ci.yml has the job ${id}`);
+    assert.match(job, new RegExp(`^    name: ${name}$`, 'm'), `${id} has the name the protection of main requires`);
+    assert.match(job, new RegExp(`^    needs: ${needs}$`, 'm'), `${name} waits for every job of ${needs}`);
+    assert.match(job, /^    if: always\(\)$/m, `${name} is never skipped`);
+    assert.ok(job.includes(`RESULT: \${{ needs.${needs}.result }}`) && job.includes('test "$RESULT" = success'), `${name} passes on success alone`);
+}
+
 // The groups are balanced on measured durations: none much longer than another,
 // unless one check alone is longer than the others' groups.
 for (const [name, seconds] of E2E_ENTRIES) assert.ok(Number.isFinite(seconds) && seconds > 0, `${name} is listed with the seconds it takes`);
