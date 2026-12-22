@@ -1,0 +1,58 @@
+{
+ "50b557f+wip": {
+  "from_utc": "2026-12-21T00:00",
+  "desc": "main 50b557f (tras #573) con cambios sin commitear que entraron en #575"
+ },
+ "b47f128": {
+  "from_utc": "2026-12-21T21:12",
+  "desc": "rama de #575, b47f128"
+ },
+ "e2dc835": {
+  "from_utc": "2026-12-21T22:11",
+  "desc": "rama de #575, e2dc835"
+ },
+ "0ace5f2": {
+  "from_utc": "2026-12-21T22:43",
+  "desc": "rama de #575, 0ace5f2"
+ },
+ "0cc3494": {
+  "from_utc": "2026-12-21T23:10",
+  "desc": "rama de #575, 0cc3494"
+ },
+ "d60f2ca": {
+  "from_utc": "2026-12-22T08:20",
+  "desc": "main d60f2ca (tras #613)"
+ },
+ "d60f2ca+wip": {
+  "from_utc": "2026-12-22T09:10",
+  "desc": "main d60f2ca con cambios sin commitear que entraron en #616 (9b433e0)"
+ },
+ "9b433e0": {
+  "from_utc": "2026-12-22T10:13",
+  "desc": "rama de #616, 9b433e0"
+ },
+ "622523a+wip": {
+  "from_utc": "2026-12-22T10:39",
+  "desc": "main 622523a (tras #616) con cambios sin commitear que entraron en #617 (0e60ce4)"
+ },
+ "0e60ce4": {
+  "from_utc": "2026-12-22T10:46",
+  "desc": "rama de #617, 0e60ce4"
+ },
+ "0712160": {
+  "from_utc": "2026-12-22T10:58",
+  "desc": "rama de #617, 0712160"
+ },
+ "98d3391": {
+  "from_utc": "2026-12-22T11:21",
+  "desc": "rama de #617, 98d3391"
+ },
+ "3e62bcb": {
+  "from_utc": "2026-12-22T11:33",
+  "desc": "rama de #617, 3e62bcb"
+ },
+ "950fe89+wip": {
+  "from_utc": "2026-12-22T11:43",
+  "desc": "main 950fe89 (tras #617) con cambios sin commitear que entraron en #618 (2c34aee)"
+ }
+}
