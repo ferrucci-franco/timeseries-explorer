@@ -13,7 +13,8 @@
 //     file's too, not the overview), under the name asked;
 //   - save_view asks, then writes the view (JSON) or, in memory, the project
 //     (ZIP);
-//   - open_file opens an example with no question, and refuses a path in the
+//   - open_file opens an example with no question (a project example: asked in
+//     the assistant's dialog, not the app's), and refuses a path in the
 //     browser (the desktop app opens paths);
 //   - the activity log of the AI dialog: a line per call, the last ten until
 //     "Show all"; opened, what the assistant sent, what the user was asked and
@@ -330,6 +331,22 @@ async function scenario(mode) {
         const state = await call('get_state', {});
         assert.deepEqual(answer.result.plots.map(p => p.id), state.result.plots.map(p => p.id), 'the plots as get_state lists them');
         assert.ok(answer.result.plots.some(p => p.signals?.length), 'the example\'s plots, with what they show');
+
+        // A project example replaces the workspace: asked in the assistant's
+        // dialog, which names it, and never again in the app's own.
+        const filesBefore = (await call('get_state', {})).result.files.length;
+        let pending = call('open_file', { example: 'noisy-chirp-fourier-transform' });
+        await answerConfirm(page, { yes: false, expect: /Test Assistant wants to open the example .* It is a project: it replaces your workspace/ });
+        answer = await pending;
+        assert.equal(answer.error?.code, 'denied_by_user', JSON.stringify(answer));
+        assert.equal((await call('get_state', {})).result.files.length, filesBefore, 'declined: the workspace stays');
+        pending = call('open_file', { example: 'noisy-chirp-fourier-transform' });
+        await answerConfirm(page, { yes: true });
+        const appAsked = page.waitForSelector('.modal-overlay.show .modal-dialog:not(.modal-dialog-ai)', { timeout: 3000 }).then(() => true, () => false);
+        answer = await pending;
+        assert.ok(answer.ok, JSON.stringify(answer).slice(0, 400));
+        assert.equal(await appAsked, false, 'the app does not ask a second time');
+        assert.ok(answer.result.opened.length >= 1, 'the project\'s files are open');
     }
 
     assert.deepEqual(errors, [], `${mode}: no page errors`);

@@ -300,7 +300,7 @@ Definiciones comunes:
 | `get_cursors` | Lectura de los cursores A/B (valores, Δx, Δy) | RO | no | results | lectura separada de `_updateCursorBox` |
 | `capture_plot` | PNG de un plot o de una de sus vistas | RO | no | python* | `_exportPlotImage` a memoria |
 | **Archivos** |||||
-| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo; con `workspace`, una vista o un proyecto guardados | — | si la ruta no se abrió antes | structure | `_readLocalResultPath` → `loadFiles`; `loadExample`; `loadSessionOrProjectFile` |
+| `open_file` | Abre un archivo por ruta (desktop) o un ejemplo; con `workspace`, una vista o un proyecto guardados | — | si la ruta no se abrió antes; un ejemplo que es un proyecto (o que vacía los plots), en el diálogo del asistente, y la app no pregunta otra vez (`_exampleConfirmKey`, `loadExample(id, { confirmed })`) | structure | `_readLocalResultPath` → `loadFiles`; `loadExample`; `loadSessionOrProjectFile` |
 | `close_file` | Cierra un archivo (y lo que depende de él) | D | **siempre** | structure | `removeFile` |
 | `set_file_transform` | Desplazamiento de tiempo, ganancia, offset, recorte, modo de tiempo; el origen del eje (el tiempo del archivo o un índice de filas), 24 h o AM/PM, segundos como duración o calendario desde un origen, el paso de un índice (de la lista o propio) y cómo se muestra | idem | no | structure | `_updateFileTransform` con los parches de cada control del panel |
 | `set_file` | Archivo activo, el modo de Recargar, recargar (o como versión nueva), otra hoja del libro Excel, Δt y factor de los huecos, el índice o el Δt del eje de tiempo como señal, la actualización en vivo (escritorio) y lo que hacen los plots mientras llegan filas | — | no | structure | `setActiveFile`, `_setReloadAsNewVersionMode`, `reloadActiveFile` / `reloadActiveFileAsNewVersion`, `openExcelSheet`, `_setGapSettings`, `_materializeTimeAxisVariable`, `_startLiveUpdate`, `_setLiveUpdateInterval`, `_setLiveViewPolicies` |
@@ -316,7 +316,7 @@ Definiciones comunes:
 | `set_tab` | Pestañas: cambiar, agregar, duplicar, cerrar, cerrar todas, renombrar, mover | — | cerrar una con señales; cerrar todas | structure | `switchTab`, `addTab`, `duplicateTab`, `closeTab`, `closeAllTabs`, `renameTab`, `moveTab` |
 | `clear_plot` | Vacía un panel | D | **siempre** | structure | `_clearPanel` |
 | `set_plot_type` | `timeseries`, `dashboard`, `phase2d`, `phase2dt`, `phase3d`, `state-anim-2`, `state-anim-3` | idem | si cambia de familia con trazas (las borra) | structure | `_requestModeChange` |
-| `add_signal` | Pone una o más señales en un plot (en fase, en orden x, y, z) | idem | no | structure | `_handleVariableDrop` / `_addDroppedVariables` con `withActiveFile` |
+| `add_signal` | Pone una o más señales en un plot (en fase, en orden x, y, z); `same_name` lista las señales del mismo nombre de otros archivos abiertos que no dibujó, para que la respuesta diga de cuál archivo es | idem | no | structure | `_handleVariableDrop` / `_addDroppedVariables` con `withActiveFile` |
 | `remove_signal` | Quita una señal de un plot, en cualquier modo | — | no | structure | `removeTrace` o el `_remove…FromLegend` del modo |
 | `set_x_range` | Zoom en x (o `full`) | idem | no | structure | `Plotly.relayout` → `_onRelayout`, `_autoScalePlot` |
 | `set_plot_options` | Por tipo de plot: en el tiempo, apilado, eje y2, log, marcas NaN/huecos/muestras/repetidos, forma de línea, y `apply_to_all` (como Mayús+clic); en 2D, 2D+t y 3D, líneas/puntos, tamaño y opacidad de los puntos, 1:1, log x/y, proyección | idem | no | structure | los toggles de los menús Vista y Marcas, `_setPanelLineShape`, `_setLineShapeOnAllPlots`, `_setPhase2dDisplayMode`, `_setPhase2dMarkerSetting`, `_toggleEqualAspect2D`, `_togglePhase2dLogAxis`, `_toggleProjection` |
@@ -740,7 +740,7 @@ variables se pierden, y el resultado lo dice).
 |---|---|---|
 | Lectura | `get_state`, `get_analysis_result`, `get_cursors` | Corre sin preguntar. |
 | Acción reversible | `add_signal`, `set_analysis`, `set_x_range`, `run_data_tool` | Corre sin preguntar; queda en el registro de actividad (7.4). |
-| Destructiva o sensible | `close_file`, `remove_plot`, `clear_plot`, `delete_variable`, `export`, `save_view`, `create_plot` con una grilla sobre plots con trazas, `set_plot_type` que cambia de familia con trazas, `open_file` de una ruta nueva, el primer `run_python` de la sesión, `run_python` con `script` sobre una pestaña del asistente que el usuario editó | **Pregunta en la app** antes de hacer nada. |
+| Destructiva o sensible | `close_file`, `remove_plot`, `clear_plot`, `delete_variable`, `export`, `save_view`, `create_plot` con una grilla sobre plots con trazas, `set_plot_type` que cambia de familia con trazas, `open_file` de una ruta nueva o de un ejemplo que reemplaza el espacio de trabajo, el primer `run_python` de la sesión, `run_python` con `script` sobre una pestaña del asistente que el usuario editó | **Pregunta en la app** antes de hacer nada. |
 
 ### 7.2 Quién pregunta: la app, siempre
 

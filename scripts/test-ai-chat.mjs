@@ -203,6 +203,14 @@ await test('Gemini: request, reply, results with a picture', () => {
     assert.equal(leaked([{ text: 'thought\nCheck the axis.' }, { text: 'Done.' }]), 'Done.');
     assert.equal(leaked([{ text: 'thoughtful answer' }, { text: ' here' }]), 'thoughtful answer here', 'a word that only starts so stays');
     assert.equal(leaked([{ text: 'thought it was' }]), 'thought it was', 'a lone part stays');
+    // With calls and no answer, it is the reasoning that led to them.
+    const call = { functionCall: { name: 'get_state', args: {} } };
+    assert.equal(leaked([{ text: 'thoughtThe stats show run3. Wait, looking' }, call]), '');
+    assert.equal(leaked([{ text: 'Let me check.' }, call]), 'Let me check.', 'a plain line before a call stays');
+    assert.equal(leaked([{ text: 'thoughtful choice: checking' }, call]), 'thoughtful choice: checking', 'a word that only starts so stays');
+    assert.equal(leaked([{ text: '{"comment": "Pick two peaks.", "plot": "plot 1"}' }, call]), '', 'arguments written as text');
+    assert.equal(leaked([{ text: '{"a": 1}' }]), '{"a": 1}', 'with no call, it is the reply');
+    assert.equal(leaked([{ text: 'Use {"a": 1} here.' }, call]), 'Use {"a": 1} here.', 'JSON inside a sentence stays');
     assert.equal(adapter.parse({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }).stop, 'refusal');
     assert.deepEqual(adapter.modelIds({ models: [{ name: 'models/gemini-a', supportedGenerationMethods: ['generateContent'] },
         { name: 'models/embedding-1', supportedGenerationMethods: ['embedContent'] }] }), ['gemini-a']);

@@ -382,6 +382,21 @@ export function createCommandRunner(app, appHooks) {
             result.flattened = flat;
             result.flattened_note = 'These span under 5% of the left axis, next to a signal far larger: they look flat. Put one on the right axis (set_trace "axis": "y2") or in a plot of its own (create_plot), unless the user wants them on one scale.';
         }
+        // "Plot y" with two runs open, each with a y: the user cannot tell
+        // which one was drawn unless the reply says so.
+        const shown = new Set(result.signals.map(sig => `${sig.file}\u0000${sig.name}`));
+        const twins = [];
+        for (const sig of signals) {
+            for (const [fileId, entry] of pm().files) {
+                if (fileId === sig.fileId || shown.has(`${fileId}\u0000${sig.name}`)) continue;
+                const other = entry?.data?.variables?.[sig.name];
+                if (other && other.kind !== 'abscissa') twins.push(`"${sig.name}" of ${app._fileDisplayName?.(entry) || fileId} (${fileId})`);
+            }
+        }
+        if (twins.length) {
+            result.same_name = [...new Set(twins)];
+            result.same_name_note = 'Other open files have a signal of the same name, not drawn: say which file\'s you drew, and offer the others (unless the user named the file).';
+        }
         return { result };
     }
 
@@ -3864,7 +3879,23 @@ export function createCommandRunner(app, appHooks) {
         if (args.example) {
             const example = EXAMPLES.find(entry => entry.id === args.example);
             if (!example) fail('invalid_arguments', `No example "${args.example}". Examples: ${EXAMPLES.map(entry => entry.id).join(', ')}.`);
-            await app.loadExample(args.example);
+            // Where the example replaces the workspace or clears the plots,
+            // the user is asked as for every other call: in the assistant's
+            // dialog, which names it, not in the app's own, which looks like
+            // the user's doing (and leaves the call waiting unexplained).
+            const confirmKey = app._exampleConfirmKey?.(args.example) || null;
+            if (confirmKey) {
+                const project = confirmKey === 'loadProjectExampleWarning';
+                const yes = await hooks.confirm({
+                    command: 'open_file', client, signal,
+                    title: text('aiConfirmExampleTitle'),
+                    message: text(project ? 'aiConfirmExampleProjectBody' : 'aiConfirmExampleClearBody', { client, name: text(example.nameKey) }),
+                    confirmText: text('aiConfirmOpenAllow'),
+                });
+                if (signal?.aborted) fail('cancelled_by_client', 'The call was cancelled.');
+                if (!yes) fail('denied_by_user', `The user kept the workspace: the example ${args.example} was not opened.`);
+            }
+            await app.loadExample(args.example, { confirmed: !!confirmKey });
         } else {
             if (!app.capabilities?.isDesktop || typeof app._openLocalPaths !== 'function') {
                 fail('not_available_web', 'Opening a file by its path needs the desktop app: in the browser the user opens it.');
