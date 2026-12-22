@@ -317,6 +317,36 @@ let checks = 0;
         }
         if (label === 'cropped to nothing') assert.equal(got.rows, 0);
     }
+    // The most a drag brings from Python has a limit of its own, twice a
+    // load's, asked of Python and held to over a file's time too.
+    {
+        const { PYTHON_PLOT_MAX_VALUES } = await import(new URL('../src/app/methods/python-plot-methods.js', import.meta.url));
+        assert.equal(PYTHON_PLOT_MAX_VALUES, 100_000_000);
+        const asked = [];
+        const drawOver = async (data, limit) => {
+            const app = new App();
+            app.plotManager = harness(data, {});
+            app.files = new Map([['f', { name: 'numeric' }]]);
+            app._pythonSyncState = () => {};
+            app._pythonPlotMaxValuesForTest = limit;
+            app._pythonEngine = () => ({
+                async fetch(request) {
+                    asked.push(request.maxValues);
+                    return { ok: true, info: { ok: true, rows: ROWS, items: [{ ok: true }] }, arrays: [new Float64Array(ROWS), new Float64Array(ROWS)] };
+                },
+            });
+            return app._pythonFetchOverFile({ axis: { kind: 'file', fileId: 'f' } }, [{ name: 'v' }]);
+        };
+        for (const data of [lazy, eager]) {
+            const whole = await drawOver(data, 0);
+            assert.equal(whole.failed, undefined, 'under the limit');
+            assert.equal(asked.at(-1), PYTHON_PLOT_MAX_VALUES);
+            assert.equal((await drawOver(data, 2 * ROWS)).failed, undefined, 'at the limit: the variable and its axis');
+            const before = asked.length;
+            assert.ok((await drawOver(data, 2 * ROWS - 1)).failed, 'past it, it is said');
+            assert.equal(asked.length, before, 'and nothing is asked of Python');
+        }
+    }
     // A calendar: milliseconds since 1970.
     const lazyCalendar = await loadLazy('calendar.csv');
     const eagerCalendar = await eagerFrom(lazyCalendar);

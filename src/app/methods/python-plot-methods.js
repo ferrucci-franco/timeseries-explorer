@@ -42,6 +42,15 @@ import i18n from '../../i18n/index.js';
 import PythonAxisDialog from '../../ui/python-axis-dialog.js';
 import { pythonVariableExpression, pythonVariableLabel } from '../../python/python-drag.js';
 
+/**
+ * The most numbers one drag brings from Python: rows × (the variables of the
+ * dataset + the axis). 100 million doubles are 800 MB, which the page keeps
+ * while the dataset is open. Twice what a load may hand over
+ * (PYTHON_LOAD_MAX_VALUES): there Python holds each column twice for a moment,
+ * here the arrays it already has are copied straight to the page.
+ */
+export const PYTHON_PLOT_MAX_VALUES = 100_000_000;
+
 const fill = (key, values = {}) => Object.entries(values)
     .reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), i18n.t(key));
 
@@ -344,11 +353,16 @@ export function installPythonPlotMethods(ViewerApp) {
             return this._pythonAsk(spec, spec.axis, sources);
         },
 
+        /** The most numbers a drag brings; a test lowers it to see what is said past it. */
+        _pythonPlotLimit() {
+            return Number(this._pythonPlotMaxValuesForTest) > 0 ? Number(this._pythonPlotMaxValuesForTest) : PYTHON_PLOT_MAX_VALUES;
+        },
+
         /** The question itself: `axis` is what Python is asked for. */
         async _pythonAsk(spec, axis, sources) {
             let answer;
             try {
-                answer = await this._pythonEngine().fetch({ axis, items: sources, maxValues: this._pythonLoadLimit() });
+                answer = await this._pythonEngine().fetch({ axis, items: sources, maxValues: this._pythonPlotLimit() });
             } catch (err) {
                 return { failed: this._pythonErrorText(err) };
             }
@@ -413,7 +427,7 @@ export function installPythonPlotMethods(ViewerApp) {
             const seen = entry && !entry.python ? this.plotManager._seenColumnsInfo(fileId) : null;
             const fileName = entry ? (this._fileDisplayName?.(entry) || entry.name || String(fileId)) : (spec.axis.fileName || String(fileId));
             if (!seen) return { failed: fill('pythonPlotFileClosed', { file: fileName }) };
-            const limit = this._pythonLoadLimit();
+            const limit = this._pythonPlotLimit();
             const perRow = sources.length + 1;
             // What the file shows now: a later change of it marks the dataset
             // out of date.
@@ -489,7 +503,7 @@ export function installPythonPlotMethods(ViewerApp) {
             return fill(key, {
                 name,
                 rows: i18n.formatNumber(info.rows || 0),
-                limit: i18n.formatNumber(this._pythonLoadLimit()),
+                limit: i18n.formatNumber(this._pythonPlotLimit()),
             });
         },
 
