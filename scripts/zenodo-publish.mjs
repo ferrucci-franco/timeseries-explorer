@@ -119,6 +119,8 @@ export function zenodoMetadata(citation, { version, date, tag }) {
 }
 
 // ── Zenodo ────────────────────────────────────────────────────────────────
+const LIST_PAGE_SIZE = 100;
+const LIST_MAX_PAGES = 20;
 export function zenodoClient({ baseUrl, token, fetchImpl = globalThis.fetch }) {
     const api = String(baseUrl || 'https://zenodo.org').replace(/\/+$/, '');
     const request = async (method, url, { json, body, headers = {} } = {}) => {
@@ -136,13 +138,29 @@ export function zenodoClient({ baseUrl, token, fetchImpl = globalThis.fetch }) {
         let data = null;
         try { data = text ? JSON.parse(text) : null; } catch { data = text; }
         if (!response.ok) {
-            const detail = typeof data === 'object' && data ? (data.message || JSON.stringify(data)) : String(data || '');
+            // Zenodo's message alone is "A validation error occurred."; which
+            // field and why are in `errors`.
+            const fields = Array.isArray(data?.errors)
+                ? data.errors.map(e => `${e.field || '?'}: ${[].concat(e.messages || e.message || []).join(' ')}`).join('; ')
+                : '';
+            const message = typeof data === 'object' && data ? (data.message || JSON.stringify(data)) : String(data || '');
+            const detail = fields ? `${message} (${fields})` : message;
             throw new Error(`Zenodo ${method} ${target.replace(api, '')} → ${response.status}: ${detail}`.slice(0, 600));
         }
         return data;
     };
     return {
-        list: () => request('GET', '/api/deposit/depositions?size=200&sort=mostrecent'),
+        // Zenodo refuses a page of more than 100 (25 without a token) with a
+        // 400, so the owner's uploads are read page by page.
+        list: async () => {
+            const all = [];
+            for (let page = 1; page <= LIST_MAX_PAGES; page++) {
+                const batch = (await request('GET', `/api/deposit/depositions?size=${LIST_PAGE_SIZE}&page=${page}&sort=mostrecent`)) || [];
+                all.push(...batch);
+                if (batch.length < LIST_PAGE_SIZE) break;
+            }
+            return all;
+        },
         get: id => request('GET', `/api/deposit/depositions/${id}`),
         getUrl: url => request('GET', url),
         create: () => request('POST', '/api/deposit/depositions', { json: {} }),

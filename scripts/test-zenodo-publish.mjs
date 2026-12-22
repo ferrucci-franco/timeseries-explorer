@@ -147,6 +147,33 @@ const meta = version => zenodoMetadata(citation, { version, date: '2026-12-01', 
     const failing = zenodoClient({ token: 'T', fetchImpl: async () => new Response(JSON.stringify({ message: 'Bad token' }), { status: 403 }) });
     await assert.rejects(failing.list(), /403: Bad token/);
     checks++;
+
+    // The list of the owner's uploads: Zenodo answers 400 to a page of more
+    // than 100, so it is asked page by page until a page comes back short.
+    const asked = [];
+    const paged = zenodoClient({
+        token: 'T',
+        fetchImpl: async (url) => {
+            const query = new URL(url).searchParams;
+            asked.push({ size: Number(query.get('size')), page: Number(query.get('page')) });
+            const count = Number(query.get('page')) === 1 ? Number(query.get('size')) : 3;
+            return new Response(JSON.stringify(Array.from({ length: count }, (_, i) => ({ id: `${query.get('page')}-${i}` }))), { status: 200 });
+        },
+    });
+    const listed = await paged.list();
+    check(asked.every(call => call.size <= 100), 'no page of more than 100 is asked for');
+    check(asked.length === 2 && asked[0].page === 1 && asked[1].page === 2 && listed.length === asked[0].size + 3, 'the pages are read until one comes back short');
+
+    // A validation error names its field: "A validation error occurred." alone says nothing.
+    const invalid = zenodoClient({
+        token: 'T',
+        fetchImpl: async () => new Response(JSON.stringify({
+            status: 400, message: 'A validation error occurred.',
+            errors: [{ field: 'size', messages: ['Page size cannot be greater than 100.'] }],
+        }), { status: 400 }),
+    });
+    await assert.rejects(invalid.create(), /400: A validation error occurred\. \(size: Page size cannot be greater than 100\.\)/);
+    checks++;
 }
 
 // ── No token: nothing done ─────────────────────────────────────────────────
