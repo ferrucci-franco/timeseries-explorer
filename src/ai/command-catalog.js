@@ -1307,7 +1307,7 @@ export const COMMANDS = [
         description: [
             'Opens what the Help menu opens, for the user to read or watch: "help" (the Help, on a "topic";',
             'the answer also gives that topic\'s text, to read it to the user), "guide" (the animated guide, on',
-            'one demo: "chapter", e.g. csv-parsing, fft, curve-fit, measure, live-update, python-filter; not',
+            'one demo: "chapter", e.g. csv-parsing, fft, curve-fit, measure, live-update, ai-chat, ai-connect, python-filter; not',
             'on the phone layout), "formats" (the supported file formats), "feedback" (the feedback form: the',
             'user writes and sends it; the desktop app opens it in the browser), or "close" to close whichever',
             'of them is open.',

@@ -98,7 +98,7 @@ export function installAiMenuMethods(ViewerApp) {
             const intro = element('p', 'ai-which-intro', i18n.t('aiWhichIntro'));
 
             const connectHere = this._aiConnectOffered();
-            const card = ({ action, icon, name, rows, buttonText, onPick }) => {
+            const card = ({ action, icon, name, rows, buttonText, onPick, demo }) => {
                 const box = element('section', 'ai-which-card');
                 box.dataset.aiWhich = action;
                 const head = element('h3', 'ai-which-card-title');
@@ -117,7 +117,20 @@ export function installAiMenuMethods(ViewerApp) {
                     close();
                     onPick();
                 });
-                box.append(head, list, button);
+                const foot = element('div', 'ai-which-foot');
+                foot.append(button);
+                // The animated guide's demo of this way, where there is a guide.
+                if (this._guideIsOffered?.()) {
+                    const demoBtn = element('button', 'ai-which-demo', `▶ ${i18n.t('aiWhichDemo')}`);
+                    demoBtn.type = 'button';
+                    demoBtn.setAttribute('aria-label', `${i18n.t('aiWhichDemo')}: ${name}`);
+                    demoBtn.addEventListener('click', () => {
+                        close();
+                        this.openGuide(demo);
+                    });
+                    foot.append(demoBtn);
+                }
+                box.append(head, list, foot);
                 return box;
             };
             const cards = element('div', 'ai-which-cards');
@@ -129,6 +142,7 @@ export function installAiMenuMethods(ViewerApp) {
                     rows: [['aiWhichNeed', 'aiWhichChatNeed'], ['aiWhichPay', 'aiWhichChatPay'],
                         ['aiWhichWhere', 'aiWhichChatWhere'], ['aiWhichBest', 'aiWhichChatBest']],
                     buttonText: i18n.t('aiMenuChat'),
+                    demo: 'ai-chat',
                     onPick: () => this.openAiChat(),
                 }));
             }
@@ -140,6 +154,7 @@ export function installAiMenuMethods(ViewerApp) {
                     ['aiWhichWhere', 'aiWhichConnectWhere'], ['aiWhichBest', 'aiWhichConnectBest']],
                 // On the web: what it is, and the desktop version (openAiConnect).
                 buttonText: connectHere ? i18n.t('aiMenuConnect') : i18n.t('aiConnectWebGet'),
+                demo: 'ai-connect',
                 onPick: () => this.openAiConnect(),
             }));
 

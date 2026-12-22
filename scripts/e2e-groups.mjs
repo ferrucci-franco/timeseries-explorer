@@ -34,7 +34,7 @@
 export const E2E_GROUP_COUNT = 12;
 
 const SECONDS = [
-    ['e2e:guide', 316],
+    ['e2e:guide', 350],
     ['e2e:analysis-responsive-lazy', 215],
     ['e2e:compact-layout', 215],
     ['e2e:create-data-share', 202],

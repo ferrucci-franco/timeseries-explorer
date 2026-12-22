@@ -2818,7 +2818,7 @@ export const GUIDE_CHAPTERS = [
     },
 
     {
-        id: 'ai-chat', g: 'ai', icon: '✦', est: 52000, ai: true, size: [1360, 790],
+        id: 'ai-chat', g: 'ai', icon: '✦', est: 48000, ai: true, size: [1360, 790],
         t: say('Ask your data: the AI chat', 'Interroger vos données : le chat IA', 'Preguntar a los datos: el chat con IA', 'Interroga i tuoi dati: la chat IA', '向数据提问：AI 聊天'),
         d: say(
             'Write what you want to know and the assistant does it in the app: it opens plots, turns analyses on and reads their results, with the same tools you have. <b>AI → Chat here</b> works in the web and the desktop version, with your own API key — Gemini’s can be free — or with a model on your computer. In this demo the model’s words are scripted and nothing is sent; what it does in the app is real.',
@@ -2882,7 +2882,7 @@ export const GUIDE_CHAPTERS = [
                 '<b>AI → 在这里聊天</b>：网页版也能用',
             ));
             await d.wait(1700);
-            await d.tap(entry(), { after: 200 });
+            await d.tap(entry(), { after: 0 });
             if (!await d.until(() => chat()?.querySelector('.ai-chat-setup')?.getClientRects().length, 3000)) throw new Error('guide: the chat did not open');
             await d.cam(chat(), 1.25, 800);
 
@@ -2913,7 +2913,7 @@ export const GUIDE_CHAPTERS = [
             await d.tap('.ai-chat-btn-dock', { after: 700 });
 
             // ── The question ──
-            await d.cam(chat(), 1.3, 700);
+            await d.cam('.ai-chat-form', 1.35, 700);
             d.say(say(
                 'Ask in your own words, in your language',
                 'Demandez avec vos mots, dans votre langue',
@@ -2941,7 +2941,9 @@ export const GUIDE_CHAPTERS = [
                 throw d.modelError || new Error('guide: the assistant did not finish');
             }
             await d.wait(700);
-            await d.cam(chat(), 1.35, 800);
+            // The calls it made and its answer, to be read.
+            const lines = d.$$('.ai-chat-log .ai-chat-msg');
+            await d.cam([d.$('.ai-chat-log .ai-chat-tool'), lines[lines.length - 1]], 1.45, 800);
             d.say(say(
                 '…and answers with what it measured, not with a guess',
                 '…et répond avec ce qu’il a mesuré, sans deviner',
@@ -2968,7 +2970,7 @@ export const GUIDE_CHAPTERS = [
     },
 
     {
-        id: 'ai-connect', g: 'ai', icon: '🔌', est: 80000, ai: true, size: [1540, 860], beside: 420,
+        id: 'ai-connect', g: 'ai', icon: '🔌', est: 60000, ai: true, size: [1540, 860], beside: 420,
         t: say('Claude drives the app', 'Claude pilote l’application', 'Claude maneja la app', 'Claude guida l’app', '让 Claude 操作应用'),
         d: say(
             'In the <b>Full Desktop</b> edition, the AI app you already have — Claude Desktop here; Claude Code, Codex and others too — can work in Time Series Explorer, with your subscription and no API key. Your files stay on your computer: the AI gets names and results, as much as you allow, and the app asks before anything is removed. Here Claude’s window is a drawing and its words are scripted; the connection dialog and what happens in the app are real.',
@@ -3022,7 +3024,8 @@ export const GUIDE_CHAPTERS = [
                 '<b>AI → 连接你的 AI 应用</b>，在<b>完整桌面版（Full Desktop）</b>中',
             ));
             await d.wait(1600);
-            await d.tap(entry(), { after: 300 });
+            await d.tap(entry(), { after: 0 });
+            await d.cam(null, null, 0);
             const dialog = () => d.$('.ai-settings-dialog');
             if (!await d.until(() => dialog()?.getClientRects().length, 3000)) throw new Error('guide: the connection dialog did not open');
             await d.wait(350);
@@ -3073,7 +3076,7 @@ export const GUIDE_CHAPTERS = [
             d.say(say(
                 'Now ask Claude, in your own words',
                 'Demandez maintenant à Claude, avec vos mots',
-                'Ahora se le pide a Claude, con sus palabras',
+                'Ahora, pídale algo a Claude con sus palabras',
                 'Ora chiedi a Claude, con parole tue',
                 '现在用你自己的话向 Claude 提问',
             ));
@@ -3121,7 +3124,7 @@ export const GUIDE_CHAPTERS = [
             await d.wait(900);
             await d.cam(d.panel(0), 1.05, 800);
             await d.wait(1800);
-            await d.cam(claude.el.window, 1.2, 800);
+            await d.cam([claude.el.log.lastElementChild, claude.el.box], 1.4, 800);
             d.say(say(
                 'The answer comes from the app’s own result',
                 'La réponse vient du résultat calculé par l’application',
@@ -3150,7 +3153,7 @@ export const GUIDE_CHAPTERS = [
             await claude.type(d.L(say(
                 'Close the solar plot',
                 'Ferme le graphique du solaire',
-                'Cierra el gráfico de la solar',
+                'Cierra el gráfico de la energía solar',
                 'Chiudi il grafico del solare',
                 '关闭光伏那张图',
             )));

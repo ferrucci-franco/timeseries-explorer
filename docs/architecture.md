@@ -479,7 +479,9 @@ of the desktop edition (design and plan: `ai-control-design.md`).
   with its state (`_aiConnectSummary`: off, on, at work, paused; the chat
   open) and, under them, **Which one suits me?** (`openAiWhich`): a
   dialog over the blurred page that compares the two (what each needs, who
-  is paid, where it works, what it is good for), each with its button, the
+  is paid, where it works, what it is good for), each with its button and a
+  link to its demo in the animated guide (`openGuide('ai-chat')`,
+  `openGuide('ai-connect')`, where the guide is offered), the
   free Gemini key from Google AI Studio for whoever has neither, and the
   Help's AI topic. On the web the second entry stays,
   marked "Desktop version only", and `openAiConnect` says what it is and

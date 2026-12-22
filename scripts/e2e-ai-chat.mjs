@@ -847,6 +847,19 @@ async function waitIdle(page) {
     await page.evaluate(() => window.app.closeAiChat());
     await page.evaluate(() => window.app.openAiWhich());
     await page.waitForSelector('.modal-overlay.show .ai-which-dialog');
+    // Each way's "See how it works": its demo in the animated guide.
+    for (const [action, demo] of [['chat', 'Ask your data: the AI chat'], ['connect', 'Claude drives the app']]) {
+        const link = whichCard(action).locator('.ai-which-demo');
+        assert.match(await link.innerText(), /See how it works/, `${action}: a link to its demo`);
+        await link.click();
+        await page.waitForSelector('.guide-back.open .guide-item.on');
+        await page.waitForFunction(() => !document.querySelector('.ai-which-dialog')); // it makes room for the guide
+        assert.equal(await page.locator('.guide-item.on .guide-name').textContent(), demo, `${action}: the guide opens on its demo`);
+        await page.click('.guide-x');
+        await page.waitForFunction(() => !document.querySelector('.guide-back'));
+        await page.evaluate(() => window.app.openAiWhich());
+        await page.waitForSelector('.modal-overlay.show .ai-which-dialog');
+    }
     await page.click('.ai-which-help');
     await page.waitForSelector('.help-backdrop');
     assert.equal(await page.getAttribute('#help-topic-19', 'aria-selected'), 'true', 'the Help opens on the AI topic');

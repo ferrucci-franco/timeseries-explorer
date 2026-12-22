@@ -7,7 +7,8 @@
 // first one that cannot find what it was going to click.
 //
 // It also checks what the guide promises about its frame: the app in it is in
-// demo mode (src/app/demo-mode.js) and leaves nothing in the browser's storage.
+// demo mode (src/app/demo-mode.js), leaves nothing in the browser's storage and
+// asks nothing of any other server.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:guide`.
 import assert from 'node:assert/strict';
@@ -32,7 +33,11 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     // The page-view counter is a third-party script; a test does not call it.
-    await page.route(url => !url.href.startsWith(baseUrl), route => route.abort());
+    const outside = [];
+    await page.route(url => !url.href.startsWith(baseUrl), route => {
+        outside.push(route.request().url());
+        return route.abort();
+    });
     await page.goto(baseUrl);
     await page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
 
@@ -69,7 +74,9 @@ try {
     await page.click('#welcome-examples-btn');
     assert.equal(await page.locator('#example-menu').isHidden(), true, 'a second click closes the example menu');
 
-    const storageBefore = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+    const storage = () => page.evaluate(() => JSON.stringify([localStorage, sessionStorage].map(s => Object.entries(s).sort())));
+    const storageBefore = await storage();
+    outside.length = 0;
 
     // Play one demo until it loops or stops. Returns its last state, and
     // whether it was seen in demo mode and where its first plot area began.
@@ -148,8 +155,10 @@ try {
     // The demos loaded files, split panels and changed settings — in the frame.
     // Neither the browser's storage nor the app around the guide saw any of it.
     assert.equal(
-        await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort())), storageBefore,
+        await storage(), storageBefore,
         'the demos leave the browser storage as it was');
+    // (the AI demos above all: their chat holds a key, a made-up one)
+    assert.deepEqual(outside, [], 'the demos ask nothing of any other server');
     assert.equal(await page.evaluate(() => window.app.files.size), 0, 'the app around the guide has no file');
 
     // ── The frame speaks the language and wears the theme of the app ──
