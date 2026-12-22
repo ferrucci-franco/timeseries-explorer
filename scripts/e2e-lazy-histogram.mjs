@@ -6,11 +6,14 @@
 // to Histogram: the bars count every row of the file — their counts add up to
 // the file's finite values, and the summary says how many were finite and how
 // many were not — with the whole file and with a selection; no warning says
-// the file is not supported, and no page error. Before that, Σ on the time
+// the file is not supported, and no page error. The CSV saved from the export
+// dialog is those bars, and byte for byte the CSV of the same file opened in
+// memory. Before that, Σ on the time
 // series prints the min, max, mean, RMS and holes of every row of the file.
 //
 // Needs a Chromium for Playwright. Run with `npm run e2e:lazy-histogram`.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
@@ -119,6 +122,62 @@ try {
     assert.equal(whole.summary.nInvalid, holes, 'and every hole is reported');
     assert.equal(whole.total, finite, 'the bars add up to the file, not to the overview');
 
+    // Its CSV: the panel's download button, the dialog, the file.
+    const exportCsv = async (from, id) => {
+        await from.locator(`.layout-panel[data-id="${id}"] .panel-export-btn`).dispatchEvent('click');
+        const csv = from.locator('.modal-dialog-plot-export input[name="omv-export-format"][value="csv"]');
+        await csv.check({ timeout: 10000 });
+        const [download] = await Promise.all([
+            from.waitForEvent('download', { timeout: 20000 }),
+            from.locator('.modal-dialog-plot-export .export-download-btn').click(),
+        ]);
+        await from.waitForFunction(() => !document.querySelector('.modal-dialog-plot-export'));
+        return { name: download.suggestedFilename(), text: readFileSync(await download.path(), 'utf8') };
+    };
+    const lazyCsv = await exportCsv(page, panelId);
+    assert.equal(lazyCsv.name, 'histogram_export.csv');
+    const rows = lazyCsv.text.replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(line => line.split(','));
+    assert.deepEqual(rows[0], ['bin_start', 'bin_end', 'a count', 'a percent [%]', 'a density']);
+    const drawnBins = await page.evaluate(id => window.app.plotManager.plots.get(id).histogramDiv.data[0].customdata.map(bin => bin.slice(0, 5)), panelId);
+    assert.deepEqual(rows.slice(1).map(row => row.map(Number)), drawnBins, 'a row per bar, with its numbers as computed');
+    assert.equal(rows.slice(1).reduce((sum, row) => sum + Number(row[2]), 0), finite, 'the counts of the CSV add up to every row of the file');
+
+    // The same file opened in memory: the same CSV.
+    const eagerPage = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+    eagerPage.on('pageerror', e => errors.push(e.message));
+    await eagerPage.goto(baseUrl);
+    await eagerPage.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+    await eagerPage.setInputFiles('#file-input', [file]);
+    await eagerPage.waitForFunction(() => [...window.app.plotManager.files.values()][0]?.data, null, { timeout: 120000 });
+    const eagerPanel = await eagerPage.evaluate(() => {
+        const pm = window.app.plotManager;
+        const fileId = [...pm.files.keys()][0];
+        if (pm.files.get(fileId).data._duckdb) throw new Error('the second copy is not in memory');
+        window.app.setActiveFile(fileId);
+        const panelEl = document.querySelector('.layout-panel');
+        pm.addTrace(panelEl.dataset.id, 'a', panelEl);
+        return panelEl.dataset.id;
+    });
+    await eagerPage.waitForTimeout(500);
+    await eagerPage.evaluate(id => {
+        const pm = window.app.plotManager;
+        pm._requestModeChange(id, 'histogram');
+        // The whole signal, as above.
+        pm._setHistogramRange(id, { full: true });
+    }, eagerPanel);
+    await eagerPage.waitForFunction(({ id, total }) => window.app.plotManager.plots.get(id)._histSummary?.[0]?.nFinite === total,
+        { id: eagerPanel, total: finite }, { timeout: 60000 });
+    assert.equal((await exportCsv(eagerPage, eagerPanel)).text, lazyCsv.text, 'in memory and in memory-saving mode, the same CSV');
+    // Nothing shown, nothing to write: the dialog says why.
+    await eagerPage.evaluate(id => window.app.plotManager._setHistogramLegendSelection(id, window.app.plotManager.plots.get(id), window.app.plotManager.plots.get(id).traces[0], 'hide'), eagerPanel);
+    await eagerPage.waitForFunction(id => window.app.plotManager.plots.get(id).histogramDiv.data[0]?.visible === 'legendonly', eagerPanel);
+    await eagerPage.locator(`.layout-panel[data-id="${eagerPanel}"] .panel-export-btn`).dispatchEvent('click');
+    const noCsv = eagerPage.locator('.modal-dialog-plot-export .export-option', { has: eagerPage.locator('input[value="csv"]') });
+    await noCsv.waitFor();
+    assert.equal(await noCsv.locator('input').isDisabled(), true);
+    assert.match(await noCsv.innerText(), /There is no histogram to export yet/);
+    await eagerPage.close();
+
     // A selection: the rows of the file between 1000 s and 2000 s.
     await page.evaluate(id => {
         const pm = window.app.plotManager;
@@ -142,7 +201,7 @@ try {
     await page.locator('.modal-dialog-stats .modal-btn-confirm').click();
 
     assert.deepEqual(errors, [], 'no page error');
-    console.log(`e2e lazy histogram: ${finite} finite values of a lazy file counted from the panel, the whole file and a selection; Σ over every row`);
+    console.log(`e2e lazy histogram: ${finite} finite values of a lazy file counted from the panel, the whole file and a selection; its CSV, the one of the file in memory; Σ over every row`);
 } finally {
     await browser.close();
     await server.close();

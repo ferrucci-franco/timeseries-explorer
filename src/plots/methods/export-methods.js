@@ -132,6 +132,7 @@ export function installPlotExportMethods(TargetClass) {
         // computing, or refused for a signal it cannot transform — and the
         // dialog says so instead of writing an empty file.
         if (plot.mode === 'fft' && !plot._fftSpectraFull?.length) return i18n.t('exportCsvUnavailableSpectrum');
+        if (plot.mode === 'histogram' && !this._histogramExportTable(plot).columns.length) return i18n.t('exportCsvUnavailableHistogram');
         if (plot.mode === 'temporal-profile') return i18n.t('exportCsvUnavailableProfile');
         // The Integral table IS its analysis, so it is only unavailable while
         // there is no result yet — an empty click on Download would otherwise

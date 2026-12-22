@@ -1598,7 +1598,10 @@ Pruebas:
 
 El histograma de un archivo lazy cuenta **todas las filas del archivo**, no
 las ~10 000 del resumen, y sus barras son las del histograma en memoria: las
-mismas estadísticas, los mismos bordes, los mismos conteos.
+mismas estadísticas, los mismos bordes, los mismos conteos. Su CSV
+(`src/utils/histogram-export.js`) son esas barras — límites, conteo,
+porcentaje y densidad —, así que también es el mismo en los dos modos
+(`npm run e2e:lazy-histogram`).
 
 El histograma en memoria lee los valores transformados de cada traza
 (`_getTransformedVariableData`: recorte, desplazamiento de tiempo, ganancia,
