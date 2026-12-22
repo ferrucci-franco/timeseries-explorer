@@ -236,7 +236,7 @@
     border: 0;
     padding: 0.3rem 0;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-size: 0.88rem;
     cursor: pointer;
