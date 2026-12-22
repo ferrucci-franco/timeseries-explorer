@@ -222,13 +222,16 @@ aparte y no entran en los porcentajes.
 
 ### Cómo se aplicó
 
-- Los veredictos de las corridas de diciembre de 2026 los asignó la misma
-  sesión que corrió las pruebas, leyendo cada transcripción completa. Para
-  revisarlos, cada fila del registro enlaza su transcripción y anota el motivo
-  de un veredicto que no sea «al primer intento».
-- Las columnas de turnos y llamadas rechazadas se cuentan solas de las
-  transcripciones (`count.py` en la carpeta de las corridas); el veredicto
-  no.
+- Los veredictos de las corridas de diciembre de 2026 los asignaron cuatro
+  subagentes, cada uno sobre un cuarto de los escenarios, leyendo cada
+  transcripción completa con este criterio y comparando cada número con el
+  valor verdadero calculado de los archivos de prueba. La sesión que corrió las
+  pruebas revisó los veredictos que no son «al primer intento». Cada fila del
+  registro enlaza su transcripción y anota el motivo y la confianza del lector.
+- Las columnas de turnos, llamadas rechazadas y reintentos se cuentan solas de
+  las transcripciones (`count.py` en la carpeta de las corridas), y de ellas
+  sale la división entre «al primer intento» y «tras autocorrección»; si un
+  escenario está resuelto o no, y por qué, se lee.
 - Estas corridas **no son una evaluación**: entre lote y lote se corrigió la
   app, y varios escenarios se repitieron para comprobar un arreglo. La versión
   de la app con que corrió cada lote está anotada en el registro. La
