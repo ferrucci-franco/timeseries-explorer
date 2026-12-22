@@ -4,6 +4,7 @@ import Modal from '../../ui/modal.js';
 import SessionFileRemapDialog from '../../ui/session-file-remap-dialog.js';
 import { APP_VERSION, RESULT_FILE_EXTENSIONS } from '../constants.js';
 import { csvProfileWithoutScan } from '../../parsers/csv-column-types.js';
+import { extractZipEntry, listZipEntries } from '../../gridded/zip-reader.js';
 
 const SESSION_FORMAT = 'openmodelica-viewer-session';
 const SESSION_VERSION = 1;
@@ -176,6 +177,48 @@ proto.openSessionOrProjectFromUser = function() {
 
         input.click();
     });
+};
+
+// Whether a file is a project this app saved: a .zip whose session.json says
+// so. Only the archive's directory and that entry are read, so a large ZIP of
+// data costs nothing here.
+proto._isProjectArchive = async function(file) {
+    if (!file || this._fileExtension(file.name) !== '.zip') return false;
+    try {
+        const entry = (await listZipEntries(file)).find(item => item.name === 'session.json');
+        if (!entry) return false;
+        return JSON.parse(await (await extractZipEntry(file, entry)).text())?.format === SESSION_FORMAT;
+    } catch {
+        return false;
+    }
+};
+
+// The projects among the files a user dropped or picked are opened as
+// Menu > Load view/project opens them, confirmation and errors included; the
+// other files are handed back, to be loaded as data.
+proto._openProjectArchives = async function(items) {
+    const rest = [];
+    const projects = [];
+    for (const item of items) {
+        const name = (item?.file || item?.fileHandle || item)?.name;
+        if (this._fileExtension(name) !== '.zip') {
+            rest.push(item);
+            continue;
+        }
+        const file = item.file || (item.fileHandle ? await this._getFileHandleSnapshot(item.fileHandle) : item);
+        if (await this._isProjectArchive(file)) projects.push(file);
+        else rest.push(item);
+    }
+    for (const file of projects) {
+        try {
+            await this.loadSessionOrProjectFile(file);
+        } catch (err) {
+            if (err?.name === 'AbortError') continue;
+            console.error('Load session failed:', err);
+            await Modal.alert(i18n.t('sessionLoadFailedTitle'), err?.message || String(err), { icon: '📂' });
+        }
+    }
+    return rest;
 };
 
 // A session or a project being loaded, counted while it is: the version
