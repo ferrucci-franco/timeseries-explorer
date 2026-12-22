@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [after-create-data, alone]
-        n: [1, 2, 3, 4]
+        variant: [alone]
+        n: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -38,10 +38,35 @@ jobs:
       - name: lazy-mat x4, protocol errors shown
         shell: bash
         run: |
+          cat > /tmp/diag-preload.mjs <<'JS'
+          import { createRequire } from 'node:module';
+          const require = createRequire(process.cwd() + '/package.json');
+          const { chromium } = require('playwright');
+          const launch = chromium.launch.bind(chromium);
+          const probe = async () => {
+            const app = window.app; const f = [...app.plotManager.files.values()][0];
+            let pool = null; try { pool = (await import('/src/app/methods/data-tools-methods.js')).getComputePool(); } catch (e) { pool = String(e); }
+            const msg = app._dataToolMessage?.message;
+            return { busy: app._dataToolBusy, msg: String(typeof msg === 'function' ? msg() : msg), made: ['flag_lp','flag_ma','flag_pm'].filter(n => f.data.variables[n]),
+              pending: pool && typeof pool === 'object' ? [...pool._pending.values()].map(e => e.op) : pool, workers: pool?._workers?.length,
+              log: (app._aiLog || []).slice(-3).map(e => ({ c: e.command, ok: e.ok, ms: e.ms })) };
+          };
+          function wrap(page) {
+            const ev = page.evaluate.bind(page);
+            page.evaluate = async (...a) => { try { return await ev(...a); } catch (e) {
+              if (/Execution context was destroyed/.test(e.message)) {
+                for (const wait of [0, 3000, 10000]) { await new Promise(r => setTimeout(r, wait)); try { console.log('[probe]', wait, JSON.stringify(await ev(probe))); } catch (x) { console.log('[probe] failed', x.message.split('\n')[0]); } }
+              }
+              throw e; } };
+            return page;
+          }
+          chromium.launch = async (...a) => { const b = await launch(...a); const nc = b.newContext.bind(b);
+            b.newContext = async (...x) => { const c = await nc(...x); const np = c.newPage.bind(c); c.newPage = async (...y) => wrap(await np(...y)); return c; }; return b; };
+          JS
           fails=0
           for i in 1 2 3 4; do
             echo "=== lazy-mat run $i"
-            if ! DEBUG=pw:protocol node scripts/e2e-lazy-mat.mjs 2> >(grep -aE '"error":\{' | cut -c1-800 >&2); then fails=$((fails+1)); fi
+            if ! DEBUG=pw:protocol node --import /tmp/diag-preload.mjs scripts/e2e-lazy-mat.mjs 2> >(grep -aE '"error":\{' | cut -c1-800 >&2); then fails=$((fails+1)); fi
             sleep 2
           done
           echo "failures: $fails"

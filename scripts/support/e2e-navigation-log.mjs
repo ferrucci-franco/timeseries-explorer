@@ -17,7 +17,8 @@
 //
 // What it prints, each with the seconds since the script started:
 //
-//   · every main-frame navigation, with its URL — a `?build=` address is the
+//   · every main-frame navigation to a new document (not a same-document
+//     one: a `history.pushState` replaces nothing), with its URL — a `?build=` address is the
 //     version check reloading to another build, the same address is a reload;
 //   · the page's own account of it: the Vite client writes "[vite] page
 //     reload", an outdated optimize dep or a lost connection to the console
@@ -128,16 +129,21 @@ function watchPage(page) {
             }
         };
     }
-    // Chromium raises this twice for one navigation of its own (the
-    // same-document hop and the commit), and a line repeated is a line that
-    // reads as two incidents.
+    // A new document in the main frame is what loses the page, and every new
+    // document starts with a navigation request: a reload, the dev server's
+    // full reload, a link, a form. `framenavigated` is not that signal — it
+    // also fires for a same-document navigation, which leaves the page as it
+    // was: the compact layout's `history.pushState`, which gives Back its
+    // layers (_pushCompactHistory), printed this line twice in every run of
+    // `e2e:create-data` and `e2e:python-panel`, at the same address, on runs
+    // that passed — and read as the dev server reloading the page.
     let lastUrl = '';
     let lastAt = 0;
-    page.on('framenavigated', (frame) => {
-        if (frame !== page.mainFrame()) return;
+    page.on('request', (request) => {
+        if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
         documents += 1;
         if (asked > 0) return;
-        const url = frame.url();
+        const url = request.url();
         const now = Date.now();
         if (url === lastUrl && now - lastAt < 1000) return;
         lastUrl = url;
