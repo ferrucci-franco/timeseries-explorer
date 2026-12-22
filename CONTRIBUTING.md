@@ -276,6 +276,11 @@ added to that list with its seconds**, or `npm run test:e2e-groups` (in the
 release suite) fails: a check that is in no group would never run in CI. Each
 job prints how long each check took, which is what to update the seconds with.
 
+Two more jobs, "Tests and build" and "Browser checks", pass only when every job
+of their kind did. They are the ones the branch protection rule of `main`
+requires, so the number of jobs can change without touching the rule: keep
+their names.
+
 ## Build check
 
 Before publishing:
