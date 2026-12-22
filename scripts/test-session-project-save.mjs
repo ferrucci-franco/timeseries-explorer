@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { installSessionMethods } from '../src/app/methods/session-methods.js';
 import Modal from '../src/ui/modal.js';
 
@@ -102,6 +102,37 @@ try {
     const eagerZip = unzipSync(new Uint8Array(await eagerCsv.download.blob.arrayBuffer()));
     const eagerSession = JSON.parse(strFromU8(eagerZip['session.json']));
     assert.equal(strFromU8(eagerZip[eagerSession.files[0].archivePath]), 'time,value\n0,1\n');
+
+    // Dropped or picked like a data file, the project just saved is told from a
+    // ZIP of data, and opened as the menu opens it; the rest is handed back.
+    const zipFile = (name, entries) => new File([zipSync(entries)], name);
+    const project = new File([eagerCsv.download.blob], 'Mine.ZIP');
+    const mapProject = zipFile('map.zip', { ...eagerZip, 'data/era5.nc': strToU8('CDF') });
+    const dataZip = zipFile('era5.zip', { 'instant.nc': strToU8('CDF') });
+    const foreign = zipFile('other.zip', { 'session.json': strToU8('{"format":"something-else"}'), 'a.nc': strToU8('CDF') });
+    const broken = new File(['not a zip'], 'broken.zip');
+    const csvItem = { file: new File(['time,value\n0,1\n'], 'small.csv'), fileHandle: null };
+    const opener = new SessionProjectHarness([]);
+    for (const [file, expected] of [[project, true], [mapProject, true], [dataZip, false], [foreign, false], [broken, false], [csvItem.file, false]]) {
+        assert.equal(await opener._isProjectArchive(file), expected, `${file.name}: project ${expected}`);
+    }
+    const openedProjects = [];
+    let openResult = async () => true;
+    opener.loadSessionOrProjectFile = async file => { openedProjects.push(file.name); return openResult(); };
+    opener._getFileHandleSnapshot = handle => handle.getFile();
+    const byHandle = { file: null, fileHandle: { name: 'map.zip', getFile: async () => mapProject } };
+    assert.deepEqual(await opener._openProjectArchives([csvItem, project, dataZip, byHandle]), [csvItem, dataZip]);
+    assert.deepEqual(openedProjects, ['Mine.ZIP', 'map.zip']);
+    const alertsBefore = alerts.length;
+    openResult = async () => { throw Object.assign(new Error('Project load cancelled'), { name: 'AbortError' }); };
+    await opener._openProjectArchives([project]);
+    assert.equal(alerts.length, alertsBefore, 'a replacement the user declined says nothing');
+    const originalError = console.error;
+    console.error = () => {};
+    openResult = async () => { throw new Error('missing data'); };
+    await opener._openProjectArchives([project]);
+    console.error = originalError;
+    assert.equal(alerts.at(-1).body, 'missing data', 'a project that fails says why, as from the menu');
 
     const liveCsv = new SessionProjectHarness([[
         'f1',

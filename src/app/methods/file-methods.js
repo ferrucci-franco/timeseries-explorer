@@ -429,9 +429,13 @@ proto._showLoadError = async function(error, filename = '') {
 };
 
 proto.loadFiles = async function(items = []) {
+    // A project saved by the app is not a data file: it is opened as the menu
+    // opens it, first, since it replaces the files that are open.
+    const dataItems = await this._openProjectArchives(Array.from(items || []));
+    if (!dataItems.length) return [];
     // Sheet selection happens before the loading overlay so the picker is not
     // stacked under it and the progress counter reflects the expanded count.
-    const excelEntries = await this._expandExcelEntries(Array.from(items || []));
+    const excelEntries = await this._expandExcelEntries(dataItems);
     const matEntries = await this._expandMatEntries(excelEntries);
     // netCDF: ZIP archives listed, non-data files explained, gridded files
     // opened (header only) and offered as one dataset when they belong together.
