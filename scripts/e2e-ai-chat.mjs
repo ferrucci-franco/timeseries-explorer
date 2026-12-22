@@ -799,14 +799,16 @@ async function waitIdle(page) {
     await button.click();
     await menu.waitFor({ state: 'visible' });
     assert.equal(await button.getAttribute('aria-expanded'), 'true');
-    assert.equal(await page.locator('#ai-menu [role="menuitem"]').count(), 2, 'two entries');
+    assert.equal(await page.locator('#ai-menu [role="menuitem"]').count(), 3, 'two entries, and "Which one suits me?"');
     assert.match(await chooser('chat').innerText(), /Chat here[\s\S]*API key/, 'the chat says it takes an API key');
     assert.match(await chooser('connect').innerText(), /Connect your AI app[\s\S]*Desktop version only[\s\S]*subscription/, 'the connection: the desktop\'s, with a subscription');
-    assert.match(await menu.innerText(), /Both share/, 'what they share is said');
+    assert.equal(await chooser('which').innerText(), 'Which one suits me?');
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'chat', 'the focus on its first entry');
     // Keyboard: arrows move, Escape closes and gives the focus back.
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'connect');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'which');
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.aiAction), 'chat', 'and wrap round');
     await page.keyboard.press('Escape');
@@ -818,6 +820,38 @@ async function waitIdle(page) {
     await menu.waitFor({ state: 'visible' });
     await page.mouse.click(5, 600);
     await menu.waitFor({ state: 'hidden' });
+    // "Which one suits me?": the two compared over the blurred page, the free
+    // Gemini key, each one's button; Escape closes it.
+    await button.click();
+    await chooser('which').click();
+    await page.waitForSelector('.modal-overlay.show .ai-which-dialog');
+    assert.equal(await menu.isVisible(), false, 'the chooser closes');
+    assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.modal-overlay.show')).backdropFilter), /blur/, 'the page behind is blurred');
+    assert.equal(await page.textContent('#ai-which-title'), 'Which one suits me?');
+    const whichCard = action => page.locator(`.ai-which-card[data-ai-which="${action}"]`);
+    assert.match(await whichCard('chat').innerText(), /API key[\s\S]*web and the desktop/i, 'the chat: an API key, web and desktop');
+    assert.match(await whichCard('connect').innerText(), /Claude Desktop[\s\S]*subscription you already have[\s\S]*desktop version only/i, 'the connection: an AI app, the subscription, desktop only');
+    assert.equal(await whichCard('connect').locator('.ai-which-go').innerText(), 'Get the desktop version', 'on the web its button offers the desktop version');
+    assert.match(await page.textContent('.ai-which-free'), /free Gemini API key, without a card, in most countries/, 'the free Gemini key');
+    assert.equal(await page.getAttribute('.ai-which-free-link', 'href'), 'https://aistudio.google.com/apikey');
+    assert.equal(await page.getAttribute('.ai-which-free-link', 'target'), '_blank');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('ai-which-go'), null, { timeout: 5000 }); // the focus on the first card's button
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ai-which-dialog'));
+    // Its card's button opens the chat; "More in the Help" the AI topic.
+    await page.evaluate(() => window.app.openAiWhich());
+    await page.waitForSelector('.modal-overlay.show .ai-which-dialog');
+    await whichCard('chat').locator('.ai-which-go').click();
+    await page.waitForSelector('#ai-chat:not([hidden])');
+    await page.waitForFunction(() => !document.querySelector('.ai-which-dialog'));
+    await page.evaluate(() => window.app.closeAiChat());
+    await page.evaluate(() => window.app.openAiWhich());
+    await page.waitForSelector('.modal-overlay.show .ai-which-dialog');
+    await page.click('.ai-which-help');
+    await page.waitForSelector('.help-backdrop');
+    assert.equal(await page.getAttribute('#help-topic-19', 'aria-selected'), 'true', 'the Help opens on the AI topic');
+    await page.click('.help-backdrop .help-modal-close');
+    await page.waitForFunction(() => !document.querySelector('.help-backdrop'));
     // On the web, "Connect your AI app" says what it is and where it is.
     await button.click();
     await chooser('connect').click();
@@ -848,6 +882,7 @@ async function waitIdle(page) {
     assert.equal(await page.locator('#extra-menu [data-action="extraAiChat"] .ai-icon').count(), 1, '☰ → AI chat carries the sign');
     assert.match(await page.locator('#extra-menu [data-action="extraAiChat"]').innerText(), /AI chat \(your API key\)/);
     assert.match(await page.locator('#extra-menu [data-action="extraAiAssistants"]').innerText(), /Connect your AI app \(your subscription\)[\s\S]*Desktop version only/, '☰ → the connection, the desktop\'s');
+    assert.equal(await page.locator('#extra-menu [data-action="aiWhichButton"]').innerText().then(t => t.replace(/^\?\s*/, '').trim()), 'Which one suits me?', '☰ → AI → Which one suits me?');
     await page.keyboard.press('Escape');
     // Minimised: its title bar in the corner; the title bar or AI ▸ Chat here brings it back.
     await page.evaluate(() => window.app.openAiChat());
@@ -1029,6 +1064,13 @@ async function waitIdle(page) {
     await page.evaluate(() => { window.app._aiStatus = { ...window.app._aiStatus, running: false }; window.app._aiSyncTopbar(); });
     assert.equal(await state().innerText(), 'Off');
     assert.doesNotMatch(await page.locator('#ai-menu').innerText(), /Desktop version only/, 'the desktop has it');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.app.openAiWhich());
+    await page.waitForSelector('.modal-overlay.show .ai-which-dialog');
+    assert.equal(await page.locator('.ai-which-card[data-ai-which="connect"] .ai-which-go').innerText(), 'Connect your AI app', 'on the desktop its button connects');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ai-which-dialog'));
+    await button.click();
     await page.locator('#ai-menu [data-ai-action="connect"]').click();
     // Escape closes the dialog on top once it is shown (.show, a frame later).
     await page.waitForSelector('.modal-overlay.show .ai-settings-dialog');

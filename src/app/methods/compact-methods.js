@@ -101,6 +101,7 @@ const MENU_GROUPS = [
     { titleKey: 'compactMenuAi', items: [
         { action: 'extraAiChat', icon: null, draw: aiIcon, closeSheet: true },
         { action: 'extraAiAssistants', icon: 'plug', closeSheet: true },
+        { action: 'aiWhichButton', icon: 'help', closeSheet: true },
     ] },
     { titleKey: 'compactMenuHelp', items: [
         { action: 'help', icon: 'help' },
