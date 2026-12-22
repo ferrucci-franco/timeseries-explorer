@@ -98,15 +98,13 @@ try {
     const wheelZoomIn = async () => {
         const c = await centre();
         await page.mouse.move(c.x, c.y);
-        // One burst, as a wheel turned once: all from one task of the page, so
-        // a slow runner cannot space the steps past the 180 ms that end a
-        // wheel gesture (src/ui/plot-3d-gestures.js) and make two zooms of it.
-        // A frame apart was not enough: a 3D frame drawn in software took more.
+        // One event, as a wheel turned hard once: steps a frame apart were two
+        // zooms, not one, where a 3D frame took more than the 180 ms that end
+        // a wheel gesture (src/ui/plot-3d-gestures.js), as on a slow runner.
         await page.evaluate(({ x, y }) => {
-            const target = document.elementFromPoint(x, y);
-            for (let i = 0; i < 6; i++) {
-                target.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, clientX: x, clientY: y, bubbles: true, cancelable: true }));
-            }
+            document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', {
+                deltaY: -300, clientX: x, clientY: y, bubbles: true, cancelable: true,
+            }));
         }, c);
         await page.waitForTimeout(500);
     };
