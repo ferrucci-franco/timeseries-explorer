@@ -7,6 +7,7 @@ import { installTouchPlotGestures } from '../ui/plot-touch-gestures.js';
 import { install3DSceneGestures } from '../ui/plot-3d-gestures.js';
 import { installZoomBoxLook } from '../ui/plot-zoom-box.js';
 import { compactPlotLayout, compactPlotRelayout } from '../utils/compact-plot-layout.js';
+import { fitDateAxes, fitDateTickUpdate, refitDateAxes } from '../utils/date-axis-fit.js';
 import { keepOverlayLegendsFromPushing } from '../utils/overlay-legend-margins.js';
 import { fillHoverReadout, hoverReadoutRestyle } from '../utils/hover-readout.js';
 import {
@@ -89,7 +90,7 @@ const plotSize = div => ({ width: div?.clientWidth || 0, height: div?.clientHeig
 const hoverChars = div => hoverCharsFor(div?.clientWidth || 0);
 
 const layoutFor = (layout, div) => fitLayoutTitles(
-    withSeparators(largerFonts() ? compactPlotLayout(layout) : layout),
+    withSeparators(fitDateAxes(largerFonts() ? compactPlotLayout(layout) : layout, plotSize(div))),
     plotSize(div),
 );
 
@@ -114,6 +115,17 @@ const withReadoutRestyle = (div, update, traces) => fitRestyleHoverTemplates(
 
 const nativeNewPlot = Plotly.newPlot.bind(Plotly);
 const nativeRelayout = Plotly.relayout.bind(Plotly);
+// A new size leaves room for more, or fewer, date labels (utils/date-axis-fit.js).
+// Plots.resize and the `responsive` window listener call Plotly's own relayout
+// by its registered name, so that one counts them again too.
+// Every relayout does, not only a resize: a plot made before it was in the page
+// was drawn with no width to count them for.
+const relayoutToSize = (div, update, ...rest) => {
+    const fitted = fitDateTickUpdate(update, div);
+    if (!fitted || typeof fitted !== 'object') return nativeRelayout(div, fitted, ...rest);
+    return nativeRelayout(div, { ...refitDateAxes(div), ...fitted }, ...rest);
+};
+Plotly.register({ moduleType: 'apiMethod', name: 'relayout', fn: relayoutToSize });
 // An overlay legend must not squeeze the plot (utils/overlay-legend-margins.js).
 // The first draw of a plot with a wide one has already pushed the margins out
 // before the guard is in place; touching a margin setting has Plotly work them
@@ -140,7 +152,7 @@ Plotly.update = (div, traceUpdate, layoutUpdate, traces, ...rest) => nativeUpdat
     withReadoutRestyle(div, traceUpdate, traces), fitRelayoutTitles(layoutUpdate, plotSize(div)), traces, ...rest);
 const nativeAddTraces = Plotly.addTraces.bind(Plotly);
 Plotly.addTraces = (div, traces, ...rest) => nativeAddTraces(div, fillReadouts(traces, div), ...rest);
-Plotly.relayout = (div, update, ...rest) => nativeRelayout(div,
+Plotly.relayout = (div, update, ...rest) => relayoutToSize(div,
     fitRelayoutTitles(largerFonts() && update && typeof update === 'object' ? compactPlotRelayout(update) : update, plotSize(div)), ...rest);
 
 export default Plotly;

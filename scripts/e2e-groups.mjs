@@ -105,6 +105,7 @@ const SECONDS = [
     ['e2e:language-preference', 17],
     ['e2e:python-network', 17],
     ['e2e:y2-empty-axis', 17],
+    ['e2e:date-axis-labels', 17],
     ['e2e:ai-dashboard-anim', 16],
     ['e2e:ai-map', 16],
     ['e2e:lazy-netcdf', 16],
