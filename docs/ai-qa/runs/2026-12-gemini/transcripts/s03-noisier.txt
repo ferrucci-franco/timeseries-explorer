@@ -1,0 +1,203 @@
+# s03-noisier  files=['run1.csv', 'run2.csv', 'run3.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false},{"name":"run3","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: ¿cuál de las tres corridas tiene más ruido?
+[ai-chat-msg ai-chat-meta] 25,415 tokens in (22,324 from the cache) · 78 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "a0951c9d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f3",
+        "name": "run3.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "va
+[ai-chat-msg ai-chat-meta] 26,381 tokens in (22,323 from the cache) · 264 out
+[TOOL] ⚙ describe_signal · done · 1 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "name": "y",
+    "file": "f1"
+  }
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "y",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 500,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.013892415840459074,
+      "max": 1.035267641638011,
+      "min_at": 0,
+      "max_at": 3.54,
+      "mean": 0.8998355375327942,
+      "rms": 0.9222913618412895,
+      "std": 0.2022804032033965,
+      "first": -0.013892415840459074,
+      "last": 1.0093381441368874,
+      "missing": 0,
+      "total": 500,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[TOOL] ⚙ describe_signal · done · 0 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "name": "y",
+    "file": "f2"
+  }
+}
+What went back to the assistant (0 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f2",
+    "name": "y",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 500,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.010642820437348955,
+      "max": 2.0236449121797087,
+      "min_at": 0,
+      "max_at": 4.12,
+      "mean": 1.7979934802969413,
+      "rms": 1.8428448404786002,
+      "std": 0.40409967939641733,
+      "first": -0.010642820437348955,
+      "last": 2.001556075193331,
+      "missing": 0,
+      "total": 500,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[TOOL] ⚙ describe_signal · done · 1 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f3",
+    "name": "y"
+  },
+  "stats": true
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f3",
+    "name": "y",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 500,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.004169451724370614,
+      "max": 3.032016288890894,
+      "min_at": 0,
+      "max_at": 3.94,
+      "mean": 2.69700399251722,
+      "rms": 2.7641679654645412,
+      "std": 0.6056352083940897,
+      "first": -0.004169451724370614,
+      "last": 3.013279481297976,
+      "missing": 0,
+      "total": 500,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He calculado la desviación estándar (una medida común de la variabilidad o el ruido) para la señal y en cada una de las tres corridas:•run1.csv: desviación estándar ≈ 0.20•run2.csv: desviación estándar ≈ 0.40•run3.csv: desviación estándar ≈ 0.61La corrida run3.csv presenta la mayor variabilidad (ruido) entre las tres.
+[ai-chat-msg ai-chat-meta] 27,403 tokens in (24,337 from the cache) · 331 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-048-s03-noisier-t1.png
+
+## ERRORS []

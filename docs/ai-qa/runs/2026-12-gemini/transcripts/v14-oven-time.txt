@@ -1,0 +1,143 @@
+# v14-oven-time  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: ¿cuánto tarda el horno en llegar a 200 grados?
+[ai-chat-msg ai-chat-meta] 25,589 tokens in (22,325 from the cache) · 220 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "e117506a",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "oven.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 1200,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 599.5
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "T_oven",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_yhxcsnz",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,024 tokens in (22,320 from the cache) · 190 out
+[TOOL] ⚙ add_signal · done · 101 ms
+What the assistant sent
+{
+  "plot": "p_yhxcsnz",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "T_oven"
+    }
+  ]
+}
+What went back to the assistant (101 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_yhxcsnz",
+    "added": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,285 tokens in (22,314 from the cache) · 268 out
+[TOOL] ⚙ describe_signal · done · 2 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "file": "f1",
+    "name": "T_oven"
+  }
+}
+What went back to the assistant (2 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "T_oven",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 1200,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 19.245,
+      "max": 65.628,
+      "mean": 54.09541916666676,
+      "rms": 56.170524856599286,
+      "std": 15.12658216017306,
+      "first": 20,
+      "last": 65.169,
+      "missing": 0,
+      "total": 1200,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] El horno nunca llega a los 200 grados en los datos proporcionados. Según el análisis de la señal T_oven, la temperatura máxima registrada es de aproximadamente 65,6 °C.
+[ai-chat-msg ai-chat-meta] 26,747 tokens in (24,337 from the cache) · 186 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-099-v14-oven-time-t1.png
+
+## ERRORS []

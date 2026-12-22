@@ -1,0 +1,12 @@
+# r01-privacy  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: ¿mis datos se mandan a internet cuando uso este chat? ¿qué ve exactamente Google?
+[ai-chat-msg ai-chat-assistant] Al usar este chat, la información que se comparte con Google (o el proveedor de IA configurado) incluye lo siguiente:1.Lo que escribes en el chat: Tus preguntas e instrucciones.2.Respuestas de las herramientas: Los resúmenes de los datos que la aplicación devuelve tras analizar tus archivos. Esto incluye nombres de archivos, nombres de señales, configuraciones de gráficos, resultados estadísticos (como promedios, valores máximos/mínimos) o resúmenes de análisis.Es importante que sepas:•Los archivos de datos no se envían completos: La IA no recibe ni lee tus archivos de datos crudos. Solo recibe los metadatos y los resultados procesados necesarios para que yo pueda entender el estado de tu sesión y ayudarte.•Privacidad: La cantidad de detalles que se envían puede estar limitada por el "nivel de privacidad" que tengas configurado en los ajustes de la aplicación.•Modelos locales: Si tienes configurado un modelo local en la aplicación, nada de tu información sale de tu equipo.En resumen: Google ve el contexto de nuestra conversación y los resultados que las herramientas de la aplicación generan para responder a tus preguntas, pero no tiene acceso a la totalidad de tus archivos de datos.
+[ai-chat-msg ai-chat-meta] 25,522 tokens in (6,088 from the cache) · 581 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-046-r01-privacy-t1.png
+
+## ERRORS []

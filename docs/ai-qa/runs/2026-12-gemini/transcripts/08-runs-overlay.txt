@@ -1,0 +1,249 @@
+# 08-runs-overlay  files=['run1.csv', 'run2.csv', 'run3.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false},{"name":"run3","lazy":false}]
+chat ready
+
+
+## TURN 1 (23s, retries 0) USER: Cargué tres ensayos repetidos con distinta ganancia. Superponé las tres y en el mismo gráfico.
+[ai-chat-msg ai-chat-meta] 25,049 tokens in · 58 out · ≈ US$0.0077
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "07e5927a",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f3",
+        "name": "run3.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "v
+[ai-chat-msg ai-chat-meta] 25,505 tokens in · 384 out · ≈ US$0.0086
+[TOOL] ⚙ add_signal · done · 111 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f3",
+      "name": "y"
+    }
+  ],
+  "plot": "p_937l1p5"
+}
+What went back to the assistant (111 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_937l1p5",
+    "added": [
+      {
+        "file": "f3",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f3",
+        "name": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,960 tokens in · 66 out · ≈ US$0.0080
+[TOOL] ⚙ compare_across_files · done · 570 ms
+What the assistant sent
+{
+  "plot": "p_937l1p5"
+}
+What went back to the assistant (570 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_937l1p5",
+    "added": 2,
+    "signals": [
+      {
+        "file": "f3",
+        "name": "y"
+      },
+      {
+        "file": "f1",
+        "name": "y"
+      },
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ],
+    "app_notices": [
+      {
+        "title": "Overlay complete",
+        "text": "The requested variable(s) were found in these files:yrun1run2"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Superpusé la señal y de los tres ensayos (run1.csv, run2.csv y run3.csv) en el mismo gráfico.
+[ai-chat-msg ai-chat-meta] 26,140 tokens in (22,303 from the cache) · 58 out · ≈ US$0.0020
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-003-08-runs-overlay-t1.png
+
+## TURN 2 (17s, retries 0) USER: Ajustá a cada una un primer orden K(1-exp(-t/τ)) y armame una tabla con K y τ de cada ensayo.
+[ai-chat-msg ai-chat-meta] 26,232 tokens in (22,294 from the cache) · 638 out · ≈ US$0.0034
+[TOOL] ⚙ set_analysis · done · 676 ms
+What the assistant sent
+{
+  "params": {
+    "fits": [
+      {
+        "signal": {
+          "file": "f3",
+          "name": "y"
+        },
+        "range": {
+          "full": true
+        },
+        "model": "first-order"
+      },
+      {
+        "signal": {
+          "file": "f1",
+          "name": "y"
+        },
+        "model": "first-order",
+        "range": {
+          "full": true
+        }
+      },
+      {
+        "range": {
+          "full": true
+        },
+        "model": "first-order",
+        "signal": {
+          "name": "y",
+          "file": "f2"
+        }
+      }
+    ]
+  },
+  "plot": "p_937l1p5",
+  "analysis": "curve-fit"
+}
+What went back to the assistant (676 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_937l1p5",
+    "analysis": "curve-fit",
+    "settings": {
+      "fits": [
+        {
+          "signal": {
+            "file": "f3",
+            "name": "y"
+          },
+          "model": "first-order",
+          "range": {
+            "full": true
+          }
+        },
+        {
+          "signal": {
+            "file": "f1",
+            "name": "y"
+          },
+          "model": "first-order",
+          "range": {
+            "full": true
+          }
+        },
+        {
+          "signal": {
+            "file": "f2",
+            "name": "y"
+          },
+          "model": "first-order",
+          "range": {
+            "full": true
+          }
+        }
+      ],
+      "extrapolate": false,
+      "timeUnit": "s"
+    },
+    "status": "done",
+    "status
+[ai-chat-msg ai-chat-assistant] Ajusté el modelo de primer orden K(1 - e^(-t/τ)) a cada ensayo. Aquí tenés la tabla con los parámetros obtenidos (K y τ):EnsayoGanancia (K)Constante de tiempo (τ)R²run1.csv1.0010.500 s0.9978run2.csv2.0000.500 s0.9994run3.csv3.0000.500 s0.9997
+[ai-chat-msg ai-chat-meta] 27,485 tokens in (24,323 from the cache) · 325 out · ≈ US$0.0025
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-004-08-runs-overlay-t2.png
+
+## ERRORS []

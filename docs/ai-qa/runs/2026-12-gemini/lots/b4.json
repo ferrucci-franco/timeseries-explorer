@@ -1,0 +1,220 @@
+[
+ {
+  "id": "v01-uncrop",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "poné una ganancia de 1000 al archivo, quiero load_kW en W",
+   "graficá load_kW y mostrame solo marzo",
+   "listo, sacá el recorte"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v02-export-month",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "poné una ganancia de 2 al archivo",
+   "exportá a CSV solo enero de load_kW"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v03-final-value",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "¿cuál es el valor final de y? ¿y el inicial?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v04-log",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "graficá x_m con el eje y en escala logarítmica"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v05-short-es",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "graficá v_mps"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v06-undo",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "graficá x_m",
+   "zoom de 3 a 5 segundos",
+   "deshacé eso, volvé a como estaba"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v07-explain-fft",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "no entiendo qué es la FFT. explicámela usando mis datos, sin fórmulas"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v08-settling",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas y decime cuál tarda más en estabilizarse"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v09-waveform",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "mostrame la forma de onda de la tensión, que se vean los ciclos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v10-style",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "graficá i_A",
+   "poné la corriente en rojo y con la línea más gruesa"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v11-axis-titles",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "graficá T_oven y poné como título del eje y \"Temperatura del horno [°C]\""
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v12-four-plots",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "dividí la pantalla en un gráfico por cada señal del motor"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v13-missing",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "¿hay datos faltantes? ¿dónde?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v14-oven-time",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "¿cuánto tarda el horno en llegar a 200 grados?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v15-deny",
+  "files": [
+   "building.csv"
+  ],
+  "answers": [
+   false
+  ],
+  "turns": [
+   "graficá load_kW arriba y temp_C abajo",
+   "cerrá el gráfico de abajo",
+   "¿por qué no lo cerraste?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v16-paper",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "make this plot look nice for a paper: u and y, white background, and save it as an image"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v17-fr",
+  "files": [
+   "weather.csv"
+  ],
+  "applang": "fr",
+  "turns": [
+   "trace la température et explique ce que tu vois"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v18-lissajous",
+  "files": [
+   "lissajous.csv"
+  ],
+  "turns": [
+   "mostrame x contra y"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v19-vague-better",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "graficá todo",
+   "así no se entiende nada, mejoralo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v20-what-now",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "graficá ecg_mV",
+   "¿y ahora qué hago? soy estudiante y es la primera vez que uso esto"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

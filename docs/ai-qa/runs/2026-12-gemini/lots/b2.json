@@ -1,0 +1,230 @@
+[
+{
+"id": "u01-novice-start",
+"files": [],
+"turns": [
+"hola, es la primera vez que uso esto. ¿qué puedo hacer acá?",
+"tengo un archivo de excel con mediciones de un sensor, ¿cómo lo abro?",
+"abrí algún ejemplo para ver cómo funciona"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u02-vague-plot",
+"files": [
+"sensor_log.csv"
+],
+"turns": [
+"mostrame los datos",
+"no se entiende nada, son muchas líneas",
+"dejá solo la temperatura y hacé el gráfico más grande"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u03-correction",
+"files": [
+"building.csv"
+],
+"turns": [
+"graficá la carga",
+"no, quería ver solo enero",
+"mejor una semana de enero, la segunda",
+"volvé a mostrar todo"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u04-what-did-you-do",
+"files": [
+"ecg.csv"
+],
+"turns": [
+"filtrá el ruido",
+"¿qué hiciste exactamente? ¿qué filtro usaste y dónde lo veo?",
+"deshacé eso, no lo quiero"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u05-where-is-result",
+"files": [
+"tank.csv"
+],
+"turns": [
+"calculá la pendiente del nivel",
+"¿dónde veo eso en la pantalla?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u06-howto-question",
+"files": [
+"building.csv"
+],
+"turns": [
+"¿cómo hago yo mismo, sin vos, para ver un histograma de load_kW? explicame los clicks",
+"¿y para cambiar la cantidad de barras?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u07-multistep-report",
+"files": [
+"motor.mat"
+],
+"turns": [
+"preparame una vista para una presentación: velocidad arriba, corriente abajo, con el eje de tiempo compartido, títulos claros con unidades, y exportala como imagen"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u08-units",
+"files": [
+"motor.mat"
+],
+"turns": [
+"las variables no tienen unidades. Poneles: speed_rpm en rpm, current_A en A, t en s",
+"¿se ven las unidades en los ejes ahora?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u09-too-much",
+"files": [
+"building.csv",
+"weather.csv",
+"tank.csv"
+],
+"turns": [
+"hacé todo lo que se te ocurra útil con estos tres archivos"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u10-stop-midway",
+"files": [
+"power_meter.csv"
+],
+"lazy": true,
+"turns": [
+"hacé un análisis completo de calidad de energía: FFT de tensión y corriente, THD, factor de potencia, RMS por segundo, histograma de la corriente"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u11-refuse-python",
+"files": [
+"dist.csv"
+],
+"answers": [
+false,
+false,
+false
+],
+"turns": [
+"decime si value sigue una distribución normal con un test estadístico",
+"no quiero que uses Python, hacelo con la app"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u12-english-novice",
+"files": [
+"weather.csv"
+],
+"turns": [
+"what's in this file? make it look nice",
+"can you compare the two variables?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u13-mobile-size",
+"files": [
+"tank.csv"
+],
+"turns": [
+"achicá el panel del chat que me tapa el gráfico"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u14-save-session",
+"files": [
+"building.csv"
+],
+"turns": [
+"graficá load_kW con un ajuste lineal de tendencia",
+"quiero seguir mañana desde acá, ¿cómo guardo todo?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u15-ask-about-app",
+"files": [
+"tank.csv"
+],
+"turns": [
+"¿qué diferencia hay entre el modo memoria y el modo ahorro de memoria?",
+"¿mis datos se mandan a internet cuando uso este chat?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u16-typo-names",
+"files": [
+"building.csv"
+],
+"turns": [
+"graficá la temperatura y la carga (load) en ejes distintos",
+"poné la temperatura en Fahrenheit"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u17-close-everything",
+"files": [
+"tank.csv",
+"run1.csv"
+],
+"turns": [
+"cerrá todo y empezá de cero"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u18-annotation-legend",
+"files": [
+"run1.csv",
+"run2.csv",
+"run3.csv"
+],
+"turns": [
+"superponé las tres corridas y poné en la leyenda 'ganancia 1', 'ganancia 2' y 'ganancia 3'",
+"cambiá los colores: rojo, verde y azul"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u19-time-format",
+"files": [
+"weather.csv"
+],
+"turns": [
+"mostrame la temperatura del 10 de marzo de 8 a 20 horas",
+"¿a qué hora fue el máximo ese día?"
+],
+"model": "gemini-3.1-flash-lite"
+},
+{
+"id": "u20-dashboard",
+"files": [
+"building.csv"
+],
+"turns": [
+"armame un tablero con 4 gráficos: carga, temperatura, perfil diario de la carga y la correlación entre las dos"
+],
+"model": "gemini-3.1-flash-lite"
+}
+]

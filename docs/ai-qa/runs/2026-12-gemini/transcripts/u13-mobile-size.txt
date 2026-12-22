@@ -1,0 +1,62 @@
+# u13-mobile-size  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (2s, retries 0) USER: achicá el panel del chat que me tapa el gráfico
+[ai-chat-msg ai-chat-meta] 25,307 tokens in (22,323 from the cache) · 115 out
+[TOOL] ⚙ set_layout · done · 42 ms
+What the assistant sent
+{
+  "assistant_panel": {
+    "minimized": true
+  }
+}
+What went back to the assistant (42 ms)
+{
+  "ok": true,
+  "result": {
+    "changed": [
+      "assistant_panel"
+    ],
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_area": {
+        "scrollable": false,
+        "width_px": 1180,
+        "height_px": 896
+      },
+      "plots": [
+        {
+          "plot": "p_evjw7cp",
+          "width_px": 1174,
+          "height_px": 890
+        }
+      ],
+      "splits": [],
+      "sidebar": {
+        "visible": true,
+        "width_px": 320
+      },
+      "top_bar": {
+        "visible": true
+      },
+      "python_panel": {
+        "open": false
+      },
+      "assistant_panel": {
+        "open": true,
+        "minimized": true
+      }
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Hecho. He minimizado el panel del chat para que puedas ver el gráfico completo.
+[ai-chat-msg ai-chat-meta] 25,571 tokens in (22,316 from the cache) · 34 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 352}
+[SHOT] <scratch>/ai/shot-033-u13-mobile-size-t1.png
+
+## ERRORS []

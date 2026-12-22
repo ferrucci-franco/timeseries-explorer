@@ -1,0 +1,228 @@
+# x13-startover-no  files=['run1.csv', 'run2.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: superponé run1 y run2
+[ai-chat-msg ai-chat-meta] 25,159 tokens in · 133 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "ef64612e",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_uqe0dyq",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "pan
+[ai-chat-msg ai-chat-meta] 25,595 tokens in (22,316 from the cache) · 130 out
+[TOOL] ⚙ add_signal · done · 159 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "y"
+    },
+    {
+      "name": "y",
+      "file": "f2"
+    }
+  ],
+  "plot": "p_uqe0dyq"
+}
+What went back to the assistant (159 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_uqe0dyq",
+    "added": [
+      {
+        "file": "f1",
+        "name": "y"
+      },
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "y"
+      },
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He superpuesto y de ambos archivos, run1.csv y run2.csv, en la gráfica.
+[ai-chat-msg ai-chat-meta] 25,820 tokens in (22,310 from the cache) · 63 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-003-x13-startover-no-t1.png
+
+## TURN 2 (6s, retries 0) USER: borrá todo y empezamos de cero
+  DIALOG NO: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Close a file?Assistant (Google (Gemini)) wants to close “run1.csv”. Its signals leave every plot (plots that show them: 1).Don’t allowClose it
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Close a file?Assistant (Google (Gemini)) wants to close “run2.csv”. Its signals leave every plot (plots that show them: 1).Don’t allowClose it
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Reset the layout?Assistant (Google (Gemini)) wants to reset the layout to one empty plot. The plots that show signals (1) are closed.Don’t allowReset it
+[ai-chat-msg ai-chat-meta] 25,661 tokens in (22,308 from the cache) · 292 out
+[TOOL] ⚙ close_file · failed: denied_by_user · 355 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (355 ms)
+{
+  "ok": false,
+  "error": {
+    "code": "denied_by_user",
+    "message": "The user did not close f1. The user declined in the app's dialog (\"Don't allow\", or closed it): their decision, not a failure. Say so; do not retry or send them to do it by hand."
+  }
+}
+[TOOL] ⚙ close_file · done · 1178 ms
+What the assistant sent
+{
+  "file": "f2"
+}
+What went back to the assistant (1178 ms)
+{
+  "ok": true,
+  "result": {
+    "closed": "f2",
+    "also_closed": [],
+    "files_left": [
+      "f1"
+    ]
+  }
+}
+[TOOL] ⚙ set_layout · done · 1399 ms
+What the assistant sent
+{
+  "reset": true
+}
+What went back to the assistant (1399 ms)
+{
+  "ok": true,
+  "result": {
+    "changed": [
+      "reset"
+    ],
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_area": {
+        "scrollable": false,
+        "width_px": 1180,
+        "height_px": 896
+      },
+      "plots": [
+        {
+          "plot": "p_2i3k2ep",
+          "width_px": 1174,
+          "height_px": 890
+        }
+      ],
+      "splits": [],
+      "sidebar": {
+        "visible": true,
+        "width_px": 320
+      },
+      "top_bar": {
+        "visible": true
+      },
+      "python_panel": {
+        "open": false
+      },
+      "assistant_panel": {
+        "open": true,
+        "docked": false,
+        "x_px": 1068,
+        "y_px": 358,
+        "width_px": 416,
+        "height_px": 576
+      }
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He reiniciado el diseño de las gráficas, pero no he podido cerrar run1.csv porque la operación no fue permitida en la aplicación (el usuario declinó en el cuadro de diálogo). La sesión está limpia, con una única gráfica vacía y run1.csv todavía abierto.
+[ai-chat-msg ai-chat-meta] 26,250 tokens in (22,291 from the cache) · 258 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-004-x13-startover-no-t2.png
+
+## ERRORS []

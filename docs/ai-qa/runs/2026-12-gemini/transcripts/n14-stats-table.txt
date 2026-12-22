@@ -1,0 +1,216 @@
+# n14-stats-table  files=['building.csv', 'weather.csv'] lazy=False
+# setup: [{"name":"building","lazy":false},{"name":"weather","lazy":false}]
+chat ready
+
+
+## TURN 1 (8s, retries 0) USER: armame una tabla con mínimo, máximo, media y desvío de todas las señales de los dos archivos
+[ai-chat-msg ai-chat-meta] 25,525 tokens in (22,325 from the cache) · 137 out
+[TOOL] ⚙ get_state · done · 7 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (7 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "27f7f39d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "weather.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8604,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-03-01T00:00:00.000Z",
+          "end": "2025-04-29T23:50:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "humidity_pct",
+              "unit": ""
+            }
+          ]
+       
+[ai-chat-msg ai-chat-meta] 26,577 tokens in (24,354 from the cache) · 267 out
+[TOOL] ⚙ describe_signal · done · 2 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f1",
+    "name": "temp_C"
+  },
+  "stats": true
+}
+What went back to the assistant (2 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "temp_C",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 8760,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -4,
+      "max": 27.37,
+      "mean": 12.005043378995438,
+      "rms": 13.779393070051972,
+      "std": 6.763919488538675,
+      "missing": 0,
+      "total": 8760,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[TOOL] ⚙ describe_signal · done · 1 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "file": "f1",
+    "name": "load_kW"
+  }
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "load_kW",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 8760,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 32.75,
+      "max": 81.15,
+      "mean": 51.257533105022986,
+      "rms": 52.56677237508295,
+      "std": 11.658938970647306,
+      "missing": 0,
+      "total": 8760,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[TOOL] ⚙ describe_signal · done · 0 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f2",
+    "name": "temp_C"
+  },
+  "stats": true
+}
+What went back to the assistant (0 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f2",
+    "name": "temp_C",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 8604,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 8.11,
+      "max": 22.581,
+      "mean": 15.485138307763838,
+      "rms": 16.062125411681542,
+      "std": 4.266422896292736,
+      "missing": 0,
+      "total": 8604,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[TOOL] ⚙ describe_signal · done · 1 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "name": "humidity_pct",
+    "file": "f2"
+  }
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f2",
+    "name": "humidity_pct",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 8604,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 49.4,
+      "max": 88.22,
+      "mean": 68.79740238484936,
+      "rms": 69.62668375197052,
+      "std": 10.714126907689831,
+      "missing": 50,
+      "total": 8604,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Aquí tienes la tabla con los estadísticos solicitados para todas las señales de ambos archivos:ArchivoSeñalMínimoMáximoMediaDesvío Est.building.csvtemp_C-4.0027.3712.016.76building.csvload_kW32.7581.1551.2611.66weather.csvtemp_C8.1122.5815.494.27weather.csvhumidity_pct49.4088.2268.8010.71
+[ai-chat-msg ai-chat-meta] 27,544 tokens in (24,332 from the cache) · 454 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-079-n14-stats-table-t1.png
+
+## ERRORS []

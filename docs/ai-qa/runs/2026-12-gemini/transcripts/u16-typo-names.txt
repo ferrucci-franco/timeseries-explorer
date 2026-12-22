@@ -1,0 +1,293 @@
+# u16-typo-names  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: graficá la temperatura y la carga (load) en ejes distintos
+[ai-chat-msg ai-chat-meta] 25,309 tokens in · 113 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "20ab5a74",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_uej0am9",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,696 tokens in (22,317 from the cache) · 227 out
+[TOOL] ⚙ add_signal · done · 207 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "temp_C"
+    },
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ],
+  "plot": "p_uej0am9"
+}
+What went back to the assistant (207 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_uej0am9",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_trace · done · 256 ms
+What the assistant sent
+{
+  "signal": {
+    "name": "load_kW",
+    "file": "f1"
+  },
+  "plot": "p_uej0am9",
+  "axis": "y2"
+}
+What went back to the assistant (256 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_uej0am9",
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C",
+        "color": "#2196F3",
+        "line": "linear"
+      },
+      {
+        "file": "f1",
+        "name": "load_kW",
+        "axis": "y2",
+        "color": "#FF5722",
+        "line": "linear"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_plot_options · done · 1 ms
+What the assistant sent
+{
+  "plot": "p_uej0am9",
+  "y2": true
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_uej0am9",
+    "options": {
+      "stacked": false,
+      "y2": true,
+      "log_y": false,
+      "log_y2": false,
+      "show_nan": false,
+      "show_gaps": false,
+      "show_samples": false,
+      "show_repeated": false,
+      "line_shape": "auto"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Listo, he graficado la temperatura (temp_C) y la carga (load_kW) en el mismo gráfico, usando un eje secundario (y2) para la carga, para que ambas variables sean visibles claramente a pesar de tener escalas distintas.
+[ai-chat-msg ai-chat-meta] 26,213 tokens in (22,300 from the cache) · 81 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-038-u16-typo-names-t1.png
+
+## TURN 2 (3s, retries 0) USER: poné la temperatura en Fahrenheit
+[ai-chat-msg ai-chat-meta] 26,079 tokens in (22,298 from the cache) · 147 out
+[TOOL] ⚙ create_formula · done · 9 ms
+What the assistant sent
+{
+  "name": "temp_F",
+  "file": "f1",
+  "formula": "temp_C * 9/5 + 32"
+}
+What went back to the assistant (9 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "temp_F",
+    "formula": "temp_C * 9/5 + 32"
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,274 tokens in (22,292 from the cache) · 238 out
+[TOOL] ⚙ add_signal · done · 121 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "temp_F",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_uej0am9"
+}
+What went back to the assistant (121 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_uej0am9",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_F"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      {
+        "file": "f1",
+        "name": "temp_F"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ remove_signal · done · 21 ms
+What the assistant sent
+{
+  "plot": "p_uej0am9",
+  "signal": {
+    "file": "f1",
+    "name": "temp_C"
+  }
+}
+What went back to the assistant (21 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_uej0am9",
+    "removed": {
+      "file": "f1",
+      "name": "temp_C"
+    },
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      {
+        "file": "f1",
+        "name": "temp_F"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_variable · done · 156 ms
+What the assistant sent
+{
+  "signal": {
+    "name": "temp_F",
+    "file": "f1"
+  },
+  "unit": "°F"
+}
+What went back to the assistant (156 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "temp_F",
+    "unit": "°F",
+    "inverted": false,
+    "formula": "temp_C * 9/5 + 32"
+  }
+}
+[ai-chat-msg ai-chat-assistant] He creado una nueva señal llamada temp_F usando la fórmula de conversión y la he añadido al gráfico, reemplazando la temperatura en grados Celsius. Ahora puedes ver la temperatura en °F en el eje principal y la carga en kW en el eje secundario.
+[ai-chat-msg ai-chat-meta] 26,749 tokens in (24,299 from the cache) · 87 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-039-u16-typo-names-t2.png
+
+## ERRORS []

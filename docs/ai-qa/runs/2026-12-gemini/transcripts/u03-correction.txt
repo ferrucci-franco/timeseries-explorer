@@ -1,0 +1,196 @@
+# u03-correction  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: graficá la carga
+[ai-chat-msg ai-chat-meta] 25,300 tokens in (22,323 from the cache) · 55 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "549eec91",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_khgr7ti",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,628 tokens in · 91 out
+[TOOL] ⚙ add_signal · done · 136 ms
+What the assistant sent
+{
+  "plot": {
+    "index": 1
+  },
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ]
+}
+What went back to the assistant (136 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_khgr7ti",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado la variable load_kW del archivo building.csv en el gráfico activo.
+[ai-chat-msg ai-chat-meta] 25,791 tokens in · 35 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-013-u03-correction-t1.png
+
+## TURN 2 (4s, retries 0) USER: no, quería ver solo enero
+[ai-chat-msg ai-chat-meta] 25,725 tokens in · 221 out
+[TOOL] ⚙ set_x_range · done · 400 ms
+What the assistant sent
+{
+  "range": {
+    "start": "2025-01-01T00:00:00.000Z",
+    "end": "2025-02-01T00:00:00.000Z"
+  },
+  "plot": "p_khgr7ti"
+}
+What went back to the assistant (400 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_khgr7ti",
+    "x_range": {
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-02-01T00:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He ajustado el gráfico para mostrar únicamente los datos correspondientes al mes de enero de 2025.
+[ai-chat-msg ai-chat-meta] 26,042 tokens in · 59 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-014-u03-correction-t2.png
+
+## TURN 3 (6s, retries 0) USER: mejor una semana de enero, la segunda
+[ai-chat-msg ai-chat-meta] 25,937 tokens in · 200 out
+[TOOL] ⚙ set_x_range · done · 392 ms
+What the assistant sent
+{
+  "range": {
+    "start": "2025-01-08T00:00:00.000Z",
+    "end": "2025-01-15T00:00:00.000Z"
+  },
+  "plot": "p_khgr7ti"
+}
+What went back to the assistant (392 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_khgr7ti",
+    "x_range": {
+      "start": "2025-01-08T00:00:00.000Z",
+      "end": "2025-01-15T00:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He ajustado el gráfico para mostrar la segunda semana de enero, del 8 al 14 de enero de 2025.
+[ai-chat-msg ai-chat-meta] 26,233 tokens in (22,293 from the cache) · 29 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-015-u03-correction-t3.png
+
+## TURN 4 (3s, retries 0) USER: volvé a mostrar todo
+[ai-chat-msg ai-chat-meta] 26,152 tokens in (22,289 from the cache) · 112 out
+[TOOL] ⚙ set_x_range · done · 394 ms
+What the assistant sent
+{
+  "range": {
+    "full": true
+  },
+  "plot": "p_khgr7ti"
+}
+What went back to the assistant (394 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_khgr7ti",
+    "x_range": {
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-12-31T23:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He vuelto a mostrar todos los datos de load_kW.
+[ai-chat-msg ai-chat-meta] 26,360 tokens in (24,308 from the cache) · 13 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-016-u03-correction-t4.png
+
+## ERRORS []

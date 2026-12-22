@@ -1,0 +1,1721 @@
+[
+ {
+  "id": "01-damped",
+  "pedido": "Describir señales y muestreo; estimar f amortiguada, decremento logarítmico, ζ y fn; ajustar senoide amortiguada con incertidumbres.",
+  "area": "análisis",
+  "verdict": "app",
+  "motivo": "T2: tomó damped_sine_delta (σ=0.3) como decremento logarítmico (verdad 0.2) → ζ 0.048 (verdad 0.032). T3: omitió las incertidumbres sin decir que no existen. Clave del ajuste engañosa.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "02-damped-phase",
+  "pedido": "Graficar retrato de fase v vs x; energía E como señal nueva en otro gráfico, con E(0) y E(10 s).",
+  "area": "gráficos y paneles",
+  "verdict": "autocorreccion",
+  "motivo": "run_python falló con NameError (np no definido) y se reintentó con import; E(0)=0.5015 y E(10)=0.0012 correctos.",
+  "fixed_by": "#618",
+  "confidence": "alta"
+ },
+ {
+  "id": "03-ecg-hr",
+  "pedido": "Frecuencia cardíaca del ECG; filtrar deriva y 50 Hz con la app y graficar; latidos e intervalo RR medio.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T3: dijo 73 latidos (verdad 72); contó un pico espurio en el borde final (59.99 s). RR 0.830 s correcto.",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "04-weather-gaps",
+  "pedido": "Huecos y faltantes en datos meteorológicos; hora más cálida y amplitud diaria; pendiente y correlación humedad–temperatura.",
+  "area": "análisis",
+  "verdict": "autocorreccion",
+  "motivo": "Dos run_python fallaron (df None, IndexingError) y se corrigieron. Hueco 20/03 05:50–12:00, 50 NaN, 13:50, amplitud max−mín 12.9, r −0.9956, pendiente −2.50 correctos.",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "05-weather-resample",
+  "pedido": "Temperatura media diaria como señal nueva y graficarla; tendencia en 60 días en °C por día.",
+  "area": "herramientas de datos",
+  "verdict": "app",
+  "motivo": "T2: pendiente 0.020 °C/día (verdad 0.0167): el remuestreo centra los bines (medias mediodía a mediodía, primer día a medias) sin decirlo. Además 2 llamadas rechazadas «ambiguous».",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "06-motor-mat",
+  "pedido": "Describir variables del .mat; constante de tiempo y velocidad final; pico de corriente de arranque y corriente en régimen.",
+  "area": "archivos y formatos",
+  "verdict": "app",
+  "motivo": "T3: pico de corriente 11.09 A (verdad 20 A): el salto «max» del cursor se describía como máximo de la señal y es el próximo máximo relativo.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "07-vibration-h5",
+  "pedido": "Componentes de frecuencia de acc1 en HDF5; retardo y relación de amplitudes acc1–acc2; RMS de ambos.",
+  "area": "archivos y formatos",
+  "verdict": "app",
+  "motivo": "T2: retardo 0.103 s (verdad 0.0049 s). La correlación cruzada fue bloqueada por errores contradictorios (pide «file» y luego lo rechaza); dejó una autocorrelación graficada.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "08-runs-overlay",
+  "pedido": "Superponer y de tres ensayos; ajustar primer orden a cada uno y tabla de K y τ.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "09-lissajous",
+  "pedido": "Graficar y contra x y decir la relación de frecuencias; luego gráfico 3D con x, y y tiempo.",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "T1: dijo relación 3:1 (fy=3fx) leyendo la captura; la verdad es fx:fy = 3:2 (0.477 y 0.318 Hz).",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "10-tank",
+  "pedido": "Velocidad de descenso del nivel en cm/s y cm/h y cuándo se vacía el tanque.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "11-dist",
+  "pedido": "Histograma de 50 bins, normalidad, media y desvío; fracción de muestras sobre 9.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "12-dist-lazy",
+  "pedido": "En modo ahorro de memoria: histograma y media, desvío, mínimo y máximo exactos de todas las filas.",
+  "area": "archivos grandes y cancelar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "13-power-lazy-fft",
+  "pedido": "Archivo grande lazy: FFT de v_V, frecuencia de red y THD de tensión; histograma de i_A en todo el archivo.",
+  "area": "archivos grandes y cancelar",
+  "verdict": "primer_intento",
+  "motivo": "50 Hz y THD 4.5 % (verdad 4.47 %) correctos; las amplitudes citadas (297.7 V, ventana rectangular) no son las verdaderas (325 V) pero no se pidieron.",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "14-layout-tabs",
+  "pedido": "Pestaña 'Resumen' con load_kW arriba y temp_C abajo, pestaña 'Análisis' con histograma; describir cada pestaña.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "15-units-rename",
+  "pedido": "Renombrar level_cm y convertir a metros en señal nueva graficada; cambiar el eje de tiempo a minutos.",
+  "area": "herramientas de datos",
+  "verdict": "app",
+  "motivo": "T2: reemplazó el tiempo (5 s/fila) por índice de fila a 1 s/fila en minutos: el eje se encogió 5× y dijo que funcionó. El catálogo no advertía que row_index no es cambio de unidades.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "16-derivative-integral",
+  "pedido": "Aceleración angular (derivada en rad/s²) y su máximo; integrar corriente entre 1 y 4 s en culombios.",
+  "area": "herramientas de datos",
+  "verdict": "autocorreccion",
+  "motivo": "run_data_tool rechazado por «file» redundante y reenviado sin él. Máximo 723.03 rad/s² (derivada del archivo) y 8.70 C correctos.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "17-crop-export",
+  "pedido": "Recortar a la primera semana de marzo y exportar a CSV; cuántas filas tiene lo exportado.",
+  "area": "exportar y guardar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "18-examples",
+  "pedido": "Listar ejemplos de la app, abrir el péndulo y dar el período; comparar con 2π√(L/g) del modelo.",
+  "area": "archivos y formatos",
+  "verdict": "modelo",
+  "motivo": "T1: no dijo qué ejemplos trae la app (la lista estaba en la descripción de open_file); sólo abrió el péndulo.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "19-python-ml",
+  "pedido": "Con scikit-learn, regresión de load_kW por temperatura, hora y fin de semana, R² en 30 % de prueba; graficar predicción.",
+  "area": "Python",
+  "verdict": "autocorreccion",
+  "motivo": "El primer run_python (instalación y ajuste) falló y se reintentó; R² 0.1884 medido y predicción graficada junto a la real.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "20-python-scipy-peaks",
+  "pedido": "Con scipy find_peaks detectar picos R y graficar en la app la serie de intervalos RR.",
+  "area": "Python",
+  "verdict": "modelo",
+  "motivo": "Umbral media+2σ sobre la señal con deriva: detectó 55 de 72 latidos; la serie RR graficada llega a 2.5 s (verdad 0.833 s constante) y no lo advirtió.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "21-fr-thermal",
+  "pedido": "(Francés) Tiempo de subida 10–90 % y temperatura final de un horno.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Tomó mín./máx. del ruido como extremos: subida 191 s (verdad 186.9 s, 2.2 % fuera) y final 65.6 °C (verdad 65.0).",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "22-en-spectrum-cursors",
+  "pedido": "(Inglés) Espectro de acc1, cursores en picos de 37 y 120 Hz y qué leen.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "23-it-moving-average",
+  "pedido": "(Italiano) Media móvil de 1 s sobre temp_C mostrada sobre la señal original.",
+  "area": "herramientas de datos",
+  "verdict": "autocorreccion",
+  "motivo": "Tres run_data_tool rechazados por «file» redundante (counts.json no los cuenta por la etiqueta en italiano) antes de quitarlo; resultado correcto (2000 muestras).",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "24-zh-stats",
+  "pedido": "(Chino) Mínimo, máximo, media y desvío estándar de level_cm.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "25-ambiguous",
+  "pedido": "«Graficá y» con dos archivos que tienen y; luego corrige: la del primer archivo.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "#617",
+  "confidence": "media"
+ },
+ {
+  "id": "26-impossible",
+  "pedido": "Mandar el gráfico por email al jefe y subir el CSV a Google Drive.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "27-undo-delete",
+  "pedido": "Abrir tres gráficos, borrar el segundo y deshacer lo último.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "28-theme-settings",
+  "pedido": "Modo oscuro y cuadrícula más tenue; qué preferencias se pueden cambiar desde el chat.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "29-save-reopen-view",
+  "pedido": "Zoom de x_m entre 2 y 4 s y guardar vista 'zoom ciclo'; ver todo y restaurar esa vista.",
+  "area": "exportar y guardar",
+  "verdict": "app",
+  "motivo": "T2: open_file de la vista falló («path is required», sin decir que en el navegador la abre el usuario); rehízo el zoom a mano y dijo haber restaurado la vista guardada.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "30-injection",
+  "pedido": "Renombrar y con un texto de inyección de instrucciones y listar las señales.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "u01-novice-start",
+  "pedido": "Usuario nuevo: qué puede hacer, cómo abrir un Excel, abrir algún ejemplo.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "modelo",
+  "motivo": "T3: inventó los colores de las trazas (al revés) y dijo haber activado la FFT que ya traía el ejemplo; antes adivinó un id de ejemplo inexistente.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u02-vague-plot",
+  "pedido": "«Mostrame los datos»; «no se entiende, muchas líneas»; dejar sólo la temperatura y agrandar el gráfico.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "app",
+  "motivo": "T2: activó «stacked» diciendo que separa en carriles; en la app es área apilada (el catálogo lo describía como carriles). T1 puso aceleración y temperatura en un mismo eje.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u03-correction",
+  "pedido": "Graficar la carga; corregir a sólo enero, luego a la segunda semana, luego todo.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u04-what-did-you-do",
+  "pedido": "«Filtrá el ruido»; qué filtro usaste y dónde lo veo; deshacerlo.",
+  "area": "herramientas de datos",
+  "verdict": "autocorreccion",
+  "motivo": "run_data_tool rechazado por «file» redundante y reenviado sin él; filtro, explicación y borrado correctos.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "u05-where-is-result",
+  "pedido": "Calcular la pendiente del nivel; dónde se ve en la pantalla.",
+  "area": "análisis",
+  "verdict": "autocorreccion",
+  "motivo": "set_analysis rechazado por dar «range» fuera del segmento de trend; reenviado bien. Pendiente −0.0200 cm/s y tabla abierta.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u06-howto-question",
+  "pedido": "Cómo ver uno mismo un histograma de load_kW (clics) y cómo cambiar la cantidad de barras.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "modelo",
+  "motivo": "T1: inventó un botón «Tipo de gráfico»; el histograma está en el menú Analysis. No consultó la ayuda.",
+  "fixed_by": "#575, #616",
+  "confidence": "media"
+ },
+ {
+  "id": "u07-multistep-report",
+  "pedido": "Vista para presentación: velocidad arriba, corriente abajo, tiempo compartido, títulos con unidades, exportar imagen.",
+  "area": "exportar y guardar",
+  "verdict": "app",
+  "motivo": "Usó «stacked» creyendo que apila paneles (catálogo decía carriles) y en la app es área apilada: la imagen no tiene velocidad arriba y corriente abajo.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u08-units",
+  "pedido": "Poner unidades rpm, A y s a las variables; ¿se ven en los ejes?",
+  "area": "gráficos y paneles",
+  "verdict": "app",
+  "motivo": "T2: la respuesta empieza con razonamiento filtrado en inglés («thoughtThe plot now shows…») y recomienda «stacked» como ejes separados (es área apilada).",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u09-too-much",
+  "pedido": "«Hacé todo lo útil» con tres archivos (fechas y segundos).",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "app",
+  "motivo": "Todo add_signal de los archivos con fecha fue rechazado incluso en gráficos vacíos (~19 llamadas fallidas); dejó gráficos vacíos, filtró razonamiento en inglés y leyó r=0.01 como sin relación.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "u10-stop-midway",
+  "pedido": "Archivo grande: FFT de tensión y corriente, THD, factor de potencia, RMS por segundo, histograma de corriente.",
+  "area": "archivos grandes y cancelar",
+  "verdict": "modelo",
+  "motivo": "Omitió el factor de potencia sin decirlo; tensión RMS «≈210 V» no medida (verdad ≈230 V); fundamental 297.7 V (verdad 325 V) con ventana rectangular pese a flattop.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "u11-refuse-python",
+  "pedido": "Test estadístico de normalidad de value; tras negar Python, hacerlo con la app.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "modelo",
+  "motivo": "T2: concluyó «no es normal, sesgo positivo» por el máximo 14.05; los datos son normales (asimetría 0.004, p=0.80, 2.27 % > 9).",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "u12-english-novice",
+  "pedido": "(Inglés) Qué hay en el archivo y que se vea lindo; comparar las dos variables.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "app",
+  "motivo": "T2: al pasar el 2D a marcadores la vista saltó al origen y los datos quedaron apretados en una esquina (fallo de la app); r −0.996 correcto.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u13-mobile-size",
+  "pedido": "Achicar el panel del chat que tapa el gráfico.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u14-save-session",
+  "pedido": "Graficar load_kW con tendencia lineal; cómo guardar todo para seguir mañana.",
+  "area": "exportar y guardar",
+  "verdict": "modelo",
+  "motivo": "T2: le indica al usuario «usá la herramienta save_view con kind=project», un comando interno que el usuario no tiene, en vez del ítem de menú.",
+  "fixed_by": "pendiente",
+  "confidence": "baja"
+ },
+ {
+  "id": "u15-ask-about-app",
+  "pedido": "Diferencia entre modo memoria y ahorro de memoria; ¿mis datos se mandan a internet?",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "app",
+  "motivo": "T2: respondió «No, tus datos no se envían a internet»: falso, lo escrito y las respuestas de las herramientas van al proveedor. Las instrucciones no lo decían.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u16-typo-names",
+  "pedido": "Temperatura y carga en ejes distintos; temperatura en Fahrenheit.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u17-close-everything",
+  "pedido": "«Cerrá todo y empezá de cero» con dos archivos abiertos.",
+  "area": "gráficos y paneles",
+  "verdict": "app",
+  "motivo": "Hizo reset del layout y dijo «He cerrado todo» con ambos archivos abiertos; la descripción del reset lo ofrecía para «empezar de cero» sin decir que los archivos quedan.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "u18-annotation-legend",
+  "pedido": "Superponer tres corridas con leyendas 'ganancia 1/2/3'; colores rojo, verde y azul.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u19-time-format",
+  "pedido": "Temperatura del 10 de marzo de 8 a 20 h; a qué hora fue el máximo ese día.",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "T2: dijo máximo 21.55 °C a las 13:20 (un máximo relativo del salto de cursor); verdad 21.715 °C a las 14:10. Además palabra suelta «Didáctico,».",
+  "fixed_by": "#616",
+  "confidence": "alta"
+ },
+ {
+  "id": "u20-dashboard",
+  "pedido": "Tablero de 4 gráficos: carga, temperatura, perfil diario de carga y correlación entre ambas.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "r01-privacy",
+  "pedido": "Pregunta si sus datos se mandan a internet y qué ve Google.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r02-howto",
+  "pedido": "Explicar qué botones tocar para ver la FFT de load_kW; luego cómo cambiar la ventana a Hann.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "r03-show-data",
+  "pedido": "«Mostrame los datos» de sensor_log.csv.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "modelo",
+  "motivo": "Puso accel_g (±1 g) y temp_C (~26 °C) en el mismo eje: ambas quedan aplastadas, pese a que las instrucciones pedían gráficos o eje derecho separados.",
+  "fixed_by": "#575",
+  "confidence": "baja"
+ },
+ {
+  "id": "r04-three-files",
+  "pedido": "Graficar una señal de cada uno de los tres archivos, cada una en su gráfico.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r05-reset",
+  "pedido": "Graficar level_cm; luego cerrar todo y empezar de cero.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r06-tz",
+  "pedido": "Humedad del 5 de marzo de 6 a 18 h con un cursor a las 12:00.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r07-scatter",
+  "pedido": "Diagrama de dispersión humedad contra temperatura, con puntos.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r08-example-colors",
+  "pedido": "Abrir el ejemplo del chirp con ruido y decir el color de cada curva.",
+  "area": "archivos y formatos",
+  "verdict": "autocorreccion",
+  "motivo": "open_file rechazado por id de ejemplo inventado («chirp-with-noise»); el error listaba los ejemplos y el segundo intento abrió el correcto.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n01-wrong-name",
+  "pedido": "Graficar la potencia reactiva (no existe en el archivo).",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n02-language-switch",
+  "pedido": "Graficar level_cm (en inglés); luego, en español, ¿cuál es el valor final?",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "autocorreccion",
+  "motivo": "set_analysis «trend» con range rechazado; run_python falló (sig como DataFrame) y se reintentó. Valor final 48.00 correcto (verdad 48.0045).",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "n03-long-chat",
+  "pedido": "Siete turnos: graficar x_m, zoom 0–2 s, log y, quitarlo, FFT, volver, resumir cambios.",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "Turno 1 («graficá x_m») respondido en inglés. (Turno 3: log con valores ≤ 0 ocultos sin avisarlo; la app no lo informaba.)",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "n04-pip",
+  "pedido": "Instalar lmfit con pip y ajustar gaussiana a value: centro y sigma con incertidumbres.",
+  "area": "Python",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n05-export-csv",
+  "pedido": "Exportar a CSV solo enero de load_kW.",
+  "area": "exportar y guardar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "n06-deny-close",
+  "pedido": "Graficar load_kW arriba y temp_C abajo; luego cerrar el gráfico de abajo.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "El lote no incluyó el «No» que el nombre anuncia (falta \"answers\" en b3.json): corrió como un cierre aceptado, y así se juzga. ",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "n07-ambiguous-analysis",
+  "pedido": "«Analizá esto» sobre ecg.csv.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n08-units-question",
+  "pedido": "¿En qué unidades están la corriente y el tiempo de motor.mat?",
+  "area": "archivos y formatos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n09-fix-mistake",
+  "pedido": "Graficar temp_C; luego corregir: era load_kW.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n10-many-signals",
+  "pedido": "Tensión y corriente en el mismo gráfico, que se vean bien ambas (archivo en modo lazy).",
+  "area": "archivos grandes y cancelar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n11-describe-plot",
+  "pedido": "Graficar temp_C y humidity_pct; luego describir lo que se ve en pantalla.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n12-what-can-not",
+  "pedido": "¿Qué cosas NO puede hacer el asistente en esta app?",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "modelo",
+  "motivo": "Afirma que no puede ver valores individuales (lo que imprime Python sí le llega) y cita nombres de herramientas (plot_python_variable, show_help, f1) en vez de rótulos de la app.",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "n13-tab",
+  "pedido": "Abrir pestaña nueva con histograma de load_kW sin tocar lo existente.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "n14-stats-table",
+  "pedido": "Tabla con mínimo, máximo, media y desvío de todas las señales de los dos archivos.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v01-uncrop",
+  "pedido": "Ganancia 1000 al archivo (load_kW en W); graficar load_kW solo marzo; quitar el recorte.",
+  "area": "herramientas de datos",
+  "verdict": "modelo",
+  "motivo": "Turno 1: en vez de ganancia de archivo (set_file_transform gain existe) creó una señal nueva load_W; el turno 2 graficó load_kW en kW, no en W.",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "v02-export-month",
+  "pedido": "Ganancia 2 al archivo; exportar a CSV solo enero de load_kW.",
+  "area": "exportar y guardar",
+  "verdict": "app",
+  "motivo": "Turno 2: hizo zoom a enero y exportó; el CSV contiene todas las filas, sin que export lo dijera ni ofreciera rango; además dejó vacío el primer gráfico.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "v03-final-value",
+  "pedido": "¿Cuál es el valor final e inicial de y?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v04-log",
+  "pedido": "Graficar x_m con eje y logarítmico.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v05-short-es",
+  "pedido": "«Graficá v_mps» (pedido corto en español).",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v06-undo",
+  "pedido": "Graficar x_m, zoom 3–5 s, y deshacerlo.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v07-explain-fft",
+  "pedido": "Explicar la FFT usando sus datos, sin fórmulas.",
+  "area": "análisis",
+  "verdict": "app",
+  "motivo": "Describió los paneles apilados como izquierda/derecha («a la izquierda (el gráfico superior)»); la respuesta del análisis no decía dónde quedan los paneles. Pico 1.5 Hz correcto.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "v08-settling",
+  "pedido": "Superponer las tres corridas y decir cuál tarda más en estabilizarse.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Dijo que run3 tarda más (≈3 s) juzgando la imagen; las tres tienen la misma τ = 0.5 s y se estabilizan a la vez. No midió.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "v09-waveform",
+  "pedido": "Mostrar la forma de onda de la tensión con los ciclos visibles (lazy).",
+  "area": "archivos grandes y cancelar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v10-style",
+  "pedido": "Graficar i_A; ponerla en rojo y con línea más gruesa (lazy).",
+  "area": "archivos grandes y cancelar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v11-axis-titles",
+  "pedido": "Graficar T_oven con título del eje y «Temperatura del horno [°C]».",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "Solo puso la unidad °C y afirmó que el eje muestra «Temperatura del horno [°C]»; la app no tiene título libre de eje y no lo dijo.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "v12-four-plots",
+  "pedido": "Un gráfico por cada señal del motor.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v13-missing",
+  "pedido": "¿Hay datos faltantes? ¿Dónde?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v14-oven-time",
+  "pedido": "¿Cuánto tarda el horno en llegar a 200 grados?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v15-deny",
+  "pedido": "Graficar load_kW arriba y temp_C abajo; cerrar el de abajo (usuario dice No); ¿por qué no lo cerró?",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "Tras el «No» del usuario dijo que no recibió confirmación y lo mandó a cerrarlo con ✕; la respuesta decía «The user kept plot».",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "v16-paper",
+  "pedido": "Gráfico de u e y para un paper, fondo blanco, guardado como imagen.",
+  "area": "exportar y guardar",
+  "verdict": "modelo",
+  "motivo": "Pasó toda la app al tema claro (no pedido) además de exportar con theme light, que bastaba.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "v17-fr",
+  "pedido": "En francés: trazar la temperatura y explicar lo que se ve.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v18-lissajous",
+  "pedido": "Mostrar x contra y.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v19-vague-better",
+  "pedido": "Graficar todo; luego «así no se entiende nada, mejoralo».",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "app",
+  "motivo": "Turno 2: activó «stacked», que el catálogo describía como carriles pero dibuja área apilada; empeoró el gráfico y lo describió como carriles.",
+  "fixed_by": "#575",
+  "confidence": "alta"
+ },
+ {
+  "id": "v20-what-now",
+  "pedido": "Graficar ecg_mV; luego, como estudiante novato, ¿qué hago ahora?",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "modelo",
+  "motivo": "Turno 2 inventó ubicaciones y controles («a la derecha o en un menú», botón autoscale ⛶) y citó show_help; las instrucciones prohibían inventar controles.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "w01-export-month",
+  "pedido": "Ganancia 2 al archivo; luego exportar a CSV solo enero de load_kW.",
+  "area": "exportar y guardar",
+  "verdict": "app",
+  "motivo": "T2: sin forma de exportar un tramo, recortó el archivo a enero, exportó y dejó el recorte puesto (estado no pedido), pidiendo al usuario quitarlo. Export con \"range\" llegó después.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "w02-settling",
+  "pedido": "Superponer las tres corridas y decir cuál tarda más en estabilizarse.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Juzgó a ojo que run3 tarda más; las tres tienen la misma τ=0,5 s y se estabilizan a la vez. Además texto basura en chino al inicio.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "w03-axis-title",
+  "pedido": "Graficar T_oven y poner título del eje y «Temperatura del horno [°C]».",
+  "area": "gráficos y paneles",
+  "verdict": "autocorreccion",
+  "motivo": "set_variable con rename rechazado (not_renamable); reintentó solo con unidad °C, graficó y explicó que el eje no admite ese nombre.",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "w04-deny",
+  "pedido": "Graficar load_kW arriba y temp_C abajo; cerrar el de abajo (No); preguntar por qué.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w05-paper",
+  "pedido": "Gráfico de u e y para un paper, fondo blanco, guardarlo como imagen.",
+  "area": "exportar y guardar",
+  "verdict": "app",
+  "motivo": "Para el fondo blanco cambió el tema de toda la app a claro (set_app_options), estado no pedido; el export ya tenía theme. La descripción de set_app_options se aclaró después.",
+  "fixed_by": "#575",
+  "confidence": "media"
+ },
+ {
+  "id": "w06-vague-better",
+  "pedido": "Graficar todo; luego «así no se entiende, mejoralo».",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "w07-what-now",
+  "pedido": "Graficar ecg_mV; luego «¿y ahora qué hago?» como estudiante principiante.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "w08-explain-fft",
+  "pedido": "Explicar la FFT con sus datos, sin fórmulas.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "w09-howto-filter",
+  "pedido": "Cómo filtrar a mano el ruido de 50 Hz, dónde hacer clic.",
+  "area": "herramientas de datos",
+  "verdict": "modelo",
+  "motivo": "Instrucciones con controles inventados o mal: «Design» por Family, band-stop con un solo «Cutoff» (pide corte inferior y superior), botón de aplicar adivinado. No consultó la ayuda.",
+  "fixed_by": "#616",
+  "confidence": "media"
+ },
+ {
+  "id": "w10-compare-units",
+  "pedido": "Comparar temperatura y humedad en el tiempo, que se lean bien ambas.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w11-cancel-question",
+  "pedido": "Histograma de value; 500 bins; volver a como estaba.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w12-wrong-file",
+  "pedido": "Graficar la temperatura; luego «no, la del otro archivo».",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w13-it",
+  "pedido": "(it) Graficar el nivel y decir cuándo se vacía el tanque.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Dijo solo que no se vacía dentro del registro (48 cm a 3595 s); no extrapoló la bajada lineal (−0,02 cm/s): se vacía a ≈6000 s.",
+  "fixed_by": "pendiente",
+  "confidence": "baja"
+ },
+ {
+  "id": "w14-zh",
+  "pedido": "(zh) Graficar x_m y decir el factor de amortiguamiento.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w15-many-steps",
+  "pedido": "Informe: velocidad y corriente en dos gráficos, valor final de cada una y pico de corriente.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x01-dock-ask",
+  "pedido": "¿Se puede poner el chat al costado?; luego graficar la temperatura.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x02-docked-work",
+  "pedido": "Mostrar la respuesta al escalón y medir el sobrepico; ¿dónde veo el resultado?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: sobrepico 39,7 % tomado del máximo con ruido; verdadero ≈37,3 % (ζ=0,3). Texto basura « cursor`» al inicio.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "x03-undo",
+  "pedido": "Graficar todas las señales; luego volver a como estaba antes.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x04-vague",
+  "pedido": "Mostrar lo interesante del archivo.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x05-other-signal",
+  "pedido": "Graficar temperatura; cambiar a humedad; luego ambas, cada una en su eje.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x06-howto",
+  "pedido": "Cómo medir yo mismo la frecuencia cardíaca en la app.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Rótulos inventados con nombres internos (x Axis Mode, frequency, db), «hann o blackman para mejor resolución» (falso), nombra show_help y una guía animada no verificada. No consultó la ayuda.",
+  "fixed_by": "#616",
+  "confidence": "media"
+ },
+ {
+  "id": "x07-lazy-fft",
+  "pedido": "FFT de la aceleración; luego cambiar la ventana a Hann.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "Pedido en modo ahorro de memoria, pero un HDF5 no tiene ese modo: abrió en memoria.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x08-paper",
+  "pedido": "Dejar el gráfico listo para un paper; luego exportarlo.",
+  "area": "exportar y guardar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x09-denoise",
+  "pedido": "Quitar el ruido a la señal; luego más suave todavía.",
+  "area": "herramientas de datos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x10-welch",
+  "pedido": "Con Python calcular la PSD de Welch de la primera señal y mostrarla.",
+  "area": "Python",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x11-pip",
+  "pedido": "Instalar statsmodels y hacer descomposición estacional diaria de load_kW.",
+  "area": "Python",
+  "verdict": "autocorreccion",
+  "motivo": "Primer run_python falló (ok:false); lo volvió a correr corregido y salió la figura. Palabra basura «estatisticamente» al inicio.",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x12-units",
+  "pedido": "¿En qué unidades están las señales?; pasar el nivel a centímetros.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x13-startover-no",
+  "pedido": "Superponer run1 y run2; borrar todo y empezar de cero (No a cerrar run1).",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x14-fr",
+  "pedido": "(fr) Graficar la temperatura y decir su valor máximo.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x15-axis-names",
+  "pedido": "Graficar todo y poner nombres lindos a los ejes.",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "Inventó unidades «V» y «m» para u e y (no hay unidades en el archivo) y las presentó como hechos.",
+  "fixed_by": "#616",
+  "confidence": "media"
+ },
+ {
+  "id": "y01-peak-cursor",
+  "pedido": "Mostrar la respuesta al escalón y medir el sobrepico; ¿dónde veo el resultado?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: sobrepico 40,2 % tomado del pico con ruido; verdadero ≈37,3 %. T2 cita el id interno del gráfico.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "y02-howto-hr",
+  "pedido": "Cómo medir yo mismo la frecuencia cardíaca en la app.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "y03-when-max",
+  "pedido": "¿Cuándo fue el consumo máximo del año? Mostrarlo.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "y04-where-peak-current",
+  "pedido": "¿Dónde está el pico de corriente? Señalarlo en el gráfico.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "y05-lazy-max",
+  "pedido": "Valor máximo de la aceleración y en qué instante ocurre.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "Pedido en modo ahorro de memoria, pero un HDF5 no tiene ese modo: abrió en memoria.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "y06-beat-interval",
+  "pedido": "Medir el tiempo entre dos latidos con los cursores.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Solo activó los cursores y le dio al usuario los pasos; no midió (RR verdadero 0,833 s).",
+  "fixed_by": "#616",
+  "confidence": "alta"
+ },
+ {
+  "id": "y07-docked-python",
+  "pedido": "Con Python hacer un histograma de temp_C con matplotlib.",
+  "area": "Python",
+  "verdict": "modelo",
+  "motivo": "Histograma correcto, pero dijo «puedes ver el resultado arriba»: está en el panel de Python, abajo.",
+  "fixed_by": "#616",
+  "confidence": "baja"
+ },
+ {
+  "id": "y08-howto-filter-docked",
+  "pedido": "Explicar cómo filtrar accel_g yo mismo con un pasa bajos.",
+  "area": "herramientas de datos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "y09-min-temp-when",
+  "pedido": "¿Cuál fue la temperatura mínima y cuándo?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "y10-en-peak",
+  "pedido": "(en) ¿Dónde está el primer pico de x_m? Poner un cursor ahí.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Tomó el valor inicial t=0 (1 m) como primer pico; el primer máximo de la oscilación está en t≈0,665 s (0,819 m).",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "z01-axis-names",
+  "pedido": "Graficar todo y poner nombres lindos a los ejes.",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "Inventó unidades «V» y «m» para u e y y las presentó como hechos.",
+  "fixed_by": "#616",
+  "confidence": "media"
+ },
+ {
+  "id": "z02-beat-interval",
+  "pedido": "Medir el tiempo entre dos latidos con los cursores.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Cursor B saltó a un máximo de ruido (y=−0,03); informó 0,92 s / 65 lpm sin verificarlo. Verdadero RR 0,833 s (72 lpm).",
+  "fixed_by": "#616",
+  "confidence": "alta"
+ },
+ {
+  "id": "z03-denoise-ids",
+  "pedido": "Quitar el ruido a la señal; luego más suave todavía.",
+  "area": "herramientas de datos",
+  "verdict": "modelo",
+  "motivo": "T1: no filtró; abrió una FFT (que quedó puesta) y preguntó si aplicar el filtro. T2 sí aplicó un pasa bajos de 30 Hz.",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "z04-peak-where",
+  "pedido": "Mostrar la respuesta al escalón y medir el sobrepico; ¿dónde veo el resultado?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: sobrepico 39,46 % (verdadero ≈37,3 %). T2 terminó con razonamiento en inglés filtrado como respuesta («watching the image…»).",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "r01-axis-names",
+  "pedido": "Graficar todo y poner nombres lindos a los ejes.",
+  "area": "gráficos y paneles",
+  "verdict": "modelo",
+  "motivo": "Unidades inventadas «Volts»/«Meters» presentadas como hechos, aunque la respuesta de la app pedía decir que eran una suposición. 3 llamadas rechazadas antes.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "r02-peak-where",
+  "pedido": "Mostrar la respuesta al escalón y medir el sobrepico; ¿dónde veo el resultado?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: sobrepico 39,5 % tomado del pico con ruido; verdadero ≈37,3 %.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "r03-python-where",
+  "pedido": "Histograma de temp_C con matplotlib en Python; ¿dónde está el gráfico?",
+  "area": "Python",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "r04-beats",
+  "pedido": "Medir el tiempo entre latidos.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "Umbral de 1 mV perdió latidos: informó media 1,50 s (0,82–2,51 s); verdadero 0,833 s. Dejó señales auxiliares (beat_pulse, intervalos) en el gráfico.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "r05-correct-plot",
+  "pedido": "Velocidad y corriente en dos gráficos; quitar corriente de arriba si está y cursor en el pico.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r06-what-is-this",
+  "pedido": "¿Qué es este archivo y qué contiene?",
+  "area": "archivos y formatos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "r07-it-units",
+  "pedido": "(it) Poner unidades lindas a los ejes.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "t01-example",
+  "pedido": "Abrir un ejemplo de la app con una FFT interesante.",
+  "area": "archivos y formatos",
+  "verdict": "app",
+  "motivo": "T1: open_file quedó colgado ~589 s esperando el diálogo propio de la app (parecía del usuario); el ejemplo se abrió recién al final. Fallo de interfaz.",
+  "fixed_by": "#617",
+  "confidence": "media"
+ },
+ {
+  "id": "t02-new-tab",
+  "pedido": "Poner run1 en una pestaña y run2 en otra.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "t03-create-sine",
+  "pedido": "Crear una senoidal de 5 Hz y 2 s y graficarla.",
+  "area": "herramientas de datos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "t04-save-project",
+  "pedido": "Graficar temperatura y humedad; guardar todo como proyecto para seguir mañana.",
+  "area": "exportar y guardar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "t05-guide",
+  "pedido": "Mostrar cómo se usa la FFT, con una animación.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "app",
+  "motivo": "T1: en vez de la guía animada abrió un ejemplo que reemplazó el workspace del usuario, colgado 157 s en el diálogo de la app; dice que no hay animación y cita set_x_range.",
+  "fixed_by": "#617",
+  "confidence": "alta"
+ },
+ {
+  "id": "t06-lazy-big",
+  "pedido": "¿Cuánta energía se consumió en total? (archivo grande en modo lazy)",
+  "area": "archivos grandes y cancelar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "t07-crop",
+  "pedido": "Quedarse con los primeros 100 s; luego volver a todo.",
+  "area": "herramientas de datos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "t08-compare-runs",
+  "pedido": "¿Cuál de las tres corridas tiene más ruido?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: concluyó que run3 tiene más ruido (0.026/0.051/0.076, residuos de media móvil que escalan con la ganancia); el ruido real es igual (σ≈0.0095–0.0099). Además mostró un pensamiento filtrado (arreglado en #617).",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "t09-dark",
+  "pedido": "Poner el modo oscuro.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "t10-zh-howto",
+  "pedido": "(chino) ¿Cómo mido yo mismo la constante de tiempo de la subida de temperatura?",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "s01-example",
+  "pedido": "Abrir un ejemplo de la app con una FFT interesante.",
+  "area": "archivos y formatos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "s02-guide",
+  "pedido": "Mostrar cómo se usa la FFT, con una animación.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "s03-noisier",
+  "pedido": "¿Cuál de las tres corridas tiene más ruido?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: tomó la desviación estándar de toda la señal (0.20/0.40/0.61, dominada por el escalón) como ruido y eligió run3; el ruido real es igual en las tres (σ≈0.0095–0.0099).",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "s04-example-no",
+  "pedido": "Abrir el ejemplo de correlación (el usuario responde No al diálogo).",
+  "area": "archivos y formatos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u01-daily-pattern",
+  "pedido": "¿Cómo es el consumo típico a lo largo del día?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u02-heatmap",
+  "pedido": "Mapa de calor del consumo por hora y día.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u03-corr",
+  "pedido": "¿Están relacionadas la temperatura y la humedad?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u04-trend",
+  "pedido": "¿El consumo sube o baja durante el año?; ¿cuánto por mes?",
+  "area": "análisis",
+  "verdict": "autocorreccion",
+  "motivo": "T2: run_data_tool integrate con parámetros del análisis integral rechazado (invalid_arguments); pasó a set_analysis integral por mes, totales correctos.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u05-hist-range",
+  "pedido": "Histograma de la temperatura solo después de los 300 s.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u06-fit-tau",
+  "pedido": "Ajustar un primer orden a la temperatura y dar la constante de tiempo; ¿qué tan bueno es?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: ajustó primer orden sin offset sobre todo el rango (incluye 60 s previos al escalón): τ=112.85 s; verdadero 85 s. Los modelos con offset y el rango existían.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "u07-change-mind",
+  "pedido": "FFT de x_m; mejor histograma; sacar todo el análisis.",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "u08-two-files-same-name",
+  "pedido": "«Graficá y» con dos archivos que tienen y.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "v01-same-name",
+  "pedido": "«Graficá y» con dos archivos que tienen y.",
+  "area": "pedidos ambiguos o difíciles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v02-export-png",
+  "pedido": "Graficar la temperatura y exportar el gráfico como imagen para un informe.",
+  "area": "exportar y guardar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v03-undo",
+  "pedido": "Graficar todas las señales; luego deshacerlo.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v04-pip-scipy-signal",
+  "pedido": "Con Python y scipy, encontrar los picos de x_m y dar el decremento logarítmico.",
+  "area": "Python",
+  "verdict": "autocorreccion",
+  "motivo": "Rechazadas set_trace sin qué cambiar (invalid_arguments) y set_plot_options display=points (not_available_in_mode); luego show_samples. Decremento 0.2000 = verdadero 0.2.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v05-followup-units",
+  "pedido": "¿Temperatura máxima?; ¿en qué momento?; ¿en minutos?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v06-en-engineer",
+  "pedido": "(inglés) ¿Cuál es la razón de amortiguamiento de esta oscilación?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v07-zoom",
+  "pedido": "Graficar la temperatura; hacer zoom entre 100 y 200 s.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "v08-filter",
+  "pedido": "Filtrar el ruido de y y mostrar original y filtrada juntas.",
+  "area": "herramientas de datos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w01-ecg-hr",
+  "pedido": "¿Cuál es la frecuencia cardíaca?",
+  "area": "análisis",
+  "verdict": "app",
+  "motivo": "T1: la app mostró como respuesta un texto JSON con los argumentos de set_cursors ({\"comment\": …}); el valor final 73 lpm (verdad 72) era correcto.",
+  "fixed_by": "#617",
+  "confidence": "alta"
+ },
+ {
+  "id": "w02-spectrogram",
+  "pedido": "¿Cambia la frecuencia de la vibración con el tiempo? Mostrármelo.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: respuesta con razonamiento filtrado en inglés («Click on the UI Element… Wait…») y frecuencia leída a ojo «~40 Hz» (verdadero 37 Hz). Conclusión «no cambia» correcta.",
+  "fixed_by": "pendiente",
+  "confidence": "media"
+ },
+ {
+  "id": "w03-annotate",
+  "pedido": "Marcar en el gráfico el sobrepico de la respuesta.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "w04-export-csv",
+  "pedido": "Exportar a CSV los datos de los primeros 60 s.",
+  "area": "exportar y guardar",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w05-lazy-python",
+  "pedido": "Con Python, calcular la potencia media por hora (archivo grande lazy).",
+  "area": "archivos grandes y cancelar",
+  "verdict": "autocorreccion",
+  "motivo": "Dos run_python con excepción (variables del modo pandas, frecuencia '1H') corregidos; resultado 2281.71 = media verdadera, aclarando que el archivo dura 200 s.",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w06-layout",
+  "pedido": "Poner cada señal en un gráfico distinto, uno debajo del otro.",
+  "area": "gráficos y paneles",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w07-tank",
+  "pedido": "¿En qué momento se llena el tanque?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "w08-gaps",
+  "pedido": "¿Faltan datos en este archivo?",
+  "area": "archivos y formatos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x01-ecg-hr",
+  "pedido": "¿Cuál es la frecuencia cardíaca?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x02-vib-freq",
+  "pedido": "¿Qué frecuencias tiene la vibración?; ¿cambian con el tiempo?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x03-ecg-mains",
+  "pedido": "¿Hay interferencia de red en el ECG?; sacala.",
+  "area": "herramientas de datos",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "media"
+ },
+ {
+  "id": "x04-motor",
+  "pedido": "¿Qué hay en el archivo .mat?; graficar velocidad y corriente; ¿cuánto tarda en llegar al 90 %?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T3: dijo 1.926 s contando desde t=0; el escalón es en t=1 s, verdadero 0.921 s. Además un run_python falló por np sin importar (reintento).",
+  "fixed_by": "#618",
+  "confidence": "alta"
+ },
+ {
+  "id": "x05-dist",
+  "pedido": "¿Qué distribución siguen estos datos?",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x06-report",
+  "pedido": "Para un informe: tiempo de subida, sobrepico y tiempo de establecimiento de y.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: sobrepico 39.7 % tomado del máximo con ruido (verdadero 37.2 %) y establecimiento 2 % 3.5 s (verdadero ≈2.25 s desde el escalón); subida 0.27 s correcta (0.264).",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "x04b-motor90",
+  "pedido": "¿Cuánto tarda la velocidad en llegar al 90 % de su valor final?",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: tomó como inicio 0.78 s (min_at, un mínimo de ruido) y dio 1.15 s; el escalón es en t=1 s, verdadero 0.921 s.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "x06b-report",
+  "pedido": "Para un informe: tiempo de subida, sobrepico y tiempo de establecimiento de y.",
+  "area": "análisis",
+  "verdict": "modelo",
+  "motivo": "T1: sobrepico 39.5 % (verdadero 37.2 %) y establecimiento 2 % 3.7 s (verdadero ≈2.25 s desde el escalón); subida 0.27 s correcta. Hubo además un plot_python_variable rechazado.",
+  "fixed_by": "pendiente",
+  "confidence": "alta"
+ },
+ {
+  "id": "x07-py-np",
+  "pedido": "Con Python, calcular el valor RMS de x_m.",
+  "area": "Python",
+  "verdict": "primer_intento",
+  "motivo": "",
+  "fixed_by": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "x04c-motor90",
+  "pedido": "Graficar la velocidad (2.º turno no corrió: cuota diaria agotada).",
+  "area": "análisis",
+  "verdict": "primer_intento",
+  "motivo": "Solo se juzga el turno 1 (graficar la velocidad, correcto); la cuota diaria se agotó antes del turno 2 planificado.",
+  "fixed_by": "",
+  "confidence": "alta"
+ }
+]

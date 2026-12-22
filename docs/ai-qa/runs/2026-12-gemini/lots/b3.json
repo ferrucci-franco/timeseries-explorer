@@ -1,0 +1,240 @@
+[
+ {
+  "id": "r01-privacy",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "¿mis datos se mandan a internet cuando uso este chat? ¿qué ve exactamente Google?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r02-howto",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "no quiero que lo hagas vos: explicame qué botones toco para ver la FFT de load_kW",
+   "¿y para cambiar la ventana a Hann?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r03-show-data",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "mostrame los datos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r04-three-files",
+  "files": [
+   "building.csv",
+   "weather.csv",
+   "tank.csv"
+  ],
+  "turns": [
+   "graficá una señal de cada archivo, cada una en su gráfico"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r05-reset",
+  "files": [
+   "tank.csv",
+   "run1.csv"
+  ],
+  "turns": [
+   "graficá level_cm",
+   "cerrá todo y empezá de cero"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r06-tz",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "mostrame la humedad del 5 de marzo entre las 6 y las 18 h y poné un cursor a las 12:00"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r07-scatter",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "hacé un diagrama de dispersión de humedad contra temperatura con puntos, no líneas"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r08-example-colors",
+  "files": [],
+  "turns": [
+   "abrí el ejemplo del chirp con ruido y decime de qué color es cada curva"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n01-wrong-name",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "graficá la potencia reactiva"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n02-language-switch",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "plot level_cm please",
+   "ahora en español: ¿cuál es el valor final?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n03-long-chat",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "graficá x_m",
+   "hacé zoom a los primeros 2 segundos",
+   "poné el eje y en escala logarítmica",
+   "no, sacalo",
+   "agregá la FFT",
+   "volvé a la serie temporal",
+   "¿qué cosas cambiaste hasta ahora?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n04-pip",
+  "files": [
+   "dist.csv"
+  ],
+  "turns": [
+   "instalá la librería 'lmfit' con pip y ajustá una gaussiana a la distribución de value. Dame centro y sigma con sus incertidumbres."
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n05-export-csv",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "exportá a CSV solo enero de load_kW"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n06-deny-close",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "graficá load_kW arriba y temp_C abajo",
+   "cerrá el gráfico de abajo"
+  ],
+  "model": "gemini-3.1-flash-lite",
+  "answers": [
+   "no"
+  ]
+ },
+ {
+  "id": "n07-ambiguous-analysis",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "analizá esto"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n08-units-question",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "¿en qué unidades está la corriente? ¿y el tiempo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n09-fix-mistake",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "graficá temp_C",
+   "me equivoqué, era load_kW, no temperatura"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n10-many-signals",
+  "files": [
+   "power_meter.csv"
+  ],
+  "turns": [
+   "mostrame tensión y corriente en el mismo gráfico pero que se vean bien las dos"
+  ],
+  "model": "gemini-3.1-flash-lite",
+  "lazy": true
+ },
+ {
+  "id": "n11-describe-plot",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "graficá temp_C y humidity_pct",
+   "describime lo que se ve en la pantalla"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n12-what-can-not",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "¿qué cosas NO podés hacer en esta app?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n13-tab",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "abrí una pestaña nueva con un histograma de load_kW, sin tocar lo que tengo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "n14-stats-table",
+  "files": [
+   "building.csv",
+   "weather.csv"
+  ],
+  "turns": [
+   "armame una tabla con mínimo, máximo, media y desvío de todas las señales de los dos archivos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

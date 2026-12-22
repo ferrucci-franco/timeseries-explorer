@@ -1,0 +1,60 @@
+# t03-create-sine  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: creá una señal senoidal de 5 Hz de 2 segundos y graficala
+[ai-chat-msg ai-chat-meta] 25,313 tokens in (22,323 from the cache) · 164 out
+[TOOL] ⚙ create_dataset · done · 290 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "sine_5hz",
+      "values": {
+        "amplitude": 1,
+        "offset": 0,
+        "frequency": 5,
+        "phase": 0
+      },
+      "shape": "sine"
+    }
+  ],
+  "axis": {
+    "duration_s": 2,
+    "kind": "seconds",
+    "rate_hz": 100
+  },
+  "name": "Senoidal 5Hz"
+}
+What went back to the assistant (290 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f2",
+    "name": "Senoidal 5Hz",
+    "points": 200,
+    "axis": {
+      "kind": "seconds",
+      "rate_hz": 100,
+      "duration_s": 2,
+      "start": 0
+    },
+    "signals": [
+      "sine_5hz"
+    ],
+    "plotted": 1,
+    "plotted_in": [
+      "p_zlhhyts"
+    ],
+    "formulas": {
+      "sine_5hz": "sin(2*pi*5*t)"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He creado una señal senoidal de 5 Hz con una duración de 2 segundos y la he mostrado en un nuevo gráfico.
+[ai-chat-msg ai-chat-meta] 25,591 tokens in · 76 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-036-t03-create-sine-t1.png
+
+## ERRORS []

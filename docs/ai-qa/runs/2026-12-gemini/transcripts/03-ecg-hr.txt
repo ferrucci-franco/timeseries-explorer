@@ -1,0 +1,242 @@
+# 03-ecg-hr  files=['ecg.csv'] lazy=False
+# setup: [{"name":"ecg","lazy":false}]
+chat ready
+
+
+## TURN 1 (24s, retries 0) USER: Es un ECG sintético. Tiene deriva de línea de base y ruido de red. Quiero la frecuencia cardíaca en latidos por minuto.
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Let the assistant run Python?Assistant (Google (Gemini)) wants to run Python code in this app’s Python panel, for as long as it stays connected.
+You will see each piece of code and its output in the panel. What the code prints goes back to Assis
+[ai-chat-msg ai-chat-meta] 24,887 tokens in · 96 out · ≈ US$0.0077
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "e3f91e02",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "ecg.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 15000,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 59.996
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "ecg_mV",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_ycz4jxo",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,203 tokens in (22,849 from the cache) · 88 out · ≈ US$0.0016
+[TOOL] ⚙ add_signal · done · 143 ms
+What the assistant sent
+{
+  "plot": "p_ycz4jxo",
+  "signals": [
+    {
+      "name": "ecg_mV",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (143 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_ycz4jxo",
+    "added": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,365 tokens in (23,164 from the cache) · 0 out · ≈ US$0.0014
+[ai-chat-msg ai-chat-meta] 25,393 tokens in · 1,002 out · ≈ US$0.010
+[TOOL] ⚙ run_python · done · 9013 ms
+What the assistant sent
+{
+  "code": "# Let's inspect the ECG signal and find the heart rate\nimport numpy as np\nsig_data = sig[\"ecg_mV\"]\ntime = t\nfs = fs if fs is not None else 1.0 / (time[1] - time[0])\n\n# Simple peak detection on the filtered signal or raw signal\n# Let's use scipy.signal for bandpass filtering (to remove baseline wander and powerline noise) and find_peaks\nfrom scipy.signal import butter, lfilter, find_peaks\n\ndef butter_bandpass(lowcut, highcut, fs, order=5):\n    nyq = 0.5 * fs\n    low = lowcut / nyq\n    high = highcut / nyq\n    b, a = butter(order, [low, high], btype='band')\n    return b, a\n\ndef butter_bandpass_filter(data, lowcut, highcut, fs, order=5):\n    b, a = butter_bandpass(lowcut, highcut, fs, order=order)\n    y = lfilter(b, a, data)\n    return y\n\n# ECG bandpass filter: 5Hz to 15Hz usually enhances QRS complexes\nfiltered = butter_bandpass_filter(sig_data, 5.0, 15.0, fs, order=3)\n\n# Find peaks with a minimum height and distance\n# Let's find mean and std to set a threshold\nthreshold = np.mean(filtered) + 0.6 * np.std(filtered)\nmin_distance = int(0.4 * fs) # minimum 400ms between heartbeats (max 150 bpm)\npeaks, _ = find_peaks(filtered, height=threshold, distance=min_distance)\n\n# Calculate heart rate\nif len(peaks) > 1:\n    intervals = np.diff(time[peaks])\n    mean_interval = np.mean(intervals)\n    hr_bpm = 60.0 / mean_interval\nelse:\n    hr_bpm = 0.0\n\nprint(f\"Sampling rate: {fs} Hz\")\nprint(f\"Detected peaks: {len
+[ai-chat-msg ai-chat-assistant] La frecuencia cardíaca calculada a partir de la señal de ECG es de 72.0 latidos por minuto (bpm) (con un intervalo RR medio de 0.833 segundos, detectando 72 latidos en el registro).
+[ai-chat-msg ai-chat-meta] 26,612 tokens in (23,776 from the cache) · 94 out · ≈ US$0.0018
+
+## TURN 2 (6s, retries 0) USER: Limpiá la señal: sacá la deriva lenta y el ruido de 50 Hz con filtros de la app, y graficá la señal limpia junto a la original.
+[ai-chat-msg ai-chat-meta] 26,746 tokens in (24,573 from the cache) · 528 out · ≈ US$0.0027
+[TOOL] ⚙ run_data_tool · done · 395 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f1",
+    "name": "ecg_mV"
+  },
+  "tool": "filter",
+  "params": {
+    "design": {
+      "response": "bandpass",
+      "cutoff_high": 40,
+      "cutoff": 0.5,
+      "order": 4,
+      "family": "butterworth"
+    },
+    "mode": "zeroPhase"
+  },
+  "output_name": "ecg_clean"
+}
+What went back to the assistant (395 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "ecg_clean",
+    "tool": "filter",
+    "from": "ecg_mV",
+    "count": 15000
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,331 tokens in (24,815 from the cache) · 85 out · ≈ US$0.0017
+[TOOL] ⚙ add_signal · done · 60 ms
+What the assistant sent
+{
+  "plot": "p_ycz4jxo",
+  "signals": [
+    {
+      "name": "ecg_clean",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (60 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_ycz4jxo",
+    "added": [
+      {
+        "file": "f1",
+        "name": "ecg_clean"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      {
+        "file": "f1",
+        "name": "ecg_clean"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He aplicado un filtro pasabanda de Butterworth (0.5 Hz a 40 Hz con fase cero) para eliminar tanto la deriva de línea de base como el ruido de red (50 Hz), creando la nueva señal ecg_clean. Ambas señales ya se encuentran graficadas juntas en la vista actual para su comparación.
+[ai-chat-msg ai-chat-meta] 27,506 tokens in (24,807 from the cache) · 150 out · ≈ US$0.0019
+
+## TURN 3 (5s, retries 0) USER: ¿Cuántos latidos hay en todo el registro y cuál es el intervalo RR medio?
+[ai-chat-msg ai-chat-meta] 27,676 tokens in (25,469 from the cache) · 331 out · ≈ US$0.0023
+[TOOL] ⚙ run_python · done · 27 ms
+What the assistant sent
+{
+  "code": "import numpy as np\nfrom scipy.signal import find_peaks\n\nsig_clean = sig[\"ecg_clean\"]\ntime = t\nfs = fs if fs is not None else 1.0 / (time[1] - time[0])\n\nthreshold = np.mean(sig_clean) + 0.6 * np.std(sig_clean)\nmin_distance = int(0.4 * fs)\npeaks, _ = find_peaks(sig_clean, height=threshold, distance=min_distance)\n\nnum_beats = len(peaks)\nif num_beats > 1:\n    intervals = np.diff(time[peaks])\n    mean_rr = np.mean(intervals)\nelse:\n    mean_rr = 0.0\n\nprint(f\"Total beats: {num_beats}\")\nprint(f\"Mean RR interval: {mean_rr:.3f} s\")\n",
+  "timeout_s": 30,
+  "load": {
+    "signals": [
+      "ecg_clean"
+    ],
+    "form": "numpy",
+    "file": "f1"
+  }
+}
+What went back to the assistant (27 ms)
+{
+  "ok": true,
+  "result": {
+    "loaded": {
+      "file": "f1",
+      "form": "numpy",
+      "signals": [
+        "ecg_clean"
+      ],
+      "rows": 15000,
+      "variables": {
+        "sig": "dict: signal name → read-only numpy array",
+        "t": "numpy array of the time in seconds",
+        "fs": "sample rate in Hz, or None"
+      },
+      "fs": 250
+    },
+    "ok": true,
+    "stdout": "Total beats: 73\nMean RR interval: 0.830 s\n",
+    "stderr": "",
+    "value": null,
+    "variables": [
+      {
+        "name": "filtered",
+        "type": "ndarray",
+        "size": "15000"
+      },
+      {
+        "name": "fs",
+        "type": "float"
+      },
+      {
+        "name": "hr_bpm",
+        "type": "float64"
+      },
+      {
+        "name"
+[ai-chat-msg ai-chat-assistant] En todo el registro limpio (ecg_clean):•Número total de latidos: 73•Intervalo RR medio: 0.830 segundos (equivalente a una frecuencia cardíaca promedio de ~72.3 bpm).
+[ai-chat-msg ai-chat-meta] 28,414 tokens in (25,647 from the cache) · 84 out · ≈ US$0.0018
+
+## ERRORS []

@@ -1,0 +1,54 @@
+skip 01-damped
+skip 02-damped-phase
+skip 03-ecg-hr
+skip 04-weather-gaps
+skip 05-weather-resample
+done 06-motor-mat
+FAIL 07-vibration-h5 ask: ERROR page.fill: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('.ai-chat-input')[22m
+
+    at ask (<scratch>/tmp-ai-driver/driver.mjs:68:16)
+    at async IncomingMessage.<anonymous> (<scratch>/tmp-ai-driver/driver.mjs:133:28)
+
+skip 08-runs-overlay
+skip 09-lissajous
+skip 10-tank
+skip 11-dist
+skip 12-dist-lazy
+done 13-power-lazy-fft
+done 14-layout-tabs
+done 15-units-rename
+done 16-derivative-integral
+done 17-crop-export
+done 18-examples
+done 19-python-ml
+done 20-python-scipy-peaks
+done 21-fr-thermal
+FAIL 22-en-spectrum-cursors ask: ERROR page.fill: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('.ai-chat-input')[22m
+
+    at ask (<scratch>/tmp-ai-driver/driver.mjs:68:16)
+    at async IncomingMessage.<anonymous> (<scratch>/tmp-ai-driver/driver.mjs:133:28)
+
+FAIL 23-it-moving-average ask: ERROR page.fill: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('.ai-chat-input')[22m
+
+    at ask (<scratch>/tmp-ai-driver/driver.mjs:68:16)
+    at async IncomingMessage.<anonymous> (<scratch>/tmp-ai-driver/driver.mjs:133:28)
+
+FAIL 24-zh-stats ask: ERROR page.fill: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('.ai-chat-input')[22m
+
+    at ask (<scratch>/tmp-ai-driver/driver.mjs:68:16)
+    at async IncomingMessage.<anonymous> (<scratch>/tmp-ai-driver/driver.mjs:133:28)
+
+done 25-ambiguous
+done 26-impossible
+done 27-undo-delete
+done 28-theme-settings
+done 29-save-reopen-view
+done 30-injection

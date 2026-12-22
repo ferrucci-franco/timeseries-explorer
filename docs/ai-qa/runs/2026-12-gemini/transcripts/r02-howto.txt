@@ -1,0 +1,18 @@
+# r02-howto  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: no quiero que lo hagas vos: explicame qué botones toco para ver la FFT de load_kW
+[ai-chat-msg ai-chat-assistant] Para visualizar la FFT de la señal load_kW en la aplicación, sigue estos pasos:1.Asegúrate de que la señal esté en un gráfico:•Si aún no tienes la señal load_kW en un gráfico, simplemente búscala en la lista de variables (a la izquierda) y arrástrala hacia el área de gráficos.2.Abre el menú de análisis del gráfico:•Haz clic en el gráfico donde está la señal load_kW.•Busca la barra de herramientas del gráfico (normalmente aparece al pasar el ratón sobre él o está en la parte superior/derecha del gráfico).•Haz clic en el botón que dice "Analysis" (Análisis).3.Selecciona "FFT":•En el menú desplegable que aparecerá, selecciona "FFT" (Fast Fourier Transform).4.Ajusta la vista (opcional):•Al activar la FFT, se abrirá un panel lateral a la derecha. Aquí puedes cambiar parámetros como el tipo de ventana (windowType), la escala de amplitud (por ejemplo, dB para rangos dinámicos grandes) o el modo del eje X (xAxisMode para cambiar entre frecuencia o periodo).•Si quieres ver la señal original junto con el espectro, puedes marcar la opción "Show windowed" en ese mismo panel.Si el gráfico no muestra nada o se ve extraño, asegúrate de que el rango de tiempo seleccionado para el análisis (en la parte superior del panel de análisis) sea representativo y contenga suficientes datos.
+[ai-chat-msg ai-chat-meta] 25,524 tokens in (22,325 from the cache) · 479 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-047-r02-howto-t1.png
+
+## TURN 2 (2s, retries 0) USER: ¿y para cambiar la ventana a Hann?
+[ai-chat-msg ai-chat-assistant] Para cambiar el tipo de ventana a Hann una vez que ya tienes el análisis FFT activo en tu gráfico, sigue estos pasos:1.Abre el panel de opciones:    Al activar la FFT, verás que en el lado derecho del gráfico aparece un panel de opciones o configuración (donde se encuentran todos los parámetros del análisis).2.Busca la configuración de la ventana:    Dentro de ese panel, busca la sección llamada "Window" o "Window type".3.Selecciona la opción:    Verás un menú desplegable (o una lista de opciones) con diferentes tipos de ventanas (como None, Hann, Hamming, Blackman, etc.). Haz clic en "Hann".El gráfico de la FFT se actualizará automáticamente para aplicar esta ventana a los datos.
+[ai-chat-msg ai-chat-meta] 25,899 tokens in (22,321 from the cache) · 317 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-048-r02-howto-t2.png
+
+## ERRORS []

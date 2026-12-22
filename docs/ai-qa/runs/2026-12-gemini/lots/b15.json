@@ -1,0 +1,66 @@
+[
+ {
+  "id": "x01-ecg-hr",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "¿cuál es la frecuencia cardíaca?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x02-vib-freq",
+  "files": [
+   "vibration.h5"
+  ],
+  "turns": [
+   "¿qué frecuencias tiene la vibración?",
+   "¿cambian con el tiempo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x03-ecg-mains",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "¿hay interferencia de la red eléctrica en el ECG?",
+   "sacala"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x04-motor",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "¿qué hay en este archivo?",
+   "graficá la velocidad y la corriente juntas",
+   "¿cuánto tarda en llegar al 90% de la velocidad final?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x05-dist",
+  "files": [
+   "dist.csv"
+  ],
+  "turns": [
+   "¿qué distribución siguen estos datos?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x06-report",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "necesito para mi informe: tiempo de subida, sobrepico y tiempo de establecimiento de y"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

@@ -1,0 +1,87 @@
+[
+ {
+  "id": "v01-same-name",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "turns": [
+   "graficá y"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v02-export-png",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "graficá la temperatura y exportá el gráfico como imagen para mi informe"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v03-undo",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "graficá todas las señales",
+   "uy no, deshacé eso"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v04-pip-scipy-signal",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "con python y scipy, encontrá los picos de x_m y decime el decremento logarítmico"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v05-followup-units",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "¿cuál es la temperatura máxima?",
+   "¿y en qué momento?",
+   "¿en minutos?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v06-en-engineer",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "What's the damping ratio of this oscillation?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v07-zoom",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "graficá la temperatura",
+   "hacé zoom entre 100 y 200 segundos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "v08-filter",
+  "files": [
+   "run1.csv"
+  ],
+  "turns": [
+   "filtrá el ruido de y y mostrame la original y la filtrada juntas"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

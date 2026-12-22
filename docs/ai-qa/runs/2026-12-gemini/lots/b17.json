@@ -1,0 +1,23 @@
+[
+ {
+  "id": "x04b-motor90",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "¿cuánto tarda la velocidad en llegar al 90% de su valor final?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x04c-motor90",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "graficá la velocidad",
+   "¿cuándo llega al 90% de la velocidad final? usá los cursores"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

@@ -1,0 +1,544 @@
+# w01-ecg-hr  files=['ecg.csv'] lazy=False
+# setup: [{"name":"ecg","lazy":false}]
+chat ready
+
+
+## TURN 1 (129s, retries 0) USER: ¿cuál es la frecuencia cardíaca?
+[ai-chat-msg ai-chat-meta] 25,412 tokens in · 79 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "cd671995",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "ecg.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 15000,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 59.996
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "ecg_mV",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_6wlt09n",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_a
+[ai-chat-msg ai-chat-meta] 26,205 tokens in (22,321 from the cache) · 196 out
+[TOOL] ⚙ add_signal · done · 107 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "signals": [
+    {
+      "name": "ecg_mV",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (107 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "added": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,477 tokens in (24,344 from the cache) · 168 out
+[TOOL] ⚙ run_data_tool · done · 415 ms
+What the assistant sent
+{
+  "tool": "interarrival",
+  "signal": {
+    "name": "ecg_mV",
+    "file": "f1"
+  },
+  "plot": "p_6wlt09n",
+  "params": {
+    "output": "rate",
+    "edge": "rising",
+    "rateUnit": "min"
+  }
+}
+What went back to the assistant (415 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "ecg_mV rate_up",
+    "tool": "interarrival",
+    "from": "ecg_mV",
+    "count": 6116,
+    "note": "6117 edges; mean rate -0.01996 1/min over the whole span, weighted by time (min -4375 1/min, max 8690 1/min). Edge jumps range from 0.0003151 to 0.5793: a counter that jumps several steps at once missed updates and caught up.",
+    "plot": "p_6wlt09n"
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,811 tokens in (24,338 from the cache) · 136 out
+[TOOL] ⚙ capture_plot · done · 101 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n"
+}
+What went back to the assistant (101 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "chart": "plot",
+    "charts": [
+      "plot"
+    ],
+    "width": 900,
+    "height": 656
+  }
+}
+
+[ai-chat-msg ai-chat-meta] 28,092 tokens in (24,338 from the cache) · 152 out
+[TOOL] ⚙ set_x_range · done · 437 ms
+What the assistant sent
+{
+  "range": {
+    "start": 0,
+    "end": 5
+  },
+  "plot": "p_6wlt09n"
+}
+What went back to the assistant (437 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "x_range": {
+      "start": 0,
+      "end": 5,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 28,292 tokens in (24,334 from the cache) · 52 out
+[TOOL] ⚙ describe_signal · done · 3 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "file": "f1",
+    "name": "ecg_mV"
+  }
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "ecg_mV",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 15000,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.6572828137221496,
+      "max": 1.577184478987752,
+      "min_at": 35.776,
+      "max_at": 51.084,
+      "mean": 0.05567191017665993,
+      "rms": 0.3492099599998938,
+      "std": 0.34474372304714873,
+      "first": 0.000024619947425859373,
+      "last": -0.18217959653482135,
+      "missing": 0,
+      "total": 15000,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 28,616 tokens in (26,356 from the cache) · 146 out
+[TOOL] ⚙ set_x_range · done · 420 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "range": {
+    "end": 1,
+    "start": 0
+  }
+}
+What went back to the assistant (420 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "x_range": {
+      "start": 0,
+      "end": 1,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 28,810 tokens in (26,348 from the cache) · 123 out
+[TOOL] ⚙ set_x_range · done · 451 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "range": {
+    "end": 2,
+    "start": 0
+  }
+}
+What went back to the assistant (451 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "x_range": {
+      "start": 0,
+      "end": 2,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 28,981 tokens in (26,341 from the cache) · 44 out
+[TOOL] ⚙ set_view · done · 465 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "autoscale": true
+}
+What went back to the assistant (465 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "x_range": {
+      "start": 0,
+      "end": 59.996,
+      "zoomed": true
+    },
+    "y_range": {
+      "min": -5027.849391,
+      "max": 9343.119051
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 29,108 tokens in (26,333 from the cache) · 154 out
+[TOOL] ⚙ remove_signal · done · 22 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "signal": {
+    "file": "f1",
+    "name": "ecg_mV rate_up"
+  }
+}
+What went back to the assistant (22 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "removed": {
+      "file": "f1",
+      "name": "ecg_mV rate_up"
+    },
+    "signals": [
+      {
+        "file": "f1",
+        "name": "ecg_mV"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 29,332 tokens in (26,327 from the cache) · 36 out
+[TOOL] ⚙ set_view · done · 397 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "autoscale": true
+}
+What went back to the assistant (397 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "x_range": {
+      "start": 0,
+      "end": 59.996,
+      "zoomed": true
+    },
+    "y_range": {
+      "min": -0.7690061784,
+      "max": 1.688907844
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 29,452 tokens in (26,319 from the cache) · 66 out
+[TOOL] ⚙ set_x_range · done · 375 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "range": {
+    "start": 0,
+    "end": 5
+  }
+}
+What went back to the assistant (375 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "x_range": {
+      "start": 0,
+      "end": 5,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 29,566 tokens in (26,311 from the cache) · 149 out
+[TOOL] ⚙ capture_plot · done · 89 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n"
+}
+What went back to the assistant (89 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "chart": "plot",
+    "charts": [
+      "plot"
+    ],
+    "width": 900,
+    "height": 656
+  }
+}
+
+[ai-chat-msg ai-chat-assistant] {"comment": "The peaks are clearly visible. Let's pick two consecutive ones.", "plot": "plot 1", "trace_a": {"file": "f1", "name": "ecg_mV"}, "trace_b": {"file": "f1", "name": "ecg_mV"}}
+[ai-chat-msg ai-chat-meta] 30,860 tokens in (28,338 from the cache) · 154 out
+[TOOL] ⚙ set_cursors · done · 10 ms
+What the assistant sent
+{
+  "b": 1.1,
+  "plot": "p_6wlt09n",
+  "enabled": true,
+  "a": 0.25,
+  "trace_b": {
+    "name": "ecg_mV",
+    "file": "f1"
+  },
+  "trace_a": {
+    "file": "f1",
+    "name": "ecg_mV"
+  }
+}
+What went back to the assistant (10 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "view": "time",
+    "enabled": true,
+    "a": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 0.25,
+      "y": 1.131785087
+    },
+    "b": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 1.1,
+      "y": 0.4281336195
+    },
+    "dy": -0.7036514679,
+    "dx": 0.85,
+    "dx_unit": "",
+    "slope": -0.8278252564,
+    "inverse_dx": 1.176470588,
+    "inverse_dx_unit": "",
+    "secant": false
+  }
+}
+[ai-chat-msg ai-chat-meta] 31,209 tokens in (28,337 from the cache) · 240 out
+[TOOL] ⚙ set_cursors · done · 22 ms
+What the assistant sent
+{
+  "trace_a": {
+    "file": "f1",
+    "name": "ecg_mV"
+  },
+  "plot": "p_6wlt09n",
+  "jump": {
+    "to": "max",
+    "cursor": "a",
+    "direction": "next"
+  },
+  "trace_b": {
+    "name": "ecg_mV",
+    "file": "f1"
+  },
+  "enabled": true
+}
+What went back to the assistant (22 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "view": "time",
+    "enabled": true,
+    "a": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 0.284,
+      "y": 0.3544215168
+    },
+    "b": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 1.1,
+      "y": 0.4281336195
+    },
+    "dy": 0.07371210277,
+    "dx": 0.816,
+    "dx_unit": "",
+    "slope": 0.09033345927,
+    "inverse_dx": 1.225490196,
+    "inverse_dx_unit": "",
+    "secant": false
+  }
+}
+[ai-chat-msg ai-chat-meta] 31,649 tokens in (28,333 from the cache) · 104 out
+[TOOL] ⚙ set_cursors · done · 13 ms
+What the assistant sent
+{
+  "plot": "p_6wlt09n",
+  "jump": {
+    "cursor": "b",
+    "direction": "next",
+    "to": "max"
+  },
+  "enabled": true,
+  "trace_a": {
+    "file": "f1",
+    "name": "ecg_mV"
+  },
+  "trace_b": {
+    "name": "ecg_mV",
+    "file": "f1"
+  }
+}
+What went back to the assistant (13 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6wlt09n",
+    "view": "time",
+    "enabled": true,
+    "a": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 0.284,
+      "y": 0.3544215168
+    },
+    "b": {
+      "signal": {
+        "file": "f1",
+        "name": "ecg_mV"
+      },
+      "x": 1.104,
+      "y": 0.5608108691
+    },
+    "dy": 0.2063893524,
+    "dx": 0.82,
+    "dx_unit": "",
+    "slope": 0.2516943322,
+    "inverse_dx": 1.219512195,
+    "inverse_dx_unit": "",
+    "secant": false
+  }
+}
+[ai-chat-msg ai-chat-assistant] La frecuencia cardíaca es de aproximadamente 73 latidos por minuto, calculada midiendo el intervalo entre picos consecutivos en la señal de ECG (0.82 segundos entre picos).
+[ai-chat-msg ai-chat-meta] 31,952 tokens in (28,327 from the cache) · 107 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-074-w01-ecg-hr-t1.png
+
+## ERRORS []

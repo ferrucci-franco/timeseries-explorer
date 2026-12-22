@@ -1,0 +1,288 @@
+# t02-new-tab  files=['run1.csv', 'run2.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false}]
+chat ready
+
+
+## TURN 1 (8s, retries 0) USER: poné run1 en una pestaña y run2 en otra
+[ai-chat-msg ai-chat-meta] 25,307 tokens in (22,323 from the cache) · 130 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "37d8aabf",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_a62vjc9",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log
+[ai-chat-msg ai-chat-meta] 26,234 tokens in (22,322 from the cache) · 364 out
+[TOOL] ⚙ set_tab · done · 28 ms
+What the assistant sent
+{
+  "tab": 1,
+  "action": "rename",
+  "name": "run1"
+}
+What went back to the assistant (28 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "run1",
+        "current": true
+      }
+    ],
+    "plots": [
+      "p_a62vjc9"
+    ]
+  }
+}
+[TOOL] ⚙ set_tab · done · 33 ms
+What the assistant sent
+{
+  "action": "add"
+}
+What went back to the assistant (33 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "run1",
+        "current": false
+      },
+      {
+        "tab": 2,
+        "name": "Tab 2",
+        "current": true
+      }
+    ],
+    "plots": [
+      "p_4jm0hxr"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,707 tokens in · 268 out
+[TOOL] ⚙ set_tab · done · 27 ms
+What the assistant sent
+{
+  "name": "run2",
+  "tab": 2,
+  "action": "rename"
+}
+What went back to the assistant (27 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "run1",
+        "current": false
+      },
+      {
+        "tab": 2,
+        "name": "run2",
+        "current": true
+      }
+    ],
+    "plots": [
+      "p_4jm0hxr"
+    ]
+  }
+}
+[TOOL] ⚙ set_tab · done · 32 ms
+What the assistant sent
+{
+  "tab": 1,
+  "action": "switch"
+}
+What went back to the assistant (32 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "run1",
+        "current": true
+      },
+      {
+        "tab": 2,
+        "name": "run2",
+        "current": false
+      }
+    ],
+    "plots": [
+      "p_a62vjc9"
+    ]
+  }
+}
+[TOOL] ⚙ add_signal · done · 115 ms
+What the assistant sent
+{
+  "plot": "p_a62vjc9",
+  "signals": [
+    {
+      "name": "y",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (115 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_a62vjc9",
+    "added": [
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_tab · done · 34 ms
+What the assistant sent
+{
+  "action": "switch",
+  "tab": 2
+}
+What went back to the assistant (34 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "run1",
+        "current": false
+      },
+      {
+        "tab": 2,
+        "name": "run2",
+        "current": true
+      }
+    ],
+    "plots": [
+      "p_4jm0hxr"
+    ]
+  }
+}
+[TOOL] ⚙ add_signal · done · 35 ms
+What the assistant sent
+{
+  "plot": "p_4jm0hxr",
+  "signals": [
+    {
+      "file": "f2",
+      "name": "y"
+    }
+  ]
+}
+What went back to the assistant (35 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_4jm0hxr",
+    "added": [
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Ya tenés los archivos en pestañas separadas: la pestaña "run1" muestra la señal de run1.csv y la pestaña "run2" muestra la de run2.csv.
+[ai-chat-msg ai-chat-meta] 27,293 tokens in · 72 out
+[UI] {'tabs': ['run1×', 'run2×'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-035-t02-new-tab-t1.png
+
+## ERRORS []

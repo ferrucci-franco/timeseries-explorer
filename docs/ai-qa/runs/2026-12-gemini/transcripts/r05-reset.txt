@@ -1,0 +1,214 @@
+# r05-reset  files=['tank.csv', 'run1.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false},{"name":"run1","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: graficá level_cm
+[ai-chat-msg ai-chat-meta] 25,509 tokens in (22,324 from the cache) · 140 out
+[TOOL] ⚙ get_state · done · 3 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "11e01b78",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_b9lgp12",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off"
+[ai-chat-msg ai-chat-meta] 25,957 tokens in (22,319 from the cache) · 99 out
+[TOOL] ⚙ add_signal · done · 129 ms
+What the assistant sent
+{
+  "plot": "p_b9lgp12",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "level_cm"
+    }
+  ]
+}
+What went back to the assistant (129 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_b9lgp12",
+    "added": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado level_cm (del archivo tank.csv) en el primer gráfico.
+[ai-chat-msg ai-chat-meta] 26,130 tokens in (22,312 from the cache) · 43 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-051-r05-reset-t1.png
+
+## TURN 2 (5s, retries 0) USER: cerrá todo y empezá de cero
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Close a file?Assistant (Google (Gemini)) wants to close “tank.csv”. Its signals leave every plot (plots that show them: 1).Don’t allowClose it
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Close a file?Assistant (Google (Gemini)) wants to close “run1.csv”. Its signals leave every plot (plots that show them: 0).Don’t allowClose it
+[ai-chat-msg ai-chat-meta] 25,979 tokens in (22,311 from the cache) · 144 out
+[TOOL] ⚙ close_file · done · 371 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (371 ms)
+{
+  "ok": true,
+  "result": {
+    "closed": "f1",
+    "also_closed": [],
+    "files_left": [
+      "f2"
+    ]
+  }
+}
+[TOOL] ⚙ close_file · done · 1170 ms
+What the assistant sent
+{
+  "file": "f2"
+}
+What went back to the assistant (1170 ms)
+{
+  "ok": true,
+  "result": {
+    "closed": "f2",
+    "also_closed": [],
+    "files_left": []
+  }
+}
+[TOOL] ⚙ set_layout · done · 242 ms
+What the assistant sent
+{
+  "reset": true
+}
+What went back to the assistant (242 ms)
+{
+  "ok": true,
+  "result": {
+    "changed": [
+      "reset"
+    ],
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_area": {
+        "scrollable": false,
+        "width_px": 1180,
+        "height_px": 896
+      },
+      "plots": [
+        {
+          "plot": "p_jwpeq5j",
+          "width_px": 1174,
+          "height_px": 890
+        }
+      ],
+      "splits": [],
+      "sidebar": {
+        "visible": true,
+        "width_px": 320
+      },
+      "top_bar": {
+        "visible": true
+      },
+      "python_panel": {
+        "open": false
+      },
+      "assistant_panel": {
+        "open": true,
+        "x_px": 1068,
+        "y_px": 358,
+        "width_px": 416,
+        "height_px": 576
+      }
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Todo cerrado y el espacio de trabajo reiniciado. Estoy listo para comenzar de nuevo. ¿Qué te gustaría hacer?
+[ai-chat-msg ai-chat-meta] 26,367 tokens in (24,319 from the cache) · 64 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-052-r05-reset-t2.png
+
+## ERRORS []

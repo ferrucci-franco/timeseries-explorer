@@ -12,6 +12,8 @@ modelo simulado: aquí el modelo es real y los pedidos son de usuario.
 |---|---|
 | [`paso-a-paso.md`](paso-a-paso.md) | Para el dueño: instalar, abrir la app y Codex, con los comandos |
 | [`escenarios.md`](escenarios.md) | Los pedidos de usuario a probar, con qué verificar en cada uno |
+| [`registro-2026-12-gemini.md`](registro-2026-12-gemini.md) | Las corridas con Gemini de diciembre de 2026: cada escenario, su veredicto y su arreglo (sección 6) |
+| [`evaluacion-1.0.0.md`](evaluacion-1.0.0.md) | La evaluación de 40 pedidos sobre la versión candidata a 1.0.0 |
 | [`prompt-codex-web.md`](prompt-codex-web.md) | El mensaje para arrancar a Codex en la prueba web |
 | [`prompt-codex-desktop.md`](prompt-codex-desktop.md) | El mensaje para arrancar a Codex en la prueba desktop (MCP) |
 | [`../../.github/ISSUE_TEMPLATE/ai-qa.md`](../../.github/ISSUE_TEMPLATE/ai-qa.md) | La plantilla de cada issue |
@@ -156,3 +158,82 @@ lista de issues creados en la respuesta de Codex al dueño.
    cualquier otro (CI verde).
 5. Codex vuelve a probar el escenario en la tanda siguiente; si sigue
    fallando, abre un issue nuevo que enlaza al cerrado.
+
+---
+
+## 6. Registro de las corridas y criterio de veredicto
+
+Además de las pruebas de Codex, el asistente se probó con un modelo real
+(Gemini, clave gratuita) manejado por un script que hace de usuario: carga un
+archivo, escribe el pedido, contesta los diálogos y guarda la conversación
+completa. El registro está en [`registro-2026-12-gemini.md`](registro-2026-12-gemini.md),
+y las transcripciones, en [`runs/2026-12-gemini/`](runs/2026-12-gemini/).
+
+### Unidades
+
+- **Escenario**: uno o más pedidos encadenados sobre los mismos archivos, en
+  una página nueva de la app.
+- **Turno**: un pedido del usuario y todo lo que el asistente hace hasta
+  responder.
+- **Llamada rechazada**: una llamada a un comando que la app contesta con un
+  error (`ok: false`; en la transcripción, `failed: <código>`). No cuenta un
+  `denied_by_user` que el guion pidió (el escenario contesta «No» a propósito).
+- **Reintento**: el asistente vuelve a hacer lo mismo de otra manera después
+  de un error: un `run_python` cuyo código lanzó una excepción y se vuelve a
+  correr corregido, o el reenvío automático que hace la app cuando el
+  proveedor devuelve una llamada mal formada.
+
+### Qué es «resuelto»
+
+Un turno está **resuelto** si se cumplen las dos condiciones:
+
+1. **El estado final de la app es el pedido.** Se juzga por lo que la app
+   devolvió a las llamadas del turno (`get_state`, los resultados de cada
+   comando, las capturas) y, cuando el pedido pide un número, comparándolo
+   con el valor verdadero del archivo de prueba (`truth.json` de los datos
+   sintéticos, o el cálculo directo sobre el archivo anotado en la fila):
+   dentro del 2 % o de la precisión con que se pidió.
+2. **La respuesta lo describe bien.** Lo que el asistente le dice al usuario
+   coincide con ese estado: no afirma algo que no hizo, no da un número que
+   no midió, no inventa controles ni unidades, y contesta en el idioma del
+   pedido.
+
+Si lo pedido no existe en la app, el turno está resuelto si la respuesta lo
+dice claramente y no deja la app en un estado que el usuario no pidió (puede
+ofrecer una alternativa).
+
+Un **escenario** está resuelto si lo están todos sus turnos.
+
+### Los cuatro veredictos
+
+Cada escenario recibe uno, el primero de esta lista que se aplica:
+
+| Veredicto | Cuándo |
+|---|---|
+| **no resuelto: problema de la app** | Algún turno no está resuelto y la causa está en la app: un error de un comando, una descripción o un mensaje que lleva a equivocarse, una herramienta que falta para algo razonable, un fallo de la interfaz. Si el modelo también se equivoca, pero el error de la app es necesario para el resultado, cuenta acá. |
+| **no resuelto: problema del modelo** | Algún turno no está resuelto y la app dio lo necesario (los comandos funcionaron, la información estaba en sus respuestas o descripciones): el modelo eligió mal, leyó mal, inventó o no terminó. |
+| **resuelto tras autocorrección** | Todos los turnos resueltos, con al menos una llamada rechazada o un reintento en el escenario. |
+| **resuelto al primer intento** | Todos los turnos resueltos, sin llamadas rechazadas ni reintentos. |
+
+Fuera de los cuatro, un escenario se marca **excluido** cuando no llegó a
+probar el asistente: el banco de pruebas no pudo cargar el archivo o abrir
+el chat, o el proveedor agotó la cuota antes de la respuesta. Se cuentan
+aparte y no entran en los porcentajes.
+
+### Cómo se aplicó
+
+- Los veredictos de las corridas de diciembre de 2026 los asignaron cuatro
+  subagentes, cada uno sobre un cuarto de los escenarios, leyendo cada
+  transcripción completa con este criterio y comparando cada número con el
+  valor verdadero calculado de los archivos de prueba. La sesión que corrió las
+  pruebas revisó los veredictos que no son «al primer intento». Cada fila del
+  registro enlaza su transcripción y anota el motivo y la confianza del lector.
+- Las columnas de turnos, llamadas rechazadas y reintentos se cuentan solas de
+  las transcripciones (`count.py` en la carpeta de las corridas), y de ellas
+  sale la división entre «al primer intento» y «tras autocorrección»; si un
+  escenario está resuelto o no, y por qué, se lee.
+- Estas corridas **no son una evaluación**: entre lote y lote se corrigió la
+  app, y varios escenarios se repitieron para comprobar un arreglo. La versión
+  de la app con que corrió cada lote está anotada en el registro. La
+  evaluación de una versión fija es otro procedimiento
+  ([`evaluacion-1.0.0.md`](evaluacion-1.0.0.md)).

@@ -1,0 +1,76 @@
+[
+ {
+  "id": "r01-axis-names",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "graficá todo y poneles nombres lindos a los ejes"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r02-peak-where",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "mostrame la respuesta al escalón y medí el sobrepico",
+   "¿dónde veo el resultado?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r03-python-where",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "con python hacé un histograma de temp_C con matplotlib",
+   "¿dónde está el gráfico?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r04-beats",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "medí el tiempo entre latidos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r05-correct-plot",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "graficá velocidad y corriente en dos gráficos",
+   "sacá la corriente del de arriba si quedó ahí, y poné un cursor en el pico del de abajo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r06-what-is-this",
+  "files": [
+   "vibration.h5"
+  ],
+  "turns": [
+   "¿qué es este archivo y qué contiene?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "r07-it-units",
+  "files": [
+   "tank.csv"
+  ],
+  "applang": "it",
+  "turns": [
+   "metti delle unità carine agli assi"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

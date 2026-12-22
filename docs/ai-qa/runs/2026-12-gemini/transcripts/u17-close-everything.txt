@@ -1,0 +1,63 @@
+# u17-close-everything  files=['tank.csv', 'run1.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false},{"name":"run1","lazy":false}]
+chat ready
+
+
+## TURN 1 (2s, retries 0) USER: cerrá todo y empezá de cero
+[ai-chat-msg ai-chat-meta] 25,303 tokens in (22,323 from the cache) · 133 out
+[TOOL] ⚙ set_layout · done · 51 ms
+What the assistant sent
+{
+  "reset": true
+}
+What went back to the assistant (51 ms)
+{
+  "ok": true,
+  "result": {
+    "changed": [
+      "reset"
+    ],
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_area": {
+        "scrollable": false,
+        "width_px": 1180,
+        "height_px": 896
+      },
+      "plots": [
+        {
+          "plot": "p_b7asixs",
+          "width_px": 1174,
+          "height_px": 890
+        }
+      ],
+      "splits": [],
+      "sidebar": {
+        "visible": true,
+        "width_px": 320
+      },
+      "top_bar": {
+        "visible": true
+      },
+      "python_panel": {
+        "open": false
+      },
+      "assistant_panel": {
+        "open": true,
+        "x_px": 1068,
+        "y_px": 358,
+        "width_px": 416,
+        "height_px": 576
+      }
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He cerrado todo y ahora tenemos un lienzo en blanco para empezar. ¿Qué te gustaría hacer? Puedes abrir un archivo o crear datos desde cero.
+[ai-chat-msg ai-chat-meta] 25,612 tokens in (22,317 from the cache) · 48 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-040-u17-close-everything-t1.png
+
+## ERRORS []

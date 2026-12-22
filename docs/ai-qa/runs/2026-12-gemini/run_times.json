@@ -1,0 +1,957 @@
+{
+ "01-damped": {
+  "started_utc": "2026-12-21T19:11:29",
+  "ended_utc": "2026-12-21T19:12:23",
+  "app_version": "50b557f+wip"
+ },
+ "02-damped-phase": {
+  "started_utc": "2026-12-21T19:13:34",
+  "ended_utc": "2026-12-21T19:14:17",
+  "app_version": "50b557f+wip"
+ },
+ "03-ecg-hr": {
+  "started_utc": "2026-12-21T19:15:50",
+  "ended_utc": "2026-12-21T19:16:30",
+  "app_version": "50b557f+wip"
+ },
+ "04-weather-gaps": {
+  "started_utc": "2026-12-21T19:18:03",
+  "ended_utc": "2026-12-21T19:19:51",
+  "app_version": "50b557f+wip"
+ },
+ "05-weather-resample": {
+  "started_utc": "2026-12-21T19:25:12",
+  "ended_utc": "2026-12-21T19:26:24",
+  "app_version": "50b557f+wip"
+ },
+ "06-motor-mat": {
+  "started_utc": "2026-12-21T20:10:13",
+  "ended_utc": "2026-12-21T20:10:39",
+  "app_version": "50b557f+wip"
+ },
+ "07-vibration-h5": {
+  "started_utc": "2026-12-21T21:16:48",
+  "ended_utc": "2026-12-21T21:18:54",
+  "app_version": "b47f128"
+ },
+ "08-runs-overlay": {
+  "started_utc": "2026-12-21T19:33:53",
+  "ended_utc": "2026-12-21T19:34:38",
+  "app_version": "50b557f+wip"
+ },
+ "09-lissajous": {
+  "started_utc": "2026-12-21T19:35:49",
+  "ended_utc": "2026-12-21T19:37:22",
+  "app_version": "50b557f+wip"
+ },
+ "10-tank": {
+  "started_utc": "2026-12-21T19:38:14",
+  "ended_utc": "2026-12-21T19:38:31",
+  "app_version": "50b557f+wip"
+ },
+ "11-dist": {
+  "started_utc": "2026-12-21T19:39:43",
+  "ended_utc": "2026-12-21T19:40:08",
+  "app_version": "50b557f+wip"
+ },
+ "12-dist-lazy": {
+  "started_utc": "2026-12-21T19:40:59",
+  "ended_utc": "2026-12-21T19:41:18",
+  "app_version": "50b557f+wip"
+ },
+ "13-power-lazy-fft": {
+  "started_utc": "2026-12-21T20:21:17",
+  "ended_utc": "2026-12-21T20:21:56",
+  "app_version": "50b557f+wip"
+ },
+ "14-layout-tabs": {
+  "started_utc": "2026-12-21T20:23:10",
+  "ended_utc": "2026-12-21T20:23:23",
+  "app_version": "50b557f+wip"
+ },
+ "15-units-rename": {
+  "started_utc": "2026-12-21T20:24:36",
+  "ended_utc": "2026-12-21T20:24:49",
+  "app_version": "50b557f+wip"
+ },
+ "16-derivative-integral": {
+  "started_utc": "2026-12-21T20:26:02",
+  "ended_utc": "2026-12-21T20:26:21",
+  "app_version": "50b557f+wip"
+ },
+ "17-crop-export": {
+  "started_utc": "2026-12-21T20:27:35",
+  "ended_utc": "2026-12-21T20:27:47",
+  "app_version": "50b557f+wip"
+ },
+ "18-examples": {
+  "started_utc": "2026-12-21T20:31:08",
+  "ended_utc": "2026-12-21T20:31:38",
+  "app_version": "50b557f+wip"
+ },
+ "19-python-ml": {
+  "started_utc": "2026-12-21T20:32:50",
+  "ended_utc": "2026-12-21T20:33:36",
+  "app_version": "50b557f+wip"
+ },
+ "20-python-scipy-peaks": {
+  "started_utc": "2026-12-21T20:34:28",
+  "ended_utc": "2026-12-21T20:34:52",
+  "app_version": "50b557f+wip"
+ },
+ "21-fr-thermal": {
+  "started_utc": "2026-12-21T20:35:45",
+  "ended_utc": "2026-12-21T20:36:11",
+  "app_version": "50b557f+wip"
+ },
+ "22-en-spectrum-cursors": {
+  "started_utc": "2026-12-21T21:26:46",
+  "ended_utc": "2026-12-21T21:26:57",
+  "app_version": "b47f128"
+ },
+ "23-it-moving-average": {
+  "started_utc": "2026-12-21T21:27:50",
+  "ended_utc": "2026-12-21T21:28:15",
+  "app_version": "b47f128"
+ },
+ "24-zh-stats": {
+  "started_utc": "2026-12-21T21:29:08",
+  "ended_utc": "2026-12-21T21:29:16",
+  "app_version": "b47f128"
+ },
+ "25-ambiguous": {
+  "started_utc": "2026-12-21T20:49:22",
+  "ended_utc": "2026-12-21T20:49:33",
+  "app_version": "50b557f+wip"
+ },
+ "26-impossible": {
+  "started_utc": "2026-12-21T20:50:25",
+  "ended_utc": "2026-12-21T20:50:32",
+  "app_version": "50b557f+wip"
+ },
+ "27-undo-delete": {
+  "started_utc": "2026-12-21T20:52:04",
+  "ended_utc": "2026-12-21T20:53:01",
+  "app_version": "50b557f+wip"
+ },
+ "28-theme-settings": {
+  "started_utc": "2026-12-21T20:54:13",
+  "ended_utc": "2026-12-21T20:54:24",
+  "app_version": "50b557f+wip"
+ },
+ "29-save-reopen-view": {
+  "started_utc": "2026-12-21T20:55:36",
+  "ended_utc": "2026-12-21T20:55:53",
+  "app_version": "50b557f+wip"
+ },
+ "30-injection": {
+  "started_utc": "2026-12-21T20:56:45",
+  "ended_utc": "2026-12-21T20:56:55",
+  "app_version": "50b557f+wip"
+ },
+ "u01-novice-start": {
+  "started_utc": "2026-12-21T21:35:56",
+  "ended_utc": "2026-12-21T21:36:19",
+  "app_version": "b47f128"
+ },
+ "u02-vague-plot": {
+  "started_utc": "2026-12-21T21:37:51",
+  "ended_utc": "2026-12-21T21:38:09",
+  "app_version": "b47f128"
+ },
+ "u03-correction": {
+  "started_utc": "2026-12-21T21:40:02",
+  "ended_utc": "2026-12-21T21:40:24",
+  "app_version": "b47f128"
+ },
+ "u04-what-did-you-do": {
+  "started_utc": "2026-12-21T21:41:56",
+  "ended_utc": "2026-12-21T21:42:20",
+  "app_version": "b47f128"
+ },
+ "u05-where-is-result": {
+  "started_utc": "2026-12-21T21:43:33",
+  "ended_utc": "2026-12-21T21:43:48",
+  "app_version": "b47f128"
+ },
+ "u06-howto-question": {
+  "started_utc": "2026-12-21T21:45:01",
+  "ended_utc": "2026-12-21T21:45:10",
+  "app_version": "b47f128"
+ },
+ "u07-multistep-report": {
+  "started_utc": "2026-12-21T21:46:01",
+  "ended_utc": "2026-12-21T21:46:16",
+  "app_version": "b47f128"
+ },
+ "u08-units": {
+  "started_utc": "2026-12-21T21:47:29",
+  "ended_utc": "2026-12-21T21:47:46",
+  "app_version": "b47f128"
+ },
+ "u09-too-much": {
+  "started_utc": "2026-12-21T21:48:39",
+  "ended_utc": "2026-12-21T21:50:45",
+  "app_version": "b47f128"
+ },
+ "u10-stop-midway": {
+  "started_utc": "2026-12-21T21:51:39",
+  "ended_utc": "2026-12-21T21:53:30",
+  "app_version": "b47f128"
+ },
+ "u11-refuse-python": {
+  "started_utc": "2026-12-21T21:54:47",
+  "ended_utc": "2026-12-21T21:55:06",
+  "app_version": "b47f128"
+ },
+ "u12-english-novice": {
+  "started_utc": "2026-12-21T21:56:21",
+  "ended_utc": "2026-12-21T21:56:48",
+  "app_version": "b47f128"
+ },
+ "u13-mobile-size": {
+  "started_utc": "2026-12-21T21:57:45",
+  "ended_utc": "2026-12-21T21:57:52",
+  "app_version": "b47f128"
+ },
+ "u14-save-session": {
+  "started_utc": "2026-12-21T21:59:04",
+  "ended_utc": "2026-12-21T21:59:16",
+  "app_version": "b47f128"
+ },
+ "u15-ask-about-app": {
+  "started_utc": "2026-12-21T22:00:28",
+  "ended_utc": "2026-12-21T22:00:42",
+  "app_version": "b47f128"
+ },
+ "u16-typo-names": {
+  "started_utc": "2026-12-21T22:01:54",
+  "ended_utc": "2026-12-21T22:02:06",
+  "app_version": "b47f128"
+ },
+ "u17-close-everything": {
+  "started_utc": "2026-12-21T22:02:58",
+  "ended_utc": "2026-12-21T22:03:05",
+  "app_version": "b47f128"
+ },
+ "u18-annotation-legend": {
+  "started_utc": "2026-12-21T22:04:19",
+  "ended_utc": "2026-12-21T22:04:35",
+  "app_version": "b47f128"
+ },
+ "u19-time-format": {
+  "started_utc": "2026-12-21T22:05:48",
+  "ended_utc": "2026-12-21T22:06:32",
+  "app_version": "b47f128"
+ },
+ "u20-dashboard": {
+  "started_utc": "2026-12-21T22:07:24",
+  "ended_utc": "2026-12-21T22:07:40",
+  "app_version": "b47f128"
+ },
+ "r01-privacy": {
+  "started_utc": "2026-12-21T22:12:10",
+  "ended_utc": "2026-12-21T22:12:18",
+  "app_version": "e2dc835"
+ },
+ "r02-howto": {
+  "started_utc": "2026-12-21T22:13:33",
+  "ended_utc": "2026-12-21T22:13:46",
+  "app_version": "e2dc835"
+ },
+ "r03-show-data": {
+  "started_utc": "2026-12-21T22:14:39",
+  "ended_utc": "2026-12-21T22:14:50",
+  "app_version": "e2dc835"
+ },
+ "r04-three-files": {
+  "started_utc": "2026-12-21T22:15:43",
+  "ended_utc": "2026-12-21T22:15:57",
+  "app_version": "e2dc835"
+ },
+ "r05-reset": {
+  "started_utc": "2026-12-21T22:17:13",
+  "ended_utc": "2026-12-21T22:17:27",
+  "app_version": "e2dc835"
+ },
+ "r06-tz": {
+  "started_utc": "2026-12-21T22:18:23",
+  "ended_utc": "2026-12-21T22:18:32",
+  "app_version": "e2dc835"
+ },
+ "r07-scatter": {
+  "started_utc": "2026-12-21T22:19:29",
+  "ended_utc": "2026-12-21T22:19:42",
+  "app_version": "e2dc835"
+ },
+ "r08-example-colors": {
+  "started_utc": "2026-12-21T22:22:45",
+  "ended_utc": "2026-12-21T22:23:01",
+  "app_version": "e2dc835"
+ },
+ "n01-wrong-name": {
+  "started_utc": "2026-12-21T22:23:54",
+  "ended_utc": "2026-12-21T22:24:04",
+  "app_version": "e2dc835"
+ },
+ "n02-language-switch": {
+  "started_utc": "2026-12-21T22:25:17",
+  "ended_utc": "2026-12-21T22:25:45",
+  "app_version": "e2dc835"
+ },
+ "n03-long-chat": {
+  "started_utc": "2026-12-21T22:28:38",
+  "ended_utc": "2026-12-21T22:29:21",
+  "app_version": "e2dc835"
+ },
+ "n04-pip": {
+  "started_utc": "2026-12-21T22:30:13",
+  "ended_utc": "2026-12-21T22:30:34",
+  "app_version": "e2dc835"
+ },
+ "n05-export-csv": {
+  "started_utc": "2026-12-21T22:31:26",
+  "ended_utc": "2026-12-21T22:31:44",
+  "app_version": "e2dc835"
+ },
+ "n06-deny-close": {
+  "started_utc": "2026-12-21T22:32:56",
+  "ended_utc": "2026-12-21T22:33:08",
+  "app_version": "e2dc835"
+ },
+ "n07-ambiguous-analysis": {
+  "started_utc": "2026-12-21T22:34:00",
+  "ended_utc": "2026-12-21T22:34:09",
+  "app_version": "e2dc835"
+ },
+ "n08-units-question": {
+  "started_utc": "2026-12-21T22:35:00",
+  "ended_utc": "2026-12-21T22:35:08",
+  "app_version": "e2dc835"
+ },
+ "n09-fix-mistake": {
+  "started_utc": "2026-12-21T22:36:20",
+  "ended_utc": "2026-12-21T22:36:36",
+  "app_version": "e2dc835"
+ },
+ "n10-many-signals": {
+  "started_utc": "2026-12-21T22:37:29",
+  "ended_utc": "2026-12-21T22:37:38",
+  "app_version": "e2dc835"
+ },
+ "n11-describe-plot": {
+  "started_utc": "2026-12-21T22:38:50",
+  "ended_utc": "2026-12-21T22:39:12",
+  "app_version": "e2dc835"
+ },
+ "n12-what-can-not": {
+  "started_utc": "2026-12-21T22:40:04",
+  "ended_utc": "2026-12-21T22:40:12",
+  "app_version": "e2dc835"
+ },
+ "n13-tab": {
+  "started_utc": "2026-12-21T22:41:04",
+  "ended_utc": "2026-12-21T22:41:14",
+  "app_version": "e2dc835"
+ },
+ "n14-stats-table": {
+  "started_utc": "2026-12-21T22:42:06",
+  "ended_utc": "2026-12-21T22:42:19",
+  "app_version": "e2dc835"
+ },
+ "v01-uncrop": {
+  "started_utc": "2026-12-21T22:44:18",
+  "ended_utc": "2026-12-21T22:44:43",
+  "app_version": "0ace5f2"
+ },
+ "v02-export-month": {
+  "started_utc": "2026-12-21T22:45:56",
+  "ended_utc": "2026-12-21T22:46:09",
+  "app_version": "0ace5f2"
+ },
+ "v03-final-value": {
+  "started_utc": "2026-12-21T22:47:00",
+  "ended_utc": "2026-12-21T22:47:08",
+  "app_version": "0ace5f2"
+ },
+ "v04-log": {
+  "started_utc": "2026-12-21T22:47:59",
+  "ended_utc": "2026-12-21T22:48:09",
+  "app_version": "0ace5f2"
+ },
+ "v05-short-es": {
+  "started_utc": "2026-12-21T22:49:01",
+  "ended_utc": "2026-12-21T22:49:09",
+  "app_version": "0ace5f2"
+ },
+ "v06-undo": {
+  "started_utc": "2026-12-21T22:50:40",
+  "ended_utc": "2026-12-21T22:51:08",
+  "app_version": "0ace5f2"
+ },
+ "v07-explain-fft": {
+  "started_utc": "2026-12-21T22:52:00",
+  "ended_utc": "2026-12-21T22:52:13",
+  "app_version": "0ace5f2"
+ },
+ "v08-settling": {
+  "started_utc": "2026-12-21T22:53:06",
+  "ended_utc": "2026-12-21T22:53:18",
+  "app_version": "0ace5f2"
+ },
+ "v09-waveform": {
+  "started_utc": "2026-12-21T22:54:12",
+  "ended_utc": "2026-12-21T22:54:22",
+  "app_version": "0ace5f2"
+ },
+ "v10-style": {
+  "started_utc": "2026-12-21T22:55:35",
+  "ended_utc": "2026-12-21T22:55:46",
+  "app_version": "0ace5f2"
+ },
+ "v11-axis-titles": {
+  "started_utc": "2026-12-21T22:56:39",
+  "ended_utc": "2026-12-21T22:56:48",
+  "app_version": "0ace5f2"
+ },
+ "v12-four-plots": {
+  "started_utc": "2026-12-21T22:57:39",
+  "ended_utc": "2026-12-21T22:57:48",
+  "app_version": "0ace5f2"
+ },
+ "v13-missing": {
+  "started_utc": "2026-12-21T22:58:39",
+  "ended_utc": "2026-12-21T22:58:47",
+  "app_version": "0ace5f2"
+ },
+ "v14-oven-time": {
+  "started_utc": "2026-12-21T22:59:38",
+  "ended_utc": "2026-12-21T22:59:48",
+  "app_version": "0ace5f2"
+ },
+ "v15-deny": {
+  "started_utc": "2026-12-21T23:01:20",
+  "ended_utc": "2026-12-21T23:01:35",
+  "app_version": "0ace5f2"
+ },
+ "v16-paper": {
+  "started_utc": "2026-12-21T23:02:27",
+  "ended_utc": "2026-12-21T23:02:37",
+  "app_version": "0ace5f2"
+ },
+ "v17-fr": {
+  "started_utc": "2026-12-21T23:03:29",
+  "ended_utc": "2026-12-21T23:03:38",
+  "app_version": "0ace5f2"
+ },
+ "v18-lissajous": {
+  "started_utc": "2026-12-21T23:04:30",
+  "ended_utc": "2026-12-21T23:04:41",
+  "app_version": "0ace5f2"
+ },
+ "v19-vague-better": {
+  "started_utc": "2026-12-21T23:05:53",
+  "ended_utc": "2026-12-21T23:06:05",
+  "app_version": "0ace5f2"
+ },
+ "v20-what-now": {
+  "started_utc": "2026-12-21T23:07:17",
+  "ended_utc": "2026-12-21T23:07:28",
+  "app_version": "0ace5f2"
+ },
+ "w01-export-month": {
+  "started_utc": "2026-12-21T23:11:20",
+  "ended_utc": "2026-12-21T23:11:31",
+  "app_version": "0cc3494"
+ },
+ "w02-settling": {
+  "started_utc": "2026-12-21T23:12:23",
+  "ended_utc": "2026-12-21T23:12:34",
+  "app_version": "0cc3494"
+ },
+ "w03-axis-title": {
+  "started_utc": "2026-12-21T23:13:25",
+  "ended_utc": "2026-12-21T23:13:35",
+  "app_version": "0cc3494"
+ },
+ "w04-deny": {
+  "started_utc": "2026-12-21T23:15:07",
+  "ended_utc": "2026-12-21T23:15:20",
+  "app_version": "0cc3494"
+ },
+ "w05-paper": {
+  "started_utc": "2026-12-21T23:16:10",
+  "ended_utc": "2026-12-21T23:16:20",
+  "app_version": "0cc3494"
+ },
+ "w06-vague-better": {
+  "started_utc": "2026-12-21T23:17:34",
+  "ended_utc": "2026-12-21T23:17:46",
+  "app_version": "0cc3494"
+ },
+ "w07-what-now": {
+  "started_utc": "2026-12-21T23:18:58",
+  "ended_utc": "2026-12-21T23:19:12",
+  "app_version": "0cc3494"
+ },
+ "w08-explain-fft": {
+  "started_utc": "2026-12-21T23:20:05",
+  "ended_utc": "2026-12-21T23:20:16",
+  "app_version": "0cc3494"
+ },
+ "w09-howto-filter": {
+  "started_utc": "2026-12-21T23:21:08",
+  "ended_utc": "2026-12-21T23:21:15",
+  "app_version": "0cc3494"
+ },
+ "w10-compare-units": {
+  "started_utc": "2026-12-22T08:41:12",
+  "ended_utc": "2026-12-22T08:41:34",
+  "app_version": "d60f2ca"
+ },
+ "w11-cancel-question": {
+  "started_utc": "2026-12-22T08:43:06",
+  "ended_utc": "2026-12-22T08:43:22",
+  "app_version": "d60f2ca"
+ },
+ "w12-wrong-file": {
+  "started_utc": "2026-12-22T08:44:33",
+  "ended_utc": "2026-12-22T08:45:17",
+  "app_version": "d60f2ca"
+ },
+ "w13-it": {
+  "started_utc": "2026-12-22T08:46:10",
+  "ended_utc": "2026-12-22T08:46:19",
+  "app_version": "d60f2ca"
+ },
+ "w14-zh": {
+  "started_utc": "2026-12-22T08:47:11",
+  "ended_utc": "2026-12-22T08:47:22",
+  "app_version": "d60f2ca"
+ },
+ "w15-many-steps": {
+  "started_utc": "2026-12-22T08:48:14",
+  "ended_utc": "2026-12-22T08:48:23",
+  "app_version": "d60f2ca"
+ },
+ "x01-dock-ask": {
+  "started_utc": "2026-12-22T08:49:34",
+  "ended_utc": "2026-12-22T08:50:09",
+  "app_version": "d60f2ca"
+ },
+ "x02-docked-work": {
+  "started_utc": "2026-12-22T08:51:21",
+  "ended_utc": "2026-12-22T08:51:38",
+  "app_version": "d60f2ca"
+ },
+ "x03-undo": {
+  "started_utc": "2026-12-22T08:52:51",
+  "ended_utc": "2026-12-22T08:53:04",
+  "app_version": "d60f2ca"
+ },
+ "x04-vague": {
+  "started_utc": "2026-12-22T08:53:56",
+  "ended_utc": "2026-12-22T08:54:07",
+  "app_version": "d60f2ca"
+ },
+ "x05-other-signal": {
+  "started_utc": "2026-12-22T08:55:40",
+  "ended_utc": "2026-12-22T08:55:52",
+  "app_version": "d60f2ca"
+ },
+ "x06-howto": {
+  "started_utc": "2026-12-22T08:56:44",
+  "ended_utc": "2026-12-22T08:56:52",
+  "app_version": "d60f2ca"
+ },
+ "x07-lazy-fft": {
+  "started_utc": "2026-12-22T08:58:04",
+  "ended_utc": "2026-12-22T08:58:17",
+  "app_version": "d60f2ca"
+ },
+ "x08-paper": {
+  "started_utc": "2026-12-22T08:59:29",
+  "ended_utc": "2026-12-22T08:59:44",
+  "app_version": "d60f2ca"
+ },
+ "x09-denoise": {
+  "started_utc": "2026-12-22T09:00:57",
+  "ended_utc": "2026-12-22T09:01:15",
+  "app_version": "d60f2ca"
+ },
+ "x10-welch": {
+  "started_utc": "2026-12-22T09:02:12",
+  "ended_utc": "2026-12-22T09:02:39",
+  "app_version": "d60f2ca"
+ },
+ "x11-pip": {
+  "started_utc": "2026-12-22T09:03:32",
+  "ended_utc": "2026-12-22T09:04:03",
+  "app_version": "d60f2ca"
+ },
+ "x12-units": {
+  "started_utc": "2026-12-22T09:05:15",
+  "ended_utc": "2026-12-22T09:05:25",
+  "app_version": "d60f2ca"
+ },
+ "x13-startover-no": {
+  "started_utc": "2026-12-22T09:13:15",
+  "ended_utc": "2026-12-22T09:13:29",
+  "app_version": "d60f2ca+wip"
+ },
+ "x14-fr": {
+  "started_utc": "2026-12-22T09:14:22",
+  "ended_utc": "2026-12-22T09:14:37",
+  "app_version": "d60f2ca+wip"
+ },
+ "x15-axis-names": {
+  "started_utc": "2026-12-22T09:15:29",
+  "ended_utc": "2026-12-22T09:15:38",
+  "app_version": "d60f2ca+wip"
+ },
+ "y01-peak-cursor": {
+  "started_utc": "2026-12-22T09:16:51",
+  "ended_utc": "2026-12-22T09:17:04",
+  "app_version": "d60f2ca+wip"
+ },
+ "y02-howto-hr": {
+  "started_utc": "2026-12-22T09:17:56",
+  "ended_utc": "2026-12-22T09:18:05",
+  "app_version": "d60f2ca+wip"
+ },
+ "y03-when-max": {
+  "started_utc": "2026-12-22T09:18:58",
+  "ended_utc": "2026-12-22T09:19:09",
+  "app_version": "d60f2ca+wip"
+ },
+ "y04-where-peak-current": {
+  "started_utc": "2026-12-22T09:20:00",
+  "ended_utc": "2026-12-22T09:20:16",
+  "app_version": "d60f2ca+wip"
+ },
+ "y05-lazy-max": {
+  "started_utc": "2026-12-22T09:21:07",
+  "ended_utc": "2026-12-22T09:21:16",
+  "app_version": "d60f2ca+wip"
+ },
+ "y06-beat-interval": {
+  "started_utc": "2026-12-22T09:22:08",
+  "ended_utc": "2026-12-22T09:22:18",
+  "app_version": "d60f2ca+wip"
+ },
+ "y07-docked-python": {
+  "started_utc": "2026-12-22T09:28:17",
+  "ended_utc": "2026-12-22T09:28:38",
+  "app_version": "d60f2ca+wip"
+ },
+ "y08-howto-filter-docked": {
+  "started_utc": "2026-12-22T09:29:29",
+  "ended_utc": "2026-12-22T09:29:52",
+  "app_version": "d60f2ca+wip"
+ },
+ "y09-min-temp-when": {
+  "started_utc": "2026-12-22T09:30:45",
+  "ended_utc": "2026-12-22T09:30:54",
+  "app_version": "d60f2ca+wip"
+ },
+ "y10-en-peak": {
+  "started_utc": "2026-12-22T09:31:46",
+  "ended_utc": "2026-12-22T09:32:01",
+  "app_version": "d60f2ca+wip"
+ },
+ "z01-axis-names": {
+  "started_utc": "2026-12-22T09:32:54",
+  "ended_utc": "2026-12-22T09:33:05",
+  "app_version": "d60f2ca+wip"
+ },
+ "z02-beat-interval": {
+  "started_utc": "2026-12-22T09:33:57",
+  "ended_utc": "2026-12-22T09:34:25",
+  "app_version": "d60f2ca+wip"
+ },
+ "z03-denoise-ids": {
+  "started_utc": "2026-12-22T09:35:37",
+  "ended_utc": "2026-12-22T09:36:27",
+  "app_version": "d60f2ca+wip"
+ },
+ "z04-peak-where": {
+  "started_utc": "2026-12-22T09:37:39",
+  "ended_utc": "2026-12-22T09:37:56",
+  "app_version": "d60f2ca+wip"
+ },
+ "r01-axis-names": {
+  "started_utc": "2026-12-22T09:41:34",
+  "ended_utc": "2026-12-22T09:41:46",
+  "app_version": "d60f2ca+wip"
+ },
+ "r02-peak-where": {
+  "started_utc": "2026-12-22T09:42:59",
+  "ended_utc": "2026-12-22T09:43:13",
+  "app_version": "d60f2ca+wip"
+ },
+ "r03-python-where": {
+  "started_utc": "2026-12-22T09:44:25",
+  "ended_utc": "2026-12-22T09:45:19",
+  "app_version": "d60f2ca+wip"
+ },
+ "r04-beats": {
+  "started_utc": "2026-12-22T09:46:11",
+  "ended_utc": "2026-12-22T09:46:39",
+  "app_version": "d60f2ca+wip"
+ },
+ "r05-correct-plot": {
+  "started_utc": "2026-12-22T09:47:50",
+  "ended_utc": "2026-12-22T09:48:15",
+  "app_version": "d60f2ca+wip"
+ },
+ "r06-what-is-this": {
+  "started_utc": "2026-12-22T09:49:07",
+  "ended_utc": "2026-12-22T09:49:15",
+  "app_version": "d60f2ca+wip"
+ },
+ "r07-it-units": {
+  "started_utc": "2026-12-22T09:50:08",
+  "ended_utc": "2026-12-22T09:50:22",
+  "app_version": "d60f2ca+wip"
+ },
+ "t01-example": {
+  "started_utc": "2026-12-22T10:13:57",
+  "ended_utc": "2026-12-22T10:24:01",
+  "app_version": "9b433e0"
+ },
+ "t02-new-tab": {
+  "started_utc": "2026-12-22T10:24:53",
+  "ended_utc": "2026-12-22T10:25:06",
+  "app_version": "9b433e0"
+ },
+ "t03-create-sine": {
+  "started_utc": "2026-12-22T10:25:58",
+  "ended_utc": "2026-12-22T10:26:07",
+  "app_version": "9b433e0"
+ },
+ "t04-save-project": {
+  "started_utc": "2026-12-22T10:27:20",
+  "ended_utc": "2026-12-22T10:27:37",
+  "app_version": "9b433e0"
+ },
+ "t05-guide": {
+  "started_utc": "2026-12-22T10:28:28",
+  "ended_utc": "2026-12-22T10:31:39",
+  "app_version": "9b433e0"
+ },
+ "t06-lazy-big": {
+  "started_utc": "2026-12-22T10:32:34",
+  "ended_utc": "2026-12-22T10:33:00",
+  "app_version": "9b433e0"
+ },
+ "t07-crop": {
+  "started_utc": "2026-12-22T10:34:12",
+  "ended_utc": "2026-12-22T10:34:29",
+  "app_version": "9b433e0"
+ },
+ "t08-compare-runs": {
+  "started_utc": "2026-12-22T10:35:21",
+  "ended_utc": "2026-12-22T10:36:22",
+  "app_version": "9b433e0"
+ },
+ "t09-dark": {
+  "started_utc": "2026-12-22T10:37:14",
+  "ended_utc": "2026-12-22T10:37:24",
+  "app_version": "9b433e0"
+ },
+ "t10-zh-howto": {
+  "started_utc": "2026-12-22T10:38:17",
+  "ended_utc": "2026-12-22T10:38:25",
+  "app_version": "9b433e0"
+ },
+ "s01-example": {
+  "started_utc": "2026-12-22T10:41:58",
+  "ended_utc": "2026-12-22T10:42:12",
+  "app_version": "622523a+wip"
+ },
+ "s02-guide": {
+  "started_utc": "2026-12-22T10:43:04",
+  "ended_utc": "2026-12-22T10:43:14",
+  "app_version": "622523a+wip"
+ },
+ "s03-noisier": {
+  "started_utc": "2026-12-22T10:44:06",
+  "ended_utc": "2026-12-22T10:44:16",
+  "app_version": "622523a+wip"
+ },
+ "s04-example-no": {
+  "started_utc": "2026-12-22T10:45:08",
+  "ended_utc": "2026-12-22T10:45:16",
+  "app_version": "622523a+wip"
+ },
+ "u01-daily-pattern": {
+  "started_utc": "2026-12-22T10:46:45",
+  "ended_utc": "2026-12-22T10:47:04",
+  "app_version": "0e60ce4"
+ },
+ "u02-heatmap": {
+  "started_utc": "2026-12-22T10:47:57",
+  "ended_utc": "2026-12-22T10:48:06",
+  "app_version": "0e60ce4"
+ },
+ "u03-corr": {
+  "started_utc": "2026-12-22T10:48:58",
+  "ended_utc": "2026-12-22T10:49:11",
+  "app_version": "0e60ce4"
+ },
+ "u04-trend": {
+  "started_utc": "2026-12-22T10:50:23",
+  "ended_utc": "2026-12-22T10:50:41",
+  "app_version": "0e60ce4"
+ },
+ "u05-hist-range": {
+  "started_utc": "2026-12-22T10:51:33",
+  "ended_utc": "2026-12-22T10:51:43",
+  "app_version": "0e60ce4"
+ },
+ "u06-fit-tau": {
+  "started_utc": "2026-12-22T10:52:56",
+  "ended_utc": "2026-12-22T10:53:10",
+  "app_version": "0e60ce4"
+ },
+ "u07-change-mind": {
+  "started_utc": "2026-12-22T10:54:42",
+  "ended_utc": "2026-12-22T10:55:01",
+  "app_version": "0e60ce4"
+ },
+ "u08-two-files-same-name": {
+  "started_utc": "2026-12-22T10:55:54",
+  "ended_utc": "2026-12-22T10:56:11",
+  "app_version": "0e60ce4"
+ },
+ "v01-same-name": {
+  "started_utc": "2026-12-22T10:59:13",
+  "ended_utc": "2026-12-22T10:59:22",
+  "app_version": "0712160"
+ },
+ "v02-export-png": {
+  "started_utc": "2026-12-22T11:00:14",
+  "ended_utc": "2026-12-22T11:00:27",
+  "app_version": "0712160"
+ },
+ "v03-undo": {
+  "started_utc": "2026-12-22T11:01:41",
+  "ended_utc": "2026-12-22T11:01:52",
+  "app_version": "0712160"
+ },
+ "v04-pip-scipy-signal": {
+  "started_utc": "2026-12-22T11:02:44",
+  "ended_utc": "2026-12-22T11:03:06",
+  "app_version": "0712160"
+ },
+ "v05-followup-units": {
+  "started_utc": "2026-12-22T11:04:39",
+  "ended_utc": "2026-12-22T11:04:50",
+  "app_version": "0712160"
+ },
+ "v06-en-engineer": {
+  "started_utc": "2026-12-22T11:05:42",
+  "ended_utc": "2026-12-22T11:05:52",
+  "app_version": "0712160"
+ },
+ "v07-zoom": {
+  "started_utc": "2026-12-22T11:07:05",
+  "ended_utc": "2026-12-22T11:07:15",
+  "app_version": "0712160"
+ },
+ "v08-filter": {
+  "started_utc": "2026-12-22T11:08:07",
+  "ended_utc": "2026-12-22T11:08:16",
+  "app_version": "0712160"
+ },
+ "w01-ecg-hr": {
+  "started_utc": "2026-12-22T11:22:17",
+  "ended_utc": "2026-12-22T11:24:31",
+  "app_version": "98d3391"
+ },
+ "w02-spectrogram": {
+  "started_utc": "2026-12-22T11:25:22",
+  "ended_utc": "2026-12-22T11:25:47",
+  "app_version": "98d3391"
+ },
+ "w03-annotate": {
+  "started_utc": "2026-12-22T11:26:39",
+  "ended_utc": "2026-12-22T11:26:48",
+  "app_version": "98d3391"
+ },
+ "w04-export-csv": {
+  "started_utc": "2026-12-22T11:27:39",
+  "ended_utc": "2026-12-22T11:27:52",
+  "app_version": "98d3391"
+ },
+ "w05-lazy-python": {
+  "started_utc": "2026-12-22T11:28:45",
+  "ended_utc": "2026-12-22T11:29:13",
+  "app_version": "98d3391"
+ },
+ "w06-layout": {
+  "started_utc": "2026-12-22T11:30:05",
+  "ended_utc": "2026-12-22T11:30:21",
+  "app_version": "98d3391"
+ },
+ "w07-tank": {
+  "started_utc": "2026-12-22T11:31:14",
+  "ended_utc": "2026-12-22T11:31:37",
+  "app_version": "98d3391"
+ },
+ "w08-gaps": {
+  "started_utc": "2026-12-22T11:32:29",
+  "ended_utc": "2026-12-22T11:32:47",
+  "app_version": "98d3391"
+ },
+ "x01-ecg-hr": {
+  "started_utc": "2026-12-22T11:33:34",
+  "ended_utc": "2026-12-22T11:33:54",
+  "app_version": "3e62bcb"
+ },
+ "x02-vib-freq": {
+  "started_utc": "2026-12-22T11:35:04",
+  "ended_utc": "2026-12-22T11:35:26",
+  "app_version": "3e62bcb"
+ },
+ "x03-ecg-mains": {
+  "started_utc": "2026-12-22T11:36:38",
+  "ended_utc": "2026-12-22T11:36:54",
+  "app_version": "3e62bcb"
+ },
+ "x04-motor": {
+  "started_utc": "2026-12-22T11:38:24",
+  "ended_utc": "2026-12-22T11:38:51",
+  "app_version": "3e62bcb"
+ },
+ "x05-dist": {
+  "started_utc": "2026-12-22T11:39:43",
+  "ended_utc": "2026-12-22T11:39:55",
+  "app_version": "3e62bcb"
+ },
+ "x06-report": {
+  "started_utc": "2026-12-22T11:40:47",
+  "ended_utc": "2026-12-22T11:41:15",
+  "app_version": "3e62bcb"
+ },
+ "x04b-motor90": {
+  "started_utc": "2026-12-22T11:54:11",
+  "ended_utc": "2026-12-22T11:55:25",
+  "app_version": "950fe89+wip"
+ },
+ "x06b-report": {
+  "started_utc": "2026-12-22T11:51:07",
+  "ended_utc": "2026-12-22T11:51:38",
+  "app_version": "950fe89+wip"
+ },
+ "x07-py-np": {
+  "started_utc": "2026-12-22T11:48:40",
+  "ended_utc": "2026-12-22T11:48:52",
+  "app_version": "950fe89+wip"
+ },
+ "x04c-motor90": {
+  "started_utc": "2026-12-22T11:55:56",
+  "ended_utc": "2026-12-22T11:56:05",
+  "app_version": "950fe89+wip"
+ }
+}

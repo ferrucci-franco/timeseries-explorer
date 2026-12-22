@@ -1,0 +1,303 @@
+# 09-lissajous  files=['lissajous.csv'] lazy=False
+# setup: [{"name":"lissajous","lazy":false}]
+chat ready
+
+
+## TURN 1 (17s, retries 0) USER: Graficá y contra x (gráfico XY). ¿Qué relación de frecuencias ves?
+[ai-chat-msg ai-chat-meta] 25,044 tokens in · 60 out · ≈ US$0.0077
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "76be88fe",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "lissajous.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 5027,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 25.13
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "x",
+              "unit": ""
+            },
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_1job176",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,328 tokens in (23,297 from the cache) · 245 out · ≈ US$0.0019
+[TOOL] ⚙ set_plot_type · done · 3017 ms
+What the assistant sent
+{
+  "plot": "p_1job176",
+  "type": "phase2d"
+}
+What went back to the assistant (3017 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_1job176",
+    "type": "phase2d",
+    "previous": "timeseries",
+    "changed": true,
+    "signals": [],
+    "note": "add_signal fills it with \"pairs\" ({x, y})."
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,644 tokens in (23,348 from the cache) · 95 out · ≈ US$0.0016
+[TOOL] ⚙ add_signal · done · 104 ms
+What the assistant sent
+{
+  "pairs": [
+    {
+      "x": {
+        "name": "x",
+        "file": "f1"
+      },
+      "y": {
+        "name": "y",
+        "file": "f1"
+      }
+    }
+  ],
+  "plot": "p_1job176"
+}
+What went back to the assistant (104 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_1job176",
+    "added": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "pairs": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,819 tokens in (23,699 from the cache) · 53 out · ≈ US$0.0015
+[TOOL] ⚙ capture_plot · done · 44 ms
+What the assistant sent
+{
+  "plot": "p_1job176",
+  "chart": "plot"
+}
+What went back to the assistant (44 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_1job176",
+    "chart": "plot",
+    "charts": [
+      "plot"
+    ],
+    "width": 900,
+    "height": 656
+  }
+}
+
+[ai-chat-msg ai-chat-assistant] He graficado y contra x (figura de Lissajous). Observando la figura:•Contando los puntos de tangencia o máximos en el eje vertical (y), tenemos 3 crestas/valles.•Contando en el eje horizontal (x), tenemos 1 ciclo completo (o 2 extremos según se mire, pero la relación clásica se obtiene contando las envolventes: toca 3 veces arriba/abajo y 1 vez a los lados).Por lo tanto, la relación de frecuencias es 3:1 (frecuencia de y es 3 veces la frecuencia de x).
+[ai-chat-msg ai-chat-meta] 27,016 tokens in (24,984 from the cache) · 138 out · ≈ US$0.0017
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-005-09-lissajous-t1.png
+
+## TURN 2 (71s, retries 0) USER: Y ahora un gráfico 3D con x, y y el tiempo.
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Change the type of the plot?Assistant (Google (Gemini)) wants to change plot 1 to: 3D (x–y–z). Its signals (x ↔ y) are removed.Don’t allowChange it
+[ai-chat-msg ai-chat-meta] 27,171 tokens in · 166 out · ≈ US$0.0086
+[TOOL] ⚙ list_variables · done · 1 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "total": 2,
+    "matched": 2,
+    "offset": 0,
+    "variables": [
+      {
+        "name": "x",
+        "unit": ""
+      },
+      {
+        "name": "y",
+        "unit": ""
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,398 tokens in · 151 out · ≈ US$0.0086
+[TOOL] ⚙ create_formula · done · 13 ms
+What the assistant sent
+{
+  "formula": "t",
+  "file": "f1",
+  "name": "time"
+}
+What went back to the assistant (13 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "time",
+    "formula": "t"
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,584 tokens in (24,961 from the cache) · 80 out · ≈ US$0.0017
+[TOOL] ⚙ set_plot_type · done · 3423 ms
+What the assistant sent
+{
+  "type": "phase3d",
+  "plot": "p_1job176"
+}
+What went back to the assistant (3423 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_1job176",
+    "type": "phase3d",
+    "previous": "phase2d",
+    "changed": true,
+    "signals": [],
+    "removed": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y"
+      }
+    ],
+    "note": "add_signal fills it with \"pairs\" ({x, y, z})."
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,760 tokens in (25,549 from the cache) · 186 out · ≈ US$0.0019
+[TOOL] ⚙ add_signal · done · 604 ms
+What the assistant sent
+{
+  "pairs": [
+    {
+      "y": {
+        "file": "f1",
+        "name": "y"
+      },
+      "z": {
+        "file": "f1",
+        "name": "time"
+      },
+      "x": {
+        "file": "f1",
+        "name": "x"
+      }
+    }
+  ],
+  "plot": "p_1job176"
+}
+What went back to the assistant (604 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_1job176",
+    "added": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y",
+        "z": "time"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "pairs": [
+      {
+        "file": "f1",
+        "x": "x",
+        "y": "y",
+        "z": "time"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 28,039 tokens in (25,828 from the cache) · 45 out · ≈ US$0.0016
+[TOOL] ⚙ capture_plot · done · 1010 ms
+What the assistant sent
+{
+  "chart": "plot",
+  "plot": "p_1job176"
+}
+What went back to the assistant (1010 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_1job176",
+    "chart": "plot",
+    "charts": [
+      "plot"
+    ],
+    "width": 900,
+    "height": 656
+  }
+}
+
+[ai-chat-msg ai-chat-assistant] He generado el gráfico 3D con x, y y el tiempo (z). Como se puede apreciar, la trayectoria forma una espiral tridimensional que despliega la evolución temporal de la figura de Lissajous que vimos anteriormente.
+[ai-chat-msg ai-chat-meta] 29,228 tokens in (26,006 from the cache) · 52 out · ≈ US$0.0019
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-006-09-lissajous-t2.png
+
+## ERRORS [
+ "console: Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+]

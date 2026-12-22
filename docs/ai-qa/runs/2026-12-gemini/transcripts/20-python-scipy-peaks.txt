@@ -1,0 +1,160 @@
+# 20-python-scipy-peaks  files=['ecg.csv'] lazy=False
+# setup: [{"name":"ecg","lazy":false}]
+chat ready
+
+
+## TURN 1 (19s, retries 0) USER: Con Python (scipy.signal.find_peaks) detectá los picos R y graficá en la app la serie de intervalos RR.
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Let the assistant run Python?Assistant (Google (Gemini)) wants to run Python code in this app’s Python panel, for as long as it stays connected.
+You will see each piece of code and its output in the panel. What the code prints goes back to Assis
+[ai-chat-msg ai-chat-meta] 25,057 tokens in · 120 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "0c781adc",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "ecg.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 15000,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 59.996
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "ecg_mV",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_mjhjk29",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,396 tokens in (22,315 from the cache) · 515 out
+[TOOL] ⚙ run_python · done · 10059 ms
+What the assistant sent
+{
+  "code": "import numpy as np\nfrom scipy.signal import find_peaks\n\n# Get the ECG signal\necg = sig['ecg_mV']\ntime = t\n\n# Find peaks\n# We need to adjust height/prominence based on the signal if necessary. \n# Assuming standard ECG, peaks are positive.\npeaks, _ = find_peaks(ecg, height=np.mean(ecg) + 2*np.std(ecg), distance=100)\n\n# Calculate RR intervals in seconds (the indices are in rows, need to convert to time)\n# Time between peaks in seconds\nrr_intervals_seconds = np.diff(peaks) * (time[1] - time[0])\n\n# Keep these in the namespace for plotting\npeaks_indices = peaks\nrr_data = rr_intervals_seconds\n",
+  "load": {
+    "form": "numpy",
+    "file": "f1",
+    "signals": [
+      "ecg_mV"
+    ]
+  }
+}
+What went back to the assistant (10059 ms)
+{
+  "ok": true,
+  "result": {
+    "loaded": {
+      "file": "f1",
+      "form": "numpy",
+      "signals": [
+        "ecg_mV"
+      ],
+      "rows": 15000,
+      "variables": {
+        "sig": "dict: signal name → read-only numpy array",
+        "t": "numpy array of the time in seconds",
+        "fs": "sample rate in Hz, or None"
+      },
+      "fs": 250
+    },
+    "ok": true,
+    "stdout": "",
+    "stderr": "",
+    "value": null,
+    "variables": [
+      {
+        "name": "ecg",
+        "type": "ndarray",
+        "size": "15000"
+      },
+      {
+        "name": "fs",
+        "type": "float"
+      },
+      {
+        "name": "peaks",
+        "type": "ndarray",
+        "size": "55"
+      },
+      {
+      
+[ai-chat-msg ai-chat-meta] 26,209 tokens in (22,313 from the cache) · 90 out
+[TOOL] ⚙ plot_python_variable · done · 109 ms
+What the assistant sent
+{
+  "plot": "new",
+  "name": "rr_data"
+}
+What went back to the assistant (109 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_joey6y5",
+    "created_plot": true,
+    "signal": {
+      "file": "f2",
+      "name": "rr_data"
+    },
+    "dataset": "Python · index",
+    "points": 54,
+    "x": {
+      "kind": "index",
+      "name": "index",
+      "start": 0,
+      "end": 53
+    },
+    "in_plot": true,
+    "y": {
+      "min": 0.828,
+      "max": 2.5
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He detectado los picos R y calculado los intervalos RR usando Python. He creado un nuevo gráfico (p_joey6y5) donde puedes ver la serie de estos intervalos.
+[ai-chat-msg ai-chat-meta] 26,410 tokens in (24,334 from the cache) · 75 out
+[UI] {'tabs': ['Tab 1', 'script.py●×'], 'plots': [{'an': '', 'traces': 0}, {'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-018-20-python-scipy-peaks-t1.png
+
+## ERRORS []

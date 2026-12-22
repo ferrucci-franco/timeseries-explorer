@@ -1,0 +1,223 @@
+# y03-when-max  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: ¿cuándo fue el consumo máximo del año? mostrámelo
+[ai-chat-msg ai-chat-meta] 25,164 tokens in · 326 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "bb78b9c7",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_oilsbrb",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "var
+[ai-chat-msg ai-chat-meta] 26,254 tokens in (22,322 from the cache) · 127 out
+[TOOL] ⚙ describe_signal · done · 3 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "name": "load_kW",
+    "file": "f1"
+  }
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "load_kW",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 8760,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 32.75,
+      "max": 81.15,
+      "min_at": "2025-09-14T00:00:00.000Z",
+      "max_at": "2025-12-23T08:00:00.000Z",
+      "mean": 51.257533105022986,
+      "rms": 52.56677237508295,
+      "std": 11.658938970647306,
+      "first": 52.51,
+      "last": 52.72,
+      "missing": 0,
+      "total": 8760,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,636 tokens in (24,345 from the cache) · 96 out
+[TOOL] ⚙ add_signal · done · 161 ms
+What the assistant sent
+{
+  "plot": "p_oilsbrb",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ]
+}
+What went back to the assistant (161 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_oilsbrb",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,804 tokens in (24,338 from the cache) · 118 out
+[TOOL] ⚙ set_cursors · done · 11 ms
+What the assistant sent
+{
+  "trace_a": {
+    "name": "load_kW",
+    "file": "f1"
+  },
+  "view": "time",
+  "a": "2025-12-23T08:00:00.000Z",
+  "plot": "p_oilsbrb",
+  "enabled": true
+}
+What went back to the assistant (11 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_oilsbrb",
+    "view": "time",
+    "enabled": true,
+    "a": {
+      "signal": {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      "x": "2025-12-23T08:00:00.000Z",
+      "y": 81.15
+    },
+    "b": {
+      "signal": {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      "x": "2025-10-01T17:15:00.000Z",
+      "y": 62.5125
+    },
+    "dy": -18.6375,
+    "dx": -7137900,
+    "dx_unit": "s",
+    "slope": 0.000002611062077,
+    "inverse_dx": -1.400972275e-7,
+    "inverse_dx_unit": "Hz",
+    "secant": false
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,154 tokens in (24,332 from the cache) · 144 out
+[TOOL] ⚙ set_x_range · done · 389 ms
+What the assistant sent
+{
+  "range": {
+    "end": "2025-12-30T00:00:00.000Z",
+    "start": "2025-12-15T00:00:00.000Z"
+  },
+  "plot": "p_oilsbrb"
+}
+What went back to the assistant (389 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_oilsbrb",
+    "x_range": {
+      "start": "2025-12-15T00:00:00.000Z",
+      "end": "2025-12-30T00:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] El consumo máximo registrado en el año fue de 81.15 kW, ocurrido el 23 de diciembre de 2025 a las 08:00.He añadido la señal a la gráfica y ajustado la vista a los días cercanos a ese pico para que puedas verlo claramente con el cursor.
+[ai-chat-msg ai-chat-meta] 27,394 tokens in (24,325 from the cache) · 83 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-010-y03-when-max-t1.png
+
+## ERRORS []

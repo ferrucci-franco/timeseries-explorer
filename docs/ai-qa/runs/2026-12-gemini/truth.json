@@ -1,0 +1,64 @@
+{
+ "damped": {
+  "fd": 1.5,
+  "sigma": 0.3,
+  "log_dec": 0.2,
+  "zeta": 0.03181487509493862,
+  "wn": 9.429551400241913,
+  "fn": 1.5007597164876036,
+  "x0": 1.0
+ },
+ "ecg": {
+  "hr_bpm": 72,
+  "beats": 72,
+  "rr_s": 0.8333333333333334,
+  "wander_hz": 0.3,
+  "mains_hz": 50
+ },
+ "weather": {
+  "rows": 8604,
+  "gap": "2025-03-20 06:00 to 12:00 (36 rows missing)",
+  "hum_nan": 50,
+  "temp_mean": 15.485138307763831,
+  "daily_peak_hour": 14,
+  "temp_amp": 6,
+  "trend_per_day": 0.016666666666666666,
+  "hum_slope": -2.5,
+  "corr": -0.9955999677309718
+ },
+ "motor": {
+  "tau_speed": 0.4,
+  "final_rpm": 1500,
+  "step_t": 1,
+  "peak_current": 20,
+  "cur_tau": 0.15,
+  "final_current": 2
+ },
+ "vibration": {
+  "f1": 37,
+  "a1": 0.5,
+  "f2": 120,
+  "a2": 0.2,
+  "lag_s": 0.0048828125,
+  "gain": 0.8,
+  "rms_a1": 0.38410961614458217
+ },
+ "runs": {
+  "gains": [
+   1,
+   2,
+   3
+  ],
+  "tau": 0.5
+ },
+ "tank": {
+  "slope": -0.02,
+  "intercept": 120,
+  "empty_at_s": 6000
+ },
+ "dist": {
+  "mean": 5.004855795050405,
+  "std": 1.9957011698293494,
+  "p_above_9": 0.02272
+ }
+}

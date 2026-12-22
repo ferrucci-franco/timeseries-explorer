@@ -1,0 +1,104 @@
+# n01-wrong-name  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: graficá la potencia reactiva
+[ai-chat-msg ai-chat-meta] 25,510 tokens in (22,324 from the cache) · 74 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "bf6e38e3",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_z1owpwh",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,858 tokens in (22,319 from the cache) · 126 out
+[TOOL] ⚙ list_variables · done · 1 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "total": 2,
+    "matched": 2,
+    "offset": 0,
+    "variables": [
+      {
+        "name": "temp_C",
+        "unit": ""
+      },
+      {
+        "name": "load_kW",
+        "unit": ""
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] No encuentro una variable de "potencia reactiva" en el archivo building.csv. Actualmente, el archivo solo contiene las siguientes variables:•temp_C•load_kW¿Quizás la potencia reactiva se puede calcular a partir de otros datos o está bajo otro nombre? Si tienes los datos necesarios (por ejemplo, voltaje, corriente y factor de potencia, o potencia aparente y activa), podemos crear una fórmula para calcularla.
+[ai-chat-msg ai-chat-meta] 26,049 tokens in · 125 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-056-n01-wrong-name-t1.png
+
+## ERRORS []

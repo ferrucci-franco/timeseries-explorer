@@ -1,0 +1,44 @@
+[
+ {
+  "id": "z01-axis-names",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "graficá todo y poneles nombres lindos a los ejes"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "z02-beat-interval",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "medí el tiempo entre dos latidos con los cursores"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "z03-denoise-ids",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "sacale el ruido a la señal",
+   "más suave todavía"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "z04-peak-where",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "mostrame la respuesta al escalón y medí el sobrepico",
+   "¿dónde veo el resultado?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

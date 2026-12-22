@@ -1,0 +1,224 @@
+# v08-settling  files=['run1.csv', 'run2.csv', 'run3.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false},{"name":"run3","lazy":false}]
+chat ready
+
+
+## TURN 1 (7s, retries 0) USER: superponé las tres corridas y decime cuál tarda más en estabilizarse
+[ai-chat-msg ai-chat-meta] 25,591 tokens in (22,325 from the cache) · 237 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "1435e002",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f3",
+        "name": "run3.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "va
+[ai-chat-msg ai-chat-meta] 26,711 tokens in (24,355 from the cache) · 176 out
+[TOOL] ⚙ add_signal · done · 118 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "y"
+    }
+  ],
+  "plot": "p_o1ur4ks"
+}
+What went back to the assistant (118 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_o1ur4ks",
+    "added": [
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ compare_across_files · done · 590 ms
+What the assistant sent
+{
+  "plot": "p_o1ur4ks"
+}
+What went back to the assistant (590 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_o1ur4ks",
+    "added": 2,
+    "signals": [
+      {
+        "file": "f1",
+        "name": "y"
+      },
+      {
+        "file": "f2",
+        "name": "y"
+      },
+      {
+        "file": "f3",
+        "name": "y"
+      }
+    ],
+    "app_notices": [
+      {
+        "title": "Overlay complete",
+        "text": "The requested variable(s) were found in these files:yrun2run3"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,066 tokens in (24,342 from the cache) · 225 out
+[TOOL] ⚙ set_cursors · done · 16 ms
+What the assistant sent
+{
+  "plot": "p_o1ur4ks",
+  "trace_b": {
+    "file": "f2",
+    "name": "y"
+  },
+  "enabled": true,
+  "trace_a": {
+    "file": "f1",
+    "name": "y"
+  }
+}
+What went back to the assistant (16 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_o1ur4ks",
+    "view": "time",
+    "enabled": true,
+    "a": {
+      "signal": {
+        "file": "f1",
+        "name": "y"
+      },
+      "x": 1.2475,
+      "y": 0.9169825676
+    },
+    "b": {
+      "signal": {
+        "file": "f2",
+        "name": "y"
+      },
+      "x": 3.7425,
+      "y": 1.982075712
+    },
+    "dy": 1.065093145,
+    "dx": 2.495,
+    "dx_unit": "",
+    "slope": 0.4268910401,
+    "inverse_dx": 0.4008016032,
+    "inverse_dx_unit": "",
+    "secant": false
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,485 tokens in (24,336 from the cache) · 39 out
+[TOOL] ⚙ capture_plot · done · 44 ms
+What the assistant sent
+{
+  "plot": "p_o1ur4ks"
+}
+What went back to the assistant (44 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_o1ur4ks",
+    "chart": "plot",
+    "charts": [
+      "plot"
+    ],
+    "width": 900,
+    "height": 656
+  }
+}
+
+[ai-chat-msg ai-chat-assistant] He superpuesto las tres corridas. Al observar el gráfico, se ve claramente que las tres siguen un comportamiento similar (parecido a una curva de carga exponencial), pero con diferentes magnitudes.La corrida run3.csv (la curva verde) es la que tarda más en estabilizarse, alcanzando su estado estacionario notablemente después que las otras dos, cerca de los 3 segundos. Las otras corridas se estabilizan más rápido (la azul, run1, es la más rápida).
+[ai-chat-msg ai-chat-meta] 28,668 tokens in (26,364 from the cache) · 317 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-092-v08-settling-t1.png
+
+## ERRORS []
