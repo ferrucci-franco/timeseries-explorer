@@ -147,10 +147,25 @@ const axisOptions = page => page.evaluate(() => [...document.querySelectorAll('.
     note: option.querySelector('.python-axis-option-note')?.textContent || '',
     checked: option.querySelector('input').checked,
 })));
+/**
+ * The same drag with the mouse, moving as a hand does. Not dragTo(): it lets go
+ * after one move, and the panel, which writes its hint under the pointer on the
+ * first, takes the drop from the second on (any signal, not only Python's).
+ */
+async function mouseDrag(page, from, to) {
+    const start = await page.locator(from).boundingBox();
+    const end = await page.locator(to).first().boundingBox();
+    const [x, y] = [end.x + end.width / 2, end.y + end.height / 2];
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x - 60, y - 30, { steps: 5 });
+    await page.mouse.move(x, y, { steps: 5 });
+    await page.mouse.up();
+}
 /** Drags, answers "X axis for …" with `axis` (and the seconds box), waits for the plot. */
 async function dragOver(page, name, axis, { seconds = false, column = null, mouse = false } = {}) {
     // With the mouse, the drop lands on whatever is on top at that point.
-    if (mouse) await page.locator(rowSelector(name, column)).dragTo(page.locator('.layout-panel').first());
+    if (mouse) await mouseDrag(page, rowSelector(name, column), '.layout-panel');
     else await drag(page, name, column);
     await page.waitForSelector('.modal-dialog-python-axis');
     await page.locator('.python-axis-option', { has: page.locator('.python-axis-option-name', { hasText: new RegExp(`^${axis.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).click();
