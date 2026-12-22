@@ -23,7 +23,6 @@ import {
     copyLinesEdit,
     commonPrefix,
     completionLabel,
-    completionsStillShown,
     completionTarget,
     dedent,
     dotOpensCompletion,
@@ -33,6 +32,7 @@ import {
     inStringOrComment,
     inputIsComplete,
     moveLinesEdit,
+    narrowCompletion,
     openAtEnd,
     outputBudget,
     pipCommand,
@@ -152,17 +152,26 @@ check('the name under the caret', () => {
     assert.equal(commonPrefix(['abc']), 'abc');
     assert.equal(commonPrefix(['abc', 'xyz']), '');
     assert.equal(commonPrefix([]), '');
-    // A list drawn for `x.a` follows `rg` before Python answers for `x.arg`.
-    const forA = ['x.all', 'x.any', 'x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort', 'x.astype'];
-    assert.deepEqual(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('x.arg', 5)),
-        ['x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort']);
-    assert.deepEqual(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('x.ab', 4)), [], 'nothing fits');
-    assert.deepEqual(completionsStillShown(['x.argmax'], completionTarget('x.arg', 5), completionTarget('x.a', 3)), ['x.argmax'], 'a shorter name keeps what still fits');
-    assert.equal(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('x.a(', 4)), null, 'no name: not this list');
-    assert.equal(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('y = x.a', 7)), null, 'another name');
-    assert.equal(completionsStillShown(forA, completionTarget('x.a', 3), null), null);
-    const keys = ['df["speed"]', 'df["spin"]', 'df["torque"]'];
-    assert.deepEqual(completionsStillShown(keys, completionTarget('df["', 4), completionTarget('df["sp', 6)), ['df["speed"]', 'df["spin"]'], 'keys too');
+});
+
+check('a list follows the typing at once', () => {
+    const t = text => completionTarget(text, text.length);
+    const forXa = ['x.all', 'x.any', 'x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort', 'x.astype'];
+    // The CI flake of e2e:python-panel: the answer for `x.a` was still listed
+    // after `x.arg` and Tab, until Python's next answer came back.
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.arg')), ['x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort']);
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.argm')), ['x.argmax', 'x.argmin']);
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.a')), forXa, 'the same token keeps the list');
+    assert.deepEqual(narrowCompletion(forXa, t('x.a'), t('x.az')), [], 'nothing left: the list hides until Python says');
+    assert.deepEqual(narrowCompletion(['np.arange', 'np.argmax'], t('np.'), t('np.arg')), ['np.argmax'], 'from a list the dot opened');
+    assert.deepEqual(narrowCompletion(['df["speed"]', 'df["sum"]'], t('df["s'), t('df["sp')), ['df["speed"]'], 'a key being typed');
+    assert.equal(narrowCompletion(forXa, t('x.a'), t('x.'), ), null, 'a shorter token: Python is asked');
+    assert.equal(narrowCompletion(forXa, t('x.a'), t('x.all.')), null, 'a new dot is another object');
+    assert.equal(narrowCompletion(['np.arange'], t('np.'), t('np._')), null, 'the names with an underscore were left out of the old answer');
+    assert.equal(narrowCompletion(forXa, t('x.a'), t('y = x.ar')), null, 'another place');
+    assert.equal(narrowCompletion(forXa, t('x.a'), null), null);
+    assert.equal(narrowCompletion(forXa, null, t('x.ar')), null);
+    assert.equal(narrowCompletion(['df["sp"]'], t('df["s'), t('df["s"')), null, 'a closing quote');
 });
 
 check('a dot typed opens the list', () => {

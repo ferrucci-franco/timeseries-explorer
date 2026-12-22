@@ -324,7 +324,7 @@ desde un archivo) ni en la disposición de teléfono, que no tiene lugar.
   Tab siguiente toma el nombre elegido: las mismas teclas dan el mismo texto
   conteste Python rápido o no. Lo que se muestra sigue cada tecla en el
   acto, antes de que Python conteste: los nombres que el texto ya descarta
-  salen de la lista (`completionsStillShown`), y una respuesta que llega
+  salen de la lista (`narrowCompletion`), y una respuesta que llega
   después de ↑/↓ conserva el nombre elegido. Enter sobre un nombre ya completo (`np.pi`,
   con `np.piecewise` debajo) cierra la lista y es un Enter. Cada cambio que hace el panel pasa por
   el "insertar texto" del navegador, así que Ctrl+Z lo deshace.

@@ -33,11 +33,11 @@ import {
     commonPrefix,
     completionLabel,
     completionTarget,
-    completionsStillShown,
     dotOpensCompletion,
     enterEdit,
     inputIsComplete,
     moveLinesEdit,
+    narrowCompletion,
     outputBudget,
     pieceOfScript,
     pipCommand,
@@ -2815,7 +2815,7 @@ export function installPythonPanelMethods(ViewerApp) {
         _pythonCompleteAsTyped(textarea, event) {
             const panel = this._pythonPanel;
             if (panel.complete?.textarea === textarea) {
-                this._pythonNarrowCompletion();
+                this._pythonNarrowCompletion(textarea);
                 this._pythonComplete(textarea, { typing: true });
                 return;
             }
@@ -2829,6 +2829,30 @@ export function installPythonPanelMethods(ViewerApp) {
             // only once there is something in it.
             panel.complete = { textarea, items: [], index: 0, target: null, byDot: true };
             this._pythonComplete(textarea, { typing: true });
+        },
+
+        /**
+         * The open list, narrowed at once to what is typed now, while Python
+         * is asked again: until its answer is back the list would otherwise
+         * still show the names for what was typed before (`x.a` lists `all`,
+         * `any`, `astype` after `x.arg`), and Enter or ↓ would pick from them.
+         * Where the old answer cannot tell (narrowCompletion), the list waits.
+         * A list narrowed to nothing is hidden but keeps following the typing.
+         */
+        _pythonNarrowCompletion(textarea) {
+            const panel = this._pythonPanel;
+            const state = panel.complete;
+            if (!state || state.textarea !== textarea || !state.target || !state.items.length) return;
+            if (textarea.selectionStart !== textarea.selectionEnd) return;
+            const now = completionTarget(textarea.value, textarea.selectionStart);
+            const items = narrowCompletion(state.items, state.target, now);
+            if (!items) return;
+            const chosen = state.items[state.index];
+            state.items = items;
+            state.target = now;
+            state.index = Math.max(0, items.indexOf(chosen));
+            if (items.length) this._pythonShowCompletion();
+            else panel.completion.hidden = true;
         },
 
         /**
@@ -2877,33 +2901,6 @@ export function installPythonPanelMethods(ViewerApp) {
             const chosen = current?.index > 0 ? items.indexOf(current.items[current.index]) : -1;
             panel.complete = { textarea, items, index: Math.max(0, chosen), target: asked, byDot: byDot && current?.byDot !== false };
             this._pythonShowCompletion();
-        },
-
-        /**
-         * What is shown follows each key at once: the names the text now
-         * rules out leave the list before Python answers for it. Without
-         * this, the list drawn for `x.a` stays as it was while `rg` and Tab
-         * are typed, and Tab on it would take a name (`x.all`) that no longer
-         * fits — or the list is read as the answer for `x.arg`. The state
-         * stays, hidden when nothing fits, so the answer still lands.
-         */
-        _pythonNarrowCompletion() {
-            const panel = this._pythonPanel;
-            const state = panel.complete;
-            if (!state?.target || !state.items.length) return;
-            const textarea = state.textarea;
-            const now = textarea.selectionStart === textarea.selectionEnd
-                ? completionTarget(textarea.value, textarea.selectionStart) : null;
-            const items = completionsStillShown(state.items, state.target, now);
-            const chosen = state.items[state.index];
-            state.items = items ?? [];
-            state.index = Math.max(0, state.items.indexOf(chosen));
-            if (now && items) state.target = now;
-            if (!state.items.length) {
-                panel.completion.hidden = true;
-                return;
-            }
-            if (!panel.completion.hidden) this._pythonShowCompletion();
         },
 
         _pythonShowCompletion() {

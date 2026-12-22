@@ -10,6 +10,10 @@ import { plotTypeOf } from '../plots/plot-type-gallery.js';
 import i18n from '../i18n/index.js';
 
 const TEXT_LIMIT = 200;
+// A status line and its warnings are the app's own text, and often what the
+// model must pass on (what to select, what to change): cut short, the advice
+// at their end was lost (#591). Several signals' warnings add up, hence room.
+const STATUS_LIMIT = 1000;
 const clip = (text, limit = TEXT_LIMIT) => {
     const value = String(text ?? '').replace(/\s+/g, ' ').trim();
     return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
@@ -245,7 +249,7 @@ export function analysisSummary(app, panelId, plot) {
             : { start: axisValueOut(Number(state.x1), kind), end: axisValueOut(Number(state.x2), kind) };
         if (state.autoRangeLimited && out.range) out.range.limited_automatically = true;
         const warnings = Array.isArray(state.warnings) ? state.warnings : [];
-        if (warnings.length) out.warnings = warnings.slice(0, 5).map(text => clip(text));
+        if (warnings.length) out.warnings = warnings.slice(0, 5).map(text => clip(text, STATUS_LIMIT));
     }
     const busy = !!pm._analysisBusy?.(plot);
     out.status = busy ? 'computing' : (plot._analysisLastStatus === 'error' ? 'error' : 'done');
@@ -254,7 +258,7 @@ export function analysisSummary(app, panelId, plot) {
     // in the … side panel"); the message itself is in its title.
     const statusEl = panel?.querySelector('.fft-status, .hist-status, .heatmap-status');
     const statusText = statusEl?.title?.trim() || statusEl?.textContent;
-    if (statusText && statusText.trim()) out.status_text = clip(statusText);
+    if (statusText && statusText.trim()) out.status_text = clip(statusText, STATUS_LIMIT);
     return out;
 }
 

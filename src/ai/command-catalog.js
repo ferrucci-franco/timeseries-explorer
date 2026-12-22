@@ -1837,6 +1837,8 @@ export const COMMANDS = [
             'integral, moving average, detrend, a digital filter, the time between changes (interarrival). Three',
             'make a new dataset, a file of its own: resample, xcorr (cross-correlation), collapse (repeated',
             'timestamps); resample and collapse take "signal" for one variable or "file" for all of them.',
+            'Resample makes a uniform grid, or with gridMode "calendar" and period "day", "week", "month" or',
+            '"year" one value per calendar period (a monthly mean: gridMode "calendar", period "month").',
             '"params" are the tool\'s own (left out: the panel\'s defaults). output_name names the new signal or',
             'dataset (left out: the panel\'s suggestion). "plot" also draws it there. On a file in memory-saving',
             'mode the tool reads every row of the file. Answers the name (and a dataset\'s file id and variables),',
@@ -1850,8 +1852,14 @@ export const COMMANDS = [
             file: { $ref: '#/$defs/FileRef' },
             params: {
                 type: 'object',
-                description: `The tool's settings: ${Object.values(DATA_TOOL_PARAMS).join(', ')}.`,
-                anyOf: Object.values(DATA_TOOL_PARAMS).map(def => ({ $ref: `#/$defs/${def}` })),
+                description: `The tool's settings, one form per tool: ${Object.entries(DATA_TOOL_PARAMS).map(([tool, def]) => `"${tool}" takes ${def}`).join(', ')}.`,
+                // Each form says which tool it is for: a client that shows the
+                // schema (not every one reads $ref) names them, as set_analysis.
+                anyOf: Object.entries(DATA_TOOL_PARAMS).map(([tool, def]) => ({
+                    title: def,
+                    description: `The params of "${tool}".`,
+                    $ref: `#/$defs/${def}`,
+                })),
             },
             output_name: { type: 'string', minLength: 1, maxLength: 120 },
             edit: { type: 'string', minLength: 1, maxLength: 200 },
