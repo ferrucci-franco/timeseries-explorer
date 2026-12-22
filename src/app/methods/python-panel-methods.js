@@ -224,6 +224,7 @@ export function installPythonPanelMethods(ViewerApp) {
                 this._pythonApplyLayout();
                 this._pythonUpdateGutter();
                 this._pythonSyncTopbar();
+                this._syncStartScreen?.();
             }
             (panel.editorHidden ? panel.input : panel.code).focus();
             // The user asked for Python: it starts now, so the first run does
@@ -242,6 +243,7 @@ export function installPythonPanelMethods(ViewerApp) {
             panel.root.hidden = true;
             this._pythonApplyLayout();
             this._pythonSyncTopbar();
+            this._syncStartScreen?.();
         },
 
         /**

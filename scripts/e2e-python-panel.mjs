@@ -1051,6 +1051,47 @@ try {
         await context.close();
         console.log('a build without Python says so in the panel');
     }
+    // ── The start screen makes way for the plots ───────────────────────────
+    // Python's variables are drawn by dragging them onto a plot, so with the
+    // panel open the plots are in sight, with no file open too. Needs no Python.
+    {
+        const { context, page, errors } = await openApp({
+            route: context => context.route(`**/${PYODIDE_DIR}/**`, route => route.fulfill({ status: 404, body: 'Not found' })),
+        });
+        // What is on top in the middle of the plots: the start screen or a plot.
+        const onTop = () => page.evaluate(() => {
+            const area = document.querySelector('.layout-panel').getBoundingClientRect();
+            const top = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
+            return top?.closest('#drop-zone') ? 'start' : top?.closest('.layout-panel') ? 'plot' : top?.tagName;
+        });
+        const files = type => page.evaluate(name => {
+            const data = new DataTransfer();
+            data.items.add(new File(['t,x\n0,1\n'], 'x.csv'));
+            document.dispatchEvent(new DragEvent(name, { dataTransfer: data, bubbles: true, cancelable: true }));
+        }, type);
+        assert.equal(await onTop(), 'start', 'the app opens on its start screen');
+        await page.click('#python-btn');
+        await page.waitForSelector('#python-dock:not([hidden])');
+        assert.equal(await onTop(), 'plot', 'opening Python shows the plots');
+        // A file held over the window shows where to drop it, and only then.
+        await files('dragenter');
+        assert.equal(await onTop(), 'start');
+        await files('dragleave');
+        assert.equal(await onTop(), 'plot', 'the file taken away, the plots are back');
+        // The last file closed: the plots stay while Python is open.
+        await page.setInputFiles('#file-input', [{ name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from('t,x\n0,1\n1,2\n2,3\n') }]);
+        await page.waitForFunction(() => window.app.files.size === 1);
+        await page.evaluate(() => window.app.removeFile([...window.app.files.keys()][0], { confirmed: true }));
+        await page.waitForFunction(() => window.app.files.size === 0);
+        // Once the notice of the load, over the plots, is gone.
+        for (let i = 0; i < 50 && !['plot', 'start'].includes(await onTop()); i++) await page.waitForTimeout(100);
+        assert.equal(await onTop(), 'plot');
+        await page.evaluate(() => window.app.closePythonPanel());
+        assert.equal(await onTop(), 'start', 'with Python closed and nothing open, the start screen is back');
+        assert.deepEqual(errors, []);
+        await context.close();
+        console.log('the start screen makes way for the plots while Python is open');
+    }
     // ── The phone layout: Python in More where the window has room ────────
     // Needs no Python: the dock opens and says what it lacks.
     {

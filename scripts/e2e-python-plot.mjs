@@ -148,8 +148,10 @@ const axisOptions = page => page.evaluate(() => [...document.querySelectorAll('.
     checked: option.querySelector('input').checked,
 })));
 /** Drags, answers "X axis for …" with `axis` (and the seconds box), waits for the plot. */
-async function dragOver(page, name, axis, { seconds = false, column = null } = {}) {
-    await drag(page, name, column);
+async function dragOver(page, name, axis, { seconds = false, column = null, mouse = false } = {}) {
+    // With the mouse, the drop lands on whatever is on top at that point.
+    if (mouse) await page.locator(rowSelector(name, column)).dragTo(page.locator('.layout-panel').first());
+    else await drag(page, name, column);
     await page.waitForSelector('.modal-dialog-python-axis');
     await page.locator('.python-axis-option', { has: page.locator('.python-axis-option-name', { hasText: new RegExp(`^${axis.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).click();
     if (seconds) await page.locator('.python-axis-seconds input').check();
@@ -479,7 +481,7 @@ try {
         const { context, page, errors } = await openApp();
         await openPanel(page);
         await run(page, 'import numpy as np\nx = np.arange(5.0)\nsquare = x ** 2\n');
-        await dragOver(page, 'square', 'x');
+        await dragOver(page, 'square', 'x', { mouse: true });
         const sets = await datasets(page);
         assert.deepEqual(Object.keys(sets), ['Python · x']);
         assert.equal(await page.evaluate(() => window.app.activeFileId), sets['Python · x'].id, 'the first file is the active one');
