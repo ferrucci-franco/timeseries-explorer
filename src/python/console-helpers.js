@@ -268,6 +268,23 @@ export function completionLabel(item, target) {
     return text.slice(text.lastIndexOf('.') + 1);
 }
 
+/**
+ * Of a list shown for `shown` (the target it was asked for), the names that
+ * still fit what is now under the caret (`now`), while Python's answer for
+ * the new text is on its way: `x.a` lists all, any, argmax, …; once `rg` is
+ * typed only the arg… names stay. Null when the list no longer belongs to
+ * the name being typed (another name, or none). The list never shows a name
+ * the text in front of it rules out, however late Python answers.
+ * @param {string[]} items
+ * @param {{from: number, token: string, kind?: string}|null} shown
+ * @param {{from: number, token: string, kind?: string}|null} now
+ * @returns {string[]|null}
+ */
+export function completionsStillShown(items, shown, now) {
+    if (!shown || !now || now.from !== shown.from || (now.kind ?? 'name') !== (shown.kind ?? 'name')) return null;
+    return (items ?? []).filter(item => String(item).startsWith(now.token));
+}
+
 /** What every one of `items` starts with. */
 export function commonPrefix(items) {
     if (!items.length) return '';

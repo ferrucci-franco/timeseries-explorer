@@ -33,6 +33,7 @@ import {
     commonPrefix,
     completionLabel,
     completionTarget,
+    completionsStillShown,
     dotOpensCompletion,
     enterEdit,
     inputIsComplete,
@@ -2814,6 +2815,7 @@ export function installPythonPanelMethods(ViewerApp) {
         _pythonCompleteAsTyped(textarea, event) {
             const panel = this._pythonPanel;
             if (panel.complete?.textarea === textarea) {
+                this._pythonNarrowCompletion();
                 this._pythonComplete(textarea, { typing: true });
                 return;
             }
@@ -2869,8 +2871,39 @@ export function installPythonPanelMethods(ViewerApp) {
                     return;
                 }
             }
-            panel.complete = { textarea, items, index: 0, target: asked, byDot };
+            // An arrow pressed while the answer was on its way chose a name
+            // and made the list the user's: the answer keeps both.
+            const current = panel.complete?.textarea === textarea ? panel.complete : null;
+            const chosen = current?.index > 0 ? items.indexOf(current.items[current.index]) : -1;
+            panel.complete = { textarea, items, index: Math.max(0, chosen), target: asked, byDot: byDot && current?.byDot !== false };
             this._pythonShowCompletion();
+        },
+
+        /**
+         * What is shown follows each key at once: the names the text now
+         * rules out leave the list before Python answers for it. Without
+         * this, the list drawn for `x.a` stays as it was while `rg` and Tab
+         * are typed, and Tab on it would take a name (`x.all`) that no longer
+         * fits — or the list is read as the answer for `x.arg`. The state
+         * stays, hidden when nothing fits, so the answer still lands.
+         */
+        _pythonNarrowCompletion() {
+            const panel = this._pythonPanel;
+            const state = panel.complete;
+            if (!state?.target || !state.items.length) return;
+            const textarea = state.textarea;
+            const now = textarea.selectionStart === textarea.selectionEnd
+                ? completionTarget(textarea.value, textarea.selectionStart) : null;
+            const items = completionsStillShown(state.items, state.target, now);
+            const chosen = state.items[state.index];
+            state.items = items ?? [];
+            state.index = Math.max(0, state.items.indexOf(chosen));
+            if (now && items) state.target = now;
+            if (!state.items.length) {
+                panel.completion.hidden = true;
+                return;
+            }
+            if (!panel.completion.hidden) this._pythonShowCompletion();
         },
 
         _pythonShowCompletion() {

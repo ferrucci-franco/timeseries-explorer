@@ -60,7 +60,7 @@ const SECONDS = [
     ['e2e:view-undo-modes', 48],
     ['e2e:lazy-data-tools', 46],
     ['e2e:ai-chat', 45],
-    ['e2e:python-panel', 45],
+    ['e2e:python-panel', 50],
     ['e2e:lazy-disk-results', 43],
     ['e2e:ai-extras', 42],
     ['e2e:python-load', 42],

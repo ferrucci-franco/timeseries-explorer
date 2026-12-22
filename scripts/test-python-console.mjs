@@ -23,6 +23,7 @@ import {
     copyLinesEdit,
     commonPrefix,
     completionLabel,
+    completionsStillShown,
     completionTarget,
     dedent,
     dotOpensCompletion,
@@ -151,6 +152,17 @@ check('the name under the caret', () => {
     assert.equal(commonPrefix(['abc']), 'abc');
     assert.equal(commonPrefix(['abc', 'xyz']), '');
     assert.equal(commonPrefix([]), '');
+    // A list drawn for `x.a` follows `rg` before Python answers for `x.arg`.
+    const forA = ['x.all', 'x.any', 'x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort', 'x.astype'];
+    assert.deepEqual(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('x.arg', 5)),
+        ['x.argmax', 'x.argmin', 'x.argpartition', 'x.argsort']);
+    assert.deepEqual(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('x.ab', 4)), [], 'nothing fits');
+    assert.deepEqual(completionsStillShown(['x.argmax'], completionTarget('x.arg', 5), completionTarget('x.a', 3)), ['x.argmax'], 'a shorter name keeps what still fits');
+    assert.equal(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('x.a(', 4)), null, 'no name: not this list');
+    assert.equal(completionsStillShown(forA, completionTarget('x.a', 3), completionTarget('y = x.a', 7)), null, 'another name');
+    assert.equal(completionsStillShown(forA, completionTarget('x.a', 3), null), null);
+    const keys = ['df["speed"]', 'df["spin"]', 'df["torque"]'];
+    assert.deepEqual(completionsStillShown(keys, completionTarget('df["', 4), completionTarget('df["sp', 6)), ['df["speed"]', 'df["spin"]'], 'keys too');
 });
 
 check('a dot typed opens the list', () => {
