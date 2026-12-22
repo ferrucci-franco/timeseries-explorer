@@ -157,8 +157,8 @@
 /* The comparison (openAiWhich): two cards side by side, one under the other
    on a narrow screen; the free key below. The overlay blurs the page. */
 .ai-which-dialog {
-    width: min(44rem, 94vw);
-    max-width: min(44rem, 94vw);
+    width: min(60rem, 94vw);
+    max-width: min(60rem, 94vw);
 }
 
 .ai-which-content {
@@ -285,8 +285,8 @@
 }
 
 .ai-settings-dialog {
-    max-width: min(44rem, 94vw);
-    width: 44rem;
+    max-width: min(60rem, 94vw);
+    width: 60rem;
     /* The theme's green, orange and red are too pale as small text on the
        light theme: each is drawn towards the text colour (4.5:1 or more on
        both themes' backgrounds). */
