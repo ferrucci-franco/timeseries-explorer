@@ -1176,11 +1176,9 @@ export const GUIDE_CHAPTERS = [
             // is how finely they are told apart.
             const sampling = d.$('.create-data-axis .create-data-control[data-param="sampling"]');
             await d.reveal(sampling);
-            // 1024 Hz for 2 s is 2048 samples, a power of two: the FFT then
-            // takes the record as it is, its lines are 0.5 Hz apart, and 50 Hz
-            // and 120 Hz each fall on one — the peaks read 1 and 0.5, the
-            // amplitudes that were put in. (At 1000 Hz the record is padded to
-            // 1024 or 2048, and a tone between two lines reads lower.)
+            // 1024 Hz for 2 s is 2048 samples: the lines of the spectrum are
+            // 0.5 Hz apart, and 50 Hz and 120 Hz each fall on one — the peaks
+            // read 1 and 0.5, the amplitudes that were put in.
             d.say(say(
                 'The time axis: a sampling <b>frequency</b>, 1.024 kHz…',
                 'L’axe du temps : une <b>fréquence</b> d’échantillonnage, 1,024 kHz…',

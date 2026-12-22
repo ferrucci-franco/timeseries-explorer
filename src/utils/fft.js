@@ -1,3 +1,5 @@
+import { realDft } from './real-dft.js';
+
 export const FFT_UNIFORM_REL_TOLERANCE = 1e-3;
 // Adjacent samples whose times differ by no more than this fraction of the
 // typical step are treated as duplicates of the same instant. Solvers emit
@@ -447,8 +449,7 @@ export function computeAmplitudeSpectrum(input = {}) {
     if (!sampling.ok) return invalidSpectrum(sampling.reason || 'nonUniform', { sampling });
 
     const zeroPaddingFactor = normalizeZeroPaddingFactor(input.zeroPaddingFactor);
-    const baseNfft = nextPowerOfTwo(n);
-    const nfft = baseNfft * zeroPaddingFactor;
+    const nfft = fftLength(n, zeroPaddingFactor);
     const maxNfft = Number.isFinite(Number(input.maxNfft)) ? Number(input.maxNfft) : Infinity;
     if (nfft > maxNfft) return invalidSpectrum('tooManyPoints', { n, nfft, maxNfft, sampling });
 
@@ -462,7 +463,7 @@ export function computeAmplitudeSpectrum(input = {}) {
     const windowType = normalizeFftWindow(input.windowType || input.window || 'none');
     const window = fftWindowCoefficients(windowType, n);
     let windowSum = 0;
-    const real = new Float64Array(nfft);
+    const real = new Float64Array(n);
     for (let i = 0; i < n; i++) {
         const w = window[i];
         windowSum += w;
@@ -472,8 +473,17 @@ export function computeAmplitudeSpectrum(input = {}) {
         return invalidSpectrum('invalidWindow', { n, nfft, sampling });
     }
 
-    const { real: re, imag: im } = fftRadix2(real);
-    const bins = (nfft >> 1) + 1;
+    let re;
+    let im;
+    try {
+        ({ real: re, imag: im } = realDft(real, nfft));
+    } catch (error) {
+        // The browser would not give the memory: a length with a large prime
+        // factor, near the limit, works on arrays several times its own.
+        if (error instanceof RangeError) return invalidSpectrum('tooManyPoints', { n, nfft, maxNfft, sampling });
+        throw error;
+    }
+    const bins = re.length;
     const frequencies = new Float64Array(bins);
     const rawAmplitudes = new Float64Array(bins);
     const scale = normalizeFftScale(input.amplitudeScale || input.scale || 'normal');
@@ -482,6 +492,8 @@ export function computeAmplitudeSpectrum(input = {}) {
 
     for (let k = 0; k < bins; k++) {
         let amplitude = Math.hypot(re[k], im[k]) / windowSum;
+        // Every bin stands for two, but 0 and, where the length is even, the
+        // last (fs/2): those have no mirror image.
         if (k > 0 && k < nfft / 2) amplitude *= 2;
         frequencies[k] = k * sampleRate / nfft;
         rawAmplitudes[k] = amplitude;
@@ -617,10 +629,20 @@ export function finiteExtent(values) {
 export function estimateFftDurationMs(sampleCount, zeroPaddingFactor = 1) {
     const samples = Math.max(0, Math.floor(Number(sampleCount) || 0));
     if (samples < 2) return 0;
-    const nfft = nextPowerOfTwo(samples) * normalizeZeroPaddingFactor(zeroPaddingFactor);
     // Deliberately conservative browser estimate. It covers transform,
-    // normalization and spectrum materialization, not just radix-2 butterflies.
+    // normalization and spectrum materialization, not just the butterflies, and
+    // rounds the length up: one with a large prime factor takes longer.
+    const nfft = nextPowerOfTwo(samples) * normalizeZeroPaddingFactor(zeroPaddingFactor);
     return (nfft * Math.log2(nfft)) / 50000;
+}
+
+// The length of the transform of `sampleCount` samples. x1 is the record
+// itself, NFFT = N exactly, whatever N is: bins at whole multiples of
+// fs / N = 1 / T, so a tone of a whole number of periods is one bin at its true
+// amplitude. x2 … x16 are exact multiples of N, not rounded up either: the grid
+// of x1 is then part of every denser one, and padding only adds bins between.
+export function fftLength(sampleCount, zeroPaddingFactor = 1) {
+    return Math.max(0, Math.floor(Number(sampleCount) || 0)) * normalizeZeroPaddingFactor(zeroPaddingFactor);
 }
 
 export function normalizeZeroPaddingFactor(value) {

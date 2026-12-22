@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
     estimateFftDurationMs,
+    fftLength,
     FFT_AUTO_SLOW_MS,
     FFT_AUTO_TARGET_POINTS,
     selectFftRange,
@@ -67,7 +68,7 @@ assert.match(fft, /selectedCount > 200000[\s\S]*selectFftRange\(times, values, r
     vm.runInNewContext(fft.slice(start, end), {
         proto: preflightProto,
         estimateFftDurationMs,
-        nextPowerOfTwo: value => 2 ** Math.ceil(Math.log2(Math.max(1, Number(value)))),
+        fftLength,
         normalizeZeroPaddingFactor: value => Math.max(1, Number(value) || 1),
         FFT_AUTO_SLOW_MS,
         FFT_AUTO_TARGET_POINTS,

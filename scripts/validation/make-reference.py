@@ -51,12 +51,13 @@ cases['fft_windows'] = {
 }
 
 # Single-sided amplitude spectrum of a real signal whose length is not a power
-# of two (zero-padded to 1024), mean removed, for three windows.
+# of two (no padding: the transform has the length of the signal), mean
+# removed, for three windows.
 fs = 500.0
 n = 1000
 t = np.arange(n) / fs
 x = 0.7 + 1.5 * np.sin(2 * np.pi * 37.3 * t + 0.4) + 0.4 * np.cos(2 * np.pi * 121.0 * t) + 0.2 * rng.standard_normal(n)
-nfft = 1024
+nfft = n
 expected = {}
 for name in ('none', 'hann', 'flattop'):
     w = np.ones(n) if name == 'none' else signal.get_window(name, n, fftbins=True)
@@ -64,7 +65,7 @@ for name in ('none', 'hann', 'flattop'):
     amplitude[1:-1] *= 2
     expected[name] = arr(amplitude)
 cases['amplitude_spectrum'] = {
-    'reference': '|numpy.fft.rfft((x - mean) * w, 1024)| / sum(w), doubled except DC and Nyquist',
+    'reference': '|numpy.fft.rfft((x - mean) * w)| / sum(w), doubled except DC and Nyquist',
     'input': {'times': arr(t), 'values': arr(x), 'sampleRate': fs, 'nfft': nfft},
     'expected': {'frequencies': arr(np.fft.rfftfreq(nfft, 1 / fs)), 'amplitudes': expected},
 }
@@ -249,6 +250,33 @@ cases['cross_correlation'] = {
         'unbiased': arr(raw / overlap),
         'coeff': arr(raw / np.sqrt(np.sum(xa0 ** 2) * np.sum(xb0 ** 2))),
     },
+}
+
+# Amplitude spectra of lengths of every kind — of small prime factors and not,
+# even and odd, a prime — with and without a window, unpadded and at 4 times the
+# length. Drawn from a generator of its own: added after the others, it leaves
+# their signals as they were.
+lengths_rng = np.random.default_rng(20261222)
+spectra = []
+for n, factor in ((120, 1), (105, 1), (202, 1), (211, 1), (105, 4), (202, 4), (211, 4)):
+    fs = 100.0
+    t = np.arange(n) / fs
+    x = -0.4 + 1.2 * np.sin(2 * np.pi * 11.3 * t + 0.2) + 0.3 * lengths_rng.standard_normal(n)
+    nfft = n * factor
+    amplitudes = {}
+    for name in ('none', 'hann', 'blackman'):
+        w = np.ones(n) if name == 'none' else signal.get_window(name, n, fftbins=True)
+        amplitude = np.abs(np.fft.rfft((x - x.mean()) * w, nfft)) / w.sum()
+        # Bin 0 has no mirror image, nor has the last one of an even length.
+        amplitude[1:(-1 if nfft % 2 == 0 else None)] *= 2
+        amplitudes[name] = arr(amplitude)
+    spectra.append({
+        'input': {'times': arr(t), 'values': arr(x), 'zeroPaddingFactor': factor},
+        'expected': {'nfft': nfft, 'frequencies': arr(np.fft.rfftfreq(nfft, 1 / fs)), 'amplitudes': amplitudes},
+    })
+cases['amplitude_spectrum_lengths'] = {
+    'reference': '|numpy.fft.rfft((x - mean) * w, factor * n)| / sum(w), doubled except DC and Nyquist',
+    'spectra': spectra,
 }
 
 document = {
