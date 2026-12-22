@@ -1,7 +1,9 @@
 # Evaluación del asistente sobre la versión candidata a 1.0.0
 
-**Estado: propuesta, sin correr.** Falta: la aprobación de la lista y del método, los 20 pedidos nuevos, y el
-commit candidato (lo indica el dueño). Nada de esto se corre antes.
+**Estado: lista y método aprobados por el dueño el 22/12/2026 (08:15, Tahití); sin correr.** Faltan los 20
+pedidos nuevos y el commit candidato (lo indica el dueño). Nada se corre antes. La lista sorteada no se cambia:
+si un pedido sorteado resultara imposible de correr, se anota aquí y se lo reemplaza por el siguiente de su área
+en el orden del sorteo.
 
 Criterio de veredicto: [`README.md`, sección 6](README.md#6-registro-de-las-corridas-y-criterio-de-veredicto).
 A diferencia del [registro de diciembre](registro-2026-12-gemini.md), esto **sí** es una evaluación: una sola
