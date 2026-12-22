@@ -501,6 +501,10 @@ la forma, y una línea con lo que va a ocupar en Python.
 | **numpy** | `sig["nombre"]` por cada señal, `t` en segundos y `fs` en Hz |
 | **pandas** | `df["nombre"]`, con el tiempo como índice (con el nombre que tiene en la app) |
 
+Las dos formas dejan también `np` (y la de pandas, `pd`) si el usuario no tiene
+ya algo con ese nombre: el código escrito para los datos los usa sin importarlos
+(el asistente lo hacía y fallaba con `NameError`).
+
 Lo que se decidió, y por qué:
 
 - **Los nombres son los de la app, tal cual**, entre comillas: nunca se

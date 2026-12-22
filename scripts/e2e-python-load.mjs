@@ -174,6 +174,7 @@ try {
         assert.equal(listed.t.length, SMALL_ROWS);
         assert.deepEqual(await py(page, '[len(t), fs, float(t[0]), float(t[-1]), float(sig["a"][6]), float(sig["b"][10]), str(sig["a"].dtype)]'),
             [SMALL_ROWS, 50, 0, 39.98, 3, 90, 'float64']);
+        assert.equal(await py(page, 'float(np.mean(sig["b"][10:11]))'), 90, 'np is there for code written for the data');
         assert.equal(await py(page, 'bool(__import__("numpy").isnan(sig["a"][5]))'), true, 'a hole is NaN');
         assert.deepEqual(await py(page, '[list(sig), len(sig), "a" in sig, repr(sig)]'), [['a', 'b'], 2, true, "<signals of 'motor.csv': 'a', 'b'>"]);
         // Read-only, with the way out.
@@ -233,6 +234,7 @@ try {
         assert.deepEqual(await py(page, '[list(df.columns), df.index.name, len(df), float(df.index[3]), float(df["b"].iloc[3]), type(df).__name__]'),
             [['b'], 't', SMALL_ROWS, 0.06, 97, 'DataFrame']);
         assert.equal((await variables(page)).df.kind, 'frame');
+        assert.equal(await py(page, 'type(pd.DataFrame()).__name__'), 'DataFrame', 'pd is there with the pandas form');
         assert.equal(await py(page, 'len(t)'), 501, 'the numpy variables stay as they were');
         assert.deepEqual(await drop('.python-input', ['b']), { accepted: true, value: 'df["b"]' }, 'after a pandas load a dragged signal is a column of df');
         await page.fill('.python-input', '');
