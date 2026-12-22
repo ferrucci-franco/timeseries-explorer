@@ -1977,6 +1977,16 @@ interfaz todavía (la 3b):
   de cada turno: sobrevive a una recarga de la página (el panel lo dice, y
   que los archivos pueden haber cambiado) y se va con la pestaña. Nunca la
   clave. Si no entra (imágenes de gráficos), sólo una recarga la pierde.
+- **Acoplado.** ◨ en la barra de título lo acopla a la derecha de los
+  gráficos: pasa a ser una columna de la fila principal (`.main-container`)
+  y los gráficos se achican para dejarle lugar, así nada queda debajo del
+  panel (flotante tapaba parte del gráfico y del panel de su análisis). Se
+  ensancha arrastrando su borde izquierdo; los gráficos conservan al menos
+  360 px. ❐ lo vuelve a hacer flotar. Minimizado o cerrado, los gráficos
+  recuperan el ancho. La elección y el ancho se recuerdan
+  (`omv-ai-chat-dock`). En un teléfono es la hoja de siempre, sin el botón.
+  `set_layout` `assistant_panel.docked` (y `width_px`), y `get_state` lo dice.
+  `scripts/e2e-ai-chat-dock.mjs`.
 - **Precios.** Los de Anthropic vienen con la app (su lista del 3 de
   noviembre de 2026). De OpenAI y Google, sólo los de los modelos que el
   panel sugiere (`gpt-6-luna`, `gemini-2.5-flash-lite`,
@@ -2119,7 +2129,7 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   También `scrollable`, `sidebar` (visible, 200–600 px), `top_bar`,
   `python_panel` (abierto, alto, normal/minimizado/maximizado, editor,
   columnas o apilado y sus partes: `_pythonSetDock`, que guarda lo mismo que
-  un arrastre) y `assistant_panel` (abierto, posición y tamaño:
+  un arrastre) y `assistant_panel` (abierto, acoplado y su ancho, o posición y tamaño:
   `_aiChatSetGeometry`). `reset` vuelve a un plot vacío y pregunta antes si
   algún plot tiene señales. Cada parte pasa por el código de su control; lo
   que no se puede aplicar va en `notes`, no falla el comando.

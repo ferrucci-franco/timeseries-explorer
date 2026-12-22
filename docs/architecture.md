@@ -537,7 +537,11 @@ from the top bar's ✦, or ☰ ▸ AI ▸ AI chat; the sign is `src/ui/ai-icon.j
 the web and the desktop app): its settings (provider, model, key, prices, privacy level), the
 conversation, a line per command call, the token and cost lines, Stop and
 Continue. `openAiActivityLog` in `ai-methods.js` opens the activity log on
-its own, the same section the "Connect your AI app" dialog shows.
+its own, the same section the "Connect your AI app" dialog shows. The panel
+floats over the plots, or is docked (◨): moved into `.main-container` as a
+column after the content area, so the plots resize to the room it leaves
+(`_aiChatPlaceDock`, width from its left edge, kept in `omv-ai-chat-dock`);
+on a phone it is a sheet either way.
 
 ### `src/i18n`
 

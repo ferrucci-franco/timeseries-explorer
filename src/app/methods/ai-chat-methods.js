@@ -15,7 +15,9 @@
  * offered a few tools (FEW_TOOLS) unless the user asks for all.
  *
  * A floating window over the plots: dragged by its title, resized from its
- * corner, kept within the window.
+ * corner, kept within the window. Or docked: a column at the right of the
+ * plots, which make room for it (sized from its left edge); not on a phone,
+ * where it is a sheet over the screen either way.
  */
 
 import i18n from '../../i18n/index.js';
@@ -38,6 +40,12 @@ import { createChatTransport } from '../../ai/chat-transport.js';
 const SETTINGS_KEY = 'omv-ai-chat';
 // Where the minimised panel was dragged to: { right, bottom } in pixels.
 const MINIMIZED_KEY = 'omv-ai-chat-minimized';
+// Docked beside the plots or floating over them, and the docked width:
+// { docked, width } (width in pixels).
+const DOCK_KEY = 'omv-ai-chat-dock';
+const DOCK_MIN_WIDTH = 280;
+// The plots keep at least this much of the window beside a docked panel.
+const DOCK_PLOTS_MIN = 360;
 // The sets of tools a conversation offers: every one; every one on demand
 // (load_tools); a few, short, for small models.
 const TOOL_SETS = ['all', 'lazy', 'few'];
@@ -480,6 +488,7 @@ export function installAiChatMethods(ViewerApp) {
             chat.root.classList.add('is-minimized');
             chat.root.querySelector('.ai-chat-btn-minimize')?.setAttribute('aria-pressed', 'true');
             this._aiChatKeepMinimizedInside();
+            this._aiChatDockChanged();
             this._aiChatSyncTopbar();
         },
 
@@ -510,7 +519,80 @@ export function installAiChatMethods(ViewerApp) {
             const chat = this._aiChat;
             if (!chat) return;
             chat.root.hidden = true;
+            this._aiChatDockChanged();
             this._aiChatSyncTopbar();
+        },
+
+        /** Docked beside the plots (what the user chose last; never as a sheet). */
+        _aiChatIsDocked() {
+            const root = this._aiChat?.root;
+            return !!root && root.classList.contains('is-docked') && !this._aiChatIsSheet();
+        },
+
+        /**
+         * Docks the panel at the right of the plots, or floats it over them
+         * again, and remembers the choice. The plots resize to the room left.
+         */
+        _aiChatSetDocked(docked, { save = true } = {}) {
+            const chat = this._aiChat;
+            if (!chat) return;
+            if (save) writeJson(DOCK_KEY, { ...(readJson(DOCK_KEY) || {}), docked: !!docked });
+            this._aiChatPlaceDock();
+        },
+
+        /**
+         * Puts the panel where the stored choice says: in the main container,
+         * after the plots, when docked, so the layout gives it a column; in
+         * the page's body when it floats.
+         */
+        _aiChatPlaceDock() {
+            const chat = this._aiChat;
+            if (!chat) return;
+            const root = chat.root;
+            const stored = readJson(DOCK_KEY) || {};
+            const docked = !!stored.docked;
+            const container = document.querySelector('.main-container');
+            const home = docked && container ? container : document.body;
+            if (root.parentElement !== home) home.appendChild(root);
+            root.classList.toggle('is-docked', docked);
+            const button = root.querySelector('.ai-chat-btn-dock');
+            if (button) {
+                const key = docked ? 'aiChatUndock' : 'aiChatDock';
+                button.textContent = docked ? '❐' : '◨';
+                button.title = i18n.t(key);
+                button.setAttribute('aria-label', i18n.t(key));
+                button.setAttribute('aria-pressed', docked ? 'true' : 'false');
+            }
+            this._aiChatSetDockWidth(stored.width);
+            this._aiChatDockChanged();
+        },
+
+        /** The docked width, within what the window leaves the plots. */
+        _aiChatSetDockWidth(width, { save = false } = {}) {
+            const root = this._aiChat?.root;
+            if (!root) return null;
+            const room = Math.max(DOCK_MIN_WIDTH, innerWidth - DOCK_PLOTS_MIN);
+            const wanted = Number.isFinite(width) ? width : 416;
+            const px = Math.round(Math.min(Math.max(DOCK_MIN_WIDTH, wanted), room));
+            root.style.setProperty('--ai-chat-dock-width', `${px}px`);
+            if (save) writeJson(DOCK_KEY, { ...(readJson(DOCK_KEY) || {}), width: px });
+            return px;
+        },
+
+        /** The plots take the width the panel gives or takes back. */
+        _aiChatDockChanged({ force = false } = {}) {
+            const chat = this._aiChat;
+            const root = chat?.root;
+            if (!root) return;
+            const takesRoom = root.classList.contains('is-docked') && !root.hidden
+                && !root.classList.contains('is-minimized') && !this._aiChatIsSheet();
+            if (!force && !!chat.tookRoom === takesRoom) return;
+            chat.tookRoom = takesRoom;
+            // The panels' own observers resize them too; this settles them at once.
+            requestAnimationFrame(() => {
+                this.plotManager?.resizeAll?.();
+                this._updateSidebarResizeProxy?.();
+            });
         },
 
         openAiChat() {
@@ -520,6 +602,7 @@ export function installAiChatMethods(ViewerApp) {
             chat.root.hidden = false;
             chat.root.classList.remove('is-minimized');
             chat.root.querySelector('.ai-chat-btn-minimize')?.setAttribute('aria-pressed', 'false');
+            this._aiChatPlaceDock();
             this._aiChatKeepInside();
             const settings = this._aiChatSettings();
             this._aiChatShow(settings.on ? 'chat' : 'setup');
@@ -551,9 +634,14 @@ export function installAiChatMethods(ViewerApp) {
             const newButton = headerButton('new', '＋', 'aiChatNew');
             const logButton = headerButton('log', '📋', 'aiChatActivity');
             const settingsButton = headerButton('settings', '⚙', 'aiChatSettings');
+            const dockButton = headerButton('dock', '◨', 'aiChatDock');
             const minButton = headerButton('minimize', '–', 'aiChatMinimize');
             const closeButton = headerButton('close', '✕', 'aiChatClose');
             header.append(aiIcon('ai-chat-title-icon'), title, modelLabel, tools);
+            // Docked, its left edge sizes it (the plots take the rest).
+            const dockHandle = element('div', 'ai-chat-dock-handle');
+            dockHandle.title = i18n.t('aiChatDockResize');
+            dockHandle.setAttribute('aria-hidden', 'true');
 
             // Setup: what leaves, then the provider, model and key.
             const setup = element('div', 'ai-chat-setup');
@@ -768,7 +856,7 @@ export function installAiChatMethods(ViewerApp) {
             form.append(input, send, stop);
             body.append(log, total, form);
 
-            root.append(header, setup, body);
+            root.append(dockHandle, header, setup, body);
             document.body.append(root);
 
             const chat = {
@@ -1038,6 +1126,28 @@ export function installAiChatMethods(ViewerApp) {
                 input.focus();
             });
             closeButton.addEventListener('click', () => this.closeAiChat());
+            dockButton.addEventListener('click', () => this._aiChatSetDocked(!root.classList.contains('is-docked')));
+            let dockDrag = null;
+            dockHandle.addEventListener('pointerdown', (event) => {
+                if (event.button !== 0 || !this._aiChatIsDocked()) return;
+                dockDrag = { x: event.clientX, width: root.getBoundingClientRect().width };
+                dockHandle.setPointerCapture(event.pointerId);
+                root.classList.add('is-dock-resizing');
+                event.preventDefault();
+            });
+            dockHandle.addEventListener('pointermove', (event) => {
+                if (!dockDrag) return;
+                this._aiChatSetDockWidth(dockDrag.width + dockDrag.x - event.clientX);
+            });
+            const endDockDrag = () => {
+                if (!dockDrag) return;
+                dockDrag = null;
+                root.classList.remove('is-dock-resizing');
+                this._aiChatSetDockWidth(root.getBoundingClientRect().width, { save: true });
+                this._aiChatDockChanged({ force: true });
+            };
+            dockHandle.addEventListener('pointerup', endDockDrag);
+            dockHandle.addEventListener('pointercancel', endDockDrag);
             minButton.addEventListener('click', () => (root.classList.contains('is-minimized') ? this.openAiChat() : this.minimizeAiChat()));
             // Minimised, the title bar is the button that brings it back (a
             // click; a drag only moves it).
@@ -1069,7 +1179,7 @@ export function installAiChatMethods(ViewerApp) {
                     header.setPointerCapture(event.pointerId);
                     return;
                 }
-                if (this._aiChatIsSheet()) return;
+                if (this._aiChatIsSheet() || this._aiChatIsDocked()) return;
                 const box = root.getBoundingClientRect();
                 drag = { x: event.clientX - box.left, y: event.clientY - box.top };
                 header.setPointerCapture(event.pointerId);
@@ -1103,6 +1213,11 @@ export function installAiChatMethods(ViewerApp) {
             header.addEventListener('pointerup', endDrag);
             header.addEventListener('pointercancel', endDrag);
             globalThis.addEventListener('resize', () => {
+                if (root.classList.contains('is-docked')) {
+                    this._aiChatSetDockWidth(readJson(DOCK_KEY)?.width);
+                    // Into or out of the phone's sheet: the plots get the room back, or give it.
+                    this._aiChatDockChanged();
+                }
                 this._aiChatKeepInside();
                 this._aiChatKeepMinimizedInside();
             });
@@ -1112,6 +1227,7 @@ export function installAiChatMethods(ViewerApp) {
                 root.style.setProperty('--ai-chat-min-right', `${minimizedAt.right}px`);
                 root.style.setProperty('--ai-chat-min-bottom', `${minimizedAt.bottom}px`);
             }
+            this._aiChatPlaceDock();
             this._aiChatRestore();
         },
 
@@ -1128,19 +1244,24 @@ export function installAiChatMethods(ViewerApp) {
         _aiChatGeometry() {
             const root = this._aiChat?.root;
             if (!root || root.hidden) return null;
-            if (root.classList.contains('is-minimized')) return { open: true, minimized: true };
+            if (root.classList.contains('is-minimized')) return { open: true, minimized: true, docked: root.classList.contains('is-docked') };
             const box = root.getBoundingClientRect();
-            return { open: true, x_px: Math.round(box.left), y_px: Math.round(box.top), width_px: Math.round(box.width), height_px: Math.round(box.height) };
+            if (this._aiChatIsDocked()) return { open: true, docked: true, width_px: Math.round(box.width) };
+            return { open: true, docked: false, x_px: Math.round(box.left), y_px: Math.round(box.top), width_px: Math.round(box.width), height_px: Math.round(box.height) };
         },
 
         /**
          * The panel opened or closed, moved and sized as a drag of its title
          * and of its corner would: kept within the window.
          */
-        _aiChatSetGeometry({ open, minimized, x, y, width, height } = {}) {
+        _aiChatSetGeometry({ open, minimized, docked, x, y, width, height } = {}) {
             if (open === false) {
                 this.closeAiChat();
                 return null;
+            }
+            if (docked !== undefined) {
+                if (!this._aiChat) this._aiChatBuild();
+                this._aiChatSetDocked(docked);
             }
             if (minimized === true) {
                 if (!this._aiChat?.root || this._aiChat.root.hidden) this.openAiChat();
@@ -1153,6 +1274,12 @@ export function installAiChatMethods(ViewerApp) {
             }
             const root = this._aiChat?.root;
             if (!root || root.hidden) return null;
+            if (root.classList.contains('is-docked')) {
+                // Docked: only the width, from the left edge.
+                if (Number.isFinite(width)) this._aiChatSetDockWidth(width, { save: true });
+                this._aiChatDockChanged({ force: true });
+                return this._aiChatGeometry();
+            }
             if (Number.isFinite(width)) root.style.width = `${Math.round(Math.max(280, Math.min(width, innerWidth)))}px`;
             if (Number.isFinite(height)) root.style.height = `${Math.round(Math.max(240, Math.min(height, innerHeight)))}px`;
             if (Number.isFinite(x) || Number.isFinite(y)) {
@@ -1169,7 +1296,7 @@ export function installAiChatMethods(ViewerApp) {
         /** The panel stays within the window, its title bar always reachable. */
         _aiChatKeepInside() {
             const root = this._aiChat?.root;
-            if (!root || root.hidden || root.style.left === '' || root.classList.contains('is-minimized')) return;
+            if (!root || root.hidden || root.style.left === '' || root.classList.contains('is-minimized') || root.classList.contains('is-docked')) return;
             const box = root.getBoundingClientRect();
             const left = Math.min(Math.max(0, box.left), Math.max(0, innerWidth - box.width));
             const top = Math.min(Math.max(0, box.top), Math.max(0, innerHeight - 40));
