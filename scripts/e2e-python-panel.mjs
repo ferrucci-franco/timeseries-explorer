@@ -1047,6 +1047,23 @@ try {
         await page.waitForFunction(() => document.querySelector('.python-console-out').innerText.includes('>>> 1 + 1'));
         await page.waitForTimeout(300);
         assert.equal((await consoleText(page)).split('built without Python').length - 1, 2, 'each attempt says why');
+        // What the console says is selected with the mouse, and copied.
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseUrl });
+        const line = await page.locator('.python-out-error', { hasText: 'built without Python' }).first().boundingBox();
+        await page.mouse.move(line.x + 1, line.y + 6);
+        await page.mouse.down();
+        await page.mouse.move(line.x + line.width - 2, line.y + 6, { steps: 8 });
+        await page.mouse.up();
+        const selected = await page.evaluate(() => String(getSelection()));
+        assert.match(selected, /This copy of the app was built without Python/, 'a drag over the console selects its text');
+        await page.keyboard.press('ControlOrMeta+c');
+        assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trim(), selected.trim(), 'and Ctrl+C copies it');
+        // A click lets go of the selection; the next goes to the console's input.
+        for (let i = 0; i < 2; i++) {
+            await page.waitForTimeout(600);
+            await page.mouse.click(line.x + line.width / 2, line.y + 6);
+        }
+        await page.waitForFunction(() => document.activeElement?.classList.contains('python-input'));
         assert.deepEqual(errors, []);
         await context.close();
         console.log('a build without Python says so in the panel');
