@@ -81,7 +81,10 @@ export function heldEvaluate(evaluate, evaluateHandle) {
             }, [functionSource(body), arg, token, forget, HELD]);
         } catch (error) {
             answered.push(token);
-            if (typeof error?.message === 'string') error.message = error.message.replace(/^(\w+)\.evaluateHandle:/, '$1.evaluate:');
+            // Named as the call the script made.
+            for (const key of ['message', 'stack']) {
+                if (typeof error?.[key] === 'string') error[key] = error[key].replace(/(\w+)\.evaluateHandle:/, '$1.evaluate:');
+            }
             throw error;
         }
         answered.push(token);

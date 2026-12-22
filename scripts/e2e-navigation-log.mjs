@@ -11,6 +11,15 @@
 // checks do to see what survives a reload), one that nobody asked for, and a
 // reload the Vite client would cause, said through the console the way the
 // client says it.
+//
+// And the `evaluate` it gives every page (scripts/support/e2e-held-evaluate.mjs):
+// it answers what Playwright's own answers — values, arguments with handles,
+// errors — and it does not lose the answer of a promise to a garbage
+// collection that runs between the promise's resolution and the inspector's
+// callback. Playwright's own `evaluate` does, on the Chromium CI runs (every
+// time, in the case built below: "Promise was collected", reported as
+// "Execution context was destroyed"); that is what failed e2e:ai-data-tools
+// and e2e:lazy-mat now and then, with nothing navigating.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import './support/e2e-navigation-log.mjs';
@@ -73,8 +82,54 @@ try {
     await page.waitForTimeout(300);
     assert.deepEqual(printed(mark), [], `an ordinary console line prints nothing: ${printed(mark).join(' | ')}`);
 
+    // The held evaluate answers as Playwright's own does.
+    await page.setContent('<!doctype html><title>three</title><p id="p">three</p>');
+    assert.equal(await page.evaluate(() => 1 + 1), 2, 'a value');
+    assert.equal(await page.evaluate(() => undefined), undefined, 'undefined');
+    assert.ok(Number.isNaN(await page.evaluate(() => NaN)), 'NaN');
+    assert.deepEqual(await page.evaluate(async ({ a, b }) => {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return { sum: a + b, when: new Date(0), list: [1, null, 'x'] };
+    }, { a: 2, b: 3 }), { sum: 5, when: new Date(0), list: [1, null, 'x'] }, 'a promise, an argument, a date');
+    const p = await page.$('#p');
+    assert.equal(await page.evaluate(([node, suffix]) => node.textContent + suffix, [p, '!']), 'three!', 'a handle in the argument');
+    assert.equal(await page.evaluate(function named() { return document.title; }), 'three', 'a function expression');
+    await assert.rejects(page.evaluate(() => { throw new Error('thrown at once'); }), /page\.evaluate: Error: thrown at once/, 'a throw, named as page.evaluate');
+    await assert.rejects(page.evaluate(async () => { throw new Error('thrown later'); }), /page\.evaluate: Error: thrown later/, 'a rejection');
+    // The page holds the last answer until the next call, and no more.
+    const heldNow = await page.mainFrame().evaluate(() => globalThis.__e2eHeldEvaluations?.size);
+    assert.equal(heldNow, 1, `the page holds only the promise of the last call: ${heldNow}`);
+
+    // The race: a collection between the resolution and the inspector's
+    // callback. Microtasks queued when the promise resolves run before that
+    // callback; one of them collects garbage.
+    const gcBrowser = await chromium.launch({ args: ['--js-flags=--expose-gc'] });
+    try {
+        const gcPage = await gcBrowser.newPage();
+        await gcPage.setContent('<!doctype html><title>gc</title>');
+        // On CI's Chromium, Playwright's own evaluate (`gcPage.mainFrame().evaluate`)
+        // lost 40 answers of 40 to this; the held one none.
+        const raced = () => new Promise(resolve => setTimeout(() => {
+            resolve(42);
+            let chain = Promise.resolve();
+            for (let k = 0; k < 20; k++) chain = chain.then(() => Array.from({ length: 2000 }, (_, j) => ({ j })).length);
+            queueMicrotask(() => globalThis.gc());
+        }, 5));
+        let lost = 0;
+        for (let i = 0; i < 20; i++) {
+            try {
+                if (await gcPage.evaluate(raced) !== 42) lost++;
+            } catch {
+                lost++;
+            }
+        }
+        assert.equal(lost, 0, `no answer is lost to a garbage collection: ${lost} of 20`);
+    } finally {
+        await gcBrowser.close();
+    }
+
     console.log = log;
-    console.log('e2e navigation log: a page that leaves on its own is named, one that was sent is not');
+    console.log('e2e navigation log: a page that leaves on its own is named, one that was sent is not; an evaluate keeps its answer');
 } finally {
     console.log = log;
     await browser.close();

@@ -89,13 +89,18 @@ un millón de filas en mil bloques, pero no la misma escala.
 ### Fuera del modo lazy
 
 **#394**, un fallo intermitente del CI en `e2e:gridded-netcdf`: la página se
-pierde mientras carga un proyecto guardado. Dos de sus tres candidatos están
-descartados con evidencia (el chequeo de versión, por construcción; la
-re-optimización de dependencias de Vite, por medición), se reproduce
-localmente, y los e2e ahora registran toda navegación que nadie pidió
-(`scripts/support/e2e-navigation-log.mjs`), que es lo que va a nombrar la
-próxima. Y la velocidad en memoria: se arregló que la página no se congele, no
-el tiempo hasta el resultado.
+pierde mientras carga un proyecto guardado. El mismo error volvió en
+`e2e:ai-data-tools` y `e2e:lazy-mat`, y ahí se midió: nada navegaba (el mismo
+documento seguía, la llamada de la app había terminado). La respuesta del
+protocolo era "Promise was collected": el inspector de V8 guarda débilmente la
+promesa que espera, la de `page.evaluate` no la retiene nadie, y una
+recolección de basura entre su resolución y el callback del inspector pierde la
+respuesta, que Playwright informa como un contexto destruido. Los e2e ahora
+retienen esa promesa (`scripts/support/e2e-held-evaluate.mjs`, instalado por
+`scripts/support/e2e-navigation-log.mjs`); en el CI, 54 corridas sin fallo
+donde antes fallaba una de cada tres de `e2e:lazy-mat`. Es casi seguro la causa
+de #394 también. Y la velocidad en memoria: se arregló que la página no se
+congele, no el tiempo hasta el resultado.
 
 ### Para quien retome
 

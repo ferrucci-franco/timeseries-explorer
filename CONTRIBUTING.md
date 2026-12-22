@@ -251,9 +251,15 @@ Recommended smoke tests:
   navigation the script did not ask for — with the address, so a `?build=` one
   reads as the version check and the same address as a reload — plus the
   reason the page gave for it and a renderer that crashed. A page lost in the
-  middle of a check used to leave nothing to go on (#394). A new e2e script
-  wants that import line too, and `npm run e2e:navigation-log` is what keeps
-  the helper honest.
+  middle of a check used to leave nothing to go on (#394). It also gives every
+  page an `evaluate` that cannot lose its answer
+  (`scripts/support/e2e-held-evaluate.mjs`): Playwright's own hands V8's
+  inspector a promise that nothing holds, and a garbage collection between its
+  resolution and the inspector's callback turns the answer into "Promise was
+  collected", which Playwright reports as "Execution context was destroyed,
+  most likely because of a navigation" — with nothing having navigated. A new
+  e2e script wants that import line too, and `npm run e2e:navigation-log` is
+  what keeps the helper honest.
 
 CI runs both on every pull request and on every push to `main`: the unit
 suite in two jobs ("Tests (1/2)", "Tests (2/2) and build", the second of which

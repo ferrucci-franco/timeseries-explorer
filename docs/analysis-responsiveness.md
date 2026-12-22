@@ -1373,7 +1373,10 @@ Seen once and not again: in the first full run, the page of the numeric 10 M
 lazy session was lost during the *drag* (*"Execution context was destroyed"*)
 and, in another run, the eager calendar 10 M page while loading; both
 sessions completed when run again (twice for the lazy one), on a machine
-shared with other jobs.
+shared with other jobs. Most likely V8's inspector losing the answer of an
+awaited `page.evaluate` to a garbage collection ("Promise was collected"),
+measured later in other checks; the bench now imports the e2e helper that holds
+that promise (`scripts/support/e2e-held-evaluate.mjs`).
 
 ### #386: Borderline tasks
 
