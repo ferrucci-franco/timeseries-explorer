@@ -87,8 +87,8 @@ jobs:
     # not run every group. `npm run e2e` still runs them all locally.
     #
     # The check names are "Browser checks (1/12)" to "(12/12)", and "Tests
-    # (1/2)" and "Tests (2/2) and build": a branch protection rule that
-    # requires them has to name these.
+    # (1/2)" and "Tests (2/2) and build". The branch protection rule of main
+    # does not name them but the two jobs at the end of this file.
     name: Browser checks (${{ matrix.group }}/12)
     strategy:
       # One group failing says nothing about the others: let them finish.
@@ -153,3 +153,35 @@ jobs:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
           OMV_REQUIRE_PYODIDE: '1'
         run: npm run e2e:group -- ${{ matrix.group }}
+
+  # The two checks the branch protection rule of main requires, by these names:
+  # each passes only when every job it stands for did, however many there are.
+  # `always()` matters: without it a failure before them would skip them, and
+  # GitHub takes a skipped required check as passed.
+  tests-passed:
+    name: Tests and build
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "Tests and build: $RESULT"
+          test "$RESULT" = success
+
+  e2e-passed:
+    name: Browser checks
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every group passed
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "Browser checks: $RESULT"
+          test "$RESULT" = success
