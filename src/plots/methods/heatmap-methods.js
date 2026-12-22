@@ -279,6 +279,18 @@ function gridCellCount(grid) {
     return rows * columns;
 }
 
+// The cells of a drawn heatmap, per signal: "3 × 8,760" is three grids of
+// 8,760 cells each. Signals of files of different spans have grids of different
+// sizes, each named: "2 × 8,760 + 1 × 4,344".
+function gridCellsSummary(grids, formatNumber) {
+    const signalsByCells = new Map();
+    for (const grid of grids) {
+        const cells = gridCellCount(grid);
+        signalsByCells.set(cells, (signalsByCells.get(cells) || 0) + 1);
+    }
+    return [...signalsByCells].map(([cells, signals]) => `${signals} × ${formatNumber(cells)}`).join(' + ');
+}
+
 // A lazy file is aggregated in DuckDB whatever axis it shows: a generated
 // calendar axis (origin + row × Δt) is bucketed there too (_lazyCalendarTimeSql),
 // never over the overview in memory.
@@ -1834,10 +1846,8 @@ proto._noteCalendarHeatmapReady = function(plot) {
     const models = plot._calendarHeatmapModels || [];
     const warnings = state.warnings || [];
     plot.heatmapContainer?.setAttribute('aria-busy', 'false');
-    const cells = models.reduce((total, model) => total + gridCellCount(model.grid), 0);
-    const ready = `${text('heatmapReady')} · ${text('heatmapCells')
-        .replace('{signals}', String(models.length))
-        .replace('{cells}', i18n.formatNumber(cells))}`;
+    const cells = gridCellsSummary(models.map(model => model.grid), value => i18n.formatNumber(value));
+    const ready = `${text('heatmapReady')} · ${text('heatmapCells').replace('{cells}', cells)}`;
     this._setCalendarHeatmapStatus(plot, warnings.length ? `${ready} — ${warnings.join(' | ')}` : ready, warnings.length ? 'warning' : 'ready');
     this._syncCalendarHeatmapSummary(plot);
     // An automatic row height is only known once it has been counted.
