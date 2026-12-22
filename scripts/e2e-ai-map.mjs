@@ -17,6 +17,9 @@
 //     checked ones plotted in a new tab.
 //   - remove_map_places asks the user (No keeps them); export_map asks and
 //     hands the map's picture and the series' CSV to the download.
+//   - With the map on its tab, a signal added, a plot opened: on a tab of
+//     plots, which comes to the screen, never on the plot under the map; the
+//     answer names the tab. A map over a tab's own plots comes down.
 //   - Refusals: a file that is not a map, a step past the end, a level the
 //     file does not have, a stride the axis does not offer, an unknown place.
 //
@@ -304,6 +307,93 @@ try {
     await refused('set_map', { file: plain.id }, 'not_available');
     map = await ok('set_map', { file: fileId });
     assert.equal(map.file, fileId);
+
+    // ─── What goes on a plot goes where it is seen ──────────────────────
+    const seen = () => page.evaluate(() => ({
+        tab: window.app.tabs.activeIndex,
+        tabs: window.app.tabs.items.length,
+        map: !document.getElementById('gridded-view').hidden,
+        // The plots on screen, not under anything, and what each one shows.
+        plots: [...document.querySelectorAll('#plots-area .layout-panel')].map((panel) => {
+            const box = panel.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            const key = [...window.app.plotManager.plots.keys()].find(id => String(id) === panel.dataset.id);
+            return {
+                id: panel.dataset.id,
+                visible: panel.contains(top),
+                signals: (window.app.plotManager.plots.get(key)?.traces || []).map(trace => trace.varName),
+            };
+        }),
+    }));
+    const toMapTab = async () => {
+        await page.evaluate(id => window.app.switchTab(window.app.tabs.items.findIndex(item => item.mapTabFor === id)), fileId);
+        await page.waitForFunction(() => !document.getElementById('gridded-view').hidden && !window.app._tabSwitching);
+    };
+    const x = { file: plain.id, name: 'x' };
+    await page.evaluate(() => { window.app.tabs.items.forEach((item, i) => { item.lastShown = i; }); });
+    if (!await page.evaluate(id => window.app.tabs.items.some(item => item.mapTabFor === id), fileId)) {
+        // The map is over the plots of the tab: opened on one of its own.
+        await ok('set_map', { file: fileId, open: false });
+        await page.evaluate(() => window.app.addTabAtEnd());
+        await ok('set_map', { file: fileId });
+    }
+    await toMapTab();
+    let before = await seen();
+    assert.equal(before.map, true);
+    assert.ok(before.plots.every(plot => !plot.visible), 'the plots of the tab are under the map');
+
+    // A signal that is not there: said, and nothing moves.
+    await refused('add_signal', { plot: 'active', signals: [{ file: plain.id, name: 'nope' }] }, 'signal_not_found');
+    assert.deepEqual(await seen(), before);
+
+    // The plot named is the one under the map, as get_state lists it.
+    for (const plot of ['active', before.plots[0].id]) {
+        const under = (await ok('get_state', {})).plots;
+        assert.equal(under.length, 1);
+        const added = await ok('add_signal', { plot, signals: [x] });
+        const after = await seen();
+        assert.equal(after.map, false, 'the plots are on screen');
+        assert.notEqual(after.tab, before.tab, 'on another tab');
+        const shown = after.plots.find(item => item.id === added.plot);
+        assert.equal(shown?.visible, true, 'the plot the answer names can be seen');
+        assert.ok(shown.signals.includes('x'), 'and shows the signal');
+        assert.match(added.note, new RegExp(`tab ${after.tab + 1}\\b`), 'the answer says which tab');
+        await toMapTab();
+        assert.deepEqual((await seen()).plots.map(item => item.signals), [[]], 'nothing was left under the map');
+    }
+
+    // A plot opened with the map on screen, then filled by its id.
+    const opened = await ok('create_plot', {});
+    let now = await seen();
+    assert.equal(now.map, false);
+    assert.equal(now.plots.find(item => item.id === opened.created[0])?.visible, true, 'the new plot can be seen');
+    const filled = await ok('add_signal', { plot: opened.created[0], signals: [x] });
+    assert.equal(filled.plot, opened.created[0]);
+    assert.equal(filled.note, undefined, 'with the plots on screen there is nothing to say');
+    now = await seen();
+    assert.deepEqual(now.plots.find(item => item.id === filled.plot).signals, ['x']);
+
+    // Every tab is a map's: a new tab of plots.
+    await page.evaluate(async () => {
+        const { app } = window;
+        for (let i = app.tabs.items.length - 1; i >= 0; i -= 1) {
+            if (!app.tabs.items[i].mapTabFor) await app.closeTab(i, { force: true });
+        }
+    });
+    await toMapTab();
+    assert.equal((await seen()).tabs, 1);
+    const fresh = await ok('add_signal', { plot: 'active', signals: [x] });
+    now = await seen();
+    assert.deepEqual([now.tabs, now.map], [2, false]);
+    assert.deepEqual(now.plots, [{ id: fresh.plot, visible: true, signals: ['x'] }]);
+
+    // A map over the plots of its tab, as on a phone: it comes down.
+    await page.evaluate(id => window.app._showGriddedView(id), fileId);
+    assert.equal((await seen()).map, true);
+    const same = await ok('add_signal', { plot: fresh.plot, signals: [x] });
+    now = await seen();
+    assert.deepEqual([now.tabs, now.map, same.plot, same.already_there.length], [2, false, fresh.plot, 1]);
+    assert.match(same.note, /closed/);
 
     assert.deepEqual(errors, []);
     await context.close();
