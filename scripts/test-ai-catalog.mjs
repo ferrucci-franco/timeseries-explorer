@@ -876,17 +876,18 @@ test('integral summary: a total over hours says how it reads over seconds (W·h 
     assert.equal(integralSummary({ headers, rows: [['p_W', 456343, '[?]·s']] }).note, undefined);
 });
 
-test('curve fit summary: a model without offset that fits badly names the one with offset', () => {
+test('curve fit summary: a poor exponential fit says why (no offset, or a range from before the step)', () => {
     const fits = curveFitSummary({
         headers: ['fit', 'model', 'r_squared', 'time_constant'],
         columns: [['F1', 'F2', 'F3', 'F4'], ['first-order', 'first-order', 'exponential', 'first-order-offset'],
-            [0.894294, 0.999, 0.5, 0.6], [51.9344, 85.1, '', 85]],
+            [0.894294, 0.999, 0.5, 0.6], [51.9344, 85.1, '', 1.81]],
     }).fits;
     assert.match(fits[0].note, /first-order-offset/);
     assert.match(fits[0].note, /0\.894294/);
     assert.equal(fits[1].note, undefined, 'a good fit has no note');
     assert.match(fits[2].note, /exponential-offset/);
-    assert.equal(fits[3].note, undefined, 'a model with offset has no note');
+    assert.match(fits[3].note, /range starts at the step/, 'a model with offset that fits badly: the range');
+    assert.match(fits[0].note, /tell the user/);
     assert.deepEqual(curveFitSummary(null), { fits: [] });
 });
 

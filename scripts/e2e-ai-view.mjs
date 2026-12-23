@@ -320,7 +320,7 @@ async function scenario(mode) {
         answer = await call('save_view', { kind: 'project' });
         assert.equal(answer.error?.code, 'not_available_in_mode', JSON.stringify(answer));
         assert.match(answer.error.message, /ai-view\.csv is in memory-saving mode/);
-        assert.match(answer.error.message, /kind "view"/);
+        assert.match(answer.error.message, /Nothing was saved\. .*kind "view"/);
         assert.equal(await page.locator('.modal-overlay, .modal-dialog').count(), 0, 'no dialog opened');
     }
 

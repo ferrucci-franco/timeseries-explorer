@@ -3835,7 +3835,7 @@ export function createCommandRunner(app, appHooks) {
             // answered it. Said here, before the user is asked anything.
             const lazy = app._projectLazyFileNames?.() || [];
             if (lazy.length) {
-                fail('not_available_in_mode', `${lazy.join(', ')} ${lazy.length === 1 ? 'is' : 'are'} in memory-saving mode: a project would copy ${lazy.length === 1 ? 'it' : 'them'} whole into the .zip, so the app does not save one. A view (kind "view") keeps the whole workspace without the data; kept next to the file${lazy.length === 1 ? '' : 's'}, it brings everything back.`);
+                fail('not_available_in_mode', `${lazy.join(', ')} ${lazy.length === 1 ? 'is' : 'are'} in memory-saving mode: a project would copy ${lazy.length === 1 ? 'it' : 'them'} whole into the .zip, so the app does not save one. Nothing was saved. A view (save_view kind "view", which asks the user again) keeps the whole workspace without the data; kept next to the file${lazy.length === 1 ? '' : 's'}, it brings everything back.`);
             }
         }
         const ext = args.kind === 'project' ? 'zip' : 'json';

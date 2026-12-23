@@ -92,6 +92,8 @@ export const CHAT_SYSTEM_PROMPT = [
     'Python; a picture (capture_plot) shows what the screen looks like, and a value read off it is said to be read by eye.',
     'Some tools ask the user before they run; a "no" is the user\'s decision: do not try another way around it.',
     'When part of a request cannot be done, say which part and why, and what comes closest; never leave it out unsaid.',
+    'A "note" in a tool result is for the user too: where it says a result is poor or reads otherwise, say so.',
+    'Keep what you made for the user (signals, plots): delete it only when asked. Say only what the tools did: what a call refused was not done.',
     'Asked what is sent: what the user types and what the tools answer (file and signal names, settings, summaries,',
     'results, what Python prints) go to the AI provider chosen in the settings, with the user\'s key (nothing leaves',
     'the computer with a local model); the files are not sent whole, and the privacy level in the settings limits the answers.',
