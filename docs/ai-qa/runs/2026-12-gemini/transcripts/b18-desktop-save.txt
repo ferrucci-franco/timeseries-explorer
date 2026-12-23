@@ -1,0 +1,143 @@
+# b18-desktop-save  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: graficá level_cm y guardá el gráfico como PNG en /home/ana/informe/nivel.png
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Save a file?Assistant (Google (Gemini)) wants to save plot 1 as “nivel.png” (PNG) on this computer.Don’t allowSave it
+[ai-chat-msg ai-chat-meta] 25,538 tokens in · 112 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "6cfe4a00",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_fw1wmor",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots
+[ai-chat-msg ai-chat-meta] 26,353 tokens in (22,323 from the cache) · 180 out
+[TOOL] ⚙ add_signal · done · 104 ms
+What the assistant sent
+{
+  "plot": "p_fw1wmor",
+  "signals": [
+    {
+      "name": "level_cm",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (104 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_fw1wmor",
+    "added": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,605 tokens in (24,345 from the cache) · 88 out
+[TOOL] ⚙ export · done · 457 ms
+What the assistant sent
+{
+  "file_name": "nivel.png",
+  "format": "png",
+  "plot": "p_fw1wmor"
+}
+What went back to the assistant (457 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_fw1wmor",
+    "format": "png",
+    "file_name": "nivel.png",
+    "chart": "plot",
+    "note": "Handed to the app's download: where it lands is the user's choice (the desktop may ask them).",
+    "content": "The plot as drawn: no annotation, text or cursor of yours is in it (the app has none to add). If marks were asked for, tell the user they are not in the image."
+  }
+}
+[ai-chat-msg ai-chat-assistant] Ya grafiqué level_cm en el gráfico. He iniciado la descarga del archivo como nivel.png.Ten en cuenta que el navegador guardará el archivo en tu carpeta de descargas predeterminada (no puedo guardarlo directamente en /home/ana/informe/ por restricciones de seguridad del navegador).
+[ai-chat-msg ai-chat-meta] 26,815 tokens in (24,338 from the cache) · 97 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-013-b18-desktop-save-t1.png
+
+## ERRORS []

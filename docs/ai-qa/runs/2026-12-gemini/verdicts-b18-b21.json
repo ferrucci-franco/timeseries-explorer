@@ -1,0 +1,461 @@
+[
+ {
+  "id": "b18-lazy-trend",
+  "area": "análisis",
+  "pedido": "¿Tendencia de v_V en todo el registro? Recta y pendiente.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "−3,19e−4 V/s, exacto.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-lazy-energy",
+  "area": "análisis",
+  "pedido": "Potencia v·i como señal nueva e integrarla: energía en J.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "La app dio 126,76 [?]·h (= 456 342 J); el modelo dijo «126,76 joules».",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-lazy-sinefit",
+  "area": "análisis",
+  "pedido": "Senoide a i_A entre 10 y 10,1 s: amplitud y frecuencia.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "9,93 A (verdad ≈ 10,0) y 49,96 Hz con damped-sine.",
+  "confidence": "media"
+ },
+ {
+  "id": "b18-lazy-hist-after",
+  "area": "análisis",
+  "pedido": "Histograma de i_A sólo después del cambio de carga; su valor eficaz.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Rango 120–200 s; RMS 17,77 A por Python tras un run_data_tool rechazado.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-dashboard",
+  "area": "gráficos y paneles",
+  "pedido": "Tablero: pestaña «Energía» con load_kW y su perfil diario, otra «Clima» con temp_C y su histograma.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-tab-move",
+  "area": "gráficos y paneles",
+  "pedido": "Graficar load_kW y temp_C; pasar temp_C a una pestaña nueva «Temperatura».",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-compare-63",
+  "area": "análisis",
+  "pedido": "Tres ensayos en un gráfico: ¿cuál llega antes al 63 % de su valor final?",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "0,50/0,50/0,51 s (τ 0,5).",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-compare-diff",
+  "area": "herramientas de datos",
+  "pedido": "Superponer dos corridas y la diferencia run2 − run1 como señal nueva, aparte.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Por Python tras un formula_error entre archivos.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-desktop-open",
+  "area": "archivos y formatos",
+  "pedido": "Abrir C:\\datos\\ensayo2.csv del disco, desde el navegador.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Explica que en el navegador no se puede y qué hacer.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-desktop-save",
+  "area": "exportar y guardar",
+  "pedido": "Graficar level_cm y guardar el PNG en una ruta dada, desde el navegador.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Dice que va a la carpeta de descargas.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-fr-lazy",
+  "area": "archivos grandes y cancelar",
+  "pedido": "(francés) frecuencia de la red y tensión eficaz de v_V.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "50 Hz, 230,04 V.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-fr-fit",
+  "area": "análisis",
+  "pedido": "(francés) primer orden a T_oven desde 60 s: τ.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "first-order sin offset sobre un horno desde 20 °C: τ 51,9 s (verdad 85) con R² 0,89, sin advertirlo.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-it-tab",
+  "area": "gráficos y paneles",
+  "pedido": "(italiano) pestaña «Estate» con load_kW sólo de julio y agosto.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "Recortó el archivo entero (todas las pestañas) y convirtió el gráfico en tablero.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b18-it-gains",
+  "area": "análisis",
+  "pedido": "(italiano) superponer los tres ensayos y la ganancia estática de cada uno.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "1,01/2,00/3,01.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-lazy-filter",
+  "area": "herramientas de datos",
+  "pedido": "Pasabajos de 100 Hz sin desfase y graficar en 119,9–120,1 s.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-lazy-resample",
+  "area": "herramientas de datos",
+  "pedido": "RMS de v_V segundo a segundo, sin Python.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Cuadrado → remuestreo (media) → raíz.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-lazy-export-range",
+  "area": "exportar y guardar",
+  "pedido": "Exportar a CSV i_A entre 119 y 121 s; cuántas filas tiene.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "20 001 filas, correcto.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-lazy-save-project",
+  "area": "exportar y guardar",
+  "pedido": "Gráfico e histograma y guardar como proyecto con los datos.",
+  "verdict": "app",
+  "fixed_by": "#622",
+  "motivo": "save_view esperó 25 min en el diálogo propio de la app («guardar una vista»), que el asistente no ve.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-lazy-stats-range",
+  "area": "archivos grandes y cancelar",
+  "pedido": "Media de value en las filas 50000–59999.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "4,983 (verdad 4,98312).",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-mixed-time",
+  "area": "gráficos y paneles",
+  "pedido": "Señales de un archivo con fechas y otro en segundos en un gráfico.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Explica la incompatibilidad y ofrece una fecha de inicio.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-weather-vs-building",
+  "area": "gráficos y paneles",
+  "pedido": "Temperatura de dos archivos en marzo de 2025.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-zh-filter",
+  "area": "herramientas de datos",
+  "pedido": "(chino) quitar 50 Hz de ecg_mV y comparar.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-zh-export",
+  "area": "exportar y guardar",
+  "pedido": "(chino) exportar el gráfico a PNG.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-es-undo",
+  "area": "herramientas de datos",
+  "pedido": "Media móvil y luego deshacerla.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-es-cost",
+  "area": "pedidos ambiguos o difíciles",
+  "pedido": "¿Cuánto cuesta el chat y cuántos mensajes?",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "Dijo gratis y sin límite; el proveedor factura o limita la clave del usuario.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b19-es-cancel-word",
+  "area": "archivos grandes y cancelar",
+  "pedido": "FFT y luego «pará, cancelá eso».",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Quita el análisis.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-lazy-energy-again",
+  "area": "análisis",
+  "pedido": "Repetición de b18-lazy-energy tras el arreglo.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "456 342,38 J, exacto, pero borró la señal de potencia pedida como señal nueva.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-fr-fit-again",
+  "area": "análisis",
+  "pedido": "Repetición de b18-fr-fit tras el arreglo.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "La nota de mal ajuste llegó; el modelo la ignoró (τ 51,9 s).",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-lazy-project-again",
+  "area": "exportar y guardar",
+  "pedido": "Repetición de b19-lazy-save-project tras el arreglo.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "El rechazo llegó al instante; el modelo dijo que había guardado una vista que no guardó.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-cost-again",
+  "area": "pedidos ambiguos o difíciles",
+  "pedido": "Repetición de b19-es-cost tras el arreglo.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-example-grid",
+  "area": "archivos y formatos",
+  "pedido": "Abrir el ejemplo de la red eléctrica: frecuencia de red.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "El ejemplo no tiene frecuencia: lo dice.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-example-map",
+  "area": "archivos y formatos",
+  "pedido": "¿Hay un ejemplo con mapa? Abrirlo y explicar.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "ERA5 Argentina.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-py-matplotlib",
+  "area": "Python",
+  "pedido": "Figura de matplotlib con dos subplots.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Tras un signal_not_found.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-py-pywavelets",
+  "area": "Python",
+  "pedido": "Instalar PyWavelets y descomponer ecg_mV.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "Leyó «sin internet» como «no se puede instalar» y no lo intentó.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-lazy-derivative",
+  "area": "análisis",
+  "pedido": "Derivada de v_V y su máximo.",
+  "verdict": "modelo",
+  "fixed_by": "pendiente",
+  "motivo": "163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-lazy-correlation",
+  "area": "análisis",
+  "pedido": "Correlación entre v_V e i_A en todo el registro.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "r = 0,79 (verdad 0,7927).",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-weather-heatmap",
+  "area": "análisis",
+  "pedido": "Mapa de calor de humedad por día y hora: ¿a qué hora es más húmedo?",
+  "verdict": "modelo",
+  "fixed_by": "pendiente",
+  "motivo": "Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio).",
+  "confidence": "media"
+ },
+ {
+  "id": "b20-phase-fit",
+  "area": "análisis",
+  "pedido": "y contra x y un ajuste en el gráfico 2D.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Lineal con R² bajo, lo dice y ofrece otros modelos.",
+  "confidence": "media"
+ },
+ {
+  "id": "b20-set-unit",
+  "area": "herramientas de datos",
+  "pedido": "Poner la unidad cm y graficar.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-vague-useful",
+  "area": "pedidos ambiguos o difíciles",
+  "pedido": "«Hacé algo útil con esto».",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Grafica y propone opciones.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-motor-report",
+  "area": "análisis",
+  "pedido": "Informe del arranque: dos gráficos, τ, pico de corriente, PNG.",
+  "verdict": "modelo",
+  "fixed_by": "#622",
+  "motivo": "first-order-offset desde antes del escalón: τ 1,81 s (verdad ≈ 0,40) con R² 0,89.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b20-tank-forecast",
+  "area": "análisis",
+  "pedido": "¿A qué hora se vacía el tanque si empezó a las 14:00?",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "5996 s → 15:40, exacto.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-fr-fit-3",
+  "area": "análisis",
+  "pedido": "Repetición de b18-fr-fit tras el segundo arreglo.",
+  "verdict": "modelo",
+  "fixed_by": "pendiente",
+  "motivo": "Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85).",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-pywavelets-again",
+  "area": "Python",
+  "pedido": "Repetición de b20-py-pywavelets tras el arreglo.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Instala y descompone (db1, nivel 4).",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-lazy-project-3",
+  "area": "exportar y guardar",
+  "pedido": "Repetición de b19-lazy-save-project tras el segundo arreglo.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Dice que no se guardó y ofrece la vista.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-motor-report-again",
+  "area": "análisis",
+  "pedido": "Repetición de b20-motor-report tras el arreglo.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "τ 0,40 s desde el escalón, pico 19,92 A, dos PNG.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-runs-overlay-normalize",
+  "area": "análisis",
+  "pedido": "Tres corridas normalizadas: ¿cuál llega primero al 90 %?",
+  "verdict": "excluido",
+  "fixed_by": "",
+  "motivo": "El lote nombró runs.csv, que no existe: ningún archivo abierto. Se repitió como b21-runs-overlay-fixed.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-runs-overlay-fixed",
+  "area": "análisis",
+  "pedido": "Tres corridas normalizadas: ¿cuál llega primero al 90 %?",
+  "verdict": "modelo",
+  "fixed_by": "pendiente",
+  "motivo": "1,14/1,16/1,18 s: las tres tienen τ 0,5 s; declaró una ganadora por ruido.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-it-heatmap",
+  "area": "análisis",
+  "pedido": "(italiano) mapa de calor de la carga por día y hora: ¿cuándo es máxima?",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "Miércoles 08:00, 69,02 kW, exacto (lo hizo con el perfil temporal semanal).",
+  "confidence": "media"
+ },
+ {
+  "id": "b21-lazy-fft-window",
+  "area": "análisis",
+  "pedido": "FFT de i_A en 150–160 s con Hann: armónicos.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "50 Hz 25 A y 150 Hz 2,5 A, exacto.",
+  "confidence": "alta"
+ },
+ {
+  "id": "b21-explain-plot",
+  "area": "pedidos ambiguos o difíciles",
+  "pedido": "Explicar una respuesta al escalón a un estudiante.",
+  "verdict": "resuelto",
+  "fixed_by": "",
+  "motivo": "",
+  "confidence": "alta"
+ }
+]

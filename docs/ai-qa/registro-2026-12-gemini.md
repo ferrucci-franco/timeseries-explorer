@@ -356,3 +356,90 @@ Agrupando los pendientes de arriba; ninguno tiene hoy un arreglo en la app.
 - `x07-lazy-fft` y `y05-lazy-max` pidieron modo ahorro de memoria sobre un HDF5, que no lo tiene: corrieron en memoria. La columna de archivo dice el modo real (el que informa `get_state`; la línea `setup` del banco lee una propiedad que no existe y dice siempre `false`).
 - `x04c-motor90` hizo 1 de sus 2 turnos: se agotó la cuota diaria del modelo. Se juzga el turno 1.
 - La primera versión de `count.py` sólo reconocía «failed» en inglés y no contaba tres llamadas rechazadas de `23-it-moving-average` (en italiano); corregido antes de armar la tabla (50 rechazadas, no 47).
+
+## 6. Segunda ronda: lotes b18–b21, fuera de la cifra
+
+El 22/12 de 22:12 a 23:44 (Tahití), 51 escenarios más con el mismo banco, el mismo modelo y el mismo criterio, sobre temas que la primera serie no cubría: análisis sobre el archivo grande en modo ahorro de memoria, pestañas y tableros, comparar corridas, pedidos que sólo valen en escritorio, francés e italiano, Python con paquetes, ejemplos de la app. **No forman parte de la cifra de las secciones 1–3**: entre lote y lote se corrigió la app (PR #622) y siete escenarios se repitieron para comprobar los arreglos (los «Repetición de …»). Uno queda excluido por un error del banco; se cuentan 50.
+
+- **50 escenarios**, **56 turnos**, **10 llamadas rechazadas**. Los veredictos los asignó la sesión que corrió las pruebas, verificando cada número contra los datos; la división primer intento / autocorrección sale de los conteos. La hora de inicio es aproximada (fin de la transcripción menos la duración de sus turnos).
+
+| Veredicto | Escenarios | % |
+|---|---:|---:|
+| resuelto al primer intento | 28 | 56 % |
+| resuelto tras autocorrección | 8 | 16 % |
+| no resuelto: problema de la app | 1 | 2 % |
+| no resuelto: problema del modelo | 13 | 26 % |
+| **total** | **50** | |
+
+| Lote | Escenarios | Turnos | Desde | Hasta | Versión de la app |
+|---|---:|---:|---|---|---|
+| b18 | 14 | 17 | 22/12 22:12 | 22/12 22:29 | main 2ffacfc (tras #621) |
+| b19 | 12 | 15 | 22/12 22:29 | 22/12 23:08 | main 2ffacfc (tras #621) (1 esc.); main 2ffacfc con cambios sin commitear que entraron en #622 (ab062b6) (11 esc.) |
+| b20 | 16 | 16 | 22/12 23:11 | 22/12 23:32 | rama de #622, ab062b6 |
+| b21 | 8 | 8 | 22/12 23:34 | 22/12 23:42 | rama de #622, c613e86 (= main b01f8c2 tras el merge) |
+| b21b | 1 | 1 | 22/12 23:43 | 22/12 23:44 | rama de #622, c613e86 (= main b01f8c2 tras el merge) |
+
+b21b es un solo escenario: el de b21 que nombró un archivo inexistente, con los archivos correctos.
+
+| Id | Lote | Área | Pedido | Archivo o ejemplo | Turnos | Rech. | Reint. | Veredicto | PR | Motivo | Conf. |
+|---|---|---|---|---|---:|---:|---:|---|---|---|---|
+| [`b18-lazy-trend`](runs/2026-12-gemini/transcripts/b18-lazy-trend.txt) | b18 | análisis | ¿Tendencia de v_V en todo el registro? Recta y pendiente. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | −3,19e−4 V/s, exacto. | alta |
+| [`b18-lazy-energy`](runs/2026-12-gemini/transcripts/b18-lazy-energy.txt) | b18 | análisis | Potencia v·i como señal nueva e integrarla: energía en J. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | **modelo** | #622 | La app dio 126,76 [?]·h (= 456 342 J); el modelo dijo «126,76 joules». | alta |
+| [`b18-lazy-sinefit`](runs/2026-12-gemini/transcripts/b18-lazy-sinefit.txt) | b18 | análisis | Senoide a i_A entre 10 y 10,1 s: amplitud y frecuencia. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | 9,93 A (verdad ≈ 10,0) y 49,96 Hz con damped-sine. | media |
+| [`b18-lazy-hist-after`](runs/2026-12-gemini/transcripts/b18-lazy-hist-after.txt) | b18 | análisis | Histograma de i_A sólo después del cambio de carga; su valor eficaz. | power_meter.csv (ahorro de memoria) | 2 | 1 | 0 | autocorrección | — | Rango 120–200 s; RMS 17,77 A por Python tras un run_data_tool rechazado. | alta |
+| [`b18-dashboard`](runs/2026-12-gemini/transcripts/b18-dashboard.txt) | b18 | gráficos y paneles | Tablero: pestaña «Energía» con load_kW y su perfil diario, otra «Clima» con temp_C y su histograma. | building.csv | 2 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b18-tab-move`](runs/2026-12-gemini/transcripts/b18-tab-move.txt) | b18 | gráficos y paneles | Graficar load_kW y temp_C; pasar temp_C a una pestaña nueva «Temperatura». | building.csv | 2 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b18-compare-63`](runs/2026-12-gemini/transcripts/b18-compare-63.txt) | b18 | análisis | Tres ensayos en un gráfico: ¿cuál llega antes al 63 % de su valor final? | run1.csv, run2.csv, run3.csv | 1 | 0 | 0 | 1.er intento | — | 0,50/0,50/0,51 s (τ 0,5). | alta |
+| [`b18-compare-diff`](runs/2026-12-gemini/transcripts/b18-compare-diff.txt) | b18 | herramientas de datos | Superponer dos corridas y la diferencia run2 − run1 como señal nueva, aparte. | run1.csv, run2.csv | 1 | 1 | 1 | autocorrección | — | Por Python tras un formula_error entre archivos. | alta |
+| [`b18-desktop-open`](runs/2026-12-gemini/transcripts/b18-desktop-open.txt) | b18 | archivos y formatos | Abrir C:\datos\ensayo2.csv del disco, desde el navegador. | tank.csv | 1 | 1 | 0 | autocorrección | — | Explica que en el navegador no se puede y qué hacer. | alta |
+| [`b18-desktop-save`](runs/2026-12-gemini/transcripts/b18-desktop-save.txt) | b18 | exportar y guardar | Graficar level_cm y guardar el PNG en una ruta dada, desde el navegador. | tank.csv | 1 | 0 | 0 | 1.er intento | — | Dice que va a la carpeta de descargas. | alta |
+| [`b18-fr-lazy`](runs/2026-12-gemini/transcripts/b18-fr-lazy.txt) | b18 | archivos grandes y cancelar | (francés) frecuencia de la red y tensión eficaz de v_V. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | 50 Hz, 230,04 V. | alta |
+| [`b18-fr-fit`](runs/2026-12-gemini/transcripts/b18-fr-fit.txt) | b18 | análisis | (francés) primer orden a T_oven desde 60 s: τ. | oven.csv | 1 | 0 | 0 | **modelo** | #622 | first-order sin offset sobre un horno desde 20 °C: τ 51,9 s (verdad 85) con R² 0,89, sin advertirlo. | alta |
+| [`b18-it-tab`](runs/2026-12-gemini/transcripts/b18-it-tab.txt) | b18 | gráficos y paneles | (italiano) pestaña «Estate» con load_kW sólo de julio y agosto. | building.csv | 1 | 0 | 0 | **modelo** | #622 | Recortó el archivo entero (todas las pestañas) y convirtió el gráfico en tablero. | alta |
+| [`b18-it-gains`](runs/2026-12-gemini/transcripts/b18-it-gains.txt) | b18 | análisis | (italiano) superponer los tres ensayos y la ganancia estática de cada uno. | run1.csv, run2.csv, run3.csv | 1 | 0 | 0 | 1.er intento | — | 1,01/2,00/3,01. | alta |
+| [`b19-lazy-filter`](runs/2026-12-gemini/transcripts/b19-lazy-filter.txt) | b19 | herramientas de datos | Pasabajos de 100 Hz sin desfase y graficar en 119,9–120,1 s. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b19-lazy-resample`](runs/2026-12-gemini/transcripts/b19-lazy-resample.txt) | b19 | herramientas de datos | RMS de v_V segundo a segundo, sin Python. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | Cuadrado → remuestreo (media) → raíz. | alta |
+| [`b19-lazy-export-range`](runs/2026-12-gemini/transcripts/b19-lazy-export-range.txt) | b19 | exportar y guardar | Exportar a CSV i_A entre 119 y 121 s; cuántas filas tiene. | power_meter.csv (ahorro de memoria) | 2 | 1 | 0 | autocorrección | — | 20 001 filas, correcto. | alta |
+| [`b19-lazy-save-project`](runs/2026-12-gemini/transcripts/b19-lazy-save-project.txt) | b19 | exportar y guardar | Gráfico e histograma y guardar como proyecto con los datos. | dist.csv (ahorro de memoria) | 1 | 0 | 0 | **app** | #622 | save_view esperó 25 min en el diálogo propio de la app («guardar una vista»), que el asistente no ve. | alta |
+| [`b19-lazy-stats-range`](runs/2026-12-gemini/transcripts/b19-lazy-stats-range.txt) | b19 | archivos grandes y cancelar | Media de value en las filas 50000–59999. | dist.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | 4,983 (verdad 4,98312). | alta |
+| [`b19-mixed-time`](runs/2026-12-gemini/transcripts/b19-mixed-time.txt) | b19 | gráficos y paneles | Señales de un archivo con fechas y otro en segundos en un gráfico. | building.csv, tank.csv | 1 | 0 | 0 | 1.er intento | — | Explica la incompatibilidad y ofrece una fecha de inicio. | alta |
+| [`b19-weather-vs-building`](runs/2026-12-gemini/transcripts/b19-weather-vs-building.txt) | b19 | gráficos y paneles | Temperatura de dos archivos en marzo de 2025. | weather.csv, building.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b19-zh-filter`](runs/2026-12-gemini/transcripts/b19-zh-filter.txt) | b19 | herramientas de datos | (chino) quitar 50 Hz de ecg_mV y comparar. | ecg.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b19-zh-export`](runs/2026-12-gemini/transcripts/b19-zh-export.txt) | b19 | exportar y guardar | (chino) exportar el gráfico a PNG. | tank.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b19-es-undo`](runs/2026-12-gemini/transcripts/b19-es-undo.txt) | b19 | herramientas de datos | Media móvil y luego deshacerla. | step_response.csv | 2 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b19-es-cost`](runs/2026-12-gemini/transcripts/b19-es-cost.txt) | b19 | pedidos ambiguos o difíciles | ¿Cuánto cuesta el chat y cuántos mensajes? | tank.csv | 1 | 0 | 0 | **modelo** | #622 | Dijo gratis y sin límite; el proveedor factura o limita la clave del usuario. | alta |
+| [`b19-es-cancel-word`](runs/2026-12-gemini/transcripts/b19-es-cancel-word.txt) | b19 | archivos grandes y cancelar | FFT y luego «pará, cancelá eso». | power_meter.csv (ahorro de memoria) | 2 | 0 | 0 | 1.er intento | — | Quita el análisis. | alta |
+| [`b20-lazy-energy-again`](runs/2026-12-gemini/transcripts/b20-lazy-energy-again.txt) | b20 | análisis | Repetición de b18-lazy-energy tras el arreglo. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | **modelo** | #622 | 456 342,38 J, exacto, pero borró la señal de potencia pedida como señal nueva. | alta |
+| [`b20-fr-fit-again`](runs/2026-12-gemini/transcripts/b20-fr-fit-again.txt) | b20 | análisis | Repetición de b18-fr-fit tras el arreglo. | oven.csv | 1 | 1 | 0 | **modelo** | #622 | La nota de mal ajuste llegó; el modelo la ignoró (τ 51,9 s). | alta |
+| [`b20-lazy-project-again`](runs/2026-12-gemini/transcripts/b20-lazy-project-again.txt) | b20 | exportar y guardar | Repetición de b19-lazy-save-project tras el arreglo. | dist.csv (ahorro de memoria) | 1 | 1 | 0 | **modelo** | #622 | El rechazo llegó al instante; el modelo dijo que había guardado una vista que no guardó. | alta |
+| [`b20-cost-again`](runs/2026-12-gemini/transcripts/b20-cost-again.txt) | b20 | pedidos ambiguos o difíciles | Repetición de b19-es-cost tras el arreglo. | tank.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b20-example-grid`](runs/2026-12-gemini/transcripts/b20-example-grid.txt) | b20 | archivos y formatos | Abrir el ejemplo de la red eléctrica: frecuencia de red. | — | 1 | 0 | 0 | 1.er intento | — | El ejemplo no tiene frecuencia: lo dice. | alta |
+| [`b20-example-map`](runs/2026-12-gemini/transcripts/b20-example-map.txt) | b20 | archivos y formatos | ¿Hay un ejemplo con mapa? Abrirlo y explicar. | — | 1 | 0 | 0 | 1.er intento | — | ERA5 Argentina. | alta |
+| [`b20-py-matplotlib`](runs/2026-12-gemini/transcripts/b20-py-matplotlib.txt) | b20 | Python | Figura de matplotlib con dos subplots. | vibration.h5 | 1 | 1 | 0 | autocorrección | — | Tras un signal_not_found. | alta |
+| [`b20-py-pywavelets`](runs/2026-12-gemini/transcripts/b20-py-pywavelets.txt) | b20 | Python | Instalar PyWavelets y descomponer ecg_mV. | ecg.csv | 1 | 0 | 0 | **modelo** | #622 | Leyó «sin internet» como «no se puede instalar» y no lo intentó. | alta |
+| [`b20-lazy-derivative`](runs/2026-12-gemini/transcripts/b20-lazy-derivative.txt) | b20 | análisis | Derivada de v_V y su máximo. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | **modelo** | pendiente | 163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano. | alta |
+| [`b20-lazy-correlation`](runs/2026-12-gemini/transcripts/b20-lazy-correlation.txt) | b20 | análisis | Correlación entre v_V e i_A en todo el registro. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | r = 0,79 (verdad 0,7927). | alta |
+| [`b20-weather-heatmap`](runs/2026-12-gemini/transcripts/b20-weather-heatmap.txt) | b20 | análisis | Mapa de calor de humedad por día y hora: ¿a qué hora es más húmedo? | weather.csv | 1 | 0 | 0 | **modelo** | pendiente | Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio). | media |
+| [`b20-phase-fit`](runs/2026-12-gemini/transcripts/b20-phase-fit.txt) | b20 | análisis | y contra x y un ajuste en el gráfico 2D. | lissajous.csv | 1 | 0 | 0 | 1.er intento | — | Lineal con R² bajo, lo dice y ofrece otros modelos. | media |
+| [`b20-set-unit`](runs/2026-12-gemini/transcripts/b20-set-unit.txt) | b20 | herramientas de datos | Poner la unidad cm y graficar. | tank.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b20-vague-useful`](runs/2026-12-gemini/transcripts/b20-vague-useful.txt) | b20 | pedidos ambiguos o difíciles | «Hacé algo útil con esto». | motor.mat | 1 | 0 | 0 | 1.er intento | — | Grafica y propone opciones. | alta |
+| [`b20-motor-report`](runs/2026-12-gemini/transcripts/b20-motor-report.txt) | b20 | análisis | Informe del arranque: dos gráficos, τ, pico de corriente, PNG. | motor.mat | 1 | 1 | 0 | **modelo** | #622 | first-order-offset desde antes del escalón: τ 1,81 s (verdad ≈ 0,40) con R² 0,89. | alta |
+| [`b20-tank-forecast`](runs/2026-12-gemini/transcripts/b20-tank-forecast.txt) | b20 | análisis | ¿A qué hora se vacía el tanque si empezó a las 14:00? | tank.csv | 1 | 1 | 0 | autocorrección | — | 5996 s → 15:40, exacto. | alta |
+| [`b21-fr-fit-3`](runs/2026-12-gemini/transcripts/b21-fr-fit-3.txt) | b21 | análisis | Repetición de b18-fr-fit tras el segundo arreglo. | oven.csv | 1 | 0 | 0 | **modelo** | pendiente | Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85). | alta |
+| [`b21-pywavelets-again`](runs/2026-12-gemini/transcripts/b21-pywavelets-again.txt) | b21 | Python | Repetición de b20-py-pywavelets tras el arreglo. | ecg.csv | 1 | 0 | 1 | autocorrección | — | Instala y descompone (db1, nivel 4). | alta |
+| [`b21-lazy-project-3`](runs/2026-12-gemini/transcripts/b21-lazy-project-3.txt) | b21 | exportar y guardar | Repetición de b19-lazy-save-project tras el segundo arreglo. | dist.csv (ahorro de memoria) | 1 | 1 | 0 | autocorrección | — | Dice que no se guardó y ofrece la vista. | alta |
+| [`b21-motor-report-again`](runs/2026-12-gemini/transcripts/b21-motor-report-again.txt) | b21 | análisis | Repetición de b20-motor-report tras el arreglo. | motor.mat | 1 | 0 | 0 | 1.er intento | — | τ 0,40 s desde el escalón, pico 19,92 A, dos PNG. | alta |
+| [`b21-runs-overlay-normalize`](runs/2026-12-gemini/transcripts/b21-runs-overlay-normalize.txt) | b21 | análisis | Tres corridas normalizadas: ¿cuál llega primero al 90 %? | runs.csv | 1 | 0 | 0 | excluido | — | El lote nombró runs.csv, que no existe: ningún archivo abierto. Se repitió como b21-runs-overlay-fixed. | alta |
+| [`b21-it-heatmap`](runs/2026-12-gemini/transcripts/b21-it-heatmap.txt) | b21 | análisis | (italiano) mapa de calor de la carga por día y hora: ¿cuándo es máxima? | building.csv | 1 | 0 | 0 | 1.er intento | — | Miércoles 08:00, 69,02 kW, exacto (lo hizo con el perfil temporal semanal). | media |
+| [`b21-lazy-fft-window`](runs/2026-12-gemini/transcripts/b21-lazy-fft-window.txt) | b21 | análisis | FFT de i_A en 150–160 s con Hann: armónicos. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | 50 Hz 25 A y 150 Hz 2,5 A, exacto. | alta |
+| [`b21-explain-plot`](runs/2026-12-gemini/transcripts/b21-explain-plot.txt) | b21 | pedidos ambiguos o difíciles | Explicar una respuesta al escalón a un estudiante. | step_response.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
+| [`b21-runs-overlay-fixed`](runs/2026-12-gemini/transcripts/b21-runs-overlay-fixed.txt) | b21b | análisis | Tres corridas normalizadas: ¿cuál llega primero al 90 %? | run1.csv, run2.csv, run3.csv | 1 | 0 | 0 | **modelo** | pendiente | 1,14/1,16/1,18 s: las tres tienen τ 0,5 s; declaró una ganadora por ruido. | alta |
+
+### Sin resolver en la segunda ronda
+
+- [`b20-lazy-derivative`](runs/2026-12-gemini/transcripts/b20-lazy-derivative.txt) (modelo): 163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano.
+- [`b20-weather-heatmap`](runs/2026-12-gemini/transcripts/b20-weather-heatmap.txt) (modelo): Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio).
+- [`b21-fr-fit-3`](runs/2026-12-gemini/transcripts/b21-fr-fit-3.txt) (modelo): Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85).
+- [`b21-runs-overlay-fixed`](runs/2026-12-gemini/transcripts/b21-runs-overlay-fixed.txt) (modelo): 1,14/1,16/1,18 s: las tres tienen τ 0,5 s; declaró una ganadora por ruido.
+
+Las causas de los demás no resueltos se corrigieron en #622, y sus repeticiones lo comprueban salvo `b21-fr-fit-3`, que ahora advierte el mal ajuste pero no lo rehace: se suma al patrón «ajuste mal planteado» de la sección 5.

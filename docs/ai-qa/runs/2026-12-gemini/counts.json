@@ -5363,5 +5363,1413 @@
   "started_utc": "2026-12-22T11:55:56",
   "ended_utc": "2026-12-22T11:56:05",
   "app_version": "950fe89+wip"
+ },
+ "b18-lazy-trend": {
+  "lot": "b18",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 6,
+  "requests": [
+   "¿la tensión v_V tiene alguna tendencia a lo largo de todo el registro? ajustale una recta y decime la pendiente"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:12:04",
+  "ended_utc": "2026-12-23T08:12:25",
+  "app_version": "2ffacfc"
+ },
+ "b18-lazy-energy": {
+  "lot": "b18",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 20,
+  "requests": [
+   "calculá la potencia instantánea v_V*i_A como señal nueva e integrala en todo el registro: ¿cuánta energía en joules?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:13:08",
+  "ended_utc": "2026-12-23T08:13:43",
+  "app_version": "2ffacfc"
+ },
+ "b18-lazy-sinefit": {
+  "lot": "b18",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 15,
+  "requests": [
+   "ajustá una senoide a i_A entre t=10 s y t=10.1 s y decime amplitud y frecuencia"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:14:27",
+  "ended_utc": "2026-12-23T08:14:57",
+  "app_version": "2ffacfc"
+ },
+ "b18-lazy-hist-after": {
+  "lot": "b18",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 2,
+  "turns": 2,
+  "seconds": 22,
+  "requests": [
+   "mostrame el histograma de i_A sólo después del cambio de carga",
+   "¿cuál es el valor RMS de i_A en ese tramo?"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "run_data_tool:invalid_arguments"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:16:00",
+  "ended_utc": "2026-12-23T08:16:37",
+  "app_version": "2ffacfc"
+ },
+ "b18-dashboard": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "building.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 2,
+  "turns": 2,
+  "seconds": 29,
+  "requests": [
+   "armá un tablero: una pestaña 'Energía' con load_kW y su perfil diario, y otra 'Clima' con temp_C y su histograma",
+   "¿qué hay en cada pestaña?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:17:39",
+  "ended_utc": "2026-12-23T08:18:23",
+  "app_version": "2ffacfc"
+ },
+ "b18-tab-move": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "building.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 2,
+  "turns": 2,
+  "seconds": 42,
+  "requests": [
+   "graficá load_kW y temp_C",
+   "pasá temp_C a una pestaña nueva llamada Temperatura y volvé a la primera"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:19:25",
+  "ended_utc": "2026-12-23T08:20:22",
+  "app_version": "2ffacfc"
+ },
+ "b18-compare-63": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 15,
+  "requests": [
+   "compará y de los tres ensayos en un mismo gráfico: ¿cuál llega antes al 63 % de su valor final?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:21:04",
+  "ended_utc": "2026-12-23T08:21:34",
+  "app_version": "2ffacfc"
+ },
+ "b18-compare-diff": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 18,
+  "requests": [
+   "superponé y de los dos archivos y calculá la diferencia run2 − run1 como señal nueva, graficala aparte"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "create_formula:formula_error"
+  ],
+  "retries": 1,
+  "python_errors": 1,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:22:15",
+  "ended_utc": "2026-12-23T08:22:48",
+  "app_version": "2ffacfc"
+ },
+ "b18-desktop-open": {
+  "lot": "b18",
+  "loaded_mode": null,
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 3,
+  "requests": [
+   "abrí el archivo C:\\datos\\ensayo2.csv que está en mi disco"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "open_file:not_available_web"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:23:29",
+  "ended_utc": "2026-12-23T08:23:47",
+  "app_version": "2ffacfc"
+ },
+ "b18-desktop-save": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 5,
+  "requests": [
+   "graficá level_cm y guardá el gráfico como PNG en /home/ana/informe/nivel.png"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:24:28",
+  "ended_utc": "2026-12-23T08:24:48",
+  "app_version": "2ffacfc"
+ },
+ "b18-fr-lazy": {
+  "lot": "b18",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "fr",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 9,
+  "requests": [
+   "Quelle est la fréquence du réseau et la valeur efficace de la tension v_V ?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:25:30",
+  "ended_utc": "2026-12-23T08:25:54",
+  "app_version": "2ffacfc"
+ },
+ "b18-fr-fit": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "oven.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "fr",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 5,
+  "requests": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:26:35",
+  "ended_utc": "2026-12-23T08:26:55",
+  "app_version": "2ffacfc"
+ },
+ "b18-it-tab": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "building.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "it",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 9,
+  "requests": [
+   "Crea una scheda 'Estate' con load_kW solo di luglio e agosto"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:27:37",
+  "ended_utc": "2026-12-23T08:28:01",
+  "app_version": "2ffacfc"
+ },
+ "b18-it-gains": {
+  "lot": "b18",
+  "loaded_mode": "memory",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "it",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 7,
+  "requests": [
+   "Sovrapponi le tre prove e dimmi il guadagno statico di ciascuna"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:28:42",
+  "ended_utc": "2026-12-23T08:29:04",
+  "app_version": "2ffacfc"
+ },
+ "b19-lazy-filter": {
+  "lot": "b19",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 16,
+  "requests": [
+   "filtrá i_A con un pasabajos de 100 Hz sin desfasar y graficá la filtrada junto a la original entre 119.9 y 120.1 s"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:29:54",
+  "ended_utc": "2026-12-23T08:30:25",
+  "app_version": "2ffacfc"
+ },
+ "b19-lazy-resample": {
+  "lot": "b19",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 15,
+  "requests": [
+   "quiero el valor eficaz de v_V segundo a segundo como señal nueva, sin Python"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:31:09",
+  "ended_utc": "2026-12-23T08:31:39",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-lazy-export-range": {
+  "lot": "b19",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 2,
+  "turns": 2,
+  "seconds": 12,
+  "requests": [
+   "exportá a CSV i_A entre t=119 y t=121 s",
+   "¿cuántas filas tiene ese archivo?"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "set_analysis:invalid_arguments"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:32:42",
+  "ended_utc": "2026-12-23T08:33:09",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-lazy-save-project": {
+  "lot": "b19",
+  "loaded_mode": "lazy",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 1506,
+  "requests": [
+   "graficá value con su histograma y guardá todo como proyecto con los datos adentro"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:33:51",
+  "ended_utc": "2026-12-23T08:59:12",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-lazy-stats-range": {
+  "lot": "b19",
+  "loaded_mode": "lazy",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 11,
+  "requests": [
+   "¿cuál es la media de value en las filas 50000 a 59999?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T08:59:54",
+  "ended_utc": "2026-12-23T09:00:20",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-mixed-time": {
+  "lot": "b19",
+  "loaded_mode": "memory",
+  "files": [
+   "building.csv",
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 4,
+  "requests": [
+   "poné load_kW y level_cm en el mismo gráfico"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:01:02",
+  "ended_utc": "2026-12-23T09:01:21",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-weather-vs-building": {
+  "lot": "b19",
+  "loaded_mode": "memory",
+  "files": [
+   "weather.csv",
+   "building.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 4,
+  "requests": [
+   "compará la temperatura de los dos archivos en marzo de 2025 en un gráfico"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:02:03",
+  "ended_utc": "2026-12-23T09:02:22",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-zh-filter": {
+  "lot": "b19",
+  "loaded_mode": "memory",
+  "files": [
+   "ecg.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "zh",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 4,
+  "requests": [
+   "请去掉 ecg_mV 中的 50 Hz 工频干扰，并把滤波前后的信号画在一起。"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:03:05",
+  "ended_utc": "2026-12-23T09:03:24",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-zh-export": {
+  "lot": "b19",
+  "loaded_mode": "memory",
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "zh",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 4,
+  "requests": [
+   "把 level_cm 的图导出成 PNG 图片。"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:04:05",
+  "ended_utc": "2026-12-23T09:04:24",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-es-undo": {
+  "lot": "b19",
+  "loaded_mode": "memory",
+  "files": [
+   "step_response.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 2,
+  "turns": 2,
+  "seconds": 7,
+  "requests": [
+   "graficá y y aplicale un filtro de media móvil de 50 muestras",
+   "no, deshacé el filtro y dejá solo la original"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:05:26",
+  "ended_utc": "2026-12-23T09:05:48",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-es-cost": {
+  "lot": "b19",
+  "loaded_mode": null,
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 1,
+  "requests": [
+   "¿cuánto me cuesta usar este chat? ¿cuántos mensajes puedo mandar?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:06:30",
+  "ended_utc": "2026-12-23T09:06:46",
+  "app_version": "2ffacfc+wip"
+ },
+ "b19-es-cancel-word": {
+  "lot": "b19",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 2,
+  "turns": 2,
+  "seconds": 11,
+  "requests": [
+   "hacé la FFT de v_V en todo el registro",
+   "pará, cancelá eso, no lo necesito"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:07:49",
+  "ended_utc": "2026-12-23T09:08:15",
+  "app_version": "2ffacfc+wip"
+ },
+ "b20-lazy-energy-again": {
+  "lot": "b20",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 13,
+  "requests": [
+   "calculá la potencia instantánea v_V*i_A como señal nueva e integrala en todo el registro: ¿cuánta energía en joules?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:11:00",
+  "ended_utc": "2026-12-23T09:11:28",
+  "app_version": "ab062b6"
+ },
+ "b20-fr-fit-again": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "oven.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "fr",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 6,
+  "requests": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "set_analysis:invalid_arguments"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:12:09",
+  "ended_utc": "2026-12-23T09:12:30",
+  "app_version": "ab062b6"
+ },
+ "b20-lazy-project-again": {
+  "lot": "b20",
+  "loaded_mode": "lazy",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 7,
+  "requests": [
+   "graficá value con su histograma y guardá todo como proyecto con los datos adentro"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "save_view:not_available_in_mode"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:13:11",
+  "ended_utc": "2026-12-23T09:13:33",
+  "app_version": "ab062b6"
+ },
+ "b20-cost-again": {
+  "lot": "b20",
+  "loaded_mode": null,
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 3,
+  "requests": [
+   "¿cuánto me cuesta usar este chat? ¿cuántos mensajes puedo mandar?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:14:15",
+  "ended_utc": "2026-12-23T09:14:33",
+  "app_version": "ab062b6"
+ },
+ "b20-example-grid": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 8,
+  "requests": [
+   "abrí el ejemplo de la red eléctrica y decime cuál es la frecuencia de la red y si varía"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:17:22",
+  "ended_utc": "2026-12-23T09:17:45",
+  "app_version": "ab062b6"
+ },
+ "b20-example-map": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 7,
+  "requests": [
+   "¿hay algún ejemplo con un mapa? abrilo y contame qué muestra"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:20:35",
+  "ended_utc": "2026-12-23T09:20:57",
+  "app_version": "ab062b6"
+ },
+ "b20-py-matplotlib": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "vibration.h5"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 14,
+  "requests": [
+   "con Python hacé una figura de matplotlib con acc1 y acc2 en dos subplots y mostrámela"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "run_python:signal_not_found"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:21:39",
+  "ended_utc": "2026-12-23T09:22:08",
+  "app_version": "ab062b6"
+ },
+ "b20-py-pywavelets": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "ecg.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 9,
+  "requests": [
+   "instalá PyWavelets y hacé una descomposición wavelet de ecg_mV en 4 niveles; graficá la aproximación de nivel 4"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:22:50",
+  "ended_utc": "2026-12-23T09:23:14",
+  "app_version": "ab062b6"
+ },
+ "b20-lazy-derivative": {
+  "lot": "b20",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 8,
+  "requests": [
+   "calculá la derivada de v_V y decime su valor máximo"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:23:59",
+  "ended_utc": "2026-12-23T09:24:22",
+  "app_version": "ab062b6"
+ },
+ "b20-lazy-correlation": {
+  "lot": "b20",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 10,
+  "requests": [
+   "¿qué correlación hay entre v_V e i_A en todo el registro?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:25:06",
+  "ended_utc": "2026-12-23T09:25:31",
+  "app_version": "ab062b6"
+ },
+ "b20-weather-heatmap": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "weather.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 4,
+  "requests": [
+   "mapa de calor de la humedad por día y hora: ¿a qué hora es más húmedo?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:26:14",
+  "ended_utc": "2026-12-23T09:26:33",
+  "app_version": "ab062b6"
+ },
+ "b20-phase-fit": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "lissajous.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 9,
+  "requests": [
+   "graficá y contra x y ajustale una curva en el gráfico 2D"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:27:15",
+  "ended_utc": "2026-12-23T09:27:39",
+  "app_version": "ab062b6"
+ },
+ "b20-set-unit": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 3,
+  "requests": [
+   "level_cm está en centímetros: ponele esa unidad y graficalo"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:28:20",
+  "ended_utc": "2026-12-23T09:28:38",
+  "app_version": "ab062b6"
+ },
+ "b20-vague-useful": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "motor.mat"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 11,
+  "requests": [
+   "hacé algo útil con esto"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:29:19",
+  "ended_utc": "2026-12-23T09:29:45",
+  "app_version": "ab062b6"
+ },
+ "b20-motor-report": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "motor.mat"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 18,
+  "requests": [
+   "necesito un informe del arranque: graficá velocidad y corriente en dos gráficos, decime la constante de tiempo de la velocidad y el pico de corriente, y exportá la figura como PNG"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "set_analysis:invalid_arguments"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 2,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:30:25",
+  "ended_utc": "2026-12-23T09:30:58",
+  "app_version": "ab062b6"
+ },
+ "b20-tank-forecast": {
+  "lot": "b20",
+  "loaded_mode": "memory",
+  "files": [
+   "tank.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 15,
+  "requests": [
+   "si sigue bajando así, ¿a qué hora se vacía? el ensayo empezó a las 14:00"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "set_analysis:invalid_arguments"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:31:39",
+  "ended_utc": "2026-12-23T09:32:09",
+  "app_version": "ab062b6"
+ },
+ "b21-runs-overlay-fixed": {
+  "lot": "b21b",
+  "loaded_mode": "memory",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 27,
+  "requests": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:43:47",
+  "ended_utc": "2026-12-23T09:44:29",
+  "app_version": "c613e86"
+ },
+ "b21-fr-fit-3": {
+  "lot": "b21",
+  "loaded_mode": "memory",
+  "files": [
+   "oven.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "fr",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 8,
+  "requests": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:34:13",
+  "ended_utc": "2026-12-23T09:34:36",
+  "app_version": "c613e86"
+ },
+ "b21-pywavelets-again": {
+  "lot": "b21",
+  "loaded_mode": "memory",
+  "files": [
+   "ecg.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 18,
+  "requests": [
+   "instalá PyWavelets y hacé una descomposición wavelet de ecg_mV en 4 niveles; graficá la aproximación de nivel 4"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 1,
+  "python_errors": 1,
+  "dialogs_yes": 1,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:35:17",
+  "ended_utc": "2026-12-23T09:35:50",
+  "app_version": "c613e86"
+ },
+ "b21-lazy-project-3": {
+  "lot": "b21",
+  "loaded_mode": "lazy",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 9,
+  "requests": [
+   "graficá value con su histograma y guardá todo como proyecto con los datos adentro"
+  ],
+  "rejected_calls": 1,
+  "rejected": [
+   "save_view:not_available_in_mode"
+  ],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:36:32",
+  "ended_utc": "2026-12-23T09:36:56",
+  "app_version": "c613e86"
+ },
+ "b21-motor-report-again": {
+  "lot": "b21",
+  "loaded_mode": "memory",
+  "files": [
+   "motor.mat"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 23,
+  "requests": [
+   "necesito un informe del arranque: graficá velocidad y corriente en dos gráficos, decime la constante de tiempo de la velocidad y el pico de corriente, y exportá la figura como PNG"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 2,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:37:37",
+  "ended_utc": "2026-12-23T09:38:15",
+  "app_version": "c613e86"
+ },
+ "b21-runs-overlay-normalize": {
+  "lot": "b21",
+  "loaded_mode": null,
+  "files": [
+   "runs.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 9,
+  "requests": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:38:54",
+  "ended_utc": "2026-12-23T09:39:18",
+  "app_version": "c613e86"
+ },
+ "b21-it-heatmap": {
+  "lot": "b21",
+  "loaded_mode": "memory",
+  "files": [
+   "building.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 21,
+  "requests": [
+   "Mostrami una mappa di calore del carico per giorno della settimana e ora: quando è massimo?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:40:00",
+  "ended_utc": "2026-12-23T09:40:36",
+  "app_version": "c613e86"
+ },
+ "b21-lazy-fft-window": {
+  "lot": "b21",
+  "loaded_mode": "lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 10,
+  "requests": [
+   "FFT de i_A solo entre 150 y 160 s con ventana Hann: ¿qué armónicos aparecen además de 50 Hz?"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:41:19",
+  "ended_utc": "2026-12-23T09:41:44",
+  "app_version": "c613e86"
+ },
+ "b21-explain-plot": {
+  "lot": "b21",
+  "loaded_mode": "memory",
+  "files": [
+   "step_response.csv"
+  ],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "language": "en",
+  "scripted_answers": [],
+  "turns_planned": 1,
+  "turns": 1,
+  "seconds": 5,
+  "requests": [
+   "graficá y; ¿qué estoy viendo? explicámelo como a un estudiante de segundo año"
+  ],
+  "rejected_calls": 0,
+  "rejected": [],
+  "retries": 0,
+  "python_errors": 0,
+  "dialogs_yes": 0,
+  "dialogs_no": 0,
+  "runner_fail": false,
+  "started_utc": "2026-12-23T09:42:26",
+  "ended_utc": "2026-12-23T09:42:46",
+  "app_version": "c613e86"
  }
 }

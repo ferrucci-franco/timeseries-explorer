@@ -1,0 +1,170 @@
+# b20-py-matplotlib  files=['vibration.h5'] lazy=False
+# setup: [{"name":"vibration","lazy":false}]
+chat ready
+
+
+## TURN 1 (14s, retries 0) USER: con Python hacé una figura de matplotlib con acc1 y acc2 en dos subplots y mostrámela
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Let the assistant run Python?Assistant (Google (Gemini)) wants to run Python code in this app’s Python panel, for as long as it stays connected.
+You will see each piece of code and its output in the panel. What the code prints goes back to Assis
+[ai-chat-msg ai-chat-meta] 25,657 tokens in (22,326 from the cache) · 112 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "798ca40f",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "vibration.h5",
+        "format": "h5",
+        "mode": "memory",
+        "rows": 20480,
+        "rows_exact": true,
+        "time": {
+          "name": "netcdf:@axis/%2Frun1%2Ftime",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 9.99951171875
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "netcdf:run1/acc1",
+              "unit": ""
+            },
+            {
+              "name": "netcdf:run1/acc2",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_beoo9sx",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,029 tokens in (22,320 from the cache) · 440 out
+[TOOL] ⚙ run_python · failed: signal_not_found · 1 ms
+What the assistant sent
+{
+  "figures": "png",
+  "load": {
+    "file": "f1",
+    "signals": [
+      "netcdf:run1/time",
+      "netcdf:run1/acc1",
+      "netcdf:run1/acc2"
+    ]
+  },
+  "code": "import matplotlib.pyplot as plt\nimport numpy as np\n\n# 'sig' is automatically available after loading\nt = sig[\"netcdf:run1/time\"]\nacc1 = sig[\"netcdf:run1/acc1\"]\nacc2 = sig[\"netcdf:run1/acc2\"]\n\nfig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6))\nax1.plot(t, acc1, label='acc1')\nax1.set_title('acc1')\nax2.plot(t, acc2, label='acc2', color='orange')\nax2.set_title('acc2')\nplt.tight_layout()\nplt.show()"
+}
+What went back to the assistant (1 ms)
+{
+  "ok": false,
+  "error": {
+    "code": "signal_not_found",
+    "message": "File f1 has no signal \"netcdf:run1/time\".",
+    "file": "f1",
+    "did_you_mean": [
+      "netcdf:run1/acc1",
+      "netcdf:run1/acc2"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,550 tokens in (24,344 from the cache) · 534 out
+[TOOL] ⚙ run_python · done · 8188 ms
+What the assistant sent
+{
+  "load": {
+    "file": "f1",
+    "signals": [
+      "netcdf:run1/acc1",
+      "netcdf:run1/acc2"
+    ]
+  },
+  "code": "import matplotlib.pyplot as plt\n\n# Using the automatically provided 't' and the loaded signals\nacc1 = sig[\"netcdf:run1/acc1\"]\nacc2 = sig[\"netcdf:run1/acc2\"]\n\nfig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6))\nax1.plot(t, acc1, label='acc1')\nax1.set_title('acc1')\nax1.grid(True)\nax2.plot(t, acc2, label='acc2', color='orange')\nax2.set_title('acc2')\nax2.grid(True)\nplt.tight_layout()",
+  "figures": "png"
+}
+What went back to the assistant (8188 ms)
+{
+  "ok": true,
+  "result": {
+    "loaded": {
+      "file": "f1",
+      "form": "numpy",
+      "signals": [
+        "netcdf:run1/acc1",
+        "netcdf:run1/acc2"
+      ],
+      "rows": 20480,
+      "variables": {
+        "sig": "dict: signal name → read-only numpy array",
+        "t": "numpy array of the time in seconds",
+        "fs": "sample rate in Hz, or None"
+      },
+      "fs": 2048
+    },
+    "ok": true,
+    "stdout": "",
+    "stderr": "",
+    "value": null,
+    "variables": [
+      {
+        "name": "acc1",
+        "type": "ndarray",
+        "size": "20480"
+      },
+      {
+        "name": "acc2",
+        "type": "ndarray",
+        "size": "20480"
+      },
+      {
+        "name": "ax1",
+        "type": "Axes"
+      },
+      {
+        "name": "ax2",
+        "type": "Axes"
+      },
+      {
+        "name": "fig",
+        "type": "Figure"
+      },
+      {
+        "name"
+[ai-chat-msg ai-chat-assistant] Aquí tenés la figura generada con matplotlib que muestra acc1 y acc2 en subplots separados.
+[ai-chat-msg ai-chat-meta] 28,417 tokens in (26,378 from the cache) · 32 out
+[UI] {'tabs': ['Tab 1', 'script.py●×'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-039-b20-py-matplotlib-t1.png
+
+## ERRORS []

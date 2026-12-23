@@ -1,0 +1,232 @@
+# b20-example-map  files=[] lazy=False
+# setup: []
+chat ready
+
+
+## TURN 1 (7s, retries 0) USER: ¿hay algún ejemplo con un mapa? abrilo y contame qué muestra
+[ai-chat-msg ai-chat-meta] 25,650 tokens in · 124 out
+[TOOL] ⚙ open_file · done · 1585 ms
+What the assistant sent
+{
+  "example": "era5-argentina"
+}
+What went back to the assistant (1585 ms)
+{
+  "ok": true,
+  "result": {
+    "opened": [
+      "f1"
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "era5-argentina-august-2024.nc",
+        "format": "nc",
+        "mode": "memory",
+        "rows": 248,
+        "rows_exact": true,
+        "time": {
+          "name": "valid_time",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2024-08-01T00:00:00.000Z",
+          "end": "2024-08-31T21:00:00.000Z"
+        },
+        "variables": {
+          "count": 0,
+          "first": []
+        },
+        "active": true,
+        "gridded": {
+          "map_open": true,
+          "places": []
+        }
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_1qn29kd",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,003 tokens in (22,320 from the cache) · 140 out
+[TOOL] ⚙ get_state · done · 2 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (2 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "6d3e3520",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "era5-argentina-august-2024.nc",
+        "format": "nc",
+        "mode": "memory",
+        "rows": 248,
+        "rows_exact": true,
+        "time": {
+          "name": "valid_time",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2024-08-01T00:00:00.000Z",
+          "end": "2024-08-31T21:00:00.000Z"
+        },
+        "variables": {
+          "count": 0,
+          "first": []
+        },
+        "active": true,
+        "gridded": {
+          "map_open": true,
+          "places": []
+        }
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_1qn29kd",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+       
+[ai-chat-msg ai-chat-meta] 26,910 tokens in (24,347 from the cache) · 101 out
+[TOOL] ⚙ list_variables · done · 0 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (0 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "total": 0,
+    "matched": 0,
+    "offset": 0,
+    "variables": []
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,050 tokens in (24,340 from the cache) · 102 out
+[TOOL] ⚙ set_map · done · 2 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (2 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "era5-argentina-august-2024",
+    "open": true,
+    "variables": [
+      {
+        "name": "d2m",
+        "long_name": "2 metre dewpoint temperature",
+        "units": "K"
+      },
+      {
+        "name": "msl",
+        "long_name": "Mean sea level pressure",
+        "units": "Pa"
+      },
+      {
+        "name": "t2m",
+        "long_name": "2 metre temperature",
+        "units": "K"
+      },
+      {
+        "name": "tcc",
+        "long_name": "Total cloud cover",
+        "units": "(0 - 1)"
+      },
+      {
+        "name": "u10",
+        "long_name": "10 metre U wind component",
+        "units": "m s⁻¹"
+      },
+      {
+        "name": "v10",
+        "long_name": "10 metre V wind component",
+        "units": "m s⁻¹"
+      }
+    ],
+    "variable": "d2m",
+    "time": {
+      "step": 1,
+      "steps": 248,
+      "label": "2024-08-01 00:00",
+      "first": "2024-08-01 00:00",
+      "last": "2024-08-31 21:00"
+    },
+    "playing": false,
+    "speed": 2,
+    "stride": "step",
+    "palette": "Viridis",
+    "scale": {
+      "min": 223.505,
+      "max": 294.566,
+      "source": "sample",
+      "robust": false,
+      "symmetric": false
+    },
+    "grid": {
+      "lat": [
+        -56,
+        -21
+      ],
+      "lon": [
+        -74,
+        -52
+      ],
+      "rows": 71,
+      "columns": 45
+    },
+    "zoom": "whole",
+    "point_method": "nearest"
+[ai-chat-msg ai-chat-assistant] ¡Sí! Abrí un ejemplo de datos climáticos llamado ERA5 sobre Argentina (agosto 2024).Este ejemplo muestra un mapa interactivo de datos atmosféricos (datos del modelo ERA5) sobre la región de Argentina. Actualmente, el mapa está configurado para visualizar la variable d2m (temperatura de punto de rocío a 2 metros, medida en Kelvin), pero también incluye otras variables meteorológicas que podés explorar:•msl: Presión a nivel del mar (en Pa).•t2m: Temperatura del aire a 2 metros (en K).•tcc: Cobertura nubosa total (escala de 0 a 1).•u10 y v10: Componentes U y V del viento a 10 metros (en m/s).El conjunto de datos cubre todo el mes de agosto de 2024, con pasos temporales de 3 horas. Podés usar los controles del mapa para reproducir la evolución temporal de estas variables y ver cómo cambian a lo largo del mes.
+[ai-chat-msg ai-chat-meta] 27,561 tokens in (24,335 from the cache) · 362 out
+[UI] {'tabs': ['Map 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-038-b20-example-map-t1.png
+
+## ERRORS []

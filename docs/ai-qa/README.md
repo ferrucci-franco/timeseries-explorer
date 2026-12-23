@@ -12,7 +12,7 @@ modelo simulado: aquí el modelo es real y los pedidos son de usuario.
 |---|---|
 | [`paso-a-paso.md`](paso-a-paso.md) | Para el dueño: instalar, abrir la app y Codex, con los comandos |
 | [`escenarios.md`](escenarios.md) | Los pedidos de usuario a probar, con qué verificar en cada uno |
-| [`registro-2026-12-gemini.md`](registro-2026-12-gemini.md) | Las corridas con Gemini de diciembre de 2026: cada escenario, su veredicto y su arreglo (sección 6) |
+| [`registro-2026-12-gemini.md`](registro-2026-12-gemini.md) | Las corridas con Gemini de diciembre de 2026: cada escenario, su veredicto y su arreglo (sección 6): 191 escenarios, más 50 de una segunda ronda (lotes b18–b21) que no entran en la cifra |
 | [`evaluacion-1.0.0.md`](evaluacion-1.0.0.md) | La evaluación de 40 pedidos sobre la versión candidata a 1.0.0 |
 | [`prompt-codex-web.md`](prompt-codex-web.md) | El mensaje para arrancar a Codex en la prueba web |
 | [`prompt-codex-desktop.md`](prompt-codex-desktop.md) | El mensaje para arrancar a Codex en la prueba desktop (MCP) |
