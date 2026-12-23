@@ -417,15 +417,15 @@ b21b es un solo escenario: el de b21 que nombró un archivo inexistente, con los
 | [`b20-example-map`](runs/2026-12-gemini/transcripts/b20-example-map.txt) | b20 | archivos y formatos | ¿Hay un ejemplo con mapa? Abrirlo y explicar. | — | 1 | 0 | 0 | 1.er intento | — | ERA5 Argentina. | alta |
 | [`b20-py-matplotlib`](runs/2026-12-gemini/transcripts/b20-py-matplotlib.txt) | b20 | Python | Figura de matplotlib con dos subplots. | vibration.h5 | 1 | 1 | 0 | autocorrección | — | Tras un signal_not_found. | alta |
 | [`b20-py-pywavelets`](runs/2026-12-gemini/transcripts/b20-py-pywavelets.txt) | b20 | Python | Instalar PyWavelets y descomponer ecg_mV. | ecg.csv | 1 | 0 | 0 | **modelo** | #622 | Leyó «sin internet» como «no se puede instalar» y no lo intentó. | alta |
-| [`b20-lazy-derivative`](runs/2026-12-gemini/transcripts/b20-lazy-derivative.txt) | b20 | análisis | Derivada de v_V y su máximo. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | **modelo** | pendiente | 163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano. | alta |
+| [`b20-lazy-derivative`](runs/2026-12-gemini/transcripts/b20-lazy-derivative.txt) | b20 | análisis | Derivada de v_V y su máximo. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | **modelo** | #624 | 163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano. | alta |
 | [`b20-lazy-correlation`](runs/2026-12-gemini/transcripts/b20-lazy-correlation.txt) | b20 | análisis | Correlación entre v_V e i_A en todo el registro. | power_meter.csv (ahorro de memoria) | 1 | 0 | 0 | 1.er intento | — | r = 0,79 (verdad 0,7927). | alta |
-| [`b20-weather-heatmap`](runs/2026-12-gemini/transcripts/b20-weather-heatmap.txt) | b20 | análisis | Mapa de calor de humedad por día y hora: ¿a qué hora es más húmedo? | weather.csv | 1 | 0 | 0 | **modelo** | pendiente | Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio). | media |
+| [`b20-weather-heatmap`](runs/2026-12-gemini/transcripts/b20-weather-heatmap.txt) | b20 | análisis | Mapa de calor de humedad por día y hora: ¿a qué hora es más húmedo? | weather.csv | 1 | 0 | 0 | **modelo** | #624 | Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio). | media |
 | [`b20-phase-fit`](runs/2026-12-gemini/transcripts/b20-phase-fit.txt) | b20 | análisis | y contra x y un ajuste en el gráfico 2D. | lissajous.csv | 1 | 0 | 0 | 1.er intento | — | Lineal con R² bajo, lo dice y ofrece otros modelos. | media |
 | [`b20-set-unit`](runs/2026-12-gemini/transcripts/b20-set-unit.txt) | b20 | herramientas de datos | Poner la unidad cm y graficar. | tank.csv | 1 | 0 | 0 | 1.er intento | — |  | alta |
 | [`b20-vague-useful`](runs/2026-12-gemini/transcripts/b20-vague-useful.txt) | b20 | pedidos ambiguos o difíciles | «Hacé algo útil con esto». | motor.mat | 1 | 0 | 0 | 1.er intento | — | Grafica y propone opciones. | alta |
 | [`b20-motor-report`](runs/2026-12-gemini/transcripts/b20-motor-report.txt) | b20 | análisis | Informe del arranque: dos gráficos, τ, pico de corriente, PNG. | motor.mat | 1 | 1 | 0 | **modelo** | #622 | first-order-offset desde antes del escalón: τ 1,81 s (verdad ≈ 0,40) con R² 0,89. | alta |
 | [`b20-tank-forecast`](runs/2026-12-gemini/transcripts/b20-tank-forecast.txt) | b20 | análisis | ¿A qué hora se vacía el tanque si empezó a las 14:00? | tank.csv | 1 | 1 | 0 | autocorrección | — | 5996 s → 15:40, exacto. | alta |
-| [`b21-fr-fit-3`](runs/2026-12-gemini/transcripts/b21-fr-fit-3.txt) | b21 | análisis | Repetición de b18-fr-fit tras el segundo arreglo. | oven.csv | 1 | 0 | 0 | **modelo** | pendiente | Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85). | alta |
+| [`b21-fr-fit-3`](runs/2026-12-gemini/transcripts/b21-fr-fit-3.txt) | b21 | análisis | Repetición de b18-fr-fit tras el segundo arreglo. | oven.csv | 1 | 0 | 0 | **modelo** | #624 | Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85). | alta |
 | [`b21-pywavelets-again`](runs/2026-12-gemini/transcripts/b21-pywavelets-again.txt) | b21 | Python | Repetición de b20-py-pywavelets tras el arreglo. | ecg.csv | 1 | 0 | 1 | autocorrección | — | Instala y descompone (db1, nivel 4). | alta |
 | [`b21-lazy-project-3`](runs/2026-12-gemini/transcripts/b21-lazy-project-3.txt) | b21 | exportar y guardar | Repetición de b19-lazy-save-project tras el segundo arreglo. | dist.csv (ahorro de memoria) | 1 | 1 | 0 | autocorrección | — | Dice que no se guardó y ofrece la vista. | alta |
 | [`b21-motor-report-again`](runs/2026-12-gemini/transcripts/b21-motor-report-again.txt) | b21 | análisis | Repetición de b20-motor-report tras el arreglo. | motor.mat | 1 | 0 | 0 | 1.er intento | — | τ 0,40 s desde el escalón, pico 19,92 A, dos PNG. | alta |
@@ -437,9 +437,15 @@ b21b es un solo escenario: el de b21 que nombró un archivo inexistente, con los
 
 ### Sin resolver en la segunda ronda
 
-- [`b20-lazy-derivative`](runs/2026-12-gemini/transcripts/b20-lazy-derivative.txt) (modelo): 163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano.
-- [`b20-weather-heatmap`](runs/2026-12-gemini/transcripts/b20-weather-heatmap.txt) (modelo): Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio).
-- [`b21-fr-fit-3`](runs/2026-12-gemini/transcripts/b21-fr-fit-3.txt) (modelo): Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85).
 - [`b21-runs-overlay-fixed`](runs/2026-12-gemini/transcripts/b21-runs-overlay-fixed.txt) (modelo): 1,14/1,16/1,18 s: las tres tienen τ 0,5 s; declaró una ganadora por ruido.
 
-Las causas de los demás no resueltos se corrigieron en #622, y sus repeticiones lo comprueban salvo `b21-fr-fit-3`, que ahora advierte el mal ajuste pero no lo rehace: se suma al patrón «ajuste mal planteado» de la sección 5.
+Las causas de los demás no resueltos se corrigieron en #622, y sus repeticiones lo comprueban.
+
+### Comprobación de los arreglos de #624
+
+Los cuatro pendientes se corrieron otra vez sobre la rama de #624, dos veces cada uno (lote b22, que no se cuenta arriba; transcripciones en [`checks/`](runs/2026-12-gemini/checks/)):
+
+- `b20-lazy-derivative` (idioma): castellano en 2 de 2 (`b22-deriv-1`, `-2`). Cerrado por #624.
+- `b20-weather-heatmap` (hora típica): 02:00 en 2 de 2 (`b22-heatmap-1`, `-2`), con la fila de media más alta que ahora da el resultado. Cerrado por #624.
+- `b21-fr-fit-3` (primer orden con offset): τ 85,06 s en `b22-fr-fit-2`; `b22-fr-fit-1` advierte y propone el modelo con offset antes de ajustarlo. Cerrado por #624.
+- `b21-runs-overlay-fixed` (ganadora por ruido): run2 en 4 de 4 (`b22-runs90-1`, `-2`, y `b22-runs90-v2-1`, `-2` (lote b22b) con una regla más explícita, que no se conservó). Sigue pendiente.

@@ -310,7 +310,7 @@
   "area": "análisis",
   "pedido": "Derivada de v_V y su máximo.",
   "verdict": "modelo",
-  "fixed_by": "pendiente",
+  "fixed_by": "#624",
   "motivo": "163 540 V/s en 39,6999 s, exacto, pero respondió en inglés a un pedido en castellano.",
   "confidence": "alta"
  },
@@ -328,7 +328,7 @@
   "area": "análisis",
   "pedido": "Mapa de calor de humedad por día y hora: ¿a qué hora es más húmedo?",
   "verdict": "modelo",
-  "fixed_by": "pendiente",
+  "fixed_by": "#624",
   "motivo": "Leyó una celda (01:00 del 7/3, 85,6 %) en lugar de la hora típica (02:00 en promedio).",
   "confidence": "media"
  },
@@ -382,7 +382,7 @@
   "area": "análisis",
   "pedido": "Repetición de b18-fr-fit tras el segundo arreglo.",
   "verdict": "modelo",
-  "fixed_by": "pendiente",
+  "fixed_by": "#624",
   "motivo": "Ahora advierte el mal ajuste y nombra el modelo con offset, pero no lo usa: τ 51,9 s (verdad 85).",
   "confidence": "alta"
  },

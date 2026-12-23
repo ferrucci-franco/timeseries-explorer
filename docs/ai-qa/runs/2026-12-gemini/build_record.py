@@ -255,8 +255,23 @@ for k in ids2:
     if x['verdict'] in ('app', 'modelo') and x['fixed_by'] == 'pendiente':
         w(f'- [`{k}`](runs/2026-12-gemini/transcripts/{k}.txt) ({x["verdict"]}): {esc(x["motivo"])}')
 w('')
-w('Las causas de los demás no resueltos se corrigieron en #622, y sus repeticiones lo comprueban salvo `b21-fr-fit-3`, '
-  'que ahora advierte el mal ajuste pero no lo rehace: se suma al patrón «ajuste mal planteado» de la sección 5.')
+w('Las causas de los demás no resueltos se corrigieron en #622, y sus repeticiones lo comprueban.')
+w('')
+w('### Comprobación de los arreglos de #624')
+w('')
+w('Los cuatro pendientes se corrieron otra vez sobre la rama de #624, dos veces cada uno (lote b22, que no se cuenta '
+  'arriba; transcripciones en [`checks/`](runs/2026-12-gemini/checks/)):')
+w('')
+for line in [
+    '`b20-lazy-derivative` (idioma): castellano en 2 de 2 (`b22-deriv-1`, `-2`). Cerrado por #624.',
+    '`b20-weather-heatmap` (hora típica): 02:00 en 2 de 2 (`b22-heatmap-1`, `-2`), con la fila de media más alta que '
+    'ahora da el resultado. Cerrado por #624.',
+    '`b21-fr-fit-3` (primer orden con offset): τ 85,06 s en `b22-fr-fit-2`; `b22-fr-fit-1` advierte y propone el modelo '
+    'con offset antes de ajustarlo. Cerrado por #624.',
+    '`b21-runs-overlay-fixed` (ganadora por ruido): run2 en 4 de 4 (`b22-runs90-1`, `-2`, y `b22-runs90-v2-1`, `-2` '
+    '(lote b22b) con una regla más explícita, que no se conservó). Sigue pendiente.',
+]:
+    w(f'- {line}')
 w('')
 open(OUT, 'w', encoding='utf-8').write('\n'.join(L))
 print('wrote', os.path.relpath(OUT), len(L), 'lines')
