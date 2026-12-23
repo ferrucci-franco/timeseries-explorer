@@ -96,9 +96,12 @@ async function shot(name = '') {
     return p;
 }
 
-async function load(files, lazy = false) {
+// sheet (evaluation 1.0.0, E04): an Excel file of several sheets asks which
+// to open; open that one alone.
+async function load(files, lazy = false, sheet = null) {
     if (lazy) await page.evaluate(() => { window.__forceLazy = true; });
     const n0 = await page.evaluate(() => window.app.plotManager.files.size);
+    let sheetAnswered = false;
     await page.setInputFiles('#file-input', files);
     // A MAT file asks which arrays to import: take them all, on the time the
     // picker auto-detects (a vector named t or time).
@@ -109,17 +112,33 @@ async function load(files, lazy = false) {
             await page.locator('.modal-dialog button', { hasText: /Import selected/ }).click();
             break;
         }
+        if (!sheetAnswered && await page.$('.modal-dialog-excel-sheets')) {
+            const found = await page.evaluate((wanted) => {
+                const boxes = [...document.querySelectorAll('.modal-dialog-excel-sheets .excel-sheet-row:not(.excel-sheet-row-all) input')];
+                if (wanted && !boxes.some(box => box.value === wanted)) return false;
+                for (const box of boxes) {
+                    const on = wanted ? box.value === wanted : box === boxes.find(b => !b.disabled);
+                    if (box.checked !== on) box.click();
+                }
+                return true;
+            }, sheet);
+            if (!found) { errors.push(`load: no sheet named ${sheet}`); break; }
+            await page.click('.modal-dialog-excel-sheets .modal-btn-confirm');
+            sheetAnswered = true;
+        }
         if (await page.evaluate(n => window.app.plotManager.files.size > n, n0)) break;
         await page.waitForTimeout(500);
     }
     await page.waitForFunction(n => window.app.plotManager.files.size >= n + 1 && [...window.app.plotManager.files.values()].at(-1)?.data, n0, { timeout: 120000 }).catch(e => errors.push('load: ' + e.message));
     await page.waitForTimeout(1000);
-    return page.evaluate(() => [...window.app.plotManager.files.values()].map(f => ({ name: f.name, lazy: !!f.lazy, rows: f.data?.time?.length ?? f.rowCount })));
+    return page.evaluate(() => [...window.app.plotManager.files.values()].map(f => ({ name: f.name, mode: f.data?._duckdb ? "lazy" : "memory", rows: f.data?._duckdb ? f.data.rowCount ?? null : f.data?.time?.length ?? null })));
 }
 
 const handlers = {
-    open: b => open(b.lang), setup: b => setupChat(b), ask: b => ask(b.text, b.timeout), answer: b => answerDialog(b.yes !== false),
-    state: b => state(b.detail), shot: b => shot(b.name), load: b => load(b.files, b.lazy), transcript: b => transcript(b.from || 0),
+    open: b => open(b.lang), setup: b => setupChat(b), ask: b => ask(b.text, b.timeout),
+    // send: the message alone, without waiting for the turn (a turn whose Cancel run.py presses).
+    send: async b => { await page.fill('.ai-chat-input', b.text); await page.press('.ai-chat-input', 'Enter'); await page.waitForTimeout(500); return 'sent'; }, answer: b => answerDialog(b.yes !== false),
+    state: b => state(b.detail), shot: b => shot(b.name), load: b => load(b.files, b.lazy, b.sheet), transcript: b => transcript(b.from || 0),
     eval: b => page.evaluate(new Function(`return (async () => { ${b.js} })()`)), net: () => net.slice(-30), errors: () => errors.splice(0),
     newchat: async () => { await page.click('.ai-chat-btn-new, [data-action="new"], .ai-chat-new').catch(e => errors.push(e.message)); return 'new'; },
 };
