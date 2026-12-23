@@ -1,0 +1,181 @@
+# b18-fr-fit  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps.
+[ai-chat-msg ai-chat-meta] 25 543 jetons en entrée (22 325 depuis le cache) · 119 en sortie
+[TOOL] ⚙ get_state · fait · 5 ms
+Ce que l’assistant a envoyé
+{
+  "detail": "brief"
+}
+Ce qui a été renvoyé à l’assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "7452d612",
+    "app": {
+      "edition": "web",
+      "language": "fr"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "oven.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 1200,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 599.5
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "T_oven",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_pwmsz4y",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25 879 jetons en entrée (22 319 depuis le cache) · 283 en sortie
+[TOOL] ⚙ add_signal · fait · 101 ms
+Ce que l’assistant a envoyé
+{
+  "plot": "p_pwmsz4y",
+  "signals": [
+    {
+      "name": "T_oven",
+      "file": "f1"
+    }
+  ]
+}
+Ce qui a été renvoyé à l’assistant (101 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_pwmsz4y",
+    "added": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26 235 jetons en entrée (22 313 depuis le cache) · 153 en sortie
+[TOOL] ⚙ set_analysis · fait · 604 ms
+Ce que l’assistant a envoyé
+{
+  "params": {
+    "fits": [
+      {
+        "model": "first-order",
+        "signal": {
+          "name": "T_oven",
+          "file": "f1"
+        },
+        "range": {
+          "end": 599.5,
+          "start": 60
+        }
+      }
+    ],
+    "timeUnit": "s"
+  },
+  "plot": "p_pwmsz4y",
+  "analysis": "curve-fit"
+}
+Ce qui a été renvoyé à l’assistant (604 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_pwmsz4y",
+    "analysis": "curve-fit",
+    "settings": {
+      "fits": [
+        {
+          "signal": {
+            "file": "f1",
+            "name": "T_oven"
+          },
+          "model": "first-order",
+          "range": {
+            "start": 60,
+            "end": 599.5
+          }
+        }
+      ],
+      "extrapolate": false,
+      "timeUnit": "s"
+    },
+    "status": "done",
+    "status_text": "Ajustés : 1",
+    "on_screen": "its settings in a panel at the plot's right",
+    "result": {
+      "fits": [
+        {
+          "fit": "F1",
+          "file": "oven",
+          "signal": "T_oven",
+          "model": "first-order",
+          "range": "selection",
+          "range_start": 60,
+          "range_end": 599.5,
+          "t0": 60,
+          "n_scope": 1080,
+          "n_fit": 1080,
+          "n_excluded": 0,
+          "first_order_K": 63.5099,
+          "first_order_alpha": -0.0192551,
+          "time_constant": 51.9344,
+          "r_squared": 0.894294,
+          "rmse": 3.41524,
+          "status": "ok"
+        }
+      ]
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Le modèle du premier ordre a été ajusté à T_oven à partir de 60 s.La constante de temps obtenue est de 51,93 s.
+[ai-chat-msg ai-chat-meta] 26 678 jetons en entrée (24 336 depuis le cache) · 79 en sortie
+[UI] {'tabs': ['Onglet 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-015-b18-fr-fit-t1.png
+
+## ERRORS []

@@ -287,8 +287,13 @@ const values = (data, name) => Array.from(data.variables[name].data);
     assert.equal(csvRepairProjectionSql('read_csv(x)', { delimiter: ',' }, ['a', 'b']), null);
     const repaired = csvRepairProjectionSql('read_csv(x)', { removedInvisibleChars: 3 }, ['a', 'b']);
     assert.match(repaired, /^\(SELECT regexp_replace\("a", '\[.*\]', '', 'g'\) AS "a", .* FROM read_csv\(x\)\)$/);
-    assert.deepEqual(csvReadRepairOptions({ raggedRows: 'pad' }), ['null_padding=true']);
-    assert.deepEqual(csvReadRepairOptions({}), []);
+    assert.deepEqual(csvReadRepairOptions({ raggedRows: 'pad' }), ['null_padding=true', `escape='"'`]);
+    // A quote written twice inside a quoted field is one quote (RFC 4180),
+    // as the in-memory reader reads it: said to DuckDB, which with
+    // auto_detect off took no escape and dropped the row.
+    assert.deepEqual(csvReadRepairOptions({}), [`escape='"'`]);
+    assert.deepEqual(csvReadRepairOptions({ quoteChar: "'" }), ["quote=''''", "escape=''''"]);
+    assert.deepEqual(csvReadRepairOptions({ quoteChar: '' }), [], 'no quoting, no escape');
 }
 
 // ─── The parsing dialog ────────────────────────────────────────────────────
@@ -414,7 +419,7 @@ console.log('CSV robust parsing tests passed.');
     assert.equal(dialog.validation.ok, true, dialog.validation.messages.join('; '));
     // Rows longer than the header: DuckDB is told not to drop them, as it
     // did when the extra cell held a space.
-    assert.deepEqual(csvReadRepairOptions(profile), ['strict_mode=false', "new_line='\\r\\n'"]);
+    assert.deepEqual(csvReadRepairOptions(profile), ['strict_mode=false', "new_line='\\r\\n'", `escape='"'`]);
     console.log('GTB export tests passed.');
 }
 {
@@ -474,6 +479,41 @@ console.log('CSV robust parsing tests passed.');
     assert.ok(one.every(row => row.length === 1), 'a datetime is not split at its space');
     // Space-separated numbers are still columns.
     assert.equal(parser._detectDelimiter('t v w\n0 1.5 2\n1 1.6 3\n2 1.7 4\n'), 'whitespace');
+    // Every field quoted, spaces between them (some loggers quote all): the
+    // quotes are not part of the values. Left on, no cell was a number, the
+    // comma reading won with one column of text "1700000000000 \"6.3\" \"10\"".
+    {
+        const quotedSpace = '"time" "signal" "y"\r"1700000000000" "6.3355" "10"\r"1700000001000" "13.2093" "11"\r"1700000002000" "14.1732" "12"\r';
+        assert.equal(parser._detectDelimiter(quotedSpace), 'whitespace');
+        const data = await parser.parse(new TextEncoder().encode(quotedSpace).buffer);
+        assert.deepEqual(Object.keys(data.variables), ['time', 'signal', 'y']);
+        assert.deepEqual(Array.from(data.variables.signal.data), [6.3355, 13.2093, 14.1732]);
+        assert.deepEqual(Array.from(data.variables.time.data), [1700000000000, 1700000001000, 1700000002000]);
+    }
+    // A quoted field with a space inside is one field (Codex re-audit A1):
+    // "equipo norte" used to split in two, the row came out one cell too
+    // wide and was dropped — hour 5 and the value 15 went missing.
+    for (const eol of ['\n', '\r\n', '\r']) {
+        for (const notes of [[5], [2, 5, 9, 14]]) {
+            const lines = ['"time" "potencia" "nota"'];
+            for (let t = 0; t < 16; t++) lines.push(`"${t}" "${t + 10}" "${notes.includes(t) ? 'equipo norte' : 'norte'}"`);
+            const data = await parser.parse(utf8(lines.join(eol) + eol));
+            const label = `eol ${JSON.stringify(eol)}, notes ${notes}`;
+            assert.deepEqual(Object.keys(data.variables), ['time', 'potencia', 'nota'], label);
+            assert.deepEqual(Array.from(data.variables.potencia.data), Array.from({ length: 16 }, (_, t) => t + 10), label);
+            assert.equal(data.variables.nota.data[5], 'equipo norte', label);
+            assert.equal(data.metadata.skippedColumnCountRows, 0, label);
+        }
+    }
+    {
+        // Doubled quotes inside a quoted field, a quote that opens nothing
+        // (5" and an apostrophe) and a field quoted over a line break.
+        const tricky = 't v note\n0 1 "say ""hi"" now"\n1 2 5"\n2 3 don\'t\n3 4 "two\nlines"\n4 5 ok\n';
+        const rows = parser._parseRows(tricky, 'whitespace');
+        assert.deepEqual(rows, [['t', 'v', 'note'], ['0', '1', 'say "hi" now'], ['1', '2', '5"'], ['2', '3', "don't"], ['3', '4', 'two\nlines'], ['4', '5', 'ok']]);
+        // A quote that never closes is an ordinary character, not the rest of the file.
+        assert.deepEqual(parser._parseRows('a b\n"x 1\n2 3\n', 'whitespace'), [['a', 'b'], ['"x', '1'], ['2', '3']]);
+    }
 
     // Single quotes, without taking an apostrophe for one.
     const single = "id,year,state\n1,'09/10',ok\n2,'06/07',ok\n3,'07/08',ok\n4,l'eau,ok\n";
@@ -631,4 +671,37 @@ console.log('CSV robust parsing tests passed.');
     // Header names unique without regard to case, as DuckDB compares them.
     assert.deepEqual(parser._makeUniqueHeaders(['Decimal degrees', 'decimal degrees']).map(h => h.name), ['Decimal degrees', 'decimal degrees_2']);
     console.log('DuckDB parity findings tests passed.');
+}
+
+// A reading that is not a number, in a file of two columns: R's NA, a
+// logger's ERR or ?, Excel's #VALUE!, pandas' <NA>. The row is a row of the
+// table with that reading missing. It used to break the table, and the row
+// became the header of the rows below it: the first 16 of 50 rows were lost
+// for one NA at row 15, unsaid.
+{
+    for (const token of ['NA', 'na', 'ERR', '?', '#VALUE!', '<NA>', 'OVF']) {
+        for (const at of [0, 1, 2, 15, 29, 30, 49]) {
+            const lines = ['time,x', ...Array.from({ length: 50 }, (_, t) => `${t},${t === at ? token : t + 2}`)];
+            const data = await parser.parse(utf8(lines.join('\n') + '\n'));
+            const label = `${token} at ${at}`;
+            assert.deepEqual(Object.keys(data.variables).sort(), ['time', 'x'], label);
+            assert.equal(data.metadata.numTimesteps, 50, label);
+            assert.equal(data.metadata.skippedRows, 0, label);
+            const x = data.variables.x.data;
+            assert.ok(Number.isNaN(x[at]), label);
+            assert.equal(x.filter(Number.isNaN).length, 1, label);
+            assert.equal(data.variables.time.data[0], 0, label);
+        }
+    }
+    // Two readings in a row, and words in other columns ("ok"): still the table.
+    const lines = ['time,x,state', ...Array.from({ length: 40 }, (_, t) => `${t},${t === 10 || t === 11 ? 'ERR' : t},ok`)];
+    const data = await parser.parse(utf8(lines.join('\n') + '\n'));
+    assert.equal(data.metadata.numTimesteps, 40);
+    assert.ok(Object.keys(data.variables).includes('x'));
+    // A preamble of settings above the header is still not data.
+    const preamble = ['Instrument,Logger 3', 'Interval,60', '', 'time,x', ...Array.from({ length: 30 }, (_, t) => `${t},${t === 5 ? 'NA' : t}`)];
+    const read = await parser.parse(utf8(preamble.join('\n') + '\n'));
+    assert.deepEqual(Object.keys(read.variables).sort(), ['time', 'x']);
+    assert.equal(read.metadata.numTimesteps, 30);
+    console.log('Unreadable readings in narrow tables tests passed.');
 }

@@ -11,6 +11,7 @@ import { movedBeyondSlop } from '../../utils/touch-plot-gestures.js';
 import { copyTextToClipboard, cursorReadoutText } from '../../utils/clipboard.js';
 import { cursorHandleAt, cursorHandleLayout } from '../../utils/cursor-handles.js';
 import { COPY_ICON as CURSOR_COPY_ICON, showCopyResult } from '../../ui/copy-button.js';
+import { fitPopoverToViewport, popoverTopLimit } from '../../ui/popover-fit.js';
 
 const PENDING_PAIR_MODES = new Set(['phase2d', 'phase2dt', 'phase3d', 'correlation']);
 
@@ -2609,8 +2610,12 @@ proto._fftSpectrumSeriesForTrace = function(plot, trace) {
     return { times: spectrum.x, values: spectrum.y };
 };
 
-proto._cursorSeriesForTrace = function(view, trace) {
+// The series a cursor at x reads. On a lazy file, the file's rows around x
+// (cursor-lazy-methods.js): `which` names the cursor, whose rows are then
+// asked for if they are not here yet (the drawn curve, provisional, till then).
+proto._cursorSeriesForTrace = function(view, trace, x = NaN, which = null) {
     if (view.isSpectrum) return this._fftSpectrumSeriesForTrace(view.plot, trace);
+    if (this._isLazyCursorTrace?.(view, trace)) return this._lazyCursorSeries(view, trace, x, which);
     return this._traceInterpolationSeries(view.plot, trace);
 };
 
@@ -2716,7 +2721,12 @@ proto._cursorTraceBounds = function(view, trace) {
         if (full) return full;
         times = this._fftSpectrumSeriesForTrace(view.plot, trace)?.times;
     } else {
-        times = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
+        // A lazy file reaches as far as its rows do, not as far as the
+        // overview in memory happens to.
+        const extent = this._isLazyCursorTrace?.(view, trace) ? this._lazyCursorExtent?.(view, trace) : null;
+        times = extent?.length === 2 && extent.every(Number.isFinite)
+            ? extent
+            : this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
     }
     if (!times?.length) return null;
     const start = Number(times[0]);
@@ -3007,6 +3017,10 @@ proto._findCursorTargetInSeries = function(trace, target, times, values, fromX, 
     return NaN;
 };
 
+// The next (previous) max, min, zero crossing or sample of a lazy trace,
+// searched in the file's rows from the cursor on, a window at a time. The
+// rows are transformed as the panel's are (gain, offset, sign, time shift,
+// show-as, crop), so the jump lands where it does in memory.
 proto._findLazyCursorTarget = async function(fileData, trace, cursorX, target, direction = 'next') {
     const source = fileData?._duckdb?.source;
     if (!source?.fetchSourceWindow) return NaN;
@@ -3015,38 +3029,66 @@ proto._findLazyCursorTarget = async function(fileData, trace, cursorX, target, d
         try { await source.cancelActiveQuery(); } catch (_) { /* ignore */ }
     }
 
+    const fileId = trace.fileId;
+    const timeVar = this._getTimeVar(fileId);
+    const transformActive = this._isFileTransformActive(this._fileTransform(fileId))
+        || !!this.isVariableSignInverted?.(fileId, trace.varName);
+    const generated = !!fileData._duckdb.generatedTime;
+    const toDisplay = (chunk) => {
+        if (!transformActive) return chunk;
+        const transformed = this._transformFetchedPhaseTrajectory(
+            fileId, chunk.times, generated ? chunk.times : null, new Map([[trace.varName, chunk.values]]), [trace.varName],
+        );
+        return { times: transformed.time, values: transformed.valuesByVar.get(trace.varName) };
+    };
+    const startSource = transformActive
+        ? this._sourceRangeForDisplayRange(fileId, [cursorX, cursorX], timeVar)?.[0]
+        : cursorX;
+    if (!Number.isFinite(startSource)) return NaN;
+
     const isSample = target === 'sample';
     const maxRows = isSample ? 2048 : 200000;
     const contextRows = isSample ? 8 : 64;
     const maxAttempts = isSample ? 1 : 8;
-    let probe = cursorX;
+    let probe = startSource;
+    let displayProbe = cursorX;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const chunk = await source.fetchSourceWindow(
             fileData, trace.varName, probe, direction, maxRows, contextRows,
         );
-        const times = chunk?.times;
-        const values = chunk?.values;
-        if (!times?.length) break;
+        const rawTimes = chunk?.times;
+        if (!rawTimes?.length) break;
+        const { times, values } = toDisplay(chunk);
+        // Rows the transform cannot place (a date-time column shown as a
+        // row index has no row number here): the caller reads the overview.
+        if (!times?.length && attempt === 0) throw Object.assign(new Error('rows not placeable'), { reason: 'noDisplayRows' });
 
-        const found = this._findCursorTargetInSeries(trace, target, times, values, probe, direction);
-        if (Number.isFinite(found) && (direction === 'prev' ? found < cursorX : found > cursorX)) {
-            return found;
+        if (times?.length) {
+            const found = this._findCursorTargetInSeries(trace, target, times, values, displayProbe, direction);
+            if (Number.isFinite(found) && (direction === 'prev' ? found < cursorX : found > cursorX)) {
+                return found;
+            }
         }
 
-        let nextProbe = NaN;
+        // The next window starts at this one's far end (in the file's time),
+        // and the search there from that row's place on the panel.
+        let edge = -1;
         if (direction === 'prev') {
-            for (let i = 0; i < times.length; i++) {
-                if (Number.isFinite(times[i])) { nextProbe = times[i]; break; }
-            }
-            if (!Number.isFinite(nextProbe) || nextProbe >= probe) break;
+            for (let i = 0; i < rawTimes.length; i++) if (Number.isFinite(rawTimes[i])) { edge = i; break; }
+            if (edge < 0 || rawTimes[edge] >= probe) break;
         } else {
-            for (let i = times.length - 1; i >= 0; i--) {
-                if (Number.isFinite(times[i])) { nextProbe = times[i]; break; }
-            }
-            if (!Number.isFinite(nextProbe) || nextProbe <= probe) break;
+            for (let i = rawTimes.length - 1; i >= 0; i--) if (Number.isFinite(rawTimes[i])) { edge = i; break; }
+            if (edge < 0 || rawTimes[edge] <= probe) break;
         }
-        probe = nextProbe;
+        probe = rawTimes[edge];
+        if (transformActive) {
+            const edgeDisplay = toDisplay({ times: Float64Array.of(probe), values: Float64Array.of(0) }).times?.[0];
+            if (!Number.isFinite(edgeDisplay)) break; // past the crop
+            displayProbe = edgeDisplay;
+        } else {
+            displayProbe = probe;
+        }
     }
 
     return NaN;
@@ -3074,38 +3116,24 @@ proto._jumpCursorTo = async function(view, which, target, direction = 'next') {
     let values = null;
 
     // Lazy-backed file: the overview in `variable.data` is too sparse for
-    // these jumps ("next sample" would skip ~150 real samples). Pull a
-    // window of *raw* source data from DuckDB instead and run the existing
-    // JS detectors on it.
+    // these jumps ("next sample" would skip ~150 real samples), and so is the
+    // curve as drawn when zoomed out. Pull windows of the file's rows from
+    // DuckDB instead, transformed as the panel's are, and run the same JS
+    // detectors on them.
     const fileData = this.files.get(trace.fileId)?.data;
     const lazyMeta = fileData?._duckdb;
-    const transformActive = typeof this._isFileTransformActive === 'function'
-        && this._isFileTransformActive(this._fileTransform(trace.fileId));
-    if (lazyMeta?.source?.fetchSourceWindow && !transformActive) {
-        const rendered = this._traceInterpolationSeries(plot, trace);
-        const renderedNextX = this._findCursorTargetInSeries(
-            trace,
-            target,
-            rendered?.times,
-            rendered?.values,
-            cursorX,
-            direction,
-        );
-        if (Number.isFinite(renderedNextX)) {
-            cursors[which] = renderedNextX;
-            this._syncCursorDisplay(panelId, plot);
-            return;
-        }
-
+    if (lazyMeta?.source?.fetchSourceWindow) {
         try {
             const lazyNextX = await this._findLazyCursorTarget(fileData, trace, cursorX, target, direction);
             if (Number.isFinite(lazyNextX)) {
                 cursors[which] = lazyNextX;
                 this._syncCursorDisplay(panelId, plot);
-                return;
             }
+            // None in the file: no jump, as in memory (the overview would
+            // offer one that is not there).
+            return;
         } catch (err) {
-            console.warn('[duckdb] cursor jump query failed; falling back to overview:', err?.message || err);
+            if (err?.reason !== 'noDisplayRows') console.warn('[duckdb] cursor jump query failed; falling back to overview:', err?.message || err);
         }
     }
 
@@ -3181,7 +3209,7 @@ proto._cursorOverlayGeometry = function(view, trace, x, options = {}) {
 
     let y = NaN;
     if (!options.lightweight) {
-        const series = this._cursorSeriesForTrace(view, trace);
+        const series = this._cursorSeriesForTrace(view, trace, x);
         y = series
             ? this._interpolateAt(series.times, series.values, x, this._cursorInterpolationMode(view, trace))
             : NaN;
@@ -4121,27 +4149,19 @@ proto._interpolateAt = function(times, values, x, mode = 'linear') {
     return y0 + (y1 - y0) * ((x - t0) / (t1 - t0));
 };
 
-proto._updateCursorBox = function(view) {
-    const { panelId, plot } = view;
-    const panelEl = plot.div?.closest('.layout-panel');
-    if (!panelEl) return;
-    const cursors = this._viewCursors(view);
-    if (!cursors.enabled) {
-        this._hideCursorViewBox(panelEl, view.id);
-        return;
-    }
-    const traceA = this._resolveCursorTrace(view, 'a');
-    const traceB = this._resolveCursorTrace(view, 'b');
-    if (!traceA && !traceB) {
-        this._showCursorBox(view, i18n.t('cursorsNoTrace'));
-        this.onCursorReadout?.(view, { empty: true, message: i18n.t('cursorsNoTrace') });
-        return;
-    }
+/**
+ * The numbers the cursor box shows for a view: where A and B are, what each
+ * reads on its trace, and Δx, Δy, the slope and 1/Δx (Δf, 1/Δf and each
+ * cursor's f and T in a spectrum) — no HTML. _updateCursorBox draws them;
+ * the AI assistant's get_cursors reads them (_cursorReadout).
+ */
+proto._cursorMeasurements = function(view, cursors, traceA, traceB) {
+    const { plot } = view;
     const aX = cursors.a;
     const bX = cursors.b;
-    const measure = (trace, x) => {
+    const measure = (trace, x, which) => {
         if (!trace) return { y: NaN, timeUnit: 's', yUnit: '', name: '' };
-        const series   = this._cursorSeriesForTrace(view, trace);
+        const series   = this._cursorSeriesForTrace(view, trace, x, which);
         const mode     = this._cursorInterpolationMode(view, trace);
         const y        = series
             ? this._interpolateAt(series.times, series.values, x, mode)
@@ -4149,6 +4169,10 @@ proto._updateCursorBox = function(view) {
         const variable = this.files.get(trace.fileId)?.data?.variables?.[trace.varName];
         return {
             y,
+            // Lazy: read from the drawn curve while the file's rows come.
+            provisional: !!series?.provisional,
+            unreadable: !!series?.failed,
+            valuesFrom: series?.from || null,
             fileId: trace.fileId,
             timeUnit: view.isSpectrum ? '' : this._timeUnitLabel(trace.fileId),
             yUnit: view.isSpectrum
@@ -4157,8 +4181,8 @@ proto._updateCursorBox = function(view) {
             name:     this._traceName(trace.varName, trace.fileId),
         };
     };
-    const a = measure(traceA, aX);
-    const b = measure(traceB, bX);
+    const a = measure(traceA, aX, 'a');
+    const b = measure(traceB, bX, 'b');
     // On a period axis the cursor's own x IS the period, so the spectrum
     // readout — Δf, 1/Δf, each cursor's f and T — is computed from the
     // frequencies those periods stand for (#108). The rows below then print
@@ -4180,7 +4204,6 @@ proto._updateCursorBox = function(view) {
     const sameTrace = this._sameCursorTrace(traceA, traceB);
     const sameUnit  = a.yUnit === b.yUnit;
     const timeUnit  = a.timeUnit || b.timeUnit;
-    const unit = (u) => u ? ` ${this._escapeHTML(u)}` : '';
     const normalizedTimeUnit = String(timeUnit || '').trim().toLowerCase();
     const inverseTimeUnit = view.isSpectrum
         ? this._fftCursorPeriodUnit(plot)
@@ -4191,6 +4214,33 @@ proto._updateCursorBox = function(view) {
         : ['s', 'sec', 'secs', 'second', 'seconds'].includes(normalizedTimeUnit)
             ? 'Hz'
             : `1/${timeUnit}`;
+    return {
+        aX, bX, a, b, dx, dy, slope, inverseDx, spectrum, spectrumIsPeriod, spectrumFreqA, spectrumFreqB,
+        isDateTimeCursor, isDurationCursor, sameTrace, sameUnit, timeUnit, inverseTimeUnit,
+    };
+};
+
+proto._updateCursorBox = function(view) {
+    const { panelId, plot } = view;
+    const panelEl = plot.div?.closest('.layout-panel');
+    if (!panelEl) return;
+    const cursors = this._viewCursors(view);
+    if (!cursors.enabled) {
+        this._hideCursorViewBox(panelEl, view.id);
+        return;
+    }
+    const traceA = this._resolveCursorTrace(view, 'a');
+    const traceB = this._resolveCursorTrace(view, 'b');
+    if (!traceA && !traceB) {
+        this._showCursorBox(view, i18n.t('cursorsNoTrace'));
+        this.onCursorReadout?.(view, { empty: true, message: i18n.t('cursorsNoTrace') });
+        return;
+    }
+    const {
+        aX, bX, a, b, dx, dy, slope, inverseDx, spectrum, spectrumFreqA, spectrumFreqB,
+        isDateTimeCursor, isDurationCursor, sameTrace, sameUnit, timeUnit, inverseTimeUnit,
+    } = this._cursorMeasurements(view, cursors, traceA, traceB);
+    const unit = (u) => u ? ` ${this._escapeHTML(u)}` : '';
     const colorA = traceA?.color || '#ff9800';
     const colorB = traceB?.color || '#2196f3';
     const visibleTraces = plot.traces
@@ -4313,21 +4363,34 @@ proto._updateCursorBox = function(view) {
             </div>
             <div class="fft-help-popover cursor-help-popover" hidden>${this._escapeHTML(i18n.t('fftCursorInverseSpacingHelp'))}</div>`
         : '';
+    // On a lazy file a value read from the drawn curve (the file's rows
+    // around the cursor still on their way, or not readable) is marked ≈,
+    // and so are the differences made from it; a note says which.
+    const provisional = !view.isSpectrum && (a.provisional || b.provisional);
+    const unreadable = provisional && (a.unreadable || b.unreadable);
+    const approxTitle = this._escapeHTML(i18n.t(unreadable ? 'cursorValueDrawnHint' : 'cursorValueProvisionalHint'));
+    const approxMark = `<span class="cursor-value-approx" title="${approxTitle}">&asymp;</span>`;
+    const approx = (measurement) => (measurement?.provisional ? approxMark : '');
+    const approxDelta = provisional ? approxMark : '';
+    const provisionalHTML = provisional
+        ? `<div class="cursor-provisional-note">${approxMark} ${approxTitle}</div>`
+        : '';
     const spectrumCursorRows = (letter, color, measurement, x, period) => `
             <div class="cursor-spectrum-frequency-row"><b style="color:${color}">${letter}</b> ${xLabel}=${formatXValue(measurement, x)}${xUnitSuffix} ${labelY}=${this._formatHTMLNumber(measurement.y)}${unit(measurement.yUnit)}</div>
             <div class="cursor-spectrum-period-row">T=${formatPeriod(period)}</div>`;
     const cursorRowsHTML = view.isSpectrum
         ? `${spectrumCursorRows('A', colorA, a, spectrumFreqA, spectrum.periodA)}
            ${spectrumCursorRows('B', colorB, b, spectrumFreqB, spectrum.periodB)}`
-        : `<div><b style="color:${colorA}">A</b> ${xLabel}=${formatXValue(a, aX)}${xUnitSuffix} ${labelY}=${this._formatHTMLNumber(a.y)}${unit(a.yUnit)}</div>
-           <div><b style="color:${colorB}">B</b> ${xLabel}=${formatXValue(b, bX)}${xUnitSuffix} ${labelY}=${this._formatHTMLNumber(b.y)}${unit(b.yUnit)}</div>`;
+        : `<div><b style="color:${colorA}">A</b> ${xLabel}=${formatXValue(a, aX)}${xUnitSuffix} ${labelY}=${approx(a)}${this._formatHTMLNumber(a.y)}${unit(a.yUnit)}</div>
+           <div><b style="color:${colorB}">B</b> ${xLabel}=${formatXValue(b, bX)}${xUnitSuffix} ${labelY}=${approx(b)}${this._formatHTMLNumber(b.y)}${unit(b.yUnit)}</div>`;
     const valuesHTML = `
             ${cursorRowsHTML}
             <div><b>${dxLabel}=</b>${dxText}</div>
-            <div><b>${labelDy}=</b>${this._formatHTMLNumber(dy)}${sameUnit ? unit(a.yUnit) : ''}</div>
-            ${view.isSpectrum ? '' : `<div><b>${labelSlope}=</b>${this._formatHTMLNumber(slope)}</div>`}
+            <div><b>${labelDy}=</b>${approxDelta}${this._formatHTMLNumber(dy)}${sameUnit ? unit(a.yUnit) : ''}</div>
+            ${view.isSpectrum ? '' : `<div><b>${labelSlope}=</b>${approxDelta}${this._formatHTMLNumber(slope)}</div>`}
             <div><b>${invDxLabel}=</b>${inverseDxText}</div>
             ${inverseSpacingHTML}
+            ${provisionalHTML}
             ${view.isSpectrum ? '' : (this._stateBandCursorRows?.(plot, aX, bX) || '')}
     `;
     // The phone layout shows the same reading in a sheet of its own, and its
@@ -4335,7 +4398,7 @@ proto._updateCursorBox = function(view) {
     this.onCursorReadout?.(view, {
         valuesHTML,
         dxHTML: `<b>${dxLabel}=</b>${dxText}`,
-        dyHTML: `<b>${labelDy}=</b>${this._formatHTMLNumber(dy)}${sameUnit ? unit(a.yUnit) : ''}`,
+        dyHTML: `<b>${labelDy}=</b>${approxDelta}${this._formatHTMLNumber(dy)}${sameUnit ? unit(a.yUnit) : ''}`,
         colorA,
         colorB,
     });
@@ -4401,16 +4464,21 @@ proto._positionCursorHelpPopover = function(box) {
     if (!btn || !popover || popover.hidden) return;
     const margin = 8;
     const btnRect = btn.getBoundingClientRect();
+    popover.style.maxHeight = '';
     const width = popover.offsetWidth;
     const height = popover.offsetHeight;
     let left = Math.min(btnRect.right - width, window.innerWidth - width - margin);
     left = Math.max(margin, left);
+    // Below the button; above it only where it fits better there. What does
+    // not fit either way scrolls inside the popover.
+    const minTop = popoverTopLimit(margin);
+    const below = window.innerHeight - margin - (btnRect.bottom + 6);
+    const above = btnRect.top - 6 - minTop;
     let top = btnRect.bottom + 6;
-    if (top + height > window.innerHeight - margin) {
-        top = Math.max(margin, btnRect.top - height - 6);
-    }
+    if (height > below && above > below) top = Math.max(minTop, btnRect.top - 6 - Math.min(height, above));
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
+    fitPopoverToViewport(popover, { margin });
 };
 
 // Copies what the box reads to the clipboard (#178), then shows a check mark
@@ -4539,6 +4607,109 @@ proto._showCursorBox = function(view, html) {
 };
 
 // Which trace a cursor reads; it stays inside that trace's time span.
+// ─── Cursors for a command (the AI assistant's get_cursors / set_cursors) ──
+
+/** The view of a panel's cursors: 'time' (the main pane) or 'spectrum' (FFT). */
+proto._cursorViewFor = function(panelId, which = 'time') {
+    const plot = this.plots.get(panelId);
+    return this._cursorViews(panelId, plot).find(view => (which === 'spectrum') === !!view.isSpectrum) || null;
+};
+
+/**
+ * What the cursor box of a view says, as numbers: `{ enabled }`, or with the
+ * cursors on `{ enabled, a, b, dx, dy, slope, inverse_dx, … }`. The same
+ * measurements the box draws (_cursorMeasurements).
+ */
+proto._cursorReadout = function(panelId, which = 'time') {
+    const view = this._cursorViewFor(panelId, which);
+    if (!view) return null;
+    const cursors = this._viewCursors(view);
+    if (!cursors.enabled) return { enabled: false };
+    const traceA = this._resolveCursorTrace(view, 'a');
+    const traceB = this._resolveCursorTrace(view, 'b');
+    if (!traceA && !traceB) return { enabled: true, empty: true };
+    const m = this._cursorMeasurements(view, cursors, traceA, traceB);
+    const one = (trace, x, measured) => ({
+        file: trace?.fileId ?? null,
+        name: trace?.varName ?? null,
+        x,
+        y: measured.y,
+        y_unit: measured.yUnit || '',
+    });
+    const out = {
+        enabled: true,
+        view: view.isSpectrum ? 'spectrum' : 'time',
+        a: one(traceA, m.aX, m.a),
+        b: one(traceB, m.bX, m.b),
+        dy: m.dy,
+        same_unit: m.sameUnit,
+    };
+    // A lazy file's cursors read its rows; while they come (or where they
+    // cannot be read) the values are the drawn curve's: said, not hidden.
+    const lazy = [m.a, m.b].some(measured => measured.valuesFrom);
+    if (lazy) out.values_from = m.a.provisional || m.b.provisional ? 'drawn' : 'file';
+    if (view.isSpectrum) {
+        Object.assign(out, {
+            x_is_period: !!m.spectrumIsPeriod,
+            frequency_unit: this._fftCursorFrequencyUnit(view.plot),
+            period_unit: this._fftCursorPeriodUnit(view.plot),
+            a_frequency: m.spectrumFreqA, b_frequency: m.spectrumFreqB,
+            a_period: m.spectrum.periodA, b_period: m.spectrum.periodB,
+            delta_f: m.spectrum.deltaF, inverse_delta_f: m.spectrum.inverseDeltaF,
+        });
+    } else {
+        Object.assign(out, {
+            // On a date-time axis x is milliseconds; Δx, the slope and 1/Δx
+            // are per second, as the box shows them.
+            dx: m.isDateTimeCursor ? m.dx / 1000 : m.dx,
+            dx_unit: m.isDateTimeCursor || m.isDurationCursor ? 's' : (m.timeUnit || ''),
+            slope: m.slope,
+            inverse_dx: m.inverseDx,
+            inverse_dx_unit: m.inverseTimeUnit || '',
+        });
+    }
+    return out;
+};
+
+/**
+ * Turns a view's cursors on or off, places A and B (axis values, as the
+ * cursors keep them) and picks their traces, as the A|B button, a drag and
+ * the box's pickers do. Returns false where the plot has no cursors.
+ */
+proto._setCursorsFor = function(panelId, { which = 'time', enabled = true, a, b, traceA, traceB } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot?.div || !this._plotSupportsCursors(plot)) return false;
+    let view = this._cursorViewFor(panelId, which);
+    if (!view) return false;
+    if (!enabled) {
+        if (this._viewCursors(view).enabled) {
+            if (this._cursorViews(panelId, plot).length > 1) this._closeCursorView(panelId, plot, view);
+            else this._toggleCursors(panelId);
+        }
+        return true;
+    }
+    if (!this._viewCursors(view).enabled) {
+        if (!this._anyCursorEnabled(plot)) this._toggleCursors(panelId);
+        else {
+            this._viewCursors(view).enabled = true;
+            this._pickCursorTracesInView(view);
+            this._initializeCursorPositionsInView(view);
+            this._syncCursorDisplay(panelId, plot);
+            this._refreshActionBtns(panelId);
+        }
+        view = this._cursorViewFor(panelId, which);
+    }
+    const cursors = this._viewCursors(view);
+    if (traceA) cursors.traceA = { fileId: traceA.fileId, varName: traceA.varName };
+    if (traceB) cursors.traceB = { fileId: traceB.fileId, varName: traceB.varName };
+    if (Number.isFinite(a)) cursors.a = this._clampCursorX(view, 'a', a);
+    else if (traceA) cursors.a = this._clampCursorX(view, 'a', cursors.a);
+    if (Number.isFinite(b)) cursors.b = this._clampCursorX(view, 'b', b);
+    else if (traceB) cursors.b = this._clampCursorX(view, 'b', cursors.b);
+    this._syncCursorDisplay(panelId, plot);
+    return true;
+};
+
 proto._setCursorTrace = function(view, which, trace) {
     if (!trace || (which !== 'a' && which !== 'b')) return;
     const cursors = this._viewCursors(view);

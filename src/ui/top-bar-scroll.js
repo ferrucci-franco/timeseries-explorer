@@ -212,9 +212,27 @@ function updateBrand(topBar, brand, row) {
         ? Math.max(parseFloat(tabsStyle.minWidth) || 0, Math.min(tabsWanted, topBar.clientWidth / 2))
             + (parseFloat(tabsStyle.marginLeft) || 0) + (parseFloat(tabsStyle.marginRight) || 0)
         : 0;
-    const room = topBar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-        - row.scrollWidth - tabsReserve;
     const gap = parseFloat(getComputedStyle(brand).columnGap) || 0;
+    // A button the ☰ menu also offers (`.top-bar-optional`: the Assistant)
+    // gives its room up before the brand loses its logo. Measured apart from
+    // the row, so that dropping it does not change what decides it.
+    const optional = [...row.querySelectorAll('.top-bar-optional')].filter(button => !button.hidden);
+    const rowGap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const sample = row.querySelector('.icon-btn:not(.top-bar-optional)');
+    let optionalShown = 0;
+    let optionalWidth = 0;
+    for (const button of optional) {
+        if (button.offsetWidth) {
+            button.dataset.barWidth = String(button.offsetWidth);
+            optionalShown += button.offsetWidth + rowGap;
+        }
+        optionalWidth += (Number(button.dataset.barWidth) || sample?.offsetWidth || 0) + rowGap;
+    }
+    const roomWithout = topBar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        - (row.scrollWidth - optionalShown) - tabsReserve;
+    const keepOptional = roomWithout - optionalWidth >= LOGO_SIZE + gap;
+    for (const button of optional) button.classList.toggle('top-bar-dropped', !keepOptional);
+    const room = roomWithout - (keepOptional ? optionalWidth : 0);
     const text = brandTextWidth(brand) + gap;
     const logo = LOGO_SIZE + gap;
     const withBadge = badgeWidth + gap;

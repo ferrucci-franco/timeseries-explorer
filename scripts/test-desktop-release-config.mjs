@@ -23,6 +23,16 @@ const version = pkg.version;
 const dotted = version.replace(/\./g, '\\.');
 const releaseNotes = await readText(`docs/releases/v${version}.md`);
 
+// The files of a release are named after the product, with GitHub's dots where
+// it has spaces. The app was "Time Series Explorer" up to 0.8.0 and is
+// "Unditas" from 1.0.0 on: the manifest of an earlier version still points at
+// the files that release really has.
+assert.equal(pkg.build.productName, 'Unditas');
+const assetPrefix = Number(version.split('.')[0]) >= 1
+  ? pkg.build.productName.replace(/ /g, '.')
+  : 'Time.Series.Explorer';
+const assetPattern = assetPrefix.replace(/\./g, '\\.');
+
 assert.match(constants, new RegExp(`APP_VERSION = '${dotted}'`), 'the in-app version matches package.json');
 // Zenodo reads CITATION.cff and HAL/Software Heritage read codemeta.json, so a
 // stale version there mislabels every archived release.
@@ -51,24 +61,24 @@ for (const excluded of ['node-gyp', 'cacache', 'make-fetch-happen', 'tar']) {
 assert.equal(manifest.version, pkg.version);
 assert.equal(manifest.platform, 'windows');
 assert.equal(manifest.architecture, 'x64');
-assert.match(manifest.downloadUrl, new RegExp(`v${dotted}/Time\\.Series\\.Explorer-${dotted}-setup-x64\\.exe$`));
-assert.match(manifest.portableUrl, new RegExp(`v${dotted}/Time\\.Series\\.Explorer-${dotted}-portable-x64\\.exe$`));
+assert.match(manifest.downloadUrl, new RegExp(`v${dotted}/${assetPattern}-${dotted}-setup-x64\\.exe$`));
+assert.match(manifest.portableUrl, new RegExp(`v${dotted}/${assetPattern}-${dotted}-portable-x64\\.exe$`));
 assert.equal(manifest.platforms.macos.status, 'available');
 assert.deepEqual(
   manifest.platforms.macos.assets.map(asset => asset.fileName),
   [
-    `Time.Series.Explorer-${version}-mac-x64.dmg`,
-    `Time.Series.Explorer-${version}-mac-x64.zip`,
-    `Time.Series.Explorer-${version}-mac-arm64.dmg`,
-    `Time.Series.Explorer-${version}-mac-arm64.zip`
+    `${assetPrefix}-${version}-mac-x64.dmg`,
+    `${assetPrefix}-${version}-mac-x64.zip`,
+    `${assetPrefix}-${version}-mac-arm64.dmg`,
+    `${assetPrefix}-${version}-mac-arm64.zip`
   ]
 );
 assert.equal(manifest.platforms.linux.status, 'available');
 assert.deepEqual(
   manifest.platforms.linux.assets.map(asset => asset.fileName),
   [
-    `Time.Series.Explorer-${version}-linux-amd64.deb`,
-    `Time.Series.Explorer-${version}-linux-x86_64.AppImage`
+    `${assetPrefix}-${version}-linux-amd64.deb`,
+    `${assetPrefix}-${version}-linux-x86_64.AppImage`
   ]
 );
 

@@ -180,6 +180,70 @@ try {
     const hidden = await page.evaluate(() => document.querySelector('.repeated-hover-label')?.style.display);
     assert.equal(hidden, 'none', 'and hides it away from the strip');
 
+    // A bar at the plot's right edge, which is the window's: the label goes
+    // to the pointer's left, whole, instead of running off the screen.
+    await zoom(page, panelId, [0, 70.4]);
+    const edge = await page.evaluate((id) => {
+        const div = window.app.plotManager.plots.get(id).div;
+        const layout = div._fullLayout;
+        const xa = layout.xaxis;
+        const r = div.getBoundingClientRect();
+        return { x: r.left + xa._offset + xa.l2p(xa.d2l(70)), y: r.top + layout._size.t + 4 };
+    }, panelId);
+    await page.mouse.move(edge.x, edge.y);
+    await page.waitForTimeout(200);
+    const placed = await page.evaluate(() => {
+        const label = document.querySelector('.repeated-hover-label');
+        if (!label || label.style.display === 'none') return null;
+        const r = label.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width, text: label.textContent, window: window.innerWidth };
+    });
+    assert.ok(placed, 'hovering the bar at the right edge shows its label');
+    assert.ok(placed.text.includes('4'), `the label of the t = 70 bar (${placed.text})`);
+    assert.ok(placed.right <= placed.window && placed.left >= 0, `the label stays inside the window (${Math.round(placed.left)}–${Math.round(placed.right)} of ${placed.window})`);
+    assert.ok(edge.x + 12 + placed.width > placed.window, `the test puts the bar where a label on its right would not fit (${Math.round(edge.x)})`);
+    assert.ok(placed.right <= edge.x, 'so it is drawn on the pointer\'s left');
+    await page.mouse.move(edge.x, edge.y + 200);
+
+    // The phone layout on this large window, with the Plot sheet open beside
+    // the plot: the label keeps to the plot, clear of the sheet. Held only
+    // inside the window, it went under the sheet.
+    await page.evaluate(() => window.app._setCompactLayoutOverride('compact'));
+    await page.waitForFunction(() => document.documentElement.classList.contains('compact-landscape'));
+    await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+    await page.waitForFunction(() => window.app._compact.sheet === 'plot' && document.querySelector('.compact-sheet.is-shown'));
+    await page.waitForTimeout(800);
+    await zoom(page, panelId, [0, 70.4]);
+    const beside = await page.evaluate((id) => {
+        const div = window.app.plotManager.plots.get(id).div;
+        const layout = div._fullLayout;
+        const xa = layout.xaxis;
+        const r = div.getBoundingClientRect();
+        return {
+            x: r.left + xa._offset + xa.l2p(xa.d2l(70)),
+            y: r.top + layout._size.t + 4,
+            plotRight: r.right,
+            sheetLeft: document.querySelector('.compact-sheet').getBoundingClientRect().left,
+        };
+    }, panelId);
+    assert.ok(beside.plotRight <= beside.sheetLeft + 1, `the plot ends where the sheet starts (${beside.plotRight} / ${beside.sheetLeft})`);
+    await page.mouse.move(beside.x, beside.y);
+    await page.waitForTimeout(200);
+    const besideLabel = await page.evaluate(() => {
+        const label = document.querySelector('.repeated-hover-label');
+        if (!label || label.style.display === 'none') return null;
+        const r = label.getBoundingClientRect();
+        return { left: r.left, right: r.right, width: r.width };
+    });
+    assert.ok(besideLabel, 'with the sheet open, hovering the bar shows its label');
+    assert.ok(beside.x + 12 + besideLabel.width > beside.sheetLeft, `the bar is where a label on its right would reach the sheet (${Math.round(beside.x)})`);
+    assert.ok(besideLabel.right <= beside.sheetLeft, `the label stays clear of the sheet (${Math.round(besideLabel.right)} ≤ ${Math.round(beside.sheetLeft)})`);
+    await page.mouse.move(beside.x, beside.y + 200);
+    await page.locator('.compact-sheet-close').click();
+    await page.evaluate(() => window.app._setCompactLayoutOverride('auto'));
+    await page.waitForFunction(() => !document.documentElement.classList.contains('compact'));
+    await page.waitForTimeout(500);
+
     await zoom(page, panelId, [19.7, 20.3]);
     s = await state(page, panelId);
     assert.equal(s.mode, 'lines+markers', 'zoomed in: dots');

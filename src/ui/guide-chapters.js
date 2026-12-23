@@ -23,6 +23,8 @@ export const GUIDE_GROUPS = {
     signals: say('New signals', 'Nouveaux signaux', 'Nuevas señales', 'Nuovi segnali', '新信号'),
     analysis: say('Analysis', 'Analyse', 'Análisis', 'Analisi', '分析'),
     tools: say('With your tools', 'Avec vos outils', 'Con sus herramientas', 'Con i tuoi strumenti', '配合你的工具'),
+    ai: say('With an AI', 'Avec une IA', 'Con una IA', 'Con un’IA', '配合 AI'),
+    python: say('With Python', 'Avec Python', 'Con Python', 'Con Python', '配合 Python'),
     phone: say('On a phone or a tablet', 'Sur téléphone ou tablette', 'En un teléfono o una tableta', 'Su telefono o tablet', '在手机或平板上'),
 };
 
@@ -88,10 +90,10 @@ function buildingCsv() {
 
 // The speed of a motor shaft read from an encoder: a ramp up, a plateau, a
 // ramp down, with measurement noise and four glitches of the counter.
-function shaftSpeedCsv() {
+function shaftSpeedCsv({ spikes = true } = {}) {
     const rnd = random(5);
     const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
-    const glitches = new Map([[310, 7], [777, -6], [1130, 7], [1502, -5]]);
+    const glitches = new Map(spikes ? [[310, 7], [777, -6], [1130, 7], [1502, -5]] : []);
     const lines = ['time [s],speed [rad/s]'];
     for (let i = 0; i < 2000; i++) {
         const t = i / 100;
@@ -99,6 +101,28 @@ function shaftSpeedCsv() {
         lines.push(`${t.toFixed(2)},${speed.toFixed(4)}`);
     }
     return lines.join('\n');
+}
+
+// A pendulum's angle logged every 20 ms, with three kinds of trouble: two
+// spikes, two bursts where the sensor reads 180° (stuck, a value no swing
+// reaches), and a row the logger wrote out of place — the first row of the
+// file belongs at 31.3 s and reads 0°, a glitch inside a swing that neither
+// detector sees (it is next to the real sample of that instant once sorted).
+function pendulumLoggerCsv() {
+    const rnd = random(19);
+    const rows = [];
+    for (let i = 0; i < 2000; i++) {
+        const t = i / 50;
+        let a = 40 * Math.exp(-t / 60) * Math.sin((2 * Math.PI * t) / 1.85) + 0.3 * (rnd() - 0.5);
+        if (i === 260) a = 85;
+        if (i === 1210) a = -80;
+        if ((i >= 700 && i < 705) || (i >= 1600 && i < 1604)) a = 180;
+        rows.push([t.toFixed(2), a.toFixed(2)]);
+    }
+    // The out-of-place row: a sample in the middle of a rising swing.
+    let g = 1500;
+    while (!(Number(rows[g][1]) > -12 && Number(rows[g][1]) < -8 && Number(rows[g + 1][1]) > Number(rows[g][1]))) g++;
+    return ['time [s],angle [deg]', `${rows[g][0]},0.00`, ...rows.map((r) => r.join(','))].join('\n');
 }
 
 // Two hours of a thermal loop — a heat exchanger fed by a pump with stages —
@@ -248,6 +272,17 @@ function plotAt(gd, x, fy = 0.5) {
     return [r.left + xa._offset + xa.l2p(Number(x)), r.top + ya._offset + ya._length * fy];
 }
 
+/** Where the plot area of a plot begins and ends, in client pixels. */
+function plotAreaEdges(gd) {
+    const xa = gd._fullLayout.xaxis;
+    const left = gd.getBoundingClientRect().left + xa._offset;
+    return [left, left + xa._length];
+}
+
+// How far inside the plot area a range edge on its border is pressed (the
+// app grabs an edge within 12 px of it).
+const EDGE_PRESS_INSET_PX = 3;
+
 /** The time-series plot of a panel — with an analysis on, the pane that keeps the signal. */
 function timePlot(d, panelIndex = 0) {
     return d.app.plotManager.plots.get(d.panel(panelIndex)?.dataset.id)?.div || null;
@@ -285,8 +320,54 @@ async function dragRangeEdge(d, key, to, { fy = 0.5, panelIndex = 0 } = {}) {
     const field = d.panel(panelIndex).querySelector(`[data-analysis-range-key="${key}"][data-analysis-range-role="slider"]`);
     if (!field) throw new Error(`guide: no range bound ${key}`);
     const gd = timePlot(d, panelIndex);
-    await d.drag(plotAt(gd, Number(field.value), fy), plotAt(gd, to, fy), { ms: 1100 });
+    const from = plotAt(gd, Number(field.value), fy);
+    // A bound at the start (or the end) of the record is drawn on the border
+    // of the plot, and a mouse event carries whole pixels: pressed on the
+    // border itself, where the border falls between two pixels (it depends on
+    // the fonts), the press lands just outside the plot, which grabs nothing.
+    // A few pixels inside, it is still on the line.
+    const [left, right] = plotAreaEdges(gd);
+    from[0] = Math.min(Math.max(from[0], Math.ceil(left) + EDGE_PRESS_INSET_PX), Math.floor(right) - EDGE_PRESS_INSET_PX);
+    await d.drag(from, plotAt(gd, to, fy), { ms: 1100 });
 }
+
+/** What a command of the AI answered; one that failed stops the demo. */
+function answerOf(answer) {
+    if (!answer || answer.ok === false) throw new Error(`guide: a command failed: ${JSON.stringify(answer?.error || answer)}`);
+    return answer.result;
+}
+
+/** The highest peaks an FFT's summary lists (set_analysis), as { frequency, amplitude }. */
+function strongestPeaks(analysis, count) {
+    const peaks = analysis?.result?.spectra?.[0]?.peaks || [];
+    if (peaks.length < count) throw new Error(`guide: the spectrum has no such peaks: ${JSON.stringify(analysis)?.slice(0, 900)}`);
+    return peaks.slice(0, count);
+}
+
+/** The highest bin of a daily profile's summary for a kind of day: { bin: '19:00', mean }. */
+function highestBin(analysis, category) {
+    const profile = analysis?.result?.signals?.find((entry) => entry.category === category)?.profile || [];
+    if (!profile.length) throw new Error(`guide: no profile of ${category}: ${JSON.stringify(analysis)?.slice(0, 900)}`);
+    return profile.reduce((best, bin) => (bin.mean > best.mean ? bin : best));
+}
+
+// The script the Python demo types: the app's designed filter, done again
+// with scipy (Butterworth low-pass of order 4 at 1 Hz, run forward from the
+// steady state of the first sample, which is what the app's "Steady state"
+// start means), and the largest difference from the app's result.
+const PYTHON_FILTER_SCRIPT = [
+    // (lines short enough for the editor of the demo's frame)
+    'from scipy import signal',
+    'x = sig["speed"]',
+    'sos = signal.butter(4, 1, fs=fs,',
+    '                    output="sos")',
+    'zi = signal.sosfilt_zi(sos) * x[0]',
+    'y, _ = signal.sosfilt(sos, x, zi=zi)',
+    'app = sig["speed filtered"]',
+    'err = abs(y - app).max()',
+    'print(f"max |y - app| = {err:.1e}")',
+    '',
+].join('\n');
 
 // ─── The chapters ──────────────────────────────────────────────────────────
 
@@ -691,11 +772,11 @@ export const GUIDE_CHAPTERS = [
 
             // ── A designed low-pass ──
             d.say(say(
-                '<b>Digital filter</b>, on the signal just made',
-                '<b>Filtre numérique</b>, sur le signal qui vient d’être créé',
-                '<b>Filtro digital</b>, sobre la señal recién creada',
-                '<b>Filtro digitale</b>, sul segnale appena creato',
-                '<b>数字滤波器</b>，作用在刚生成的信号上',
+                '<b>Filter</b>, on the signal just made',
+                '<b>Filtre</b>, sur le signal qui vient d’être créé',
+                '<b>Filtro</b>, sobre la señal recién creada',
+                '<b>Filtro</b>, sul segnale appena creato',
+                '<b>滤波器</b>，作用在刚生成的信号上',
             ));
             await open('filter');
             await pickLast();
@@ -742,6 +823,191 @@ export const GUIDE_CHAPTERS = [
                 'La velocidad filtrada y su derivada — tres herramientas en cadena',
                 'La velocità filtrata e la sua derivata — tre strumenti in catena',
                 '滤波后的转速及其导数——三个工具串联而成',
+            ));
+            await d.park();
+            await d.wait(2400);
+        },
+    },
+
+    {
+        id: 'remove-outliers', g: 'signals', icon: '✂', est: 46000,
+        t: say('Remove outliers: automatically or by hand', 'Supprimer les valeurs aberrantes : automatiquement ou à la main', 'Eliminar valores atípicos: automáticamente o a mano', 'Rimuovere i valori anomali: in automatico o a mano', '去除离群值：自动或手动'),
+        d: say(
+            '<b>Data tools → Remove outliers</b> takes out the samples that do not belong to a signal, in three ways: <b>Spike/dropout</b> finds short excursions against a moving median (the sensitivity goes from 1 to 20), <b>Hard bounds</b> takes out what lies beyond a value the quantity cannot reach, and <b>Manual</b> lets you pick the points on the plot — a rectangle around them, Alt+drag to take some out, a click to select or take out one. The samples taken out become NaN or the line between their neighbours.',
+            '<b>Outils de données → Supprimer les valeurs aberrantes</b> retire les échantillons qui n’appartiennent pas au signal, de trois façons : <b>Pic/dropout</b> trouve les écarts brefs par rapport à une médiane glissante (la sensibilité va de 1 à 20), <b>Bornes strictes</b> retire ce qui dépasse une valeur que la grandeur ne peut pas atteindre, et <b>Manuelle</b> permet de choisir les points sur le graphique — un rectangle autour, Alt+glisser pour en retirer, un clic pour en sélectionner ou en retirer un. Les échantillons retirés deviennent NaN ou la droite entre leurs voisins.',
+            '<b>Herramientas de datos → Eliminar valores atípicos</b> quita las muestras que no pertenecen a la señal, de tres maneras: <b>Pico/dropout</b> encuentra desvíos breves frente a una mediana móvil (la sensibilidad va de 1 a 20), <b>Límites duros</b> quita lo que pasa de un valor que la magnitud no puede alcanzar, y <b>Manual</b> deja elegir los puntos en el gráfico — un rectángulo alrededor, Alt+arrastrar para quitar algunos, un clic para seleccionar o quitar uno. Las muestras quitadas pasan a NaN o a la recta entre sus vecinas.',
+            '<b>Strumenti dati → Rimuovi valori anomali</b> toglie i campioni che non appartengono al segnale, in tre modi: <b>Picco/dropout</b> trova le escursioni brevi rispetto a una mediana mobile (la sensibilità va da 1 a 20), <b>Limiti rigidi</b> toglie ciò che supera un valore che la grandezza non può raggiungere, e <b>Manuale</b> permette di scegliere i punti sul grafico — un rettangolo attorno, Alt+trascina per toglierne alcuni, un clic per selezionarne o toglierne uno. I campioni tolti diventano NaN o la retta tra i vicini.',
+            '<b>数据工具 → 去除离群值</b>用三种方式去掉不属于信号的样本：<b>尖峰/掉点</b>相对于滑动中位数寻找短暂偏离（灵敏度从 1 到 20），<b>硬边界</b>去掉超出该物理量不可能达到的数值，<b>手动</b>则可在图上选取点——围绕它们拖出矩形，按住 Alt 拖动可移出部分点，单击可选中或移出单个点。去掉的样本变为 NaN 或其相邻点之间的直线。',
+        ),
+        async setup(d) {
+            await d.loadText('pendulum_logger.csv', pendulumLoggerCsv());
+            d.app.plotManager._handleVariableDrop(d.panel(0).dataset.id, ['angle'], d.panel(0), { axis: 'y' });
+            await d.until(() => d.$('.layout-panel .js-plotly-plot')?._fullLayout, 6000);
+        },
+        async run(d) {
+            const tools = d.$('.data-tools-section');
+            const source = d.$('#outlier-variable');
+            const method = d.$('#outlier-method');
+            const gd = () => timePlot(d);
+            const app = d.app;
+            const preview = () => !!app.plotManager.files.values().next().value?.data?.variables?.__dataToolPreview__;
+            // The rows at the glitch: its time, and the sample after it.
+            const data = [...app.plotManager.files.values()][0].data;
+            const times = data.variables[data.metadata.timeName].data;
+            const angle = data.variables.angle.data;
+            const glitchRow = Array.from(angle).findIndex((v, i) => v === 0 && times[i] > 30);
+            const tg = times[glitchRow];
+            const next = { t: times[glitchRow + 2], v: angle[glitchRow + 2] };
+
+            d.say(say(
+                'A pendulum’s angle: two spikes, a stuck sensor, and a glitch hidden in a swing',
+                'L’angle d’un pendule : deux pics, un capteur bloqué, et un défaut caché dans une oscillation',
+                'El ángulo de un péndulo: dos picos, un sensor trabado y un glitch escondido en una oscilación',
+                'L’angolo di un pendolo: due picchi, un sensore bloccato e un difetto nascosto in un’oscillazione',
+                '摆的角度：两个尖峰、一段卡住的传感器读数，以及藏在摆动中的一个毛刺',
+            ));
+            await d.wait(1800);
+
+            await d.reveal(tools);
+            await d.cam(tools, 1.5, 700);
+            await d.tap('.data-tool-tile[data-tool="removeOutliers"]', { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === 'removeOutliers' && source.getClientRects().length, 4000)) {
+                throw new Error('guide: Remove outliers did not open');
+            }
+            await d.choose(source, 'angle', { after: 300 });
+
+            // ── 1. Spike/dropout ──
+            d.say(say(
+                '1 · <b>Spike/dropout</b>: short excursions against a moving median',
+                '1 · <b>Pic/dropout</b> : les écarts brefs par rapport à une médiane glissante',
+                '1 · <b>Pico/dropout</b>: desvíos breves frente a una mediana móvil',
+                '1 · <b>Picco/dropout</b>: escursioni brevi rispetto a una mediana mobile',
+                '1 · <b>尖峰/掉点</b>：相对于滑动中位数的短暂偏离',
+            ));
+            const slider = d.$('#outlier-spike-sensitivity');
+            await d.reveal(slider);
+            await d.slide(slider, 10, { ms: 1000 });
+            await d.until(preview, 4000);
+            await d.cam(null, null, 800);
+            d.say(say(
+                'Sensitivity 10: the spikes and the stuck bursts are gone from the preview',
+                'Sensibilité 10 : les pics et les blocages ont disparu de l’aperçu',
+                'Sensibilidad 10: los picos y las rachas trabadas desaparecen de la vista previa',
+                'Sensibilità 10: i picchi e i blocchi spariscono dall’anteprima',
+                '灵敏度 10：尖峰和卡住的读数都从预览中消失了',
+            ));
+            await d.wait(1800);
+
+            // ── 2. Hard bounds ──
+            await d.cam(tools, 1.5, 600);
+            d.say(say(
+                '2 · <b>Hard bounds</b>: what no swing can reach',
+                '2 · <b>Bornes strictes</b> : ce qu’aucune oscillation ne peut atteindre',
+                '2 · <b>Límites duros</b>: lo que ninguna oscilación puede alcanzar',
+                '2 · <b>Limiti rigidi</b>: ciò che nessuna oscillazione può raggiungere',
+                '2 · <b>硬边界</b>：任何摆动都达不到的数值',
+            ));
+            await d.choose(method, 'bounds', { after: 300 });
+            const upper = d.$('#outlier-upper-bound');
+            await d.reveal(upper);
+            await d.type(upper, '90');
+            await d.cam(null, null, 800);
+            d.say(say(
+                'Above 90°: the stuck sensor (180°) is taken out',
+                'Au-dessus de 90° : le capteur bloqué (180°) est retiré',
+                'Por encima de 90°: se quita el sensor trabado (180°)',
+                'Sopra 90°: il sensore bloccato (180°) viene tolto',
+                '高于 90°：卡住的传感器读数（180°）被去掉',
+            ));
+            await d.wait(1800);
+
+            // ── 3. By hand ──
+            d.say(say(
+                'At 31.3 s a sample reads 0° inside a swing: neither method sees it. Zoom on it',
+                'À 31,3 s un échantillon vaut 0° au milieu d’une oscillation : aucune méthode ne le voit. Zoomez dessus',
+                'A los 31,3 s una muestra vale 0° en medio de una oscilación: ningún método la ve. Haga zoom',
+                'A 31,3 s un campione vale 0° nel mezzo di un’oscillazione: nessun metodo lo vede. Zooma',
+                '在 31.3 秒处，一个样本在摆动中读数为 0°：两种方法都没发现它。放大查看',
+            ));
+            // (a box zoom: the gesture Plotly draws itself, which a demo's
+            // made-up pointer cannot start, so the view is set as it would set it)
+            await d.cam(gd(), 1.2, 600);
+            await d.W.Plotly.relayout(gd(), { 'xaxis.range': [tg - 0.3, tg + 0.3], 'yaxis.range': [-32, 28] });
+            if (!await d.until(() => gd()._fullLayout.xaxis.range[1] - gd()._fullLayout.xaxis.range[0] < 1, 4000)) {
+                throw new Error('guide: the plot did not zoom');
+            }
+            await d.wait(900);
+            await d.cam(tools, 1.5, 600);
+            d.say(say(
+                '3 · <b>Manual</b>: the points are picked on the plot (the samples are shown)',
+                '3 · <b>Manuelle</b> : les points se choisissent sur le graphique (les échantillons sont affichés)',
+                '3 · <b>Manual</b>: los puntos se eligen en el gráfico (se muestran las muestras)',
+                '3 · <b>Manuale</b>: i punti si scelgono sul grafico (i campioni sono mostrati)',
+                '3 · <b>手动</b>：在图上选取点（会显示采样点）',
+            ));
+            await d.choose(method, 'manual', { after: 300 });
+            const panelId = d.panel(0).dataset.id;
+            if (!await d.until(() => app.plotManager.plots.get(panelId)?.showSamples && gd()?._fullLayout?.xaxis?._length, 6000)) {
+                throw new Error('guide: Manual did not show the samples');
+            }
+            await d.wait(500);
+            await d.cam(null, null, 700);
+            d.say(say(
+                'Drag a rectangle around the glitch: it is selected, ringed in red',
+                'Tracez un rectangle autour du défaut : il est sélectionné, entouré de rouge',
+                'Arrastre un rectángulo alrededor del glitch: queda seleccionado, con un anillo rojo',
+                'Trascina un rettangolo attorno al difetto: viene selezionato, cerchiato in rosso',
+                '围绕毛刺拖出一个矩形：它被选中，并以红圈标出',
+            ));
+            await d.drag(plotPoint(gd(), tg - 0.03, 5), plotPoint(gd(), tg + 0.03, -5), { ms: 900 });
+            if (!await d.until(() => app._outlierManualOps?.length === 1 && gd().querySelectorAll('.outlier-manual-ring').length === 1, 4000)) {
+                throw new Error('guide: the rectangle did not select the glitch');
+            }
+            await d.wait(1400);
+            d.say(say(
+                'A click on a point selects it too… and a second click takes it out (Alt+drag takes out a rectangle)',
+                'Un clic sur un point le sélectionne aussi… et un second clic le retire (Alt+glisser retire un rectangle)',
+                'Un clic en un punto también lo selecciona… y un segundo clic lo quita (Alt+arrastrar quita un rectángulo)',
+                'Un clic su un punto lo seleziona… e un secondo clic lo toglie (Alt+trascina toglie un rettangolo)',
+                '单击某个点也能选中它……再单击一次即可移出（按住 Alt 拖动可移出一个矩形区域）',
+            ));
+            await d.tap(plotPoint(gd(), next.t, next.v), { after: 500 });
+            if (!await d.until(() => gd().querySelectorAll('.outlier-manual-ring').length === 2, 3000)) throw new Error('guide: the click did not select the point');
+            await d.wait(700);
+            await d.tap(plotPoint(gd(), next.t, next.v), { after: 500 });
+            if (!await d.until(() => gd().querySelectorAll('.outlier-manual-ring').length === 1, 3000)) throw new Error('guide: the second click did not take the point out');
+            await d.wait(600);
+
+            await d.cam(tools, 1.5, 600);
+            const interpolate = d.$('#outlier-replacement-wrap input[value="interpolate"]');
+            await d.reveal(interpolate);
+            d.say(say(
+                '<b>Interpolate</b>, then <b>Create and plot</b>: the glitch is bridged',
+                '<b>Interpoler</b>, puis <b>Créer et tracer</b> : le défaut est comblé',
+                '<b>Interpolar</b>, y luego <b>Crear y graficar</b>: el glitch queda salvado',
+                '<b>Interpola</b>, poi <b>Crea e traccia</b>: il difetto viene colmato',
+                '<b>插值</b>，然后<b>创建并绘图</b>：毛刺被补平',
+            ));
+            await d.tap(interpolate, { after: 300 });
+            const createAndPlot = d.$('#data-tool-create-plot');
+            await d.reveal(createAndPlot);
+            const made = () => d.$$('#data-tool-table .data-tool-row').length;
+            const count = made();
+            await d.tap(createAndPlot, { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === '' && made() > count, 8000)) {
+                throw new Error('guide: Remove outliers did not create its signal');
+            }
+            // (the plot drawn again with the new signal keeps its time window,
+            // and fits the values: back to the swing)
+            await d.until(() => gd()?._fullLayout?.yaxis?._length, 4000);
+            await d.W.Plotly.relayout(gd(), { 'xaxis.range': [tg - 0.3, tg + 0.3], 'yaxis.range': [-32, 28] });
+            await d.cam(null, null, 800);
+            d.say(say(
+                'The new signal follows the swing; the raw one keeps its glitch',
+                'Le nouveau signal suit l’oscillation ; le signal brut garde son défaut',
+                'La señal nueva sigue la oscilación; la original conserva su glitch',
+                'Il nuovo segnale segue l’oscillazione; quello grezzo conserva il difetto',
+                '新信号沿着摆动走；原始信号仍保留毛刺',
             ));
             await d.park();
             await d.wait(2400);
@@ -910,11 +1176,9 @@ export const GUIDE_CHAPTERS = [
             // is how finely they are told apart.
             const sampling = d.$('.create-data-axis .create-data-control[data-param="sampling"]');
             await d.reveal(sampling);
-            // 1024 Hz for 2 s is 2048 samples, a power of two: the FFT then
-            // takes the record as it is, its lines are 0.5 Hz apart, and 50 Hz
-            // and 120 Hz each fall on one — the peaks read 1 and 0.5, the
-            // amplitudes that were put in. (At 1000 Hz the record is padded to
-            // 1024 or 2048, and a tone between two lines reads lower.)
+            // 1024 Hz for 2 s is 2048 samples: the lines of the spectrum are
+            // 0.5 Hz apart, and 50 Hz and 120 Hz each fall on one — the peaks
+            // read 1 and 0.5, the amplitudes that were put in.
             d.say(say(
                 'The time axis: a sampling <b>frequency</b>, 1.024 kHz…',
                 'L’axe du temps : une <b>fréquence</b> d’échantillonnage, 1,024 kHz…',
@@ -2149,9 +2413,9 @@ export const GUIDE_CHAPTERS = [
         },
         async run(d) {
             const map = () => d.$('#gridded-view .gridded-map');
-            // The map view names an extraction's series in the order they are
-            // made, so the first point's series is this one.
-            const POINT_SERIES = 'grid:x1';
+            // The map view names an extraction's series after its place and
+            // variable: the first point's 2 m temperature.
+            const POINT_SERIES = 'P1_t2m';
             // The place of an extraction is written in coordinates, which no
             // language translates: the way to find its row, and its folder,
             // without naming them.
@@ -2548,6 +2812,568 @@ export const GUIDE_CHAPTERS = [
             await d.park(500);
             await d.wait(1400);
             line.on = false;
+        },
+    },
+
+    {
+        id: 'ai-chat', g: 'ai', icon: '✦', est: 48000, ai: true, size: [1360, 790],
+        t: say('Ask your data: the AI chat', 'Interroger vos données : le chat IA', 'Preguntar a los datos: el chat con IA', 'Interroga i tuoi dati: la chat IA', '向数据提问：AI 聊天'),
+        d: say(
+            'Write what you want to know and the assistant does it in the app: it opens plots, turns analyses on and reads their results, with the same tools you have. <b>AI → Chat here</b> works in the web and the desktop version, with your own API key — Gemini’s can be free — or with a model on your computer. In this demo the model’s words are scripted and nothing is sent; what it does in the app is real.',
+            'Écrivez ce que vous voulez savoir et l’assistant le fait dans l’application : il ouvre des graphiques, active des analyses et lit leurs résultats, avec les mêmes outils que vous. <b>IA → Discuter ici</b> fonctionne dans les versions web et de bureau, avec votre propre clé d’API — celle de Gemini peut être gratuite — ou un modèle sur votre ordinateur. Dans cette démo, les mots du modèle sont écrits d’avance et rien n’est envoyé ; ce qu’il fait dans l’application est réel.',
+            'Escriba lo que quiere saber y el asistente lo hace en la app: abre gráficos, activa análisis y lee sus resultados, con las mismas herramientas que usted. <b>IA → Chatear aquí</b> funciona en la versión web y en la de escritorio, con su propia clave de API — la de Gemini puede ser gratuita — o con un modelo en su computadora. En esta demo las palabras del modelo están escritas de antemano y no se envía nada; lo que hace en la app es real.',
+            'Scrivi che cosa vuoi sapere e l’assistente lo fa nell’app: apre grafici, attiva analisi e ne legge i risultati, con gli stessi strumenti che hai tu. <b>IA → Conversare qui</b> funziona nella versione web e in quella desktop, con la tua chiave API — quella di Gemini può essere gratuita — o con un modello sul tuo computer. In questa demo le parole del modello sono già scritte e non viene inviato nulla; ciò che fa nell’app è reale.',
+            '写下你想知道的，助手就在应用里完成：打开图表、启用分析并读取结果，用的是与你相同的工具。<b>AI → 在这里聊天</b>在网页版和桌面版都可用，使用你自己的 API 密钥（Gemini 的密钥可以免费）或本机上的模型。本演示中模型的话是预先写好的，不会发送任何内容；它在应用里做的操作是真实的。',
+        ),
+        async setup(d) {
+            await d.loadText('motor_vibration.csv', motorCsv());
+            const fileId = d.app.activeFileId;
+            let plot = null;
+            d.peaks = null;
+            // What the model answers, request by request: three calls, then the
+            // peaks the FFT found, read from its answer.
+            d.aiModel([
+                () => ({ call: 'get_state', ms: 1100 }),
+                (answers) => {
+                    plot = answerOf(answers.get_state).plots[0].id;
+                    return { call: 'add_signal', args: { plot, signals: [{ file: fileId, name: 'vibration' }] } };
+                },
+                () => ({ call: 'set_analysis', args: { plot, analysis: 'fft', params: { windowType: 'hann' } } }),
+                (answers) => {
+                    d.peaks = strongestPeaks(answerOf(answers.set_analysis), 2);
+                    const [a, b] = d.peaks.map((peak) => `**${Math.round(peak.frequency)} Hz**`);
+                    return {
+                        ms: 1300,
+                        text: d.L(say(
+                            'Two frequencies stand out: {a}, the strongest, and {b}, about half as high. The rest of the spectrum is noise.',
+                            'Deux fréquences se détachent : {a}, la plus forte, et {b}, environ deux fois plus basse en amplitude. Le reste du spectre est du bruit.',
+                            'Se destacan dos frecuencias: {a}, la más fuerte, y {b}, con cerca de la mitad de amplitud. El resto del espectro es ruido.',
+                            'Spiccano due frequenze: {a}, la più forte, e {b}, con circa metà dell’ampiezza. Il resto dello spettro è rumore.',
+                            '有两个频率很突出：{a} 最强，{b} 的幅值约为它的一半。频谱的其余部分是噪声。',
+                        )).replace('{a}', a).replace('{b}', b),
+                    };
+                },
+            ]);
+        },
+        async run(d) {
+            const app = d.app;
+            const chat = () => d.$('#ai-chat');
+            d.say(say(
+                'A noisy vibration was just opened. What is in it?',
+                'Une vibration bruitée vient d’être ouverte. Que contient-elle ?',
+                'Se acaba de abrir una vibración con ruido. ¿Qué hay en ella?',
+                'È appena stata aperta una vibrazione rumorosa. Che cosa contiene?',
+                '刚打开一条带噪声的振动信号。里面有什么？',
+            ));
+            await d.wait(1900);
+
+            // ── The AI button, and its chat ──
+            await d.tap('#ai-chat-btn', { after: 200 });
+            const entry = () => d.$('#ai-menu [data-ai-action="chat"]');
+            if (!await d.until(() => entry()?.getClientRects().length, 3000)) throw new Error('guide: no AI menu');
+            await d.cam('#ai-menu', 1.35, 700);
+            d.say(say(
+                '<b>AI → Chat here</b>: in the web version too',
+                '<b>IA → Discuter ici</b> : dans la version web aussi',
+                '<b>IA → Chatear aquí</b>: también en la versión web',
+                '<b>IA → Conversare qui</b>: anche nella versione web',
+                '<b>AI → 在这里聊天</b>：网页版也能用',
+            ));
+            await d.wait(1700);
+            await d.tap(entry(), { after: 0 });
+            if (!await d.until(() => chat()?.querySelector('.ai-chat-setup')?.getClientRects().length, 3000)) throw new Error('guide: the chat did not open');
+            await d.cam(chat(), 1.25, 800);
+
+            // ── Once: the provider and the key ──
+            d.say(say(
+                'Only the first time: the provider and your API key. Gemini’s can be free',
+                'La première fois seulement : le fournisseur et votre clé d’API. Celle de Gemini peut être gratuite',
+                'Solo la primera vez: el proveedor y su clave de API. La de Gemini puede ser gratuita',
+                'Solo la prima volta: il fornitore e la tua chiave API. Quella di Gemini può essere gratuita',
+                '只需第一次设置：服务商和你的 API 密钥。Gemini 的密钥可以免费',
+            ));
+            await d.choose('#ai-chat-provider', 'google');
+            const key = await d.reveal('#ai-chat-key');
+            // (not a key: letters of the demo, shown as dots like any other)
+            await d.type(key, 'demo-only-not-a-key', { enter: false, speed: 45 });
+            await d.tap(await d.reveal('#ai-chat-free-tier'), { after: 500 });
+            const start = await d.reveal('.ai-chat-start');
+            await d.tap(start, { after: 300 });
+            if (!await d.until(() => app._aiChat?.view === 'chat', 4000)) throw new Error('guide: the chat did not start');
+            await d.cam(null, null, 700);
+            d.say(say(
+                '<b>◨</b> docks it beside the plots',
+                '<b>◨</b> l’ancre à côté des graphiques',
+                '<b>◨</b> lo acopla al lado de los gráficos',
+                '<b>◨</b> lo aggancia accanto ai grafici',
+                '<b>◨</b> 可把它停靠在图表旁边',
+            ));
+            await d.tap('.ai-chat-btn-dock', { after: 700 });
+
+            // ── The question ──
+            await d.cam('.ai-chat-form', 1.35, 700);
+            d.say(say(
+                'Ask in your own words, in your language',
+                'Demandez avec vos mots, dans votre langue',
+                'Pregunte con sus palabras, en su idioma',
+                'Chiedi con parole tue, nella tua lingua',
+                '用你自己的话、你的语言提问',
+            ));
+            await d.type('.ai-chat-input', d.L(say(
+                'Which frequencies dominate the vibration?',
+                'Quelles fréquences dominent la vibration ?',
+                '¿Qué frecuencias dominan en la vibración?',
+                'Quali frequenze dominano la vibrazione?',
+                '振动信号里哪些频率占主导？',
+            )), { speed: 45 });
+            await d.cam(null, null, 700);
+            d.say(say(
+                'It works in the app with the tools you have: it plots the signal, turns the <b>FFT</b> on…',
+                'Il travaille dans l’application avec vos outils : il trace le signal, active la <b>FFT</b>…',
+                'Trabaja en la app con las mismas herramientas: grafica la señal, activa la <b>FFT</b>…',
+                'Lavora nell’app con gli stessi strumenti: traccia il segnale, attiva la <b>FFT</b>…',
+                '它用与你相同的工具在应用里工作：绘制信号、启用 <b>FFT</b>……',
+            ));
+            const spectrum = () => d.$('.fft-spectrum-pane .js-plotly-plot');
+            if (!await d.until(() => d.peaks && !app._aiChat?.busy, 20000) || !spectrum()?._fullLayout) {
+                throw d.modelError || new Error('guide: the assistant did not finish');
+            }
+            await d.wait(700);
+            // The calls it made and its answer, to be read.
+            const lines = d.$$('.ai-chat-log .ai-chat-msg');
+            await d.cam([d.$('.ai-chat-log .ai-chat-tool'), lines[lines.length - 1]], 1.45, 800);
+            d.say(say(
+                '…and answers with what it measured, not with a guess',
+                '…et répond avec ce qu’il a mesuré, sans deviner',
+                '…y responde con lo que midió, no con una suposición',
+                '…e risponde con ciò che ha misurato, senza tirare a indovinare',
+                '……并用实际测得的结果回答，而不是猜测',
+            ));
+            await d.wait(4200);
+            await d.cam(null, null, 800);
+            d.say(say(
+                'The two peaks are there to check, on a plot like any other',
+                'Les deux pics sont là, à vérifier, sur un graphique comme les autres',
+                'Los dos picos están ahí para comprobarlos, en un gráfico como cualquier otro',
+                'I due picchi sono lì da verificare, su un grafico come tutti gli altri',
+                '两个峰就在那里，可在普通图表上自行核对',
+            ));
+            for (const peak of d.peaks) {
+                await d.move(plotPoint(spectrum(), peak.frequency, peak.amplitude * 0.9));
+                await d.wait(1200);
+            }
+            await d.park(500);
+            await d.wait(700);
+        },
+    },
+
+    {
+        id: 'ai-connect', g: 'ai', icon: '🔌', est: 60000, ai: true, size: [1540, 860], beside: 420,
+        t: say('Claude drives the app', 'Claude pilote l’application', 'Claude maneja la app', 'Claude guida l’app', '让 Claude 操作应用'),
+        d: say(
+            'In the <b>Full Desktop</b> edition, the AI app you already have — Claude Desktop here; Claude Code, Codex and others too — can work in Unditas, with your subscription and no API key. Your files stay on your computer: the AI gets names and results, as much as you allow, and the app asks before anything is removed. Here Claude’s window is a drawing and its words are scripted; the connection dialog and what happens in the app are real.',
+            'Dans l’édition <b>Full Desktop</b>, l’application d’IA que vous avez déjà — ici Claude Desktop ; Claude Code, Codex et d’autres aussi — peut travailler dans Unditas, avec votre abonnement et sans clé d’API. Vos fichiers restent sur votre ordinateur : l’IA reçoit des noms et des résultats, autant que vous l’autorisez, et l’application demande avant toute suppression. Ici la fenêtre de Claude est un dessin et ses mots sont écrits d’avance ; la fenêtre de connexion et ce qui se passe dans l’application sont réels.',
+            'En la edición <b>Full Desktop</b>, la app de IA que ya tiene — aquí Claude Desktop; también Claude Code, Codex y otras — puede trabajar en Unditas, con su suscripción y sin clave de API. Sus archivos quedan en su computadora: la IA recibe nombres y resultados, hasta donde usted lo permita, y la app pregunta antes de quitar algo. Aquí la ventana de Claude es un dibujo y sus palabras están escritas de antemano; el diálogo de conexión y lo que pasa en la app son reales.',
+            'Nell’edizione <b>Full Desktop</b>, l’app di IA che hai già — qui Claude Desktop; anche Claude Code, Codex e altre — può lavorare in Unditas, con il tuo abbonamento e senza chiave API. I tuoi file restano sul tuo computer: l’IA riceve nomi e risultati, per quanto le consenti, e l’app chiede prima di rimuovere qualcosa. Qui la finestra di Claude è un disegno e le sue parole sono già scritte; la finestra di connessione e ciò che accade nell’app sono reali.',
+            '在<b>完整桌面版（Full Desktop）</b>中，你已有的 AI 应用（这里是 Claude Desktop，也可以是 Claude Code、Codex 等）可以在 Unditas 里工作，使用你的订阅，无需 API 密钥。文件留在你的电脑上：AI 只按你允许的程度获得名称和结果，移除任何内容前应用都会询问。这里 Claude 的窗口是画出来的，它的话是预先写好的；连接对话框和应用里发生的一切都是真实的。',
+        ),
+        async setup(d) {
+            // Claude's window and the desktop edition's side of the connection
+            // (guide-ai-client.js): a stand-in beside the app's window.
+            d.aiClient({
+                id: 'claude-desktop', client: 'Claude',
+                title: d.L(say('Claude Desktop — simulated', 'Claude Desktop — simulé', 'Claude Desktop — simulado', 'Claude Desktop — simulato', 'Claude Desktop——模拟')),
+                hello: d.L(say('How can I help?', 'Comment puis-je aider ?', '¿En qué puedo ayudar?', 'Come posso aiutare?', '有什么可以帮忙的？')),
+                placeholder: d.L(say('Write a message…', 'Écrire un message…', 'Escriba un mensaje…', 'Scrivi un messaggio…', '输入消息……')),
+                allow: d.L(say('Allow', 'Autoriser', 'Permitir', 'Consenti', '允许')),
+                deny: d.L(say('Deny', 'Refuser', 'Rechazar', 'Rifiuta', '拒绝')),
+            });
+            await d.loadText('building_2025.csv', buildingCsv());
+            const pm = d.app.plotManager;
+            pm._handleVariableDrop(d.panel(0).dataset.id, ['load_kW'], d.panel(0), { axis: 'y' });
+            await d.until(() => d.panel(0).querySelector('.js-plotly-plot')?._fullLayout, 6000);
+            await d.wait(300);
+            d.app.layoutManager.splitPanel(d.panel(0).dataset.id, 'h');
+            await d.until(() => d.panels().length === 2, 3000);
+            pm._handleVariableDrop(d.panel(1).dataset.id, ['pv_kW'], d.panel(1), { axis: 'y' });
+            await d.until(() => d.panels().every((panel) => panel.querySelector('.js-plotly-plot')?._fullLayout), 8000);
+        },
+        async run(d) {
+            const claude = d.aiClient();
+            d.say(say(
+                'Two programs on one computer: the app and <b>Claude</b>. Let’s connect them',
+                'Deux programmes sur un ordinateur : l’application et <b>Claude</b>. Connectons-les',
+                'Dos programas en una computadora: la app y <b>Claude</b>. Vamos a conectarlos',
+                'Due programmi su un computer: l’app e <b>Claude</b>. Colleghiamoli',
+                '同一台电脑上的两个程序：本应用和 <b>Claude</b>。把它们连接起来',
+            ));
+            await d.wait(2400);
+
+            // ── In the app: AI → Connect your AI app ──
+            await d.tap('#ai-chat-btn', { after: 200 });
+            const entry = () => d.$('#ai-menu [data-ai-action="connect"]');
+            if (!await d.until(() => entry()?.getClientRects().length, 3000)) throw new Error('guide: no AI menu');
+            await d.cam('#ai-menu', 1.35, 700);
+            d.say(say(
+                '<b>AI → Connect your AI app</b>, in the <b>Full Desktop</b> edition',
+                '<b>IA → Connecter votre application d’IA</b>, dans l’édition <b>Full Desktop</b>',
+                '<b>IA → Conectar tu app de IA</b>, en la edición <b>Full Desktop</b>',
+                '<b>IA → Collegare la tua app di IA</b>, nell’edizione <b>Full Desktop</b>',
+                '<b>AI → 连接你的 AI 应用</b>，在<b>完整桌面版（Full Desktop）</b>中',
+            ));
+            await d.wait(1600);
+            await d.tap(entry(), { after: 0 });
+            await d.cam(null, null, 0);
+            const dialog = () => d.$('.ai-settings-dialog');
+            if (!await d.until(() => dialog()?.getClientRects().length, 3000)) throw new Error('guide: the connection dialog did not open');
+            await d.wait(350);
+            await d.cam(dialog(), 1.15, 800);
+            d.say(say(
+                'Turn it on: only programs on this computer can reach the app',
+                'Activez : seuls les programmes de cet ordinateur peuvent joindre l’application',
+                'Se enciende: solo los programas de esta computadora pueden llegar a la app',
+                'Attiva: solo i programmi di questo computer possono raggiungere l’app',
+                '打开开关：只有本机的程序能访问应用',
+            ));
+            await d.tap('#ai-enable', { after: 900 });
+            const picker = () => d.$('#ai-client');
+            if (!await d.until(() => picker()?.getClientRects().length, 3000)) throw new Error('guide: the connection did not turn on');
+            await d.cam(dialog(), 1.15, 500);
+            d.say(say(
+                'Choose <b>Claude Desktop</b>, then <b>Connect</b>',
+                'Choisissez <b>Claude Desktop</b>, puis <b>Connecter</b>',
+                'Se elige <b>Claude Desktop</b> y luego <b>Conectar</b>',
+                'Scegli <b>Claude Desktop</b>, poi <b>Collega</b>',
+                '选择 <b>Claude Desktop</b>，然后点<b>连接</b>',
+            ));
+            await d.choose(picker(), 'claude-desktop');
+            await d.tap(await d.reveal('#ai-connect'), { after: 300 });
+            if (!await d.until(() => claude.state.connected && d.$('#ai-connect-state.connected'), 6000)) throw new Error('guide: Claude was not connected');
+            await d.wait(1500);
+            await d.tap(await d.reveal('.ai-settings-foot .modal-btn-confirm, .ai-settings-dialog .modal-buttons .modal-btn-confirm'), { after: 500 });
+
+            // ── Claude reads its settings when it starts ──
+            await d.cam(null, null, 700);
+            d.say(say(
+                'Quit Claude completely and open it again: it looks for the app when it starts',
+                'Quittez complètement Claude et rouvrez-le : il cherche l’application au démarrage',
+                'Se cierra Claude por completo y se vuelve a abrir: busca la app al arrancar',
+                'Chiudi del tutto Claude e riaprilo: cerca l’app all’avvio',
+                '完全退出 Claude 再重新打开：它在启动时查找应用',
+            ));
+            await d.tap(claude.el.close, { after: 100 });
+            await claude.quit();
+            await d.wait(700);
+            await d.tap(claude.el.icon, { after: 100 });
+            await claude.start();
+            await d.move(claude.el.chip);
+            await d.wait(1500);
+
+            // ── The request ──
+            await d.cam(claude.el.box, 1.3, 700);
+            d.say(say(
+                'Now ask Claude, in your own words',
+                'Demandez maintenant à Claude, avec vos mots',
+                'Ahora, pídale algo a Claude con sus palabras',
+                'Ora chiedi a Claude, con parole tue',
+                '现在用你自己的话向 Claude 提问',
+            ));
+            await d.tap(claude.el.input, { after: 200 });
+            await claude.type(d.L(say(
+                'In Unditas, how does the building’s load differ between workdays and weekends?',
+                'Dans Unditas, en quoi la charge du bâtiment diffère-t-elle entre jours ouvrés et week-ends ?',
+                'En Unditas, ¿en qué se diferencia el consumo del edificio entre días laborables y fines de semana?',
+                'In Unditas, come cambia il carico dell’edificio tra giorni feriali e fine settimana?',
+                '在 Unditas 里，这栋楼的负荷在工作日和周末有什么不同？',
+            )));
+            await d.tap(claude.el.send, { after: 100 });
+            claude.send();
+            await d.cam(null, null, 700);
+            const question = claude.ask(d.L(say(
+                'Use <b>time-series-explorer</b>?',
+                'Utiliser <b>time-series-explorer</b> ?',
+                '¿Usar <b>time-series-explorer</b>?',
+                'Usare <b>time-series-explorer</b>?',
+                '使用 <b>time-series-explorer</b>？',
+            )));
+            d.say(say(
+                'Claude asks before it uses the app',
+                'Claude demande avant d’utiliser l’application',
+                'Claude pregunta antes de usar la app',
+                'Claude chiede prima di usare l’app',
+                'Claude 在使用应用之前会先询问',
+            ));
+            await d.wait(1300);
+            await d.tap(question.yes, { after: 200 });
+            question.done();
+            d.say(say(
+                'It works in your window, on your file: you see every step',
+                'Il travaille dans votre fenêtre, sur votre fichier : vous voyez chaque étape',
+                'Trabaja en su ventana, con su archivo: se ve cada paso',
+                'Lavora nella tua finestra, sul tuo file: vedi ogni passo',
+                '它在你的窗口里、用你的文件工作：每一步都看得见',
+            ));
+            const plots = answerOf(await claude.call('get_state')).plots.map((plot) => plot.id);
+            const profile = answerOf(await claude.call('set_analysis', {
+                plot: plots[0], analysis: 'temporal-profile',
+                params: { period: 'day', resolutionMinutes: 60, renderMode: 'line', dayGrouping: 'day-type', combineWeekends: true, workdays: true, weekends: true },
+            }));
+            const [work, rest] = ['workday', 'weekend'].map((category) => highestBin(profile, category));
+            await d.wait(900);
+            await d.cam(d.panel(0), 1.05, 800);
+            await d.wait(1800);
+            await d.cam([claude.el.log.lastElementChild, claude.el.box], 1.4, 800);
+            d.say(say(
+                'The answer comes from the app’s own result',
+                'La réponse vient du résultat calculé par l’application',
+                'La respuesta sale del resultado que calculó la app',
+                'La risposta viene dal risultato calcolato dall’app',
+                '答案来自应用自己算出的结果',
+            ));
+            await claude.answer(d.L(say(
+                'On workdays the load peaks at <b>{wt}</b>, at about <b>{wv} kW</b>. On weekends it is flatter and peaks earlier, at <b>{rt}</b>, at about <b>{rv} kW</b>.',
+                'Les jours ouvrés, la charge culmine à <b>{wt}</b>, à environ <b>{wv} kW</b>. Le week-end elle est plus plate et culmine plus tôt, à <b>{rt}</b>, à environ <b>{rv} kW</b>.',
+                'Los días laborables el consumo llega a su máximo a las <b>{wt}</b>, con unos <b>{wv} kW</b>. Los fines de semana es más plano y el máximo es más temprano, a las <b>{rt}</b>, con unos <b>{rv} kW</b>.',
+                'Nei giorni feriali il carico tocca il massimo alle <b>{wt}</b>, con circa <b>{wv} kW</b>. Nel fine settimana è più piatto e il massimo arriva prima, alle <b>{rt}</b>, con circa <b>{rv} kW</b>.',
+                '工作日的负荷在 <b>{wt}</b> 达到峰值，约 <b>{wv} kW</b>。周末更平缓，峰值更早，在 <b>{rt}</b>，约 <b>{rv} kW</b>。',
+            )).replace('{wt}', work.bin).replace('{wv}', String(Math.round(work.mean))).replace('{rt}', rest.bin).replace('{rv}', String(Math.round(rest.mean))));
+            await d.wait(2200);
+
+            // ── Something removed: the app asks ──
+            d.say(say(
+                'And if you ask it to remove something…',
+                'Et si vous lui demandez de supprimer quelque chose…',
+                'Y si se le pide quitar algo…',
+                'E se gli chiedi di rimuovere qualcosa…',
+                '如果让它移除某些内容……',
+            ));
+            await d.tap(claude.el.input, { after: 150 });
+            await claude.type(d.L(say(
+                'Close the solar plot',
+                'Ferme le graphique du solaire',
+                'Cierra el gráfico de la energía solar',
+                'Chiudi il grafico del solare',
+                '关闭光伏那张图',
+            )));
+            await d.tap(claude.el.send, { after: 100 });
+            claude.send();
+            await d.cam(null, null, 700);
+            const removal = claude.call('remove_plot', { plot: plots[1] });
+            // (told of a failure below, where the answer is awaited)
+            removal.catch(() => {});
+            const asked = () => d.$('.modal-dialog-ai .modal-btn-confirm');
+            if (!await d.until(() => asked()?.getClientRects().length, 5000)) throw new Error('guide: the app did not ask');
+            d.say(say(
+                '…the app asks you first: you have the last word',
+                '…l’application vous demande d’abord : vous avez le dernier mot',
+                '…la app pregunta primero: usted tiene la última palabra',
+                '…l’app chiede prima a te: l’ultima parola è tua',
+                '……应用会先问你：最后由你决定',
+            ));
+            await d.wait(300);
+            await d.cam('.modal-dialog-ai', 1.2, 700);
+            await d.wait(2000);
+            await d.tap(asked(), { after: 300 });
+            if ((await removal)?.ok === false || !await d.until(() => d.panels().length === 1, 3000)) throw new Error('guide: the plot was not closed');
+            await d.cam(null, null, 700);
+            await claude.answer(d.L(say(
+                'Done: only the daily profile is left.',
+                'C’est fait : il ne reste que le profil journalier.',
+                'Listo: solo queda el perfil diario.',
+                'Fatto: resta solo il profilo giornaliero.',
+                '完成：只剩下日变化曲线。',
+            )));
+            d.say(say(
+                'Your data and your plots, with the AI you already use',
+                'Vos données et vos graphiques, avec l’IA que vous utilisez déjà',
+                'Sus datos y sus gráficos, con la IA que ya usa',
+                'I tuoi dati e i tuoi grafici, con l’IA che usi già',
+                '你的数据和图表，配上你已在使用的 AI',
+            ));
+            await d.park(500);
+            await d.wait(1500);
+        },
+    },
+
+    {
+        id: 'python-filter', g: 'python', icon: 'π', est: 70000,
+        t: say('The same filter in Python', 'Le même filtre en Python', 'El mismo filtro en Python', 'Lo stesso filtro in Python', '用 Python 做同一个滤波'),
+        d: say(
+            'Filter a signal with the <b>Filter</b> of the data tools, then do it again in the <b>Python</b> panel with scipy — Butterworth, order 4, the same start — and compare: the two results are the same numbers, to rounding. <b>Signals…</b> hands the file’s signals to Python; a variable of Python is dragged onto a plot like any signal. Python runs in the browser: nothing to install.',
+            'Filtrez un signal avec le <b>Filtre</b> des outils de données, puis refaites-le dans le panneau <b>Python</b> avec scipy — Butterworth, ordre 4, le même départ — et comparez : les deux résultats sont les mêmes nombres, à l’arrondi près. <b>Signaux…</b> passe les signaux du fichier à Python ; une variable de Python se glisse sur un graphique comme n’importe quel signal. Python tourne dans le navigateur : rien à installer.',
+            'Filtre una señal con el <b>Filtro</b> de las herramientas de datos, hágalo de nuevo en el panel <b>Python</b> con scipy — Butterworth, orden 4, el mismo arranque — y compare: los dos resultados son los mismos números, salvo el redondeo. <b>Señales…</b> pasa las señales del archivo a Python; una variable de Python se arrastra a un gráfico como cualquier señal. Python corre en el navegador: nada que instalar.',
+            'Filtra un segnale con il <b>Filtro</b> degli strumenti dati, poi rifallo nel pannello <b>Python</b> con scipy — Butterworth, ordine 4, la stessa partenza — e confronta: i due risultati sono gli stessi numeri, a meno dell’arrotondamento. <b>Segnali…</b> passa i segnali del file a Python; una variabile di Python si trascina su un grafico come qualsiasi segnale. Python gira nel browser: niente da installare.',
+            '先用数据工具的<b>滤波器</b>对信号滤波，再在 <b>Python</b> 面板里用 scipy 做一遍——Butterworth、4 阶、相同的起始状态——然后比较：两个结果是同一组数字，只差舍入误差。<b>信号…</b>把文件里的信号交给 Python；Python 的变量可以像任何信号一样拖到图上。Python 在浏览器里运行：无需安装。',
+        ),
+        async setup(d) {
+            await d.loadText('shaft_speed.csv', shaftSpeedCsv({ spikes: false }));
+            d.app.plotManager._handleVariableDrop(d.panel(0).dataset.id, ['speed'], d.panel(0), { axis: 'y' });
+            await d.until(() => d.$('.layout-panel .js-plotly-plot')?._fullLayout, 6000);
+        },
+        async run(d) {
+            const app = d.app;
+            const engine = () => app._pythonEngine?.();
+            // Python is idle: nothing running, loading or being drawn.
+            const idle = () => engine()?.state === 'ready' && !app._pythonPanel?.load && !app._pythonPanel?.plotting && !app._pythonPanel?.reloading;
+            const gd = () => d.$('.layout-panel .js-plotly-plot');
+            const traces = () => gd()?.data?.length || 0;
+
+            d.say(say(
+                'A noisy speed: filter it with the app, then with Python',
+                'Une vitesse bruitée : filtrons-la avec l’application, puis avec Python',
+                'Una velocidad con ruido: la filtramos con la app, y después con Python',
+                'Una velocità rumorosa: filtriamola con l’app, poi con Python',
+                '一条带噪声的转速：先用应用滤波，再用 Python',
+            ));
+            await d.wait(2000);
+
+            // ── The app's filter ──
+            const tools = d.$('.data-tools-section');
+            const source = d.$('#outlier-variable');
+            await d.reveal(tools);
+            await d.cam(tools, 1.5, 700);
+            d.say(say(
+                '<b>Data tools</b> → <b>Filter</b> on <b>speed</b>',
+                '<b>Outils de données</b> → <b>Filtre</b> sur <b>speed</b>',
+                '<b>Herramientas de datos</b> → <b>Filtro</b> sobre <b>speed</b>',
+                '<b>Strumenti dati</b> → <b>Filtro</b> su <b>speed</b>',
+                '<b>数据工具</b> → 对 <b>speed</b> 用<b>滤波器</b>',
+            ));
+            await d.tap('.data-tool-tile[data-tool="filter"]', { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === 'filter' && source.getClientRects().length, 4000)) throw new Error('guide: the filter did not open');
+            await d.reveal(source);
+            await d.choose(source, 'speed', { after: 300 });
+            const cutoff = d.$('#filter-design-cutoff');
+            await d.reveal(cutoff);
+            await d.cam(tools, 1.5, 500);
+            d.say(say(
+                'Butterworth low-pass, order 4, cut-off <b>1 Hz</b>',
+                'Passe-bas de Butterworth, ordre 4, coupure à <b>1 Hz</b>',
+                'Pasa bajos Butterworth, orden 4, corte en <b>1 Hz</b>',
+                'Passa-basso di Butterworth, ordine 4, taglio a <b>1 Hz</b>',
+                'Butterworth 低通，4 阶，截止频率 <b>1 Hz</b>',
+            ));
+            await d.type(cutoff, '1');
+            await d.wait(900);
+            const createAndPlot = d.$('#data-tool-create-plot');
+            await d.reveal(createAndPlot);
+            // (one row per signal made, in the list under the tools; the plot
+            // already counts the preview among its curves)
+            const made = () => d.$$('#data-tool-table .data-tool-row').length;
+            const before = made();
+            await d.tap(createAndPlot, { after: 200 });
+            if (!await d.until(() => d.$('#data-tool-select').value === '' && made() > before, 8000)) throw new Error('guide: the filter did not create its signal');
+            await d.cam(null, null, 800);
+            d.say(say(
+                '<b>speed filtered</b>: made by the app',
+                '<b>speed filtered</b> : calculé par l’application',
+                '<b>speed filtered</b>: hecha por la app',
+                '<b>speed filtered</b>: calcolato dall’app',
+                '<b>speed filtered</b>：由应用计算',
+            ));
+            await d.park(500);
+            await d.wait(1600);
+
+            // ── Python ──
+            d.say(say(
+                'The <b>Python</b> button of the top bar opens the panel',
+                'Le bouton <b>Python</b> de la barre du haut ouvre le panneau',
+                'El botón <b>Python</b> de la barra superior abre el panel',
+                'Il pulsante <b>Python</b> della barra in alto apre il pannello',
+                '顶栏的 <b>Python</b> 按钮打开面板',
+            ));
+            await d.tap('#python-btn', { after: 300 });
+            if (!await d.until(() => d.$('#python-dock:not([hidden])'), 4000)) throw new Error('guide: the Python panel did not open');
+            const dock = d.$('#python-dock');
+            await d.cam(dock, 1.2, 700);
+            d.say(say(
+                'Python starts in the browser — nothing to install',
+                'Python démarre dans le navigateur — rien à installer',
+                'Python arranca en el navegador — nada que instalar',
+                'Python parte nel browser — niente da installare',
+                'Python 在浏览器里启动——无需安装',
+            ));
+            if (!await d.until(idle, 120000)) throw new Error('guide: Python did not start');
+            await d.wait(600);
+
+            d.say(say(
+                '<b>Signals…</b>: the file’s signals into Python, as <b>sig</b>, <b>t</b> and <b>fs</b>',
+                '<b>Signaux…</b> : les signaux du fichier dans Python, en <b>sig</b>, <b>t</b> et <b>fs</b>',
+                '<b>Señales…</b>: las señales del archivo a Python, como <b>sig</b>, <b>t</b> y <b>fs</b>',
+                '<b>Segnali…</b>: i segnali del file in Python, come <b>sig</b>, <b>t</b> e <b>fs</b>',
+                '<b>信号…</b>：把文件里的信号交给 Python，即 <b>sig</b>、<b>t</b> 和 <b>fs</b>',
+            ));
+            await d.tap('.python-btn-load', { after: 300 });
+            if (!await d.until(() => d.$('.modal-dialog-python-load .python-load-confirm'), 4000)) throw new Error('guide: no Signals dialog');
+            await d.cam(d.$('.modal-dialog-python-load'), 1.3, 600);
+            await d.wait(900);
+            await d.tap('.python-load-confirm', { after: 300 });
+            if (!await d.until(() => !d.$('.modal-dialog-python-load') && idle()
+                && d.$('.python-vars-table tbody tr[data-name="sig"]'), 30000)) throw new Error('guide: the signals were not loaded');
+            await d.cam(dock, 1.2, 600);
+            await d.wait(800);
+
+            d.say(say(
+                'The same filter with <b>scipy.signal</b>: the same design, the same start',
+                'Le même filtre avec <b>scipy.signal</b> : la même conception, le même départ',
+                'El mismo filtro con <b>scipy.signal</b>: el mismo diseño, el mismo arranque',
+                'Lo stesso filtro con <b>scipy.signal</b>: lo stesso progetto, la stessa partenza',
+                '用 <b>scipy.signal</b> 做同一个滤波：同样的设计，同样的起始状态',
+            ));
+            await d.type('.python-code', PYTHON_FILTER_SCRIPT, { enter: false, speed: 28 });
+            await d.wait(500);
+            await d.tap('.python-btn-run', { after: 200 });
+            const out = () => d.$('.python-console-out')?.innerText || '';
+            if (!await d.until(() => /max \|y - app\| = /.test(out()) && idle(), 120000)) {
+                throw new Error(`guide: the script did not print its comparison (${out().slice(-300)})`);
+            }
+            const found = out().match(/max \|y - app\| = (\S+)/);
+            const difference = found ? Number(found[1]) : NaN;
+            // What the caption says: under 10⁻¹², on values of about 10.
+            if (!(difference < 1e-12)) throw new Error(`guide: Python and the app differ by ${found?.[1]}`);
+            d.say(say(
+                'At most 10⁻¹² apart, on values of about 10: rounding — the same numbers',
+                'Au plus 10⁻¹² d’écart, sur des valeurs d’environ 10 : l’arrondi — les mêmes nombres',
+                'Como mucho 10⁻¹² de diferencia, sobre valores de alrededor de 10: redondeo — los mismos números',
+                'Al massimo 10⁻¹² di scarto, su valori di circa 10: arrotondamento — gli stessi numeri',
+                '在约为 10 的数值上，差异至多 10⁻¹²：只是舍入——同一组数字',
+            ));
+            await d.wait(2600);
+
+            // ── Python's result on the plot ──
+            const row = d.$('.python-vars-table tbody tr[data-name="y"]:not([data-column])');
+            if (!row) throw new Error('guide: no y in the list of variables');
+            d.say(say(
+                'Drag <b>y</b> from Python’s variables onto the plot',
+                'Glissez <b>y</b> des variables de Python sur le graphique',
+                'Arrastre <b>y</b> de las variables de Python al gráfico',
+                'Trascina <b>y</b> dalle variabili di Python sul grafico',
+                '把 Python 变量里的 <b>y</b> 拖到图上',
+            ));
+            await d.cam(null, null, 600);
+            const shown = traces();
+            await d.dragDrop(row, plotArea(gd(), 0.55, 0.45), { label: 'y' });
+            if (!await d.until(() => d.$('.modal-dialog-python-axis .python-axis-confirm'), 6000)) throw new Error('guide: no X axis question');
+            d.say(say(
+                'Over <b>t</b>, the time Python was given',
+                'Sur <b>t</b>, le temps donné à Python',
+                'Sobre <b>t</b>, el tiempo que recibió Python',
+                'Su <b>t</b>, il tempo dato a Python',
+                '以 <b>t</b>（交给 Python 的时间）为横轴',
+            ));
+            await d.wait(1200);
+            await d.tap('.python-axis-confirm', { after: 300 });
+            if (!await d.until(() => !d.$('.modal-dialog-python-axis') && idle() && traces() > shown, 20000)) throw new Error('guide: y was not drawn');
+            await d.cam(gd(), 1.15, 800);
+            d.say(say(
+                '<b>y</b> lies on <b>speed filtered</b>: one curve on the other',
+                '<b>y</b> recouvre <b>speed filtered</b> : une courbe sur l’autre',
+                '<b>y</b> cae sobre <b>speed filtered</b>: una curva sobre la otra',
+                '<b>y</b> si sovrappone a <b>speed filtered</b>: una curva sull’altra',
+                '<b>y</b> 与 <b>speed filtered</b> 完全重合：一条压在另一条上',
+            ));
+            await d.park(500);
+            await d.wait(3000);
         },
     },
 

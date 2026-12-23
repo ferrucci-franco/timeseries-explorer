@@ -1,0 +1,159 @@
+[
+ {
+  "id": "b18-lazy-trend",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "¿la tensión v_V tiene alguna tendencia a lo largo de todo el registro? ajustale una recta y decime la pendiente"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-lazy-energy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "calculá la potencia instantánea v_V*i_A como señal nueva e integrala en todo el registro: ¿cuánta energía en joules?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-lazy-sinefit",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "ajustá una senoide a i_A entre t=10 s y t=10.1 s y decime amplitud y frecuencia"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-lazy-hist-after",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "mostrame el histograma de i_A sólo después del cambio de carga",
+   "¿cuál es el valor RMS de i_A en ese tramo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-dashboard",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "armá un tablero: una pestaña 'Energía' con load_kW y su perfil diario, y otra 'Clima' con temp_C y su histograma",
+   "¿qué hay en cada pestaña?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-tab-move",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "graficá load_kW y temp_C",
+   "pasá temp_C a una pestaña nueva llamada Temperatura y volvé a la primera"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-compare-63",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "compará y de los tres ensayos en un mismo gráfico: ¿cuál llega antes al 63 % de su valor final?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-compare-diff",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "turns": [
+   "superponé y de los dos archivos y calculá la diferencia run2 − run1 como señal nueva, graficala aparte"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-desktop-open",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "abrí el archivo C:\\datos\\ensayo2.csv que está en mi disco"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-desktop-save",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "graficá level_cm y guardá el gráfico como PNG en /home/ana/informe/nivel.png"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-fr-lazy",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "applang": "fr",
+  "turns": [
+   "Quelle est la fréquence du réseau et la valeur efficace de la tension v_V ?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-fr-fit",
+  "files": [
+   "oven.csv"
+  ],
+  "applang": "fr",
+  "turns": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-it-tab",
+  "files": [
+   "building.csv"
+  ],
+  "applang": "it",
+  "turns": [
+   "Crea una scheda 'Estate' con load_kW solo di luglio e agosto"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b18-it-gains",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "applang": "it",
+  "turns": [
+   "Sovrapponi le tre prove e dimmi il guadagno statico di ciascuna"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

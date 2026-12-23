@@ -58,12 +58,25 @@ try {
     assert.equal(first.n, 5, 'the short row is left out, the rows ending in a delimiter are kept');
     assert.deepEqual(first.power, [1234.5, 1300.25, 999.5, 1000, 1020]);
     assert.deepEqual(first.flow, [12.5, 13.5, 14.5, 15.5, 17.5], 'the zero-width space is gone');
+    // And the row left out is said (Codex re-audit A1), with the way to read it.
+    const skippedNotice = async () => {
+        const notice = page.locator('.csv-skipped-rows-notice');
+        await notice.waitFor({ timeout: 10000 });
+        const said = await notice.innerText();
+        assert.match(said, /Rows left out of the file: 1/);
+        assert.match(said, /1 with a different number of cells than the header/);
+        assert.equal(await notice.locator('.csv-skipped-rows-adjust').innerText(), 'Adjust CSV parsing...');
+        await notice.locator('.dismissible-notice-close').click();
+    };
+    await skippedNotice();
 
     // UTF-8: DuckDB-WASM in the browser.
     await page.setInputFiles('#file-input', [{ name: 'plc-utf8.csv', mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') }]);
     await page.waitForFunction(() => window.app.plotManager.files.size === 2, null, { timeout: 60000 });
     const second = await loaded(1);
     assert.deepEqual({ ...second }, { ...first }, 'DuckDB reads the file as the in-memory parser does');
+    await skippedNotice();
+    assert.equal(await page.evaluate(() => [...window.app.plotManager.files.values()][1].data.metadata.backend), 'duckdb', 'and says it from DuckDB too');
 
     // The dialog, on the UTF-16 file.
     const closed = page.evaluate(() => window.app.adjustCsvParsing([...window.app.plotManager.files.keys()][0]));

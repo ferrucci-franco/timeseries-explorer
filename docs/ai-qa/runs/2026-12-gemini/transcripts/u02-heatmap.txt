@@ -1,0 +1,180 @@
+# u02-heatmap  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: mostrame un mapa de calor del consumo por hora y día
+[ai-chat-msg ai-chat-meta] 25,415 tokens in (22,324 from the cache) · 65 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "fb2291db",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_6q7mn8o",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "var
+[ai-chat-msg ai-chat-meta] 26,247 tokens in (22,322 from the cache) · 204 out
+[TOOL] ⚙ add_signal · done · 149 ms
+What the assistant sent
+{
+  "plot": "p_6q7mn8o",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ]
+}
+What went back to the assistant (149 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6q7mn8o",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_analysis · done · 774 ms
+What the assistant sent
+{
+  "analysis": "heatmap",
+  "plot": "p_6q7mn8o",
+  "params": {
+    "calendarMode": "day-hour"
+  }
+}
+What went back to the assistant (774 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_6q7mn8o",
+    "analysis": "heatmap",
+    "settings": {
+      "calendarMode": "day-hour",
+      "rowStepMode": "auto",
+      "rowStepMinutes": 60,
+      "aggregation": "mean",
+      "colorScale": "Viridis",
+      "reverseColorScale": false,
+      "colorRangeMode": "auto",
+      "colorMin": null,
+      "colorMax": null,
+      "sharedColorRange": false
+    },
+    "range": {
+      "full": true
+    },
+    "status": "done",
+    "status_text": "Heatmap ready · 1 × 8,760 cells",
+    "on_screen": "the time series above, the result below; its settings in a panel at the plot's right",
+    "result": {
+      "geometry": "day-hour (rows: time of day, UTC; columns: days)",
+      "aggregation": "mean",
+      "signals": [
+        {
+          "signal": {
+            "file": "f1",
+            "name": "load_kW"
+          },
+          "rows": 24,
+          "columns": 365,
+          "cells_with_data": 8760,
+          "first_column": "2025-01-01",
+          "last_column": "2025-12-31",
+          "max": {
+            "value": 81.15,
+            "column": "2025-12-23",
+            "row": "08:00"
+          },
+          "min": {
+            "value": 32.75,
+            "column": "2025-09-14",
+            "row": "00:00"
+          }
+        }
+      ]
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He configurado un mapa de calor para la variable load_kW que muestra el consumo organizado por hora del día (en el eje vertical) y día del año (en el eje horizontal). Puedes ver el resultado en el gráfico.
+[ai-chat-msg ai-chat-meta] 26,854 tokens in (24,340 from the cache) · 66 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-051-u02-heatmap-t1.png
+
+## ERRORS []

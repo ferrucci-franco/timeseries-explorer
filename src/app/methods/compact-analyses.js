@@ -402,8 +402,9 @@ export const COMPACT_ANALYSES = [
         },
         turnOff: ({ pm, panelId }) => pm._togglePhase2dFit(panelId),
         fit: true,
-        // Its main pane is the 2D plot: x against y, no window to draw.
-        windowZoom: false,
+        // Its main pane is the 2D plot, x against y: a window there zooms x
+        // and y as on the 2D plot itself.
+        windowZoom: true,
         mainPane: 'result',
         hidden: { pane: ({ pm, plot }) => !!pm._ensurePhase2dState(plot).timeSeriesHidden },
         pane: {
@@ -490,6 +491,12 @@ export const COMPACT_PAIR_MODES = new Set(
 // Where a slow double tap draws a window: a pane with a time axis. The entry's
 // own flag answers for the pane the plot is built on, its pane's for the one
 // beside it.
-export const compactWindowZoom = (analysis, pane) => (analysis?.pane?.name === pane
-    ? !!analysis.pane.windowZoom
-    : !!analysis?.windowZoom);
+//
+// A plot no entry describes answers by its mode: the 2D plot (x against y)
+// takes the window, a span of x, of y or a rectangle of both, as a time series
+// does; the dashboard, the 3D scenes and the animations have none.
+export const COMPACT_WINDOW_ZOOM_MODES = new Set(['phase2d']);
+export const compactWindowZoom = (analysis, pane, mode = null) => {
+    if (!analysis) return pane === 'main' && COMPACT_WINDOW_ZOOM_MODES.has(mode);
+    return analysis.pane?.name === pane ? !!analysis.pane.windowZoom : !!analysis.windowZoom;
+};

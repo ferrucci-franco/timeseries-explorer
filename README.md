@@ -1,6 +1,6 @@
-# Time Series Explorer
+# Unditas
 
-Time Series Explorer is a browser and desktop application to explore time
+Unditas is a browser and desktop application to explore time
 series: simulation results, measurements and tabular data. Files are opened by
 drag and drop, their signals are plotted in a workspace of linked panels, and
 each panel can turn into an analysis (spectrum, distribution, curve fit, …)
@@ -12,6 +12,9 @@ uploaded**.
 (Windows, macOS, Linux)
 
 ![A Modelica simulation result in four linked panels: time series, phase plots and energies](public/manual/img/pendulum.webp)
+
+Unditas was called *Time Series Explorer* up to version 0.8.0; the repository and
+the MCP server (`time-series-explorer`) keep that name.
 
 Created by [Franco Ferrucci](https://github.com/ferrucci-franco) (GEPASUD
 Laboratory, University of French Polynesia). MIT License.
@@ -73,6 +76,12 @@ Laboratory, University of French Polynesia). MIT License.
   not for sizing). Reproducible, with seeded noise (`rand()`, `randn()`), no
   file needed, and handed out as a **link** that recreates the same dataset on
   any device, with a seed of their own for each student if wanted.
+- **Python inside the app**: a panel under the plots with a script editor, a
+  console and the list of variables. CPython with numpy, pandas, scipy and
+  matplotlib runs in the browser — nothing to install, nothing sent anywhere.
+  Signals of an open file are loaded as numpy arrays or as a pandas table, and
+  what a script computes is dragged back onto the plots. Not on the phone
+  layout, nor in the portable page opened as a file.
 - **Compares files**: several runs of a simulation side by side, parameters
   that differ between files, time-axis alignment and offset between files.
 - **Gridded climate data on a map**: ERA5, CMIP and other regular
@@ -131,7 +140,9 @@ What each reader accepts is described in
 ## Requirements
 
 - **To use the web app**: a current desktop or mobile browser (Chrome, Edge,
-  Firefox or Safari). The automated browser checks run on Chromium.
+  Firefox or Safari). The build targets browsers from 2022 on: Chrome and
+  Edge 107, Firefox 104, Safari 16 (Vite's default). The automated browser
+  checks run on Chromium.
 - **To use the desktop edition**: Windows 10/11 x64, macOS (Intel or Apple
   silicon) or Linux x86_64. The installers are in
   [GitHub Releases](https://github.com/ferrucci-franco/timeseries-explorer/releases/latest),
@@ -179,7 +190,7 @@ A publication describing the application is [in preparation](PUBLICATION.md).
 Until it is available, please cite the software, using the metadata in
 [CITATION.cff](CITATION.cff) (GitHub shows it under "Cite this repository"):
 
-> Ferrucci, Franco. *Time Series Explorer*. GitHub repository:
+> Ferrucci, Franco. *Unditas*. GitHub repository:
 > <https://github.com/ferrucci-franco/timeseries-explorer>
 
 ## Versions and local runs
@@ -243,8 +254,8 @@ npm run desktop:dist
 
 The generated files are written to `desktop-dist/`:
 
-- `Time Series Explorer-<version>-setup-x64.exe`: Windows installer.
-- `Time Series Explorer-<version>-portable-x64.exe`: portable executable.
+- `Unditas-<version>-setup-x64.exe`: Windows installer.
+- `Unditas-<version>-portable-x64.exe`: portable executable.
 
 The tagged release workflow also builds the Full Desktop edition for Linux and macOS:
 
@@ -309,7 +320,7 @@ More detail: [docs/architecture.md](docs/architecture.md)
 
 **Menu → Animated guide** (or the Animated guide button on the welcome screen) plays short demos of features that are easy to miss
 (re-reading a CSV, the seven plot types of a panel, the data tools, derived variables, Create data, FFT, temporal profile,
-curve fit, trend analysis, cursors and integral, working with OpenModelica/Dymola, PyPSA and ERA5 grids, Live Update, and the app under a finger on a phone and on a tablet). They are not recordings: the real app runs in a frame and a script
+curve fit, trend analysis, cursors and integral, working with OpenModelica/Dymola, PyPSA and ERA5 grids, Live Update, the AI chat and an AI app such as Claude driving the app, and the app under a finger on a phone and on a tablet). They are not recordings: the real app runs in a frame and a script
 drives it, so the demos follow the app's language and theme. `npm run e2e:guide`
 plays them all and fails when a demo no longer finds the control it clicks.
 
@@ -386,7 +397,7 @@ the [folder's history in the original repository](https://github.com/ferrucci-fr
 
 ## License
 
-Time Series Explorer's own source code is licensed under the permissive
+Unditas's own source code is licensed under the permissive
 [MIT License](LICENSE). It may be used, modified, and redistributed, including
 for commercial purposes, provided that the copyright and license notice are
 preserved. Third-party components retain their own licenses; the principal

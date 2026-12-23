@@ -1,6 +1,6 @@
 # Real-world CSV benchmark
 
-This folder measures how Time Series Explorer's CSV reader opens the files in
+This folder measures how Unditas's CSV reader opens the files in
 `test-files/csv-real-world`. These are exports from instruments, data loggers,
 PLC and SCADA systems and weather services, collected with their sources and
 licences in that folder's `manifest.jsonl` and `README.md`. CleverCSV and pandas
@@ -73,8 +73,8 @@ The other three columns are scored on the 132 single tables.
 
 | Reader | Encoding | Delimiter | Decimal | Data start | Useful read | Right first time |
 |---|---|---|---|---|---|---|
-| Time Series Explorer | **143 (100%)** | **143 (100%)** | **142 (99.3%)** | **128 (97.0%)** | **131 (99.2%)** | **126 (95.5%)** |
-| Time Series Explorer, before | 135 (94.4%) | 141 (98.6%) | 137 (95.8%) | 116 (87.9%) | 128 (97.0%) | 109 (82.6%) |
+| Unditas | **143 (100%)** | **143 (100%)** | **142 (99.3%)** | **128 (97.0%)** | **131 (99.2%)** | **126 (95.5%)** |
+| Unditas, before | 135 (94.4%) | 141 (98.6%) | 137 (95.8%) | 116 (87.9%) | 128 (97.0%) | 109 (82.6%) |
 | CleverCSV 0.8.5 | 87 (60.8%) | 85 (59.4%) | 117 (81.8%) | 55 (41.7%) | 63 (47.7%) | 35 (26.5%) |
 | pandas, `sep=None` | 81 (56.6%) | 73 (51.0%) | 117 (81.8%) | 48 (36.4%) | 59 (44.7%) | 34 (25.8%) |
 | pandas, defaults | 84 (58.7%) | 62 (43.4%) | 117 (81.8%) | 52 (39.4%) | 54 (40.9%) | 31 (23.5%) |
@@ -220,7 +220,7 @@ pip install pandas clevercsv==0.8.5
 python3 bench/real-world/run-baselines.py > bench/real-world/results/baselines.jsonl
 python3 bench/real-world/make-labels.py
 python3 bench/real-world/score.py                 # the tables above
-python3 bench/real-world/score.py --list "Time Series Explorer"
+python3 bench/real-world/score.py --list "Unditas"
 ```
 
 For the "before" row, copy `run-ours.mjs` into a checkout of 25b6229 and run

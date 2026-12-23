@@ -252,9 +252,22 @@ over `t`.
 | Step | `step(t - 0.2)` | `step(t - 1.4*24*3600)` |
 | Ramp | `t` | `t/(7*24*3600)`: it reaches its height at the end of the window |
 | Chirp | `sin(2*pi*(5*t + 47.5*t^2))` | from 2 days to 6 h |
+| Sine PWM | `2 * (floor(50*t) - floor(50*t - (0.5 + 0.4*sin(2*pi*2*t)))) - 1` | switching every 4 h, modulated every 2 days |
 | White noise | `randn()`, or `2*rand() - 1` | |
 | Random walk | `cumsum(randn())` | |
 | Your formula | anything the engine takes | |
+
+**Sine PWM** (SPWM): pulses of the switching frequency, from the bias to the
+bias plus the height (−1 to 1 by default), whose duty cycle is
+`D + ΔD·sin(2π·fm·t)`, compared at every sample (natural sampling), held
+inside 0–100 % where `D ± ΔD` reaches past it. Its edges are the square's,
+two `floor()` of the cycles, so they land on their samples. The page warns —
+a card's `notices(values, axis)`, `signalNotices` — when a switching period
+has fewer than 20 samples (the duty would move in steps of more than 5 %; a
+button sets 20 samples a period), when the modulation is not ten times below
+the switching frequency, and when the duty is clipped. Its defaults keep 20
+samples a period on each kind's default axis (50 Hz at 1 kHz); its quick
+starts bring a faster sampling (1 kHz switching at 50 kHz).
 
 A control is a number with a slider, a choice, a pair, or a length of time
 (a number, a unit, a slider over the window). A rhythm's default is given per
@@ -369,6 +382,19 @@ for.) Top to bottom:
    of points and, with several signals, the values they add up to. Periods
    and durations reach days on every kind of axis (a slow process on a plain
    seconds axis: a point a minute for two days).
+   Every field of the block is built alike — a label line, a control, a line
+   under it — on shared heights, so across a row the labels, the controls and
+   the lines under them are each on one level. The sampling's Period |
+   Frequency switch is small, at the end of its label line: the field starts
+   where the others start. The points are a field of the row like the others.
+   The fields are two groups — how time is shown (the kind, a calendar's
+   start) and how much of it there is (sampling, duration, points): one row
+   at the block's full width, the second under the first, whole, when it is
+   narrower; a field does not end up alone at the end of a row (the line
+   under the points folds in two first). On the phone layout the block is
+   one column and the switch a control with a thumb's height, as it was.
+   `scripts/e2e-create-data.mjs`, section 1b, measures it for the three
+   kinds at three widths.
 5. **The signals of the dataset**: the list, "+ Add signal", and for each row
    its little drawing (the signal itself), its name, duplicate and remove.
    Selecting a row, or adding one, takes the page back to the top, where what

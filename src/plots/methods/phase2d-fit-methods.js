@@ -19,7 +19,7 @@ import {
     PHASE2D_DISPLAY_MODES,
     PHASE2D_FIT_MODELS,
 } from '../phase2d-state.js';
-import { fitPair, buildFitCurve, EXP_FAMILY_MODELS } from '../../utils/regression.js';
+import { fitPair, buildFitCurve, ROW_FIT_MODELS } from '../../utils/regression.js';
 import {
     FIT_MODEL_OPTIONS,
     FIT_MODEL_SHORT_KEYS,
@@ -168,7 +168,15 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         if (!indices.length) return;
         const update = { mode: modes, marker: markers };
         if (typeChanged) update.type = types;
+        // A change of type replots, and Plotly's autorange then takes in the
+        // origin cross: the view jumped out to (0, 0). The same data stays in
+        // the same view.
+        const layout = plot.div._fullLayout;
+        const view = !is3d && typeChanged && layout?.xaxis?.range && layout?.yaxis?.range
+            ? { 'xaxis.range': [...layout.xaxis.range], 'yaxis.range': [...layout.yaxis.range] }
+            : null;
         Plotly.restyle(plot.div, update, indices);
+        if (view) Plotly.relayout(plot.div, view);
     };
 
     // ── Eager fitting pipeline (TODO 10 Phase 2) ────────────────────
@@ -370,11 +378,12 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         const jobs = [...byFile.entries()].map(async ([fileId, pairs]) => {
             const data = this.files.get(fileId)?.data;
             const source = data?._duckdb?.source;
-            // The exponential family is not linear in its coefficients, so no
-            // SQL aggregate holds it: those pairs read their rows and are
-            // fitted here, by the same kernel as an eager file.
-            const sqlPairs = pairs.filter(p => !EXP_FAMILY_MODELS.has(this._phase2dPairModel(p)));
-            const rowPairs = pairs.filter(p => EXP_FAMILY_MODELS.has(this._phase2dPairModel(p)));
+            // The exponential family and the damped sine are not linear in
+            // their coefficients, so no SQL aggregate holds them: those pairs
+            // read their rows and are fitted here, by the same kernel as an
+            // eager file.
+            const sqlPairs = pairs.filter(p => !ROW_FIT_MODELS.has(this._phase2dPairModel(p)));
+            const rowPairs = pairs.filter(p => ROW_FIT_MODELS.has(this._phase2dPairModel(p)));
             const byPair = new Map();
             try {
                 if (!this._isLazyFile?.(fileId)) {
@@ -611,6 +620,84 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         this._applyAnalysisButtonState?.(plot, panelEl?.querySelector('.timeseries-analysis-menu-btn'));
     };
 
+    // Full or Selection, as the drawer's range switch sets it: a selection
+    // starts as the time pane's view, clamped to the data, and shows the time
+    // pane (Curve Fit starts with it hidden).
+    proto._setPhase2dFitRangeMode = function(panelId, isFull) {
+        const plot = this.plots.get(panelId);
+        if (!plot || plot.mode !== 'phase2d') return;
+        const state = this._ensurePhase2dState(plot);
+        this._clearPhase2dAutoRangeNotice(plot, state);
+        state.rangeFull = isFull;
+        if (!isFull) {
+            const domain = this._phase2dFitDomain(plot);
+            const xa = plot.phase2dFitTimeDiv?._fullLayout?.xaxis;
+            let lo = this._coerceAxisValue(xa?.range?.[0]);
+            let hi = this._coerceAxisValue(xa?.range?.[1]);
+            if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = domain?.min; hi = domain?.max; }
+            if (Number.isFinite(lo) && Number.isFinite(hi)) {
+                if (lo > hi) [lo, hi] = [hi, lo];
+                if (domain) { lo = Math.max(domain.min, Math.min(domain.max, lo)); hi = Math.max(domain.min, Math.min(domain.max, hi)); }
+                state.x1 = lo; state.x2 = hi;
+            }
+            this._ensurePhase2dFitRange(plot);
+            this._showPhase2dFitTimePane(plot, state);
+        }
+        this._updatePhase2dFitSelectionShapes(panelId, plot);
+        this._schedulePhase2dFitRecompute(panelId, { immediate: true });
+    };
+
+    // A selected time window must remain visible.
+    proto._showPhase2dFitTimePane = function(plot, state = this._ensurePhase2dState(plot)) {
+        if (!state.timeSeriesHidden) return;
+        state.timeSeriesHidden = false;
+        plot.phase2dFitContainer?.classList.remove('fft-time-series-hidden');
+        const timeButton = plot.phase2dFitContainer?.querySelector('.fft-time-series-btn');
+        timeButton?.classList.remove('active');
+        timeButton?.setAttribute('aria-pressed', 'false');
+        if (plot.phase2dFitTimeDiv) Plotly.Plots.resize(plot.phase2dFitTimeDiv);
+    };
+
+    // The range a command sets: Full, or a selection between x1 and x2 (in the
+    // axis units), clamped to the data — as typing both bounds does.
+    proto._setPhase2dFitRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot || plot.mode !== 'phase2d') return;
+        if (full) {
+            this._setPhase2dFitRangeMode(panelId, true);
+            return;
+        }
+        const state = this._ensurePhase2dState(plot);
+        const domain = this._phase2dFitDomain(plot);
+        const clamp = (value) => (domain ? Math.max(domain.min, Math.min(domain.max, value)) : value);
+        this._clearPhase2dAutoRangeNotice(plot, state);
+        state.rangeFull = false;
+        state.x1 = clamp(Math.min(x1, x2));
+        state.x2 = clamp(Math.max(x1, x2));
+        this._ensurePhase2dFitRange(plot);
+        this._showPhase2dFitTimePane(plot, state);
+        this._updatePhase2dFitSelectionShapes(panelId, plot);
+        this._schedulePhase2dFitRecompute(panelId, { immediate: true });
+    };
+
+    // A command's settings of the 2D fit: a model per pair, in the order of
+    // the pairs (as the drawer's model select sets the active pair's), and
+    // the display (as the View menu sets it).
+    proto._setPhase2dFitOptions = function(panelId, { models, displayMode, markerSize, markerOpacity } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot || plot.mode !== 'phase2d') return;
+        if (displayMode !== undefined) this._setPhase2dDisplayMode(panelId, displayMode);
+        if (markerSize !== undefined) this._setPhase2dMarkerSetting(panelId, 'markerSize', markerSize);
+        if (markerOpacity !== undefined) this._setPhase2dMarkerSetting(panelId, 'markerOpacity', markerOpacity);
+        if (Array.isArray(models)) {
+            models.forEach((model, index) => {
+                const pair = plot.phaseTraces?.[index];
+                if (pair) pair.fitModel = PHASE2D_FIT_MODELS.has(model) ? model : 'none';
+            });
+            this._schedulePhase2dFitRecompute(panelId, { immediate: true });
+        }
+    };
+
     // Set the fit model of the drawer's ACTIVE pair (None/Linear/Quadratic) and
     // recompute in place — the workspace stays open.
     proto._setPhase2dFitModel = function(panelId, model) {
@@ -826,6 +913,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             plot._phase2dFitSplitterDocListeners = null;
         }
         clearTimeout(plot._phase2dFitRecomputeTimer);
+        plot._phase2dFitRecomputeTimer = null;
         clearTimeout(plot._phase2dFitVisualTimer);
         clearTimeout(plot._phase2dFitOpenTimer);
     };
@@ -912,6 +1000,13 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             const yTimes = this._getTransformedTimeDataForVariable(pair.fileId, pair.y);
             if (xTimes?.length) arrays.push(xTimes);
             if (yTimes?.length) arrays.push(yTimes);
+            // A lazy file's overview is a sample of its rows: its ends are
+            // the file's, read from the metadata (as the FFT's and the
+            // histogram's domain), so "Full" reaches its first and last rows.
+            if (this.files?.get(pair.fileId)?.data?._duckdb) {
+                const extent = this._lazyTimeExtent?.(pair.fileId);
+                if (extent?.length) arrays.push(extent);
+            }
         }
         return this._finiteSortedExtent(arrays);
     };
@@ -1205,6 +1300,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
     proto._clearPhase2dAutoRangeNotice = function(plot, state = this._ensurePhase2dState(plot)) {
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         if (Array.isArray(state.warnings)) state.warnings = [];
         plot?.phase2dFitOptions?.querySelector('.phase2d-auto-range-warning')?.remove();
         this._setPhase2dFitStatus(plot, '', 'muted');
@@ -1244,6 +1340,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot || plot.mode !== 'phase2d') return;
         clearTimeout(plot._phase2dFitRecomputeTimer);
+        plot._phase2dFitRecomputeTimer = null;
         const state = this._ensurePhase2dState(plot);
         if (state.fitEnabled) this._abortStalePhase2dFitJob(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'phase2d');
@@ -1263,6 +1360,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         if (pending) this._setPhase2dFitStatus(plot, i18n.t('phase2dFitCalculating'), 'loading');
         this._renderPhase2dFitDrawer(panelId, plot, { pending });
         const run = async () => {
+            plot._phase2dFitRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             if (this.plots.get(panelId) !== plot || !plot.phase2dFitContainer?.isConnected) return;
             // The OLS fits are the range-dependent cost. Measuring them ahead of
             // the redraw keeps Plotly's fixed cost out of the projection.
@@ -1308,7 +1406,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
     proto._showPhase2dFitHelp = function() {
         Modal.alert(
             i18n.t('phase2dFitAboutTitle'),
-            `<div class="help-doc">${i18n.t('phase2dFitOlsHelp')}${i18n.t('fitExpFamilyHelp')}</div>`,
+            `<div class="help-doc">${i18n.t('phase2dFitOlsHelp')}${i18n.t('fitExpFamilyHelp')}${i18n.t('fitDampedSineHelp')}</div>`,
             { html: true, icon: false, className: 'modal-dialog-help phase2d-fit-help-dialog' },
         );
     };
@@ -1337,6 +1435,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             'insufficient-n': i18n.t('phase2dFitInsufficientN'),
             'x-constant': i18n.t('phase2dFitXConstant'),
             'y-constant': i18n.t('phase2dFitYConstant'),
+            'out-of-range': i18n.t('fitOutOfRange'),
             'singular': i18n.t('phase2dFitSingular'),
             'coefficient-overflow': i18n.t('fitCoefficientOverflow'),
         };
@@ -1368,18 +1467,6 @@ export function installPlotPhase2dFitMethods(TargetClass) {
         // ── 1) Temporal range: Todo / Selección (mirrors FFT/Correlation) ──
         const domain = this._phase2dFitDomain(plot);
         const usesCalendar = this._phase2dFitUsesCalendarTime(plot);
-        const seedSelectionFromView = () => {
-            const xa = plot.phase2dFitTimeDiv?._fullLayout?.xaxis;
-            let lo = this._coerceAxisValue(xa?.range?.[0]);
-            let hi = this._coerceAxisValue(xa?.range?.[1]);
-            if (!Number.isFinite(lo) || !Number.isFinite(hi)) { lo = domain?.min; hi = domain?.max; }
-            if (Number.isFinite(lo) && Number.isFinite(hi)) {
-                if (lo > hi) [lo, hi] = [hi, lo];
-                if (domain) { lo = Math.max(domain.min, Math.min(domain.max, lo)); hi = Math.max(domain.min, Math.min(domain.max, hi)); }
-                state.x1 = lo; state.x2 = hi;
-            }
-            this._ensurePhase2dFitRange(plot);
-        };
         // The shared range block (analysis-range-methods.js), the one every
         // analysis has.
         const writeBound = (key, value, { recompute = true } = {}) => {
@@ -1396,25 +1483,7 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             hi: state.x2,
             domain,
             calendar: usesCalendar,
-            onMode: (isFull) => {
-                this._clearPhase2dAutoRangeNotice(plot, state);
-                state.rangeFull = isFull;
-                if (!isFull) {
-                    seedSelectionFromView();
-                    // A selected time window must remain visible; Curve Fit
-                    // starts with its time pane hidden.
-                    if (state.timeSeriesHidden) {
-                        state.timeSeriesHidden = false;
-                        plot.phase2dFitContainer?.classList.remove('fft-time-series-hidden');
-                        const timeButton = plot.phase2dFitContainer?.querySelector('.fft-time-series-btn');
-                        timeButton?.classList.remove('active');
-                        timeButton?.setAttribute('aria-pressed', 'false');
-                        if (plot.phase2dFitTimeDiv) Plotly.Plots.resize(plot.phase2dFitTimeDiv);
-                    }
-                }
-                this._updatePhase2dFitSelectionShapes(panelId, plot);
-                this._schedulePhase2dFitRecompute(panelId, { immediate: true });
-            },
+            onMode: (isFull) => this._setPhase2dFitRangeMode(panelId, isFull),
             onType: (key, value) => {
                 writeBound(key, value);
                 this._syncPhase2dFitRangeInputs(plot);
@@ -1614,7 +1683,8 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             Modal.alert(i18n.t('exportCsv'), i18n.t('phase2dFitCsvDirty'), { icon: false });
             return;
         }
-        const choice = await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
+        // options.table (an AI assistant's export) names the table: no question.
+        const choice = ['summary', 'curve', 'displayed'].includes(options.table) ? options.table : await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
             title: i18n.t('phase2dFitCsvChooseTitle'),
             icon: false,
             choices: [
@@ -1701,8 +1771,10 @@ export function installPlotPhase2dFitMethods(TargetClass) {
             ['pearson_r', (r) => (r.model === 'linear' || r.model === 'power' ? num(fitOf(r, 'r')) : '')],
             ['r_squared', (r) => num(fitOf(r, 'r2'))],
             ['rmse', (r) => num(fitOf(r, 'rmse'))],
-            ['status', (r) => (r.lazy && !r.inMemory ? 'lazy-unsupported' : (r.model === 'none' ? 'none' : (r.fit?.status ?? (r.inMemory ? 'pending' : '')))),],
-            ['warning', (r) => (r.lazy && !r.inMemory ? 'lazy-pending' : (r.fit?.warning ?? ''))],
+            // A lazy file's pairs are fitted exactly in DuckDB: once the fit is
+            // in, its status is the fit's, as in memory; until then, pending.
+            ['status', (r) => (r.model === 'none' ? 'none' : (r.fit?.status ?? 'pending'))],
+            ['warning', (r) => r.fit?.warning ?? ''],
         ];
         const headers = [];
         const columns = [];

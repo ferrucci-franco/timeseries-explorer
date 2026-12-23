@@ -8,6 +8,7 @@ import {
     TEMPORAL_PROFILE_MAX_BINS,
     TEMPORAL_PROFILE_PERIODS,
 } from '../src/utils/temporal-profile.js';
+import { traceColorHex } from '../src/plots/trace-style.js';
 
 import {
     buildTemporalProfileFinalSql,
@@ -574,6 +575,92 @@ const close = (actual, expected, epsilon = 1e-12, message = '') => {
     assert.match(wrapper, /background\s*:\s*var\(--border-color\)/, 'and the gaps show the border colour through');
     assert.match(button, /flex\s*:\s*1 1 auto/, 'a wrapped row fills the width instead of ending in dead space');
     assert.doesNotMatch(button, /border-right/, 'no per-button border: it cannot separate two rows');
+}
+
+// The curves of the profile are the signals of the time series above it: same
+// colours, same order in the legend. The colours used to be dealt out again
+// (signal 2 went from #FF5722 to #FF9800) and the band of the standard
+// deviation made Plotly list the legend backwards.
+{
+    const cut = (from, to) => {
+        const start = temporalProfileMethodsSource.indexOf(from);
+        const end = temporalProfileMethodsSource.indexOf(to, start + 1);
+        assert.ok(start >= 0 && end > start, `${from} can be isolated`);
+        return temporalProfileMethodsSource.slice(start, end);
+    };
+    const isolatedProto = {};
+    vm.runInNewContext([
+        cut('const PROFILE_CATEGORIES', '\nconst PROFILE_RECOMPUTE'),
+        cut('const PROFILE_BAR_OPACITY', '\nconst PROFILE_RESOLUTION_PRESETS'),
+        cut('function rgba', '\nfunction escapeHtml'),
+        cut('function profileTraceKey', '\n}') + '\n}',
+        cut('function profileCategoryLabel', '\nfunction localizedWeekdays'),
+        cut('proto._buildTemporalProfileTraces = function', '\nproto._setTemporalProfileStatus'),
+    ].join('\n'), {
+        proto: isolatedProto,
+        traceColorHex,
+        fitAxisTicks: (tickvals, ticktext) => ({ tickvals, ticktext }),
+        AXIS_TICK_LABEL_WIDTH_PX: 40,
+        AXIS_TICK_LABEL_WIDTH_SHORT_PX: 20,
+        HOVER_READOUT_TOKEN: '',
+        text: key => key,
+        escapeText: value => value,
+        localizedWeekdays: () => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    });
+    const colors = ['#2196F3', '#FF5722', '#4CAF50', 'hsl(138, 70%, 45%)'];
+    const build = (options, categoryIds) => {
+        const state = {
+            period: 'day', dayGrouping: 'all', renderMode: 'line-band', resolutionByPeriod: { day: 60 }, ...options,
+        };
+        const models = colors.map((color, traceIndex) => ({
+            trace: { varName: `s${traceIndex}`, fileId: 'f1', color },
+            traceIndex, name: `s${traceIndex}`, unit: '',
+            result: {
+                period: state.period,
+                binCount: 2,
+                categories: categoryIds.map(id => ({
+                    id,
+                    bins: [0, 1].map(hour => ({ startHours: hour, endHours: hour + 1, centerHours: hour + 0.5, mean: hour, std: 1 })),
+                })),
+            },
+        }));
+        const built = isolatedProto._buildTemporalProfileTraces.call(Object.assign(Object.create(isolatedProto), {
+            _ensureTemporalProfileState: () => state,
+            _temporalProfileCategoryEnabled: () => true,
+            _isVisible: () => true,
+            _colors: () => ({}),
+            _legendConfig: () => ({}),
+        }), {}, models);
+        // Out of the vm's realm, whose arrays deepEqual tells from these.
+        const { traces, layout } = structuredClone({ traces: [...built.traces], layout: built.layout });
+        return { layout, traces: Array.from(traces), named: Array.from(traces).filter(trace => trace.showlegend !== false) };
+    };
+
+    for (const period of ['day', 'week']) {
+        const { named, layout, traces } = build({ period }, ['all']);
+        assert.deepEqual(named.map(trace => trace.name), ['s0', 's1', 's2', 's3'], `${period}: the order of the signals`);
+        assert.deepEqual(named.map(trace => trace.line.color), colors, `${period}: the colours of the signals`);
+        assert.ok(named.every(trace => trace.line.dash === 'solid'), `${period}: plain lines`);
+        assert.equal(layout.legend.traceorder, 'normal', `${period}: the legend is not turned round by the bands`);
+        assert.deepEqual(
+            traces.filter(trace => trace.fillcolor).map(trace => trace.fillcolor),
+            ['rgba(33,150,243,0.18)', 'rgba(255,87,34,0.18)', 'rgba(76,175,80,0.18)', 'rgba(34,195,83,0.18)'],
+            `${period}: each band in its signal's colour, past the palette too`,
+        );
+    }
+
+    // By day type: every curve of a signal in the signal's colour, the types
+    // told apart by the dash (lines) or how full the fill is (columns).
+    const types = ['workday', 'saturday', 'sunday'];
+    const lines = build({ dayGrouping: 'day-type' }, types).named;
+    assert.deepEqual(lines.map(trace => trace.line.color), colors.flatMap(color => [color, color, color]), 'by day type: the colours of the signals');
+    assert.deepEqual(lines.slice(0, 3).map(trace => trace.line.dash), ['solid', 'dash', 'dot'], 'by day type: a dash per type');
+    assert.equal(new Set(lines.map(trace => trace.line.color + trace.line.dash)).size, 12, 'by day type: no two curves look the same');
+    const columns = build({ dayGrouping: 'day-type', renderMode: 'columns' }, types).named;
+    assert.deepEqual(columns.map(trace => trace.marker.line.color), colors.flatMap(color => [color, color, color]), 'columns by day type: the colours of the signals');
+    assert.deepEqual(columns.slice(3, 6).map(trace => trace.marker.color), ['#FF5722', 'rgba(255,87,34,0.5)', 'rgba(255,87,34,0.15)'], 'columns by day type: a lighter fill per type');
+    const weekends = build({ dayGrouping: 'day-type', combineWeekends: true }, ['workday', 'weekend']).named;
+    assert.deepEqual(weekends.slice(0, 2).map(trace => trace.line.dash), ['solid', 'dash'], 'weekends together: two looks');
 }
 
 console.log('temporal profile kernel tests passed');

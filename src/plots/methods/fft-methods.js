@@ -8,7 +8,7 @@ import {
     computeAmplitudeSpectrum,
     windowSpectrumForDisplay,
     fftWindowCoefficients,
-    nextPowerOfTwo,
+    fftLength,
     normalizeFftScale,
     normalizeFftWindow,
     normalizeZeroPaddingFactor,
@@ -172,7 +172,7 @@ proto._addFftTrace = function(panelId, varName, panelEl, plot) {
     if (!plot.div) {
         this._createFftChart(panelId, panelEl);
     } else {
-        this._refreshFftTimePlot(panelId, plot, { preserveView: true });
+        this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         this._scheduleFftRecompute(panelId, { immediate: true });
     }
 };
@@ -366,8 +366,11 @@ proto._createFftChart = function(panelId, panelEl) {
         const ro = new ResizeObserver(() => {
             clearTimeout(timer);
             timer = setTimeout(() => {
-                Plotly.Plots.resize(timeDiv);
-                Plotly.Plots.resize(spectrumDiv);
+                // The panel may have been built again meanwhile (its data
+                // changed, the analysis left): Plotly rejects a div it no
+                // longer draws.
+                this._resizePlotlyDiv(timeDiv);
+                this._resizePlotlyDiv(spectrumDiv);
             }, 50);
         });
         ro.observe(panelEl);
@@ -539,7 +542,7 @@ proto._removeFftTraceFromLegend = function(panelId, plot, trace) {
     // the analyzed span, so the range is clamped first; rebuilding the time plot
     // then redraws the selection band and the windowed overlay from it.
     this._ensureFftRange(plot);
-    this._refreshFftTimePlot(panelId, plot, { preserveView: true });
+    this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: false });
     // Rendered, not synced: the range sliders are built from the time domain,
     // which the removed curve may have been the one to stretch.
     this._renderFftOptionsPanel(panelId, plot);
@@ -847,6 +850,79 @@ proto._setFftXAxisMode = function(panelId, mode) {
     // Rebuilt, not just re-read: the limit labels change with the reading, and
     // the period unit is a control that only one of the two readings has.
     this._renderFftOptionsPanel(panelId, plot);
+};
+
+/**
+ * Changes Fourier settings as the options panel does: the panel's selects and
+ * toggles call this, and so does a command (src/ai/commands.js), so both take
+ * the same path. `patch` holds any of windowType, zeroPaddingFactor,
+ * amplitudeScale, removeMean, showWindowed and xAxisMode; one recompute
+ * follows, however many keys changed.
+ */
+proto._setFftOptions = function(panelId, patch = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    const state = this._ensureFftState(plot);
+    let scaleChanged = false;
+    let timePlot = null;
+    let changed = false;
+    for (const [key, raw] of Object.entries(patch)) {
+        if (key === 'xAxisMode') {
+            this._setFftXAxisMode(panelId, raw);
+            continue;
+        }
+        const previous = state[key];
+        let value = raw;
+        if (key === 'windowType') value = normalizeFftWindow(raw);
+        else if (key === 'amplitudeScale') value = normalizeFftScale(raw);
+        else if (key === 'zeroPaddingFactor') value = normalizeZeroPaddingFactor(raw);
+        else if (key === 'removeMean' || key === 'showWindowed') value = !!raw;
+        else continue;
+        if (value === previous) continue;
+        state[key] = value;
+        changed = true;
+        if (key === 'amplitudeScale') scaleChanged = true;
+        // Only the windowed overlay lives on the time plot; every other
+        // option must leave the time traces (view + resolution) alone.
+        if (key === 'showWindowed') timePlot = { preserveView: true, preserveY: !state.showWindowed };
+        else if ((key === 'windowType' || key === 'removeMean') && state.showWindowed) {
+            timePlot = { preserveView: true, ...(key === 'windowType' ? { preserveY: false } : {}) };
+        }
+    }
+    if (!changed) return;
+    if (scaleChanged) {
+        state.yMin = null;
+        state.yMax = null;
+        this._renderFftOptionsPanel(panelId, plot);
+    }
+    if (timePlot) this._refreshFftTimePlot(panelId, plot, timePlot);
+    // A scale change swaps the Y units (linear <-> dB): a preserved
+    // Y zoom would be meaningless.
+    this._scheduleFftRecompute(panelId, scaleChanged ? { preserveSpectrumY: false } : {});
+};
+
+/**
+ * The range the transform reads, as the range section sets it: the whole
+ * signal, or [x1, x2] on the time axis (in its own units: seconds, or
+ * milliseconds since 1970 on a calendar axis). The user's from here on.
+ */
+proto._setFftRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    const st = this._ensureFftState(plot);
+    this._dismissFftAutoRangeWarning(plot);
+    st.rangeFull = !!full;
+    st.autoRangeLimited = false;
+    st.rangeByUser = true;
+    if (!full) {
+        st.x1 = Math.min(x1, x2);
+        st.x2 = Math.max(x1, x2);
+        this._ensureFftRange(plot);
+    }
+    this._updateFftSelectionShapes(panelId, plot);
+    this._refreshFftWindowedOverlayIfNeeded(panelId, plot);
+    this._scheduleFftRecompute(panelId);
+    this._syncFftOptionsPanel(plot);
 };
 
 proto._fftAxisRange = function(a, b) {
@@ -1192,6 +1268,8 @@ proto._scheduleFftRecompute = function(panelId, options = {}) {
         preserveY: options.preserveSpectrumY !== false && prev.preserveY !== false,
     };
     const run = async () => {
+        // Run: no longer waiting (_analysisBusy reads the timer).
+        plot._fftRecomputeTimer = null;
         if (plot.mode !== 'fft' || !plot.fftDiv) return;
         // Manual ranges are never shortened automatically: changing the green
         // selection is the user's explicit opt-in to a longer calculation.
@@ -1334,9 +1412,13 @@ proto._prepareFftAutoRange = async function(panelId, plot, token, options = {}) 
     const selectedCount = Math.max(0, selectionEnd - selectionStart);
     if (selectedCount < 2) return false;
     const estimatedMs = estimateFftDurationMs(selectedCount, state.zeroPaddingFactor);
-    const estimatedNfft = nextPowerOfTwo(selectedCount)
-        * normalizeZeroPaddingFactor(state.zeroPaddingFactor);
-    if (options.initial !== true) {
+    const estimatedNfft = fftLength(selectedCount, state.zeroPaddingFactor);
+    // A panel built again over a range the user set — the data read again, a
+    // Python dataset refreshed, the mode entered again — is not an opening:
+    // the range is theirs (`rangeByUser`), and only what cannot be computed at
+    // all is refused, as for any later recompute. Cutting it back to the fast
+    // first block undid a Full the user had asked for.
+    if (options.initial !== true || state.rangeByUser === true) {
         const effectiveMaxNfft = this._canUseFftWorker()
             ? this._fftComputationMaxNfft()
             : this._fftLiveMaxNfft();
@@ -1500,6 +1582,7 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
     // above: overlaid files can disagree, and naming one of them would be a
     // guess, so the count is only reported when they all match.
     const sampleCounts = new Set();
+    const reasons = new Set();
     for (const [index, trace] of visible.entries()) {
         if (plot._fftToken !== token) return;
         const cacheKey = cacheKeys[index];
@@ -1516,6 +1599,7 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
             }
             if (plot._fftToken !== token) return;
             if (!series?.ok) {
+                if (series?.reason === 'nonUniform' || series?.reason === 'nonMonotonic') reasons.add('nonUniform');
                 warnings.push(this._fftWarningText(trace, series?.reason || 'invalid'));
                 continue;
             }
@@ -1533,6 +1617,7 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
             this._rememberFftSpectrum(plot, cacheKey, spectrum);
         }
         if (!spectrum.ok) {
+            if (spectrum.reason === 'nonUniform' || spectrum.reason === 'nonMonotonic') reasons.add('nonUniform');
             warnings.push(this._fftWarningText(trace, spectrum.reason, spectrum));
             continue;
         }
@@ -1629,7 +1714,12 @@ proto._refreshFftSpectrumPlot = async function(panelId, plot = this.plots.get(pa
         // No spectrum. If a band overlaps the span, that band is the actionable
         // part of the failure: another span may well work.
         const base = warnings.join(' | ');
-        const note = bandsInRange ? i18n.t('fftGapsWarning') : '';
+        // Uneven spacing with no band to point at: a file in memory-saving mode
+        // draws none (its axis in memory is an overview), and a step that
+        // changes without leaving a hole is no gap. The same advice, without
+        // the bands (#591).
+        const uneven = !bandsInRange && reasons.has('nonUniform');
+        const note = bandsInRange ? i18n.t('fftGapsWarning') : uneven ? i18n.t('fftUnevenSpanWarning') : '';
         this._setFftStatus(plot, note ? `${base} - ${note}` : base, 'warning');
     } else if (bandsInRange) {
         // A spectrum DID come out, so the span passed the uniformity gate and
@@ -2030,7 +2120,7 @@ proto._computeFftSpectrumForSeries = async function(plot, series, state) {
     const n = parts
         ? Number(parts.length) || 0
         : Math.min(series.times?.length || 0, series.values?.length || 0);
-    const estimatedNfft = nextPowerOfTwo(n) * zeroPaddingFactor;
+    const estimatedNfft = fftLength(n, zeroPaddingFactor);
     const offMainThread = estimatedNfft > this._fftWorkerThresholdNfft() && this._canUseFftWorker();
     let times = null;
     let values = null;
@@ -2253,6 +2343,9 @@ proto._resetFftView = function(panelId) {
     state.fMax = null;
     state.yMin = null;
     state.yMax = null;
+    // Reset asks for the whole signal: the automatic block and its notice go,
+    // and the range is the user's from here on.
+    this._dismissFftAutoRangeWarning(plot);
     state.rangeFull = true;
     this._ensureFftRange(plot, { reset: true });
     this._syncFftOptionsPanel(plot);
@@ -2830,6 +2923,7 @@ proto._dismissFftAutoRangeWarning = function(plot) {
     // may still reject a true hard-memory overflow, but must never silently
     // restore the initial fast block.
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     const warning = state.autoRangeWarning;
     if (!warning) return false;
     state.autoRangeWarning = null;
@@ -3074,26 +3168,7 @@ proto._renderFftOptionsPanel = function(panelId, plot) {
                 this._syncFftOptionsPanel(plot);
                 return;
             }
-            const state = this._ensureFftState(plot);
-            const previous = state[key];
-            state[key] = select.value;
-            if (key === 'windowType') state[key] = normalizeFftWindow(state[key]);
-            if (key === 'amplitudeScale') state[key] = normalizeFftScale(state[key]);
-            if (key === 'zeroPaddingFactor') state[key] = normalizeZeroPaddingFactor(state[key]);
-            const scaleChanged = key === 'amplitudeScale' && state[key] !== previous;
-            if (scaleChanged) {
-                state.yMin = null;
-                state.yMax = null;
-                this._renderFftOptionsPanel(panelId, plot);
-            }
-            // Only the windowed overlay lives on the time plot; every other
-            // option must leave the time traces (view + resolution) alone.
-            if (key === 'windowType' && state.showWindowed) {
-                this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: false });
-            }
-            // A scale change swaps the Y units (linear <-> dB): a preserved
-            // Y zoom would be meaningless.
-            this._scheduleFftRecompute(panelId, scaleChanged ? { preserveSpectrumY: false } : {});
+            this._setFftOptions(panelId, { [key]: select.value });
         });
         return select;
     };
@@ -3104,14 +3179,7 @@ proto._renderFftOptionsPanel = function(panelId, plot) {
         input.checked = !!state[key];
         input.dataset.fftKey = key;
         input.addEventListener('change', () => {
-            const state = this._ensureFftState(plot);
-            state[key] = !!input.checked;
-            if (key === 'showWindowed') {
-                this._refreshFftTimePlot(panelId, plot, { preserveView: true, preserveY: !state.showWindowed });
-            } else if (key === 'removeMean' && state.showWindowed) {
-                this._refreshFftTimePlot(panelId, plot, { preserveView: true });
-            }
-            this._scheduleFftRecompute(panelId);
+            this._setFftOptions(panelId, { [key]: !!input.checked });
         });
         return input;
     };
@@ -3152,6 +3220,7 @@ proto._renderFftOptionsPanel = function(panelId, plot) {
             this._dismissFftAutoRangeWarning(plot);
             st.rangeFull = isFull;
             st.autoRangeLimited = false;
+            st.rangeByUser = true;
             // The selection starts as the currently visible time span.
             if (!isFull) seedSelectionFromView();
             this._updateFftSelectionShapes(panelId, plot);
@@ -3451,8 +3520,7 @@ proto._largestFittingFftRange = function(plot, state = this._ensureFftState(plot
     const maxNfft = this._canUseFftWorker()
         ? this._fftComputationMaxNfft()
         : this._fftLiveMaxNfft();
-    // Both are powers of two, so this bound is itself one and survives the
-    // preflight's own nextPowerOfTwo rounding without a further margin.
+    // The transform is exactly `padding` times the samples (fftLength).
     const maxSamples = Math.floor(maxNfft / padding);
     if (maxSamples < 2) return null;
 

@@ -1,0 +1,204 @@
+# v01-uncrop  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: poné una ganancia de 1000 al archivo, quiero load_kW en W
+[ai-chat-msg ai-chat-meta] 25,594 tokens in · 140 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "9e407426",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_f99of2t",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,010 tokens in · 379 out
+[TOOL] ⚙ create_formula · done · 15 ms
+What the assistant sent
+{
+  "formula": "`load_kW` * 1000",
+  "file": "f1",
+  "name": "load_W"
+}
+What went back to the assistant (15 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "load_W",
+    "formula": "`load_kW` * 1000"
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,436 tokens in (24,343 from the cache) · 58 out
+[TOOL] ⚙ set_variable · done · 11 ms
+What the assistant sent
+{
+  "unit": "W",
+  "signal": {
+    "file": "f1",
+    "name": "load_W"
+  }
+}
+What went back to the assistant (11 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "load_W",
+    "unit": "W",
+    "inverted": false,
+    "formula": "`load_kW` * 1000"
+  }
+}
+[ai-chat-msg ai-chat-assistant] He creado una nueva señal llamada load_W en building.csv con la fórmula load_kW * 1000 y le he asignado la unidad "W".
+[ai-chat-msg ai-chat-meta] 26,551 tokens in (24,335 from the cache) · 64 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-080-v01-uncrop-t1.png
+
+## TURN 2 (3s, retries 0) USER: graficá load_kW y mostrame solo marzo
+[ai-chat-msg ai-chat-meta] 26,118 tokens in · 138 out
+[TOOL] ⚙ add_signal · done · 132 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "load_kW",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_f99of2t"
+}
+What went back to the assistant (132 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_f99of2t",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,330 tokens in (22,301 from the cache) · 85 out
+[TOOL] ⚙ set_x_range · done · 394 ms
+What the assistant sent
+{
+  "plot": "p_f99of2t",
+  "range": {
+    "start": "2025-03-01T00:00:00.000Z",
+    "end": "2025-04-01T00:00:00.000Z"
+  }
+}
+What went back to the assistant (394 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_f99of2t",
+    "x_range": {
+      "start": "2025-03-01T00:00:00.000Z",
+      "end": "2025-04-01T00:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He agregado load_kW al gráfico y he ajustado el rango del eje X para mostrar únicamente el mes de marzo de 2025 (desde el 1 de marzo hasta el 1 de abril).
+[ai-chat-msg ai-chat-meta] 26,513 tokens in (24,324 from the cache) · 88 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-081-v01-uncrop-t2.png
+
+## TURN 3 (13s, retries 0) USER: listo, sacá el recorte
+[ai-chat-msg ai-chat-meta] 26,470 tokens in (24,320 from the cache) · 157 out
+[TOOL] ⚙ set_x_range · done · 398 ms
+What the assistant sent
+{
+  "range": {
+    "full": true
+  },
+  "plot": "p_f99of2t"
+}
+What went back to the assistant (398 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_f99of2t",
+    "x_range": {
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-12-31T23:00:00.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He quitado el recorte del eje X; ahora puedes ver todo el rango de datos nuevamente.
+[ai-chat-msg ai-chat-meta] 26,725 tokens in (24,313 from the cache) · 19 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-082-v01-uncrop-t3.png
+
+## ERRORS []

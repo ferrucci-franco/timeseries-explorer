@@ -54,3 +54,31 @@ export function formatTimeValue(value, unit) {
 export function formatTimeMagnitude(value, unitless = false) {
     return formatTimeValue(value, pickTimeUnit([value], unitless));
 }
+
+// Frequency ladder, largest first. A sampling rate reads as "10 kHz" or
+// "1.66667 mHz", with the same six significant digits as a step.
+export const FREQUENCY_UNITS = Object.freeze([
+    { factor: 1e9, suffix: 'GHz' },
+    { factor: 1e6, suffix: 'MHz' },
+    { factor: 1e3, suffix: 'kHz' },
+    { factor: 1, suffix: 'Hz' },
+    { factor: 1e-3, suffix: 'mHz' },
+    { factor: 1e-6, suffix: 'µHz' },
+    { factor: 1e-9, suffix: 'nHz' },
+]);
+
+/**
+ * The rate of a constant step, 1/Δt, in hertz. Only for a step in seconds that
+ * is the step of every sample: of an irregular series there is no such rate,
+ * and none is made up.
+ *
+ * @param {number} stepSeconds
+ * @returns {string} '—' when there is no rate to give
+ */
+export function formatSamplingRate(stepSeconds) {
+    if (!Number.isFinite(stepSeconds) || !(stepSeconds > 0)) return '—';
+    // Rounded first, so 1/1e-9 = 999999999.9999999 is 1 GHz, not 1000 MHz.
+    const hz = Number((1 / stepSeconds).toPrecision(6));
+    const unit = FREQUENCY_UNITS.find(candidate => hz >= candidate.factor) || FREQUENCY_UNITS[FREQUENCY_UNITS.length - 1];
+    return `${String(Number((hz / unit.factor).toPrecision(6)))} ${unit.suffix}`;
+}

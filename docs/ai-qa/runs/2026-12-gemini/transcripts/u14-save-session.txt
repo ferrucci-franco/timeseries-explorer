@@ -1,0 +1,188 @@
+# u14-save-session  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: graficá load_kW con un ajuste lineal de tendencia
+[ai-chat-msg ai-chat-meta] 25,307 tokens in (22,323 from the cache) · 159 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "6339f49d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_3l87i9x",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,743 tokens in (22,318 from the cache) · 194 out
+[TOOL] ⚙ add_signal · done · 105 ms
+What the assistant sent
+{
+  "plot": "p_3l87i9x",
+  "signals": [
+    {
+      "name": "load_kW",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (105 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3l87i9x",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,012 tokens in (22,311 from the cache) · 134 out
+[TOOL] ⚙ set_analysis · done · 600 ms
+What the assistant sent
+{
+  "plot": "p_3l87i9x",
+  "analysis": "trend",
+  "params": {
+    "segments": [
+      {
+        "signal": {
+          "name": "load_kW",
+          "file": "f1"
+        }
+      }
+    ],
+    "curves": {
+      "linear": true
+    }
+  }
+}
+What went back to the assistant (600 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3l87i9x",
+    "analysis": "trend",
+    "settings": {
+      "segments": [
+        {
+          "signal": {
+            "file": "f1",
+            "name": "load_kW"
+          },
+          "range": {
+            "start": "2025-05-02T15:40:00.000Z",
+            "end": "2025-09-01T07:20:00.000Z"
+          },
+          "expModel": "none"
+        }
+      ],
+      "curves": {
+        "mean": true,
+        "linear": true,
+        "quadratic": false
+      },
+      "timeUnit": "s"
+    },
+    "status": "done",
+    "status_text": "Segments: 1",
+    "result": {
+      "segments": [
+        {
+          "segment": "T1",
+          "file": "building",
+          "signal": "load_kW",
+          "range": "selection",
+          "range_start": "2025-05-02T15:40:00.000Z",
+          "range_end": "2025-09-01T07:20:00.000Z",
+          "t0": "2025-05-02T15:40:00.000Z",
+          "t_prime_unit": "s",
+          "n_scope": 2920,
+          "n_used": 2920,
+          "n_outliers": 0,
+          "n_missing": 0,
+          "mean": 48.578,
+          "std": 12.2683,
+          "mean_rmse": 12.2662,
+          "min": 34.24,
+          "max": 76.93,
+          "linear_slope": 5.1057e-8,
+
+[ai-chat-msg ai-chat-assistant] He graficado load_kW y aplicado un ajuste lineal de tendencia en el gráfico activo. El análisis muestra una pendiente muy cercana a cero, indicando una tendencia estable en el período seleccionado.
+[ai-chat-msg ai-chat-meta] 26,681 tokens in (24,337 from the cache) · 84 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-034-u14-save-session-t1.png
+
+## TURN 2 (2s, retries 0) USER: quiero seguir mañana desde acá, ¿cómo guardo todo?
+[ai-chat-msg ai-chat-assistant] Para guardar tu trabajo y poder continuar mañana, puedes utilizar la opción de Guardar como proyecto. Esto guardará el archivo (building.csv), tus gráficos y los ajustes de análisis en un solo archivo.Puedes hacerlo de esta manera:1.Usa la herramienta save_view con kind="project".2.El app te pedirá confirmar y, dependiendo de tu navegador o sistema, te preguntará dónde guardarlo (generalmente en tu carpeta de descargas).Mañana, simplemente abres el archivo que se descargó y todo estará exactamente como lo dejaste. ¿Quieres que lo guarde ahora o prefieres hacerlo tú desde el menú?
+[ai-chat-msg ai-chat-meta] 26,366 tokens in (22,309 from the cache) · 333 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-035-u14-save-session-t2.png
+
+## ERRORS []

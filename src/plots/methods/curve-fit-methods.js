@@ -165,20 +165,33 @@ export function installPlotCurveFitMethods(TargetClass) {
     };
 
     // ── Domain and ranges ─────────────────────────────────────────
+    // The times a trace spans: its time data, and on a lazy file the file's
+    // own ends too.
+    proto._curveFitTraceTimeArrays = function(trace) {
+        const arrays = [];
+        const values = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
+        if (values?.length) arrays.push(values);
+        // A lazy file's overview is a sample of its rows: its ends are the
+        // file's, read from the metadata (as the FFT's and the histogram's
+        // domain), so "Full" reaches the first and last rows the fit reads.
+        if (this.files?.get(trace.fileId)?.data?._duckdb) {
+            const extent = this._lazyTimeExtent?.(trace.fileId);
+            if (extent?.length) arrays.push(extent);
+        }
+        return arrays;
+    };
+
     proto._curveFitDomain = function(plot) {
         const arrays = [];
-        for (const trace of plot?.traces || []) {
-            const values = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
-            if (values?.length) arrays.push(values);
-        }
+        for (const trace of plot?.traces || []) arrays.push(...this._curveFitTraceTimeArrays(trace));
         const extent = this._finiteSortedExtent(arrays);
         return extent ? { min: extent.min, max: extent.max } : null;
     };
 
     proto._curveFitTraceDomain = function(trace) {
         if (!trace) return null;
-        const values = this._getTransformedTimeDataForVariable(trace.fileId, trace.varName);
-        const extent = values?.length ? this._finiteSortedExtent([values]) : null;
+        const arrays = this._curveFitTraceTimeArrays(trace);
+        const extent = arrays.length ? this._finiteSortedExtent(arrays) : null;
         return extent ? { min: extent.min, max: extent.max } : null;
     };
 
@@ -492,8 +505,10 @@ export function installPlotCurveFitMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot?.div || plot.mode !== 'curve-fit') return;
         clearTimeout(plot._curveFitRecomputeTimer);
+        plot._curveFitRecomputeTimer = null;
         this._abortStaleCurveFitJobs(plot);
         const run = () => {
+            plot._curveFitRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             if (this.plots.get(panelId) !== plot || plot.mode !== 'curve-fit' || !plot.div) return;
             this._setCurveFitStatus(plot, i18n.t('curveFitCalculating'), 'loading');
             this._runAnalysisAfterPaint(
@@ -1014,7 +1029,7 @@ export function installPlotCurveFitMethods(TargetClass) {
         const index = (plot.traces || []).indexOf(trace);
         if (index >= 0) plot.traces.splice(index, 1);
         if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
     };
 
     // ── Selection band (the active fit's range) ───────────────────
@@ -1134,6 +1149,7 @@ export function installPlotCurveFitMethods(TargetClass) {
             plot[key] = null;
         }
         clearTimeout(plot?._curveFitRecomputeTimer);
+        if (plot) plot._curveFitRecomputeTimer = null;
         this._stopLazyFits?.(plot);
     };
 
@@ -1258,6 +1274,61 @@ export function installPlotCurveFitMethods(TargetClass) {
         this._scheduleCurveFitRecompute(panelId, { immediate: true });
     };
 
+    /**
+     * The whole list of fits, and the options under it, at once — what a
+     * command sets (src/ai/commands.js); the drawer's Extrapolate and unit of
+     * t′ call it too. `fits` replaces the list: each `{ fileId, varName,
+     * model, rangeFull, x1, x2 }`, a selection without bounds seeded as Add
+     * seeds it. Returns whether anything changed.
+     */
+    proto._setCurveFits = function(panelId, { fits, extrapolate, timeUnit } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return false;
+        const state = this._ensureCurveFitState(plot);
+        let recompute = false;
+        let redraw = false;
+        if (Array.isArray(fits)) {
+            const next = fits.slice(0, CURVE_FIT_MAX_FITS).map((spec) => {
+                const entry = defaultCurveFitEntry({
+                    fileId: spec.fileId ?? null,
+                    varName: spec.varName ?? null,
+                    model: FIT_MODEL_OPTIONS.some(option => option.id === spec.model) ? spec.model : 'none',
+                    rangeFull: spec.rangeFull === true,
+                    x1: Number.isFinite(spec.x1) ? spec.x1 : null,
+                    x2: Number.isFinite(spec.x2) ? spec.x2 : null,
+                });
+                this._curveFitTraceFor(plot, entry);
+                if (!entry.rangeFull && (entry.x1 === null || entry.x2 === null)) this._seedCurveFitSelection(plot, entry);
+                return entry;
+            });
+            if (!next.length) {
+                const entry = defaultCurveFitEntry();
+                this._curveFitTraceFor(plot, entry);
+                this._seedCurveFitSelection(plot, entry);
+                next.push(entry);
+            }
+            for (const old of state.fits) plot._curveFitCache?.delete(old.id);
+            state.fits.splice(0, state.fits.length, ...next);
+            state.activeFit = 0;
+            recompute = true;
+        }
+        if (typeof extrapolate === 'boolean' && state.extrapolate !== extrapolate) {
+            state.extrapolate = extrapolate;
+            redraw = true;
+        }
+        if (Object.hasOwn(CURVE_FIT_TIME_UNITS, timeUnit ?? '') && state.timeUnit !== timeUnit) {
+            state.timeUnit = timeUnit;
+            recompute = true;
+        }
+        if (recompute) {
+            this._updateCurveFitSelectionShapes(plot);
+            this._scheduleCurveFitRecompute(panelId, { immediate: true });
+        } else if (redraw) {
+            this._replaceCurveFitTraces(plot, plot._curveFitResults || []);
+        }
+        return recompute || redraw;
+    };
+
     proto._updateCurveFitEntry = function(panelId, patch) {
         const plot = this.plots.get(panelId);
         const entry = plot ? this._curveFitActiveEntry(plot) : null;
@@ -1271,7 +1342,7 @@ export function installPlotCurveFitMethods(TargetClass) {
     proto._showCurveFitHelp = function() {
         Modal.alert(
             i18n.t('curveFitHelpTitle'),
-            `<div class="help-doc">${i18n.t('curveFitHelp')}${i18n.t('fitExpFamilyHelp')}</div>`,
+            `<div class="help-doc">${i18n.t('curveFitHelp')}${i18n.t('fitExpFamilyHelp')}${i18n.t('fitDampedSineHelp')}</div>`,
             { html: true, icon: false, className: 'modal-dialog-help phase2d-fit-help-dialog' },
         );
     };
@@ -1291,6 +1362,7 @@ export function installPlotCurveFitMethods(TargetClass) {
             'insufficient-n': i18n.t('phase2dFitInsufficientN'),
             'x-constant': i18n.t('phase2dFitNoData'),
             'y-constant': i18n.t('phase2dFitYConstant'),
+            'out-of-range': i18n.t('fitOutOfRange'),
             singular: i18n.t('phase2dFitSingular'),
             'coefficient-overflow': i18n.t('fitCoefficientOverflow'),
         };
@@ -1472,8 +1544,7 @@ export function installPlotCurveFitMethods(TargetClass) {
         extrapolateBox.className = 'curve-fit-extrapolate-box';
         extrapolateBox.checked = !!state.extrapolate;
         extrapolateBox.addEventListener('change', () => {
-            state.extrapolate = extrapolateBox.checked;
-            this._replaceCurveFitTraces(plot, plot._curveFitResults || []);
+            this._setCurveFits(panelId, { extrapolate: extrapolateBox.checked });
         });
         const extrapolateText = document.createElement('span');
         extrapolateText.textContent = i18n.t('curveFitExtrapolate');
@@ -1493,10 +1564,7 @@ export function installPlotCurveFitMethods(TargetClass) {
                 option.selected = unit === state.timeUnit;
                 unitSelect.appendChild(option);
             }
-            unitSelect.addEventListener('change', () => {
-                state.timeUnit = unitSelect.value;
-                this._scheduleCurveFitRecompute(panelId, { immediate: true });
-            });
+            unitSelect.addEventListener('change', () => this._setCurveFits(panelId, { timeUnit: unitSelect.value }));
             drawer.appendChild(field('curveFitTimeUnit', unitSelect));
         }
 
@@ -1544,7 +1612,10 @@ export function installPlotCurveFitMethods(TargetClass) {
             const coeffs = document.createElement('div');
             coeffs.className = 'phase2d-fit-coeffs';
             const rows = [['t₀', this._curveFitFormatTime(trace, r.result.t0)], ...parts.coeffs];
-            const rateNames = new Set(['α', 'b']);
+            // Per unit of time: the rates, the frequency; in it: τ and the
+            // period. ω is in rad per unit, φ in rad.
+            const oscillation = fit.model === 'damped-sine';
+            const rateNames = new Set(oscillation ? ['δ', 'f'] : ['α', 'b']);
             for (const [k, v] of rows) {
                 const row = document.createElement('div');
                 row.className = 'phase2d-fit-coeff';
@@ -1554,9 +1625,11 @@ export function installPlotCurveFitMethods(TargetClass) {
                 const vEl = document.createElement('span');
                 vEl.className = 'phase2d-fit-coeff-v';
                 let suffix = '';
-                const isRate = rateNames.has(k) && (fit.model.startsWith('exponential') || fit.model.startsWith('first-order'));
+                const isRate = rateNames.has(k) && (oscillation || fit.model.startsWith('exponential') || fit.model.startsWith('first-order'));
                 if (unit && isRate) suffix = ` 1/${unit}`;
-                if (unit && k === 'τ') suffix = ` ${unit}`;
+                if (unit && (k === 'τ' || (oscillation && k === 'T'))) suffix = ` ${unit}`;
+                if (oscillation && k === 'ω' && unit) suffix = ` rad/${unit}`;
+                if (oscillation && k === 'φ') suffix = ' rad';
                 vEl.textContent = `= ${v}${suffix}`;
                 row.append(kEl, vEl);
                 coeffs.appendChild(row);
@@ -1727,7 +1800,8 @@ export function installPlotCurveFitMethods(TargetClass) {
     // ── CSV export ────────────────────────────────────────────────
     proto._exportCurveFitCsv = async function(panelId, plot = this.plots.get(panelId), options = {}) {
         if (!plot || plot.mode !== 'curve-fit') return;
-        const choice = await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
+        // options.table (an AI assistant's export) names the table: no question.
+        const choice = ['summary', 'curve'].includes(options.table) ? options.table : await Modal.choice(i18n.t('phase2dFitCsvChooseMsg'), {
             title: i18n.t('phase2dFitCsvChooseTitle'),
             icon: false,
             choices: [

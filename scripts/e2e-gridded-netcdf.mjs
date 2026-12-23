@@ -205,6 +205,9 @@ try {
         assert.match(point.label, /^P2 · 2 metre temperature \(t2m\) · 45°N 90°E$/, "the name says what the quantity is, not only its short name");
         assert.equal(point.folder, 'P2 · 45°N 90°E', 'each place is a folder of the tree');
         assert.equal(point.leaf, '2 metre temperature (t2m)', 'in its folder a series says only what it is');
+        // A formula reads it by its place and its variable, as the tree shows
+        // them, with no backticks (not by an opaque grid:x2).
+        assert.equal(point.name, 'P2_t2m', 'its name is its place and its variable');
         point.values.forEach((value, step) => assert(Math.abs(value - field(45, 90, step, 5)) < 1e-3, `point value at step ${step}`));
 
         // A region typed like the CDS form: North, West, East, South.
@@ -221,6 +224,8 @@ try {
         all = await extractions(page);
         assert.equal(all.length, 5, 'two points and the three curves of one region');
         const mean = all.find(item => /^R1 · .*mean/.test(item.label));
+        assert.deepEqual(all.filter(item => item.folder.startsWith('R1 · ')).map(item => item.name).sort(), ['R1_t2m_max', 'R1_t2m_mean', 'R1_t2m_min'],
+            'an area\'s series are named after their place, variable and role');
         const expected = step => {
             let sum = 0;
             let weights = 0;
@@ -1662,11 +1667,11 @@ try {
         await page.click('#gridded-view [data-action="plot"]');
         await page.waitForFunction(() => document.getElementById('gridded-view').hidden && window.app.tabs.activeIndex > 0);
         const extractionTraces = () => page.evaluate(() => [...window.app.plotManager.plots.values()]
-            .filter(plot => plot.traces.some(trace => String(trace.varName).startsWith('grid:x')))
+            .filter(plot => plot.traces.some(trace => /^[PR]\d+_/.test(String(trace.varName))))
             .map(plot => plot.traces.length));
         await page.waitForFunction(() => new Promise(resolve => {
             const count = () => [...window.app.plotManager.plots.values()]
-                .reduce((total, plot) => total + plot.traces.filter(trace => String(trace.varName).startsWith('grid:x')).length, 0);
+                .reduce((total, plot) => total + plot.traces.filter(trace => /^[PR]\d+_/.test(String(trace.varName))).length, 0);
             const before = count();
             setTimeout(() => resolve(before > 0 && count() === before), 900);
         }), null, { timeout: 60000, polling: 300 });
@@ -1699,13 +1704,13 @@ try {
                 scale: { range: view.scale.range, source: view.scale.source },
                 folders: Object.entries(node._children).map(([folder, place]) => [folder, Object.keys(place._variables)]),
                 values: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, Array.from(variable.data)])),
                 labels: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, variable.displayName])),
                 traces: [...window.app.plotManager.plots.entries()]
-                    .filter(([, plot]) => plot.traces.some(trace => String(trace.varName).startsWith('grid:x')))
+                    .filter(([, plot]) => plot.traces.some(trace => /^[PR]\d+_/.test(String(trace.varName))))
                     .map(([panelId, plot]) => [panelId, plot.traces.map(trace => trace.varName).sort()]),
                 mapOpen: !document.getElementById('gridded-view').hidden,
                 mode: view.mode,
@@ -1768,13 +1773,13 @@ try {
                 scale: { range: view.scale.range, source: view.scale.source },
                 folders: Object.entries(node._children).map(([folder, place]) => [folder, Object.keys(place._variables)]),
                 values: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, Array.from(variable.data)])),
                 labels: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, variable.displayName])),
                 traces: [...window.app.plotManager.plots.entries()]
-                    .filter(([, plot]) => plot.traces.some(trace => String(trace.varName).startsWith('grid:x')))
+                    .filter(([, plot]) => plot.traces.some(trace => /^[PR]\d+_/.test(String(trace.varName))))
                     .map(([panelId, plot]) => [panelId, plot.traces.map(trace => trace.varName).sort()]),
                 mapOpen: !document.getElementById('gridded-view').hidden,
                 rows: document.querySelectorAll('#gridded-view .gridded-result').length,
@@ -1810,7 +1815,7 @@ try {
             const view = window.app._griddedVisibleView();
             const data = window.app.plotManager.files.get(view.fileId).data;
             const group = view.groups.at(-1);
-            return { tag: group.tag, names: group.sets[0].names, known: Object.keys(data.variables).filter(name => name.startsWith('grid:x')).length };
+            return { tag: group.tag, names: group.sets[0].names, known: Object.keys(data.variables).filter(name => /^[PR]\d+_/.test(name)).length };
         });
         assert.equal(fresh.tag, 'P2', 'the next point is P2, not P1 again');
         assert.equal(fresh.names.every(name => !Object.keys(before.values).includes(name)), true, 'and its series take new names');
@@ -1827,7 +1832,7 @@ try {
                 tags: view.groups.map(group => group.tag),
                 folders: Object.entries(node._children).map(([folder, place]) => [folder, Object.keys(place._variables)]),
                 values: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, Array.from(variable.data)])),
             };
         });
@@ -1902,7 +1907,7 @@ try {
                 name: entry.name,
                 variables: [...document.querySelectorAll('#gridded-view [data-role="variable"] option')].map(option => option.value).sort(),
                 values: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, Array.from(variable.data)])),
             };
         });
@@ -1949,7 +1954,7 @@ try {
                 name: entry.name,
                 variables: [...document.querySelectorAll('#gridded-view [data-role="variable"] option')].map(option => option.value).sort(),
                 values: Object.fromEntries(Object.entries(data.variables)
-                    .filter(([name]) => name.startsWith('grid:x'))
+                    .filter(([name]) => /^[PR]\d+_/.test(name))
                     .map(([name, variable]) => [name, Array.from(variable.data)])),
             };
         });

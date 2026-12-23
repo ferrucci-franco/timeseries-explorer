@@ -67,6 +67,17 @@ function portableDuckDbStubPlugin() {
         path: 'duckdb-source-stub',
         namespace: 'portable-stubs',
       }));
+      // Vite's `?worker&url` (the URL of a worker script, for Python's
+      // locked worker: src/python/python-worker-url.js). The portable page
+      // has no Python, so nothing asks for it; an empty URL keeps it bundling.
+      buildApi.onResolve({ filter: /\?worker&url$/ }, () => ({
+        path: 'worker-url-stub',
+        namespace: 'portable-stubs',
+      }));
+      buildApi.onLoad({ filter: /^worker-url-stub$/, namespace: 'portable-stubs' }, () => ({
+        contents: 'export default "";',
+        loader: 'js',
+      }));
       buildApi.onLoad({ filter: /^duckdb-source-stub$/, namespace: 'portable-stubs' }, () => ({
         contents: `
           export default class DuckDbSource {
@@ -214,7 +225,7 @@ async function copyPortableLauncher(packageDir) {
 
 async function writeOfflineReadme(packageDir, folderName, launcherName) {
   const text = [
-    `Time Series Explorer portable package`,
+    `Unditas portable package`,
     ``,
     `Folder: ${folderName}`,
     `Version: ${pkg.version}`,

@@ -40,7 +40,7 @@ const chunked = (model, x, y, options) => runPassesOnChunks(fitSteps(model, opti
     }
 });
 
-const MODELS = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
+const MODELS = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
 let cases = 0;
 for (const n of [0, 3, 400, 20000, 20001, 45013]) {
     for (const shape of ['decay', 'rise']) {

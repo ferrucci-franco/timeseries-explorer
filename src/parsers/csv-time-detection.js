@@ -13,8 +13,11 @@
  *   describeTimeSourcePattern(timeSource, rows) / dateNamesLanguage(tokens)
  *   parseCsvTimeValue(...) / customDatetimePatternInfo(pattern)
  *
- * Dependency-free, deterministic, browser-compatible (ES module).
+ * Dependency-free (but for the whitespace reader the parser shares),
+ * deterministic, browser-compatible (ES module).
  */
+
+import { parseWhitespaceRows } from './csv-whitespace.js';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -283,11 +286,7 @@ function sniffDelimiter(text) {
 
 function parseCsvNative(text, delimiter) {
     if (delimiter === 'whitespace') {
-        return String(text)
-            .split(/\r?\n|\r/)
-            .map(line => line.trim())
-            .filter(line => line !== '')
-            .map(line => line.split(/\s+/));
+        return parseWhitespaceRows(text);
     }
 
     const rows = [];
@@ -745,7 +744,13 @@ function tzOffsetMinutes(tz) {
     if (text === 'Z' || text === 'UTC' || text === 'GMT') return 0;
     const m = text.match(/([+\-])(\d{1,2})(?::?(\d{2}))?$/);
     if (!m) return 0;
-    const minutes = Number(m[2]) * 60 + Number(m[3] || 0);
+    // No zone is more than 14 hours from UTC, and an hour has 59 minutes at
+    // most: "+99:00" or "+02:90" is a broken stamp, not a time to shift by
+    // four days. NaN makes the instant NaN, and the row an unreadable time.
+    const hours = Number(m[2]);
+    const mins = Number(m[3] || 0);
+    if (hours > 14 || mins > 59 || hours * 60 + mins > 14 * 60) return NaN;
+    const minutes = hours * 60 + mins;
     return m[1] === '-' ? -minutes : minutes;
 }
 

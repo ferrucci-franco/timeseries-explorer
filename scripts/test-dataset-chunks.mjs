@@ -78,6 +78,8 @@ function fixture(n) {
         const sourceStep = medianStep(x);
         for (const method of RESAMPLE_METHODS) {
             for (const gridMode of RESAMPLE_GRID_MODES) {
+                // A calendar axis only, bin methods only: scripts/test-resample-calendar.mjs.
+                if (gridMode === 'calendar') continue;
                 for (const gapPolicy of ['leave', 'bridge']) {
                     for (const spec of [{ step: 0.0137 }, { step: 0.5 }, { factor: 2.5 }, { count: 7 }]) {
                         if ((gridMode === 'step') !== ('step' in spec)) continue;

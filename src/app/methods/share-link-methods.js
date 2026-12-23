@@ -108,11 +108,12 @@ export function installShareLinkMethods(TargetClass) {
     };
 
     /**
-     * Make the dataset a link carries. The same path as Create: the worker
-     * for a large one, the formulas through the formula engine.
+     * Make the dataset a link carries (or the assistant's create_dataset
+     * asks for). The same path as Create: the worker for a large one, the
+     * formulas through the formula engine. `signal` stops the worker job.
      * @returns {Promise<string>} the file id
      */
-    proto._createSharedDataset = async function(dataset) {
+    proto._createSharedDataset = async function(dataset, { signal = null } = {}) {
         const recipe = normalizeGeneratedRecipe({ ...dataset.recipe, ...(Number.isInteger(dataset.seed) ? { shareSeed: dataset.seed } : {}) });
         const axis = recipe.axis;
         const blocks = recipe.scenarios || [];
@@ -124,7 +125,7 @@ export function installShareLinkMethods(TargetClass) {
         let scenarioData = null;
         const pool = datasetValues(axisLength(axis), names.length) > GENERATE_INLINE_SAMPLES ? getAnalysisPool() : null;
         if (pool) {
-            const result = await pool.run('generate:signals', { axis, scenarios: blocks, signals: [...scenarioRows, ...signals] });
+            const result = await pool.run('generate:signals', { axis, scenarios: blocks, signals: [...scenarioRows, ...signals] }, signal ? { signal } : undefined);
             scenarioData = blocks.map(() => ({}));
             scenarioRows.forEach((row, index) => { scenarioData[row.scenario][row.key] = result.signals[index].values; });
             signals.forEach((signal, index) => { signal.values = result.signals[scenarioRows.length + index].values; });
@@ -137,7 +138,7 @@ export function installShareLinkMethods(TargetClass) {
             this._discardGeneratedFile(fileId);
             throw err;
         }
-        this._showGeneratedDataset(fileId);
+        await this._showGeneratedDataset(fileId);
         // Drawn as Create draws it.
         const display = new Map((recipe.display || []).map(item => [item.name, { stairs: !!item.stairs, points: !!item.points }]));
         let shown = names;

@@ -1,10 +1,11 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell } = require('electron');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { isClient, clientStatuses, connectClient, disconnectClient } = require('./ai-clients.cjs');
 const {
   AUDIO_FILE_EXTENSIONS,
   fileInfoPayload,
@@ -18,6 +19,7 @@ const {
   isAllowedRendererUrl,
   isExternalOpenUrl,
 } = require('./navigation-policy.cjs');
+const { resolveStaticPath } = require('./static-path.cjs');
 const {
   DEFAULT_ZOOM_FACTOR,
   MAX_ZOOM_FACTOR,
@@ -31,6 +33,10 @@ const {
   spellcheckMenuItems,
   spellcheckerCodesFor,
 } = require('./spellcheck-languages.cjs');
+const { createAiMcpServer } = require('./ai-mcp-server.cjs');
+const { createKeyStore } = require('./ai-keys.cjs');
+const { createDialogPaths } = require('./dialog-paths.cjs');
+const { titleSaveDialogs } = require('./save-dialog.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const staticRoot = path.join(projectRoot, 'dist');
@@ -39,6 +45,8 @@ const host = '127.0.0.1';
 const preferredPort = Number(process.env.OMV_DESKTOP_PORT || 8876);
 let csvToParquetCorePromise = null;
 let mainWindow = null;
+// The origin of the app's own page (its loopback server), once it is known.
+let mainAppOrigin = '';
 const temporaryParquetPaths = new Set();
 let temporaryParquetSessionDir = null;
 let desktopZoomFactor = DEFAULT_ZOOM_FACTOR;
@@ -102,6 +110,44 @@ function writeSpellcheckLanguage(language) {
     console.error('[desktop] could not save the spellchecker language', err?.message || err);
   }
 }
+
+// ─── UI language ────────────────────────────────────────────────────────────
+//
+// The language picked by hand in the app's menu, remembered here rather than
+// only in localStorage for the reason given at desktopSettingsPath(): the
+// renderer's origin moves with the port, and localStorage with it. Handed to
+// the preload as a startup argument so the first frame is already in it.
+const UI_LANGUAGES = new Set(['en', 'fr', 'es', 'it', 'zh']);
+
+function storedUiLanguage() {
+  const value = readDesktopSettings().uiLanguage;
+  return UI_LANGUAGES.has(value) ? value : '';
+}
+
+ipcMain.on('omv:set-ui-language', (_event, language) => {
+  if (!UI_LANGUAGES.has(language)) return;
+  try {
+    const settings = readDesktopSettings();
+    if (settings.uiLanguage === language) return;
+    settings.uiLanguage = language;
+    fs.mkdirSync(path.dirname(desktopSettingsPath()), { recursive: true });
+    fs.writeFileSync(desktopSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+  } catch (err) {
+    // A preference that cannot be remembered is not worth interrupting over.
+    console.error('[desktop] could not save the UI language', err?.message || err);
+  }
+});
+
+// ─── Save dialogs ───────────────────────────────────────────────────────────
+//
+// What the exports' dialog is titled (save-dialog.cjs), in the UI language: the
+// page sends it at startup and on every language switch.
+let saveDialogTitle = '';
+
+ipcMain.on('omv:set-save-dialog-title', (event, title) => {
+  if (!fromMainWindow(event)) return;
+  saveDialogTitle = typeof title === 'string' ? title.slice(0, 100) : '';
+});
 
 // The renderer pushes this on startup and on every language switch. It only
 // moves the spellchecker while the user has not chosen for themselves: an
@@ -174,6 +220,267 @@ function installSpellcheckContextMenu(win) {
 
     Menu.buildFromTemplate(template).popup({ window: win });
   });
+}
+
+// ─── AI assistants (MCP) ────────────────────────────────────────────────────
+//
+// Off until the user turns it on in the app (More ▸ AI assistants); then an
+// MCP server on 127.0.0.1 (electron/ai-mcp-server.cjs) hands each tool call to
+// the page, which asks the user where it must and runs it. The token lives in
+// the user's profile, readable by the user alone; the endpoint file the stdio
+// bridge reads exists only while the server runs. docs/ai-control-design.md.
+
+const AI_PREFERRED_PORT = Number(process.env.OMV_MCP_PORT || 8977);
+let aiCallSeq = 0;
+const aiPending = new Map(); // call id -> settle(answer)
+let aiRendererReady = false;
+let aiTokenValue = '';
+
+// A file of the app as Node can import or run it: out of the asar archive
+// in a packaged app (package.json, build.asarUnpack).
+function unpackedPath(packedPath) {
+  return app.isPackaged
+    ? packedPath.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
+    : packedPath;
+}
+
+function aiTokenPath() {
+  return path.join(app.getPath('userData'), 'ai-mcp-token');
+}
+
+function aiEndpointPath() {
+  return path.join(app.getPath('userData'), 'mcp.json');
+}
+
+function writePrivateFile(file, text) {
+  fs.writeFileSync(file, text, { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(file, 0o600); } catch (_) { /* Windows: the profile is the user's */ }
+}
+
+function aiToken() {
+  if (aiTokenValue) return aiTokenValue;
+  try { aiTokenValue = fs.readFileSync(aiTokenPath(), 'utf8').trim(); } catch (_) { aiTokenValue = ''; }
+  if (!/^[A-Za-z0-9_-]{32,}$/.test(aiTokenValue)) {
+    aiTokenValue = crypto.randomBytes(32).toString('base64url');
+    writePrivateFile(aiTokenPath(), aiTokenValue);
+  }
+  return aiTokenValue;
+}
+
+function aiDispatch({ name, args, client, connection, signal }) {
+  const win = mainWindow;
+  if (!win || win.isDestroyed() || !aiRendererReady) {
+    return Promise.resolve({ ok: false, error: { code: 'app_not_ready', message: 'The app window is not ready: try again in a moment.' } });
+  }
+  const id = ++aiCallSeq;
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      if (!win.isDestroyed()) win.webContents.send('omv:ai-cancel', { id });
+      settle({ ok: false, error: { code: 'cancelled_by_client', message: 'The call was cancelled.' } });
+    };
+    const settle = (answer) => {
+      if (!aiPending.has(id)) return;
+      aiPending.delete(id);
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve(answer);
+    };
+    aiPending.set(id, settle);
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    win.webContents.send('omv:ai-call', { id, name, args, client, connection });
+  });
+}
+
+// The page went away (closed, reloaded, crashed): what it was running ends.
+function aiPageGone() {
+  aiChatPageGone();
+  aiRendererReady = false;
+  for (const settle of [...aiPending.values()]) {
+    settle({ ok: false, error: { code: 'app_closed', message: 'The app window closed or reloaded during the call.' } });
+  }
+}
+
+const aiServer = createAiMcpServer({
+  preferredPort: AI_PREFERRED_PORT,
+  getToken: aiToken,
+  endpointFile: null, // set on start: app.getPath needs the app ready
+  version: app.getVersion(),
+  loadCatalog: () => import(pathToFileURL(unpackedPath(path.join(projectRoot, 'src', 'ai', 'command-catalog.js'))).href),
+  dispatch: aiDispatch,
+  onStatus: () => sendAiStatus(),
+});
+
+function aiStatus() {
+  const bridge = unpackedPath(path.join(projectRoot, 'electron', 'mcp-stdio-bridge.cjs'));
+  return {
+    ...aiServer.status(),
+    enabled: !!readDesktopSettings().aiEnabled,
+    token: aiToken(),
+    endpointFile: aiEndpointPath(),
+    // What a stdio client starts: the app's own binary, run as Node.
+    bridge: {
+      command: process.execPath,
+      args: [bridge, '--endpoint', aiEndpointPath()],
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+    },
+  };
+}
+
+function sendAiStatus() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('omv:ai-status', aiStatus());
+}
+
+async function startAiServer() {
+  aiServer.setEndpointFile(aiEndpointPath());
+  return aiServer.start();
+}
+
+function fromMainWindow(event) {
+  return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+}
+
+ipcMain.on('omv:ai-ready', (event) => {
+  if (fromMainWindow(event)) aiRendererReady = true;
+});
+
+ipcMain.on('omv:ai-result', (event, payload = {}) => {
+  if (!fromMainWindow(event)) return;
+  aiPending.get(payload.id)?.(payload.answer);
+});
+
+ipcMain.handle('omv:ai-get-status', (event) => (fromMainWindow(event) ? aiStatus() : null));
+
+ipcMain.handle('omv:ai-set-enabled', async (event, enabled) => {
+  if (!fromMainWindow(event)) return null;
+  const settings = readDesktopSettings();
+  settings.aiEnabled = !!enabled;
+  fs.writeFileSync(desktopSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+  try {
+    if (enabled) await startAiServer();
+    else await aiServer.stop();
+  } catch (error) {
+    console.error('[ai-mcp] could not start:', error);
+    return { ...aiStatus(), error: error?.message || String(error) };
+  }
+  return aiStatus();
+});
+
+ipcMain.handle('omv:ai-new-token', (event) => {
+  if (!fromMainWindow(event)) return null;
+  aiTokenValue = crypto.randomBytes(32).toString('base64url');
+  writePrivateFile(aiTokenPath(), aiTokenValue);
+  aiServer.tokenChanged();
+  return aiStatus();
+});
+
+// Connect an app (More ▸ AI assistants): whether Claude Code and Claude
+// Desktop run the bridge, and putting it there or taking it out
+// (electron/ai-clients.cjs). Only from the window, on a click; one change at a
+// time.
+ipcMain.handle('omv:ai-clients', async (event) => {
+  if (!fromMainWindow(event)) return null;
+  return clientStatuses({ bridge: aiStatus().bridge });
+});
+
+let aiClientChange = null;
+for (const [channel, change] of [['omv:ai-client-connect', connectClient], ['omv:ai-client-disconnect', disconnectClient]]) {
+  ipcMain.handle(channel, (event, id) => {
+    if (!fromMainWindow(event) || !isClient(id)) return null;
+    if (aiClientChange) return { ok: false, reason: 'busy' };
+    aiClientChange = change(id, { bridge: aiStatus().bridge })
+      .finally(() => { aiClientChange = null; });
+    return aiClientChange;
+  });
+}
+
+app.on('before-quit', () => { aiServer.stop().catch(() => {}); });
+
+// ─── AI assistants: the chat panel's requests ───────────────────────────────
+//
+// The Assistant panel talks to a provider with the user's own key. The page
+// cannot reach the network (onBeforeRequest below keeps it offline), so the
+// main process sends its requests: only to the provider's own host, only the
+// paths and headers src/ai/providers.js allows, and only with a key the user
+// gave for that provider, which it adds itself and never hands back.
+// docs/desktop-security.md, "AI assistants (chat panel)".
+
+let aiKeyStore = null;
+function aiKeys() {
+  if (!aiKeyStore) aiKeyStore = createKeyStore({ file: path.join(app.getPath('userData'), 'ai-keys.json'), safeStorage });
+  return aiKeyStore;
+}
+
+let aiProvidersModule = null;
+function aiProviders() {
+  if (!aiProvidersModule) {
+    aiProvidersModule = import(pathToFileURL(unpackedPath(path.join(projectRoot, 'src', 'ai', 'providers.js'))).href);
+  }
+  return aiProvidersModule;
+}
+
+const aiChatRequests = new Map(); // request id -> AbortController
+const AI_CHAT_TIMEOUT_MS = 10 * 60 * 1000;
+
+ipcMain.handle('omv:ai-chat-keys', (event) => (fromMainWindow(event) ? aiKeys().status() : null));
+
+ipcMain.handle('omv:ai-chat-set-key', async (event, { provider, key, remember, base } = {}) => {
+  if (!fromMainWindow(event)) return null;
+  // The key of "Other" is kept with the address it is given for.
+  const keyBase = provider === 'custom' ? (await aiProviders()).customBase(base) || '' : '';
+  return aiKeys().set(String(provider || ''), key, !!remember, keyBase);
+});
+
+ipcMain.handle('omv:ai-chat-forget-key', (event, provider) => {
+  if (!fromMainWindow(event)) return null;
+  return aiKeys().forget(String(provider || ''));
+});
+
+ipcMain.handle('omv:ai-chat-request', async (event, { id, provider, request, base } = {}) => {
+  if (!fromMainWindow(event)) return null;
+  const providers = await aiProviders();
+  const key = await aiKeys().get(String(provider || ''));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_CHAT_TIMEOUT_MS);
+  if (id != null) aiChatRequests.set(id, controller);
+  try {
+    // `base` counts only for the local provider, and only on this computer
+    // (providers.localBase), and for "Other", where it must be the address
+    // its key was given for; every other provider goes to its own host.
+    let sendBase = typeof base === 'string' ? base : undefined;
+    if (provider === 'custom') {
+      const keyBase = aiKeys().base('custom');
+      if (!keyBase || providers.customBase(base) !== keyBase) {
+        return { error: { name: 'ProviderError', code: 'key_elsewhere', message: `The key was given for ${keyBase || 'another address'}: give it again for this one.` } };
+      }
+      sendBase = keyBase;
+    }
+    // A streamed reply (the local server's) is told to the page as it comes.
+    const sender = event.sender;
+    const onProgress = (progress) => {
+      if (!sender.isDestroyed()) sender.send('omv:ai-chat-progress', { id, text: String(progress?.text || ''), thinking: Number(progress?.thinking) || 0, calling: String(progress?.calling || '') });
+    };
+    return await providers.sendProviderRequest({ providerId: provider, request, key, base: sendBase, fetchImpl: fetch, signal: controller.signal, onProgress });
+  } catch (error) {
+    return {
+      error: {
+        name: error?.name || 'Error',
+        code: error?.code || (controller.signal.aborted ? 'aborted' : 'network'),
+        message: String(error?.message || error),
+      },
+    };
+  } finally {
+    clearTimeout(timer);
+    if (id != null) aiChatRequests.delete(id);
+  }
+});
+
+ipcMain.on('omv:ai-chat-abort', (event, id) => {
+  if (fromMainWindow(event)) aiChatRequests.get(id)?.abort();
+});
+
+function aiChatPageGone() {
+  for (const controller of aiChatRequests.values()) controller.abort();
+  aiChatRequests.clear();
 }
 
 // ─── Window zoom ────────────────────────────────────────────────────────────
@@ -466,17 +773,14 @@ async function handleApi(req, res, url, port) {
 }
 
 async function handleStatic(req, res, url) {
-  const decoded = decodeURIComponent(url.pathname);
-  const relativePath = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
-  const targetPath = path.resolve(staticRoot, relativePath);
-
-  // A bare prefix match treats a sibling that merely starts with the same
-  // characters as inside the root: with staticRoot=/app/dist, /app/dist-secret
-  // would pass. The separator is what makes it a containment test.
-  if (targetPath !== staticRoot && !targetPath.startsWith(staticRoot + path.sep)) {
-    sendText(res, 403, 'Forbidden');
+  // Inside dist as written and, past a link, as the disk resolves it
+  // (static-path.cjs).
+  const resolved = await resolveStaticPath(staticRoot, url.pathname);
+  if (resolved.status !== 200) {
+    sendText(res, resolved.status, resolved.status === 403 ? 'Forbidden' : resolved.status === 400 ? 'Bad request' : 'Not found');
     return;
   }
+  const targetPath = resolved.path;
 
   let stat;
   try {
@@ -536,6 +840,7 @@ function listenOnAvailablePort(port) {
 
 async function createWindow(url) {
   const appOrigin = appOriginFromUrl(url);
+  mainAppOrigin = appOrigin;
   const startupZoomFactor = loadStoredZoomFactor();
   const win = new BrowserWindow({
     width: 1320,
@@ -555,6 +860,8 @@ async function createWindow(url) {
       // Set here so the first frame is already at the right size: applying the
       // zoom only after the load would show the window at 100% and then jump.
       zoomFactor: startupZoomFactor,
+      // The UI language picked by hand, for the preload (see storedUiLanguage).
+      additionalArguments: [`--omv-ui-language=${storedUiLanguage()}`],
     },
   });
 
@@ -599,7 +906,9 @@ async function createWindow(url) {
   // and the window simply goes blank. Only the main process is still alive to
   // say what happened. The browser build has no equivalent: this is one of the
   // few things that is genuinely desktop-only.
+  win.webContents.on('did-start-loading', aiPageGone);
   win.webContents.on('render-process-gone', (_event, details) => {
+    aiPageGone();
     console.error('[desktop] renderer gone', details);
     // 'clean-exit' is a normal shutdown and 'killed' is usually the user or the
     // OS doing it deliberately. Neither deserves an alarming popup.
@@ -608,7 +917,7 @@ async function createWindow(url) {
     const outOfMemory = details?.reason === 'oom';
     dialog.showMessageBox(win, {
       type: 'error',
-      title: 'Time Series Explorer',
+      title: 'Unditas',
       message: outOfMemory
         ? 'The application ran out of memory and had to restart the view.'
         : 'The application view stopped unexpectedly and was restarted.',
@@ -662,6 +971,7 @@ async function createWindow(url) {
   });
 
   win.on('closed', () => {
+    if (mainWindow === win) aiPageGone();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -674,10 +984,12 @@ async function createWindow(url) {
 // netCDF the same extensions cover.
 const GRIDDED_FILE_EXTENSIONS = ['nc', 'nc4', 'netcdf', 'cdf', 'zip', 'grib', 'grb', 'grib1', 'grb1', 'grib2', 'grb2'];
 
+const dialogPaths = createDialogPaths();
+
 async function selectResultFilePaths(options = {}, multiple = false) {
   const result = await dialog.showOpenDialog({
     title: typeof options.title === 'string' ? options.title : 'Select result file',
-    defaultPath: typeof options.defaultPath === 'string' && options.defaultPath ? options.defaultPath : undefined,
+    defaultPath: dialogPaths.defaultPath(options.defaultPath),
     properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
     // A caller that can only handle some of these says so. The Parquet
     // converter has no reader for .mat or .pkl, and offering them in its own
@@ -697,13 +1009,12 @@ async function selectResultFilePaths(options = {}, multiple = false) {
     ],
   });
   if (result.canceled) return multiple ? [] : null;
+  dialogPaths.remember(result.filePaths[0]);
   return multiple ? result.filePaths : result.filePaths[0];
 }
 
 async function selectParquetOutputPath(options = {}) {
-  const defaultPath = typeof options.defaultPath === 'string' && options.defaultPath
-    ? options.defaultPath
-    : undefined;
+  const defaultPath = dialogPaths.defaultPath(options.defaultPath);
   const result = await dialog.showSaveDialog({
     title: typeof options.title === 'string' ? options.title : 'Save Parquet file',
     defaultPath,
@@ -713,27 +1024,46 @@ async function selectParquetOutputPath(options = {}) {
     ],
   });
   if (result.canceled || !result.filePath) return null;
+  dialogPaths.remember(result.filePath);
   return result.filePath;
 }
 
-ipcMain.handle('omv:select-file-path', async (_event, options = {}) => {
+// The channels that pick, read, convert or delete a file on disk answer only
+// the app's own page: the main window's top frame, at the app's origin. Any
+// other sender (a frame inside the page, a page that is not the app's) is
+// refused before the path is looked at.
+function fromAppPage(event) {
+  if (!fromMainWindow(event)) return false;
+  const frame = event.senderFrame;
+  if (!frame || frame !== mainWindow.webContents.mainFrame) return false;
+  return !!mainAppOrigin && appOriginFromUrl(frame.url) === mainAppOrigin;
+}
+
+function handleFileChannel(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!fromAppPage(event)) throw new Error(`${channel}: refused, not the app's page`);
+    return handler(event, ...args);
+  });
+}
+
+handleFileChannel('omv:select-file-path', async (_event, options = {}) => {
   return selectResultFilePaths(options, false);
 });
 
-ipcMain.handle('omv:select-file-paths', async (_event, options = {}) => {
+handleFileChannel('omv:select-file-paths', async (_event, options = {}) => {
   return selectResultFilePaths(options, true);
 });
 
-ipcMain.handle('omv:select-parquet-output-path', async (_event, options = {}) => {
+handleFileChannel('omv:select-parquet-output-path', async (_event, options = {}) => {
   return selectParquetOutputPath(options);
 });
 
-ipcMain.handle('omv:delete-temporary-parquet', async (_event, options = {}) => {
+handleFileChannel('omv:delete-temporary-parquet', async (_event, options = {}) => {
   const rawPath = typeof options.path === 'string' ? options.path : '';
   return deleteTemporaryParquetPath(rawPath);
 });
 
-ipcMain.handle('omv:read-file', async (_event, options = {}) => {
+handleFileChannel('omv:read-file', async (_event, options = {}) => {
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
     if (!rawPath.trim()) {
@@ -764,7 +1094,7 @@ ipcMain.handle('omv:read-file', async (_event, options = {}) => {
   }
 });
 
-ipcMain.handle('omv:stat-file', async (_event, options = {}) => {
+handleFileChannel('omv:stat-file', async (_event, options = {}) => {
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
     if (!rawPath.trim()) {
@@ -785,7 +1115,7 @@ ipcMain.handle('omv:stat-file', async (_event, options = {}) => {
   }
 });
 
-ipcMain.handle('omv:read-file-slice', async (_event, options = {}) => {
+handleFileChannel('omv:read-file-slice', async (_event, options = {}) => {
   let handle = null;
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
@@ -840,7 +1170,7 @@ async function stageBytesForConversion(bytes, suggestedName = 'sheet.csv') {
   return staged;
 }
 
-ipcMain.handle('omv:convert-to-parquet', async (_event, options = {}) => {
+handleFileChannel('omv:convert-to-parquet', async (_event, options = {}) => {
   let stagedInput = '';
   try {
     const rawPath = typeof options.path === 'string' ? options.path : '';
@@ -922,10 +1252,14 @@ app.on('before-quit', flushZoomFactorWrite);
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  titleSaveDialogs(session.defaultSession, () => saveDialogTitle);
   await sweepTemporaryParquetOrphans();
   await fsp.access(path.join(staticRoot, 'index.html'));
   const { port } = await listenOnAvailablePort(preferredPort);
   await createWindow(`http://${host}:${port}/index.html`);
+  if (readDesktopSettings().aiEnabled) {
+    startAiServer().catch(error => console.error('[ai-mcp] could not start:', error));
+  }
 }).catch(err => {
   console.error('[desktop] startup failed', {
     projectRoot,
@@ -934,7 +1268,7 @@ app.whenReady().then(async () => {
     stack: err?.stack || '',
   });
   try {
-    dialog.showErrorBox('Time Series Explorer startup failed', err?.message || String(err));
+    dialog.showErrorBox('Unditas startup failed', err?.message || String(err));
   } catch (_) {}
   app.quit();
 });

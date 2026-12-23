@@ -20,6 +20,7 @@ import { installPlotAnalysisBusyMethods } from './methods/analysis-busy-methods.
 import { installPlotAnalysisRangeMethods } from './methods/analysis-range-methods.js';
 import { installPlotAnalysisFitMethods } from './methods/analysis-fit-methods.js';
 import { installPlotFitLazyMethods } from './methods/fit-lazy-methods.js';
+import { installPlotCursorLazyMethods } from './methods/cursor-lazy-methods.js';
 import { installPlotPhase2dFitMethods } from './methods/phase2d-fit-methods.js';
 import { installPlotCurveFitMethods } from './methods/curve-fit-methods.js';
 import { installPlotTrendMethods } from './methods/trend-methods.js';
@@ -34,9 +35,11 @@ import { installPlotAudioLazyMethods } from './methods/audio-lazy-methods.js';
 import { installPlotAudioWavMethods } from './methods/audio-wav-methods.js';
 import { installPlotViewHistoryMethods } from './methods/view-history-methods.js';
 import { installPlotTraceStyleMethods } from './methods/trace-style-methods.js';
+import { installPlotSeenColumnsMethods } from './methods/seen-columns-methods.js';
 import { installPlotDashboardMethods } from './methods/dashboard-methods.js';
 import { installPlotStateBandMethods, STATE_BAND_LEGEND_PX } from './methods/state-band-methods.js';
 import { sceneAspectUpdate, sceneZoomAspect } from '../ui/plot-3d-gestures.js';
+import { isPythonVariableDrag, readPythonVariableDrag } from '../python/python-drag.js';
 import { csvTextCell, csvValueCell } from '../utils/csv-cell.js';
 import { streamColumns } from '../data/column-stream.js';
 import { concatenatedCsvBlocks, planTimeConcat } from './timeseries-concat.js';
@@ -138,6 +141,8 @@ class PlotManager {
         // plotted as a trace. Kept as a hook (rather than a plain filter) so the
         // drop still has a chance to react. When absent, drops are ignored.
         this.onTimeAxisVariableDrop = null;
+        // A Python variable dropped on a panel: (panelId, panelEl, { name, column }, { axis }).
+        this.onPythonVariableDrop = null;
         // Optional app hook for work that blocks long enough to need saying so.
         // Given { title, hint, token }, returns { progress(text), close() }.
         // When absent the work still runs; it just runs silently.
@@ -196,6 +201,8 @@ class PlotManager {
             dataEpoch: 0,
         });
         this.activeFileId = fileId;
+        // Opened with its time shown as the row number (a saved view): read by row.
+        this._syncLazyRowAxis?.(fileId);
         // If going 1→2 files, rebuild all panels so legend labels gain
         // [filename]. Nothing is drawn that was not drawn before, so the view
         // each panel is showing stays.
@@ -262,6 +269,8 @@ class PlotManager {
         entry.data = newData;
         entry._transformCache = null;
         entry.dataEpoch = (entry.dataEpoch || 0) + 1;
+        // A lazy file shown against its row number is read by row (row mode).
+        this._syncLazyRowAxis?.(fileId);
         // Units set from a dashboard card are the user's: data read again keeps them.
         this._applyUnitOverrides?.(fileId);
         // A lazy (DuckDB-backed) dataset owns a view, a registered file handle and
@@ -382,6 +391,14 @@ class PlotManager {
         const mainTimePaneModes = new Set(['timeseries', 'fft', 'histogram', 'heatmap', 'temporal-profile', 'integral', 'curve-fit', 'trend', 'correlation']);
         const pendingViews = new Map();
         const pendingRowRanges = new Map();
+        // A lazy file going into or out of row mode (enterRowAxis) changes its
+        // overview: its view is carried by the file's own times and rows (one
+        // small query each way), not by the overview's positions.
+        const lazyMeta = entry.data?._duckdb;
+        const lazyRowSwitch = rowIndexInvolved && !!lazyMeta?.source?.enterRowAxis
+            && !(lazyMeta.generatedTime && !lazyMeta.rowAxis);
+        const wasRowAxis = !!lazyMeta?.rowAxis;
+        const lazySourceRanges = new Map();
         for (const [panelId, plot] of this.plots) {
             const uses = plot.traces.some(t => t.fileId === fileId) ||
                          plot.phaseTraces.some(t => t.fileId === fileId) ||
@@ -391,7 +408,13 @@ class PlotManager {
             pendingViews.set(panelId, view);
             if (rowIndexInvolved && view?.mode === '2d' && Array.isArray(view.xRange)
                 && plot.mode === 'timeseries' && this._primaryTimeFileId(plot) === fileId) {
-                pendingRowRanges.set(panelId, this._viewRangeToRowIndices(fileId, plot, view.xRange));
+                if (lazyRowSwitch) {
+                    const display = view.xRange.map(v => this._coerceAxisValue(v));
+                    const range = display.every(Number.isFinite) ? this._sourceRangeForDisplayRange(fileId, display) : null;
+                    if (range?.every(Number.isFinite)) lazySourceRanges.set(panelId, range);
+                } else {
+                    pendingRowRanges.set(panelId, this._viewRangeToRowIndices(fileId, plot, view.xRange));
+                }
             }
         }
         entry.transform = nextTransform;
@@ -411,6 +434,17 @@ class PlotManager {
                 return false;
             }
         }
+        // Into or out of row mode with the axis (entering redraws once the
+        // file's rows are numbered, showing the rows the view showed; leaving
+        // is done before the redraw below).
+        const rowAxisEntry = this._syncLazyRowAxis?.(fileId, {
+            viewFor: async (panelId, captured) => {
+                const range = lazySourceRanges.get(panelId);
+                const rows = range ? await lazyMeta.source.rowRangeForTimes(entry.data, range).catch(() => null) : null;
+                const xRange = rows ? this._lazyDisplayRangeFor(fileId, rows) : null;
+                return xRange ? { ...(captured || {}), xRange } : captured;
+            },
+        });
         const nextTimeMode = this._timeDisplayMode(fileId);
         for (const [panelId, plot] of this.plots) {
             const uses = plot.traces.some(t => t.fileId === fileId) ||
@@ -424,7 +458,10 @@ class PlotManager {
                     restoreView.phase2dFitTime.xRange = null;
                 }
             } else if (restoreView?.mode === '2d' && plot.mode === 'timeseries' && this._primaryTimeFileId(plot) === fileId) {
-                if (rowIndexInvolved) {
+                if (lazyRowSwitch) {
+                    // The whole file until its own times or rows place the view.
+                    restoreView.xRange = null;
+                } else if (rowIndexInvolved) {
                     const rows = pendingRowRanges.get(panelId);
                     const mapped = rows ? this._rowIndicesToViewRange(fileId, plot, rows) : null;
                     // Keep the same rows in view; if that fails, fit to data (null)
@@ -436,10 +473,24 @@ class PlotManager {
             }
             this._rebuildPanel(panelId, { restoreView });
         }
+        // Out of row mode: the times of the rows the view showed.
+        if (lazyRowSwitch && wasRowAxis && !lazyMeta.rowAxis && !rowAxisEntry && lazySourceRanges.size) {
+            const data = entry.data;
+            const epoch = entry.dataEpoch;
+            for (const [panelId, rows] of lazySourceRanges) {
+                lazyMeta.source.timeRangeForRows(data, rows).then((times) => {
+                    const plot = this.plots.get(panelId);
+                    if (!times || !plot || entry.data !== data || entry.dataEpoch !== epoch) return;
+                    const xRange = this._lazyDisplayRangeFor(fileId, times);
+                    if (xRange) this._rebuildPanel(panelId, { restoreView: { ...(this._capturePlotView(plot) || {}), xRange } });
+                }).catch(() => {});
+            }
+        }
         // A lazy file reindexed to its row number needs its row count to place
         // the overview's samples (a CSV opened as a view is not counted when it
         // loads): counted once, then the panels showing it are drawn again.
-        if (this._needsLazyRowCount?.(fileId)) {
+        // (Row mode counts them itself, and places the view.)
+        if (this._needsLazyRowCount?.(fileId) && !rowAxisEntry) {
             const data = entry.data;
             this._ensureLazyRowCount(fileId).then((rows) => {
                 if (!rows || this.files.get(fileId)?.data !== data || !this._isGeneratedIndexTime(fileId)) return;
@@ -491,6 +542,15 @@ class PlotManager {
         // Fractional row positions (may be < 0 or > n-1) so empty margins on either
         // side of the data are preserved, not snapped to the first/last point.
         return [this._fractionalIndexInSeries(x, target[0]), this._fractionalIndexInSeries(x, target[1])];
+    }
+
+    // A range of a lazy file's raw axis (its times, or its rows in row mode)
+    // as the panel's x range under the current transform.
+    _lazyDisplayRangeFor(fileId, raw) {
+        const timeVar = this._getTimeVar(fileId);
+        const shown = raw.map(value => this._displayTimeForFetchedSourceTime(fileId, value));
+        if (!shown.every(Number.isFinite)) return null;
+        return shown.map(value => this._plotlyTimeValue(fileId, value, timeVar));
     }
 
     // Convert captured fractional row positions into an axis range under the
@@ -1216,7 +1276,9 @@ class PlotManager {
         panelEl._dropHint = { show: showDragHint, hide: hideDragHint };
 
         panelEl.addEventListener('dragover', (e) => {
-            if (!this.data) return;
+            // A Python variable is not of the active file: it can be dropped
+            // with no file open (app/methods/python-plot-methods.js).
+            if (!this.data && !isPythonVariableDrag(e.dataTransfer)) return;
             e.preventDefault();
             showDragHint(e);
         });
@@ -1229,6 +1291,13 @@ class PlotManager {
         panelEl.addEventListener('drop', (e) => {
             e.preventDefault();
             hideDragHint();
+            // Asked first: its plain-text form (its name, for the editor)
+            // would otherwise be read as a signal of the active file.
+            const python = readPythonVariableDrag(e.dataTransfer);
+            if (python) {
+                this.onPythonVariableDrop?.(panelId, panelEl, python, { axis: this._timeseriesDropAxis(panelId, panelEl, e) });
+                return;
+            }
             const varNames = this._getDroppedVariableNames(e.dataTransfer);
             if (!varNames.length || !this.data) return;
             const axis = this._timeseriesDropAxis(panelId, panelEl, e);
@@ -1709,6 +1778,7 @@ class PlotManager {
         // A band's lane goes with it, and bands left without a curve lose the
         // Y axis: either way the lanes are laid out again once it is gone.
         const relayLanes = this._isStateBandTrace?.(plot.traces[idx]) || this._stateBandTraces?.(plot)?.length > 0;
+        const removed = plot.traces[idx];
         plot.traces.splice(idx, 1);
         const markerWasAfterTrace = Number.isInteger(plot.markerTraceIdx) && idx < plot.markerTraceIdx;
         Plotly.deleteTraces(plot.div, idx).then(() => {
@@ -1717,6 +1787,7 @@ class PlotManager {
             if (plot.traces.length === 0) this._clearPanel(panelId);
             else {
                 this._syncCursorDisplay(panelId, plot);
+                this._turnOffEmptyTimeseriesY2(panelId, plot, removed);
                 if (relayLanes) {
                     Plotly.relayout(plot.div, this._stateBandLayoutUpdate(plot))
                         .then(() => this._refreshTimeseriesVisuals(panelId, plot))
@@ -2229,17 +2300,25 @@ class PlotManager {
                 }, 0);
             });
             // Double-click isolates one trace (or restores all). Read _fullData after it settles.
+            // The trace's own state follows by the name the legend shows — as
+            // a single click does (toggleVisByName). It compared the variable
+            // name with the legend's ("[file] Angle", "a vs b"), so it never
+            // matched, and a 2D plot was not followed at all: after a double
+            // click the plot showed one trace while the app still counted them
+            // all, and Fit X / Fit Y / Fit all framed the hidden ones too.
             div.on('plotly_legenddoubleclick', () => {
                 setTimeout(() => {
                     if (!plot.div || !plot.div._fullData) return;
-                    const realTraces = plot.mode === 'timeseries' ? plot.traces : plot.phaseTraces;
+                    const named = plot.mode === 'timeseries'
+                        ? plot.traces.map(t => [this._traceName(t.varName, t.fileId), t])
+                        : (plot.phaseTraces || []).map(pt => [this._phaseTraceName(plot, pt), pt]);
+                    const byName = new Map(named);
                     plot.div._fullData.forEach(fd => {
-                        if (fd.name === '__hover__') return;
-                        const t = realTraces.find(rt =>
-                            plot.mode === 'timeseries' ? rt.varName === fd.name : false
-                        );
+                        if (!fd?.name || fd.name.startsWith('__')) return;
+                        const t = byName.get(fd.name);
                         if (t) t.visible = fd.visible ?? true;
                     });
+                    this._syncCursorDisplay?.(panelId, plot);
                     this._refreshMissingOverlayForVisibility(panelId, plot);
                 }, 50);
             });
@@ -2567,6 +2646,11 @@ class PlotManager {
             this._clearPanel(panelId);
             return;
         }
+        if (await this._turnOffEmptyTimeseriesY2(panelId, plot, trace)) {
+            this._syncCursorDisplay(panelId, plot);
+            this._refreshPanelDomOverlays(plot);
+            return;
+        }
         const layout = this._buildTimeLayout(plot);
         await Plotly.relayout(plot.div, {
             'yaxis.title': layout.yaxis.title,
@@ -2575,6 +2659,42 @@ class PlotManager {
         });
         this._syncCursorDisplay(panelId, plot);
         this._refreshPanelDomOverlays(plot);
+    }
+
+    /**
+     * Whether Plotly draws the right-hand Y axis of a time panel right now.
+     *
+     * `timeseriesY2Enabled` is what the panel wants; Plotly only lays out an
+     * overlaying axis that some curve is drawn on. Y2 turned on with no curve
+     * moved to it, or left behind by the curve that was on it, is in the layout
+     * the app built but not in `_fullLayout` — and a relayout of
+     * `yaxis2.range` (or `.autorange`) then throws inside Plotly
+     * ("reading '_inputDomain'"), taking the whole update with it: the Home
+     * button and the double-click did nothing.
+     */
+    _timeseriesY2Drawn(plot) {
+        return !!(plot?.timeseriesY2Enabled && plot.div?._fullLayout?.yaxis2);
+    }
+
+    /**
+     * After `removed` left a time panel: if it was the last curve on the
+     * right-hand axis, turn Y2 off, as moving that curve back to the left
+     * does. Resolves true when it did (the axis titles and margins are then
+     * laid out again here).
+     */
+    async _turnOffEmptyTimeseriesY2(panelId, plot, removed) {
+        if (!plot?.div || !plot.timeseriesY2Enabled || removed?.axis !== 'y2') return false;
+        if ((plot.traces || []).some(candidate => candidate.axis === 'y2')) return false;
+        plot.timeseriesY2Enabled = false;
+        const layout = this._buildTimeLayout(plot);
+        await Plotly.relayout(plot.div, {
+            yaxis2: null,
+            'yaxis.title': layout.yaxis.title,
+            margin: layout.margin,
+        });
+        this._refreshActionBtns(panelId);
+        this._syncMarksControls?.(panelId);
+        return true;
     }
 
     async _moveTimeseriesTraceToAxis(panelId, plot, trace, targetAxis) {
@@ -2857,6 +2977,7 @@ class PlotManager {
             plot._temporalProfileSplitterDocListeners = null;
         }
         clearTimeout(plot._temporalProfileRecomputeTimer);
+        plot._temporalProfileRecomputeTimer = null;
         plot._temporalProfileHandlerTimeDiv = null;
         plot._temporalProfileHandlerAnalysisDiv = null;
         plot._temporalProfileSelectionDiv = null;
@@ -2876,6 +2997,7 @@ class PlotManager {
             plot._integralPieSplitterDocListeners = null;
         }
         clearTimeout(plot._integralRecomputeTimer);
+        plot._integralRecomputeTimer = null;
         plot._integralSelectionDiv = null;
         plot._integralModels = [];
         if (plot._correlationSelectionDocListeners) {
@@ -2899,8 +3021,10 @@ class PlotManager {
             plot._trendSplitterDocListeners = null;
         }
         clearTimeout(plot._trendRecomputeTimer);
+        plot._trendRecomputeTimer = null;
         plot._trendSelectionDiv = null;
         clearTimeout(plot._correlationRecomputeTimer);
+        plot._correlationRecomputeTimer = null;
         clearTimeout(plot._corrVisualTimer);
         clearTimeout(plot._fftSpectrumWindowTimer);
         clearTimeout(plot._fftAxisLimitResetTimer);
@@ -3071,13 +3195,13 @@ class PlotManager {
         // With the 2D Curve Fit workspace open, offer the fit-specific exports
         // (summary / curve / displayed points) instead of the raw X/Y dump.
         if (plot.mode === 'curve-fit' && this._exportCurveFitCsv) {
-            return this._exportCurveFitCsv(panelId, plot, { baseName: options.baseName });
+            return this._exportCurveFitCsv(panelId, plot, { baseName: options.baseName, table: options.table });
         }
         if (plot.mode === 'trend' && this._exportTrendCsv) {
             return this._exportTrendCsv(panelId, plot, { baseName: options.baseName });
         }
         if (plot.mode === 'phase2d' && plot.phase2d?.fitEnabled && this._exportPhase2dFitCsv) {
-            return this._exportPhase2dFitCsv(panelId, plot, { baseName: options.baseName });
+            return this._exportPhase2dFitCsv(panelId, plot, { baseName: options.baseName, table: options.table });
         }
 
         const headers = [];
@@ -3113,6 +3237,10 @@ class PlotManager {
             // The spectrum, not the samples under it: see
             // _appendFftExportColumns.
             this._appendFftExportColumns(plot, headers, columns);
+        } else if (plot.mode === 'histogram') {
+            const table = this._histogramExportTable(plot);
+            headers.push(...table.headers);
+            columns.push(...table.columns);
         } else if (plot.mode === 'phase2dt') {
             for (const pt of plot.phaseTraces) {
                 this._appendPhaseCSVTrace(headers, columns, pt, ['x', 'y']);
@@ -3392,9 +3520,11 @@ class PlotManager {
         const headers = [];
         if (plan.sharedTime) {
             const firstFid = plot.traces[0]?.fileId;
+            const timeUnit = this._timeUnitLabel(firstFid);
+            // As the in-memory export writes it: "time", not "time []".
             headers.push(csvTextCell(this._isCalendarTime(firstFid)
                 ? 'time [datetime UTC]'
-                : `time [${this._timeUnitLabel(firstFid)}]`));
+                : (timeUnit ? `time [${timeUnit}]` : 'time')));
         }
         for (const trace of traces) {
             const variable = this.files.get(trace.fileId).data.variables[trace.varName];
@@ -3789,7 +3919,8 @@ class PlotManager {
                 ? this._getTransformedTimeDataForVariable(firstFid, plot.traces[0]?.varName)
                 : [];
             const timeUnit = firstFid ? this._timeUnitLabel(firstFid) : (timeVar ? this._extractUnit(timeVar.description) : 's');
-            headers.push(csvTextCell(this._isCalendarTime(firstFid) ? 'time [datetime UTC]' : `time [${timeUnit}]`));
+            // A time without a unit is "time", not "time []".
+            headers.push(csvTextCell(this._isCalendarTime(firstFid) ? 'time [datetime UTC]' : (timeUnit ? `time [${timeUnit}]` : 'time')));
             columns.push(this._formatTimeColumnForExport(firstFid, times));
         }
         for (const t of plot.traces) {
@@ -4112,9 +4243,13 @@ class PlotManager {
 
     // Σ over the rows of lazy files: the busy overlay counts the rows read, and
     // its Cancel aborts the stream. Null when cancelled (nothing is shown) or
-    // when the read failed (said, then nothing is shown).
-    async _readLazyPanelStats(entries) {
+    // when the read failed (said, then nothing is shown). A command
+    // (describe_signal) passes its own `signal`, which aborts the read too, and
+    // `alertOnError: false`: it answers the error instead of showing it.
+    async _readLazyPanelStats(entries, { signal = null, alertOnError = true } = {}) {
         const controller = new AbortController();
+        if (signal?.aborted) controller.abort();
+        else signal?.addEventListener('abort', () => controller.abort(), { once: true });
         // The overlay sets token.cancelled; here that aborts the read at once,
         // rather than at the next chunk.
         const token = {
@@ -4129,6 +4264,7 @@ class PlotManager {
             });
         } catch (err) {
             if (err?.name === 'AbortError' || controller.signal.aborted) return null;
+            if (!alertOnError) throw err;
             console.error('[stats] could not read the file:', err);
             await Modal.alert(i18n.t('panelStatsTitle'),
                 i18n.t('statsLazyReadFailed').replace('{error}', err?.message || String(err)),
@@ -4486,6 +4622,10 @@ class PlotManager {
     _canAddTraceWithFileTime(plot, fileId, options = {}) {
         if (!plot || !fileId) return true;
         if (!this._plotModeRequiresCompatibleTime(plot.mode)) return true;
+        // An empty plot takes any file: its axis is the first file's. (Its
+        // "primary" falls back to the active file, which a signal dropped from
+        // the list always is, but a command naming another file is not.)
+        if (!this._hasContent(plot)) return true;
         const primaryFileId = this._primaryTimeFileId(plot);
         if (!primaryFileId || primaryFileId === fileId) return true;
         // Compatible iff both files render on the same effective x-axis (v4 §4.1):
@@ -4860,7 +5000,7 @@ class PlotManager {
         const yLog = this._axisIsLog(plot, 'y');
         const yExtent = this._timeseriesYExtentForSeries(plot, series, yArrays, xRange);
         if (yExtent) update['yaxis.range'] = this._padAxisRange(yExtent, yLog);
-        if (fromTimeTraces && plot.timeseriesY2Enabled) {
+        if (fromTimeTraces && this._timeseriesY2Drawn(plot)) {
             const y2Extent = this._timeseriesYExtentForSeries({ ...plot, timeseriesStacked: false }, seriesY2, y2Arrays, xRange, 'y2');
             if (y2Extent) update['yaxis2.range'] = this._padAxisRange(y2Extent, this._axisIsLog(plot, 'y2'));
         }
@@ -4884,6 +5024,11 @@ class PlotManager {
         // (analysis-fit-methods.js). Fold the time series away and there is
         // one pane left, which is what the toolbar then fits, as it always did.
         const plan = this._analysisFitPlan?.(plot);
+        // A time pane drawn from something else than plot.traces (the pairs of
+        // the correlation) is fitted the way its entry says.
+        if (plan?.toolbarOwnsMain && plan.entry?.mainFit) {
+            return Promise.resolve(plan.entry.mainFit({ pm: this, panelId, plot }, axis));
+        }
         if (plan?.toolbarOwnsMain) {
             const update = this._autoScaleAxisUpdate(plot, axis, { treatAsTimeseries: true });
             if (!Object.keys(update).length) return Promise.resolve();
@@ -4903,12 +5048,86 @@ class PlotManager {
         return Promise.resolve();
     }
 
+    /**
+     * Sets one axis of a plot to [min, max] in its own units, as a drag of
+     * that axis does: 'y' or 'y2' of a time series (not stacked), 'x' or 'y'
+     * of a 2D plot. On a log axis the values are the data's (Plotly's are
+     * their log10). The relayout reaches _onRelayout as a drag's does and
+     * makes a step Ctrl+Z goes back from (src/ai/commands.js, set_view).
+     * Resolves to true, or to why not: 'no_axis' | 'log_needs_positive' |
+     * 'category'. `div`: another chart of the panel (an analysis' own pane).
+     */
+    async _setPlotAxisRange(panelId, axis, range, { div = null } = {}) {
+        const chart = div || this.plots.get(panelId)?.div;
+        const name = axis === 'y2' ? 'yaxis2' : axis === 'x' ? 'xaxis' : 'yaxis';
+        const full = chart?._fullLayout?.[name];
+        if (!full) return 'no_axis';
+        if (full.type === 'category') return 'category';
+        let [a, b] = range[0] <= range[1] ? range : [range[1], range[0]];
+        if (full.type === 'log') {
+            if (!(a > 0 && b > 0)) return 'log_needs_positive';
+            a = Math.log10(a);
+            b = Math.log10(b);
+        }
+        await Plotly.relayout(chart, { [`${name}.range`]: [a, b], [`${name}.autorange`]: false });
+        return true;
+    }
+
+    /** An axis' range as _setPlotAxisRange takes it, or null. */
+    _plotAxisRange(plot, axis) {
+        const name = axis === 'y2' ? 'yaxis2' : axis === 'x' ? 'xaxis' : 'yaxis';
+        const full = plot?.div?._fullLayout?.[name];
+        const range = full?.range;
+        if (!Array.isArray(range) || range.length !== 2) return null;
+        const values = range.map(Number);
+        if (!values.every(Number.isFinite)) return null;
+        return full.type === 'log' ? values.map(v => 10 ** v) : values;
+    }
+
+    /**
+     * Zooms a time-series panel's x axis as a drag-zoom does: `range` is
+     * [x1, x2] on the axis (seconds, rows, or ms on a calendar axis), or null
+     * for the whole extent, as the autoscale button does. The relayout reaches
+     * _onRelayout as the user's does (the Y re-fit, the axis sync, a lazy
+     * file's detail) and makes a step Ctrl+Z goes back from. The AI layer
+     * calls it (src/ai/commands.js, set_x_range). Resolves to whether it
+     * applied.
+     */
+    async _setTimeseriesXRange(panelId, range) {
+        const plot = this.plots.get(panelId);
+        if (!plot?.div || plot.mode !== 'timeseries') return false;
+        if (!range) {
+            await this._autoScalePlot(panelId, plot);
+            // A lazy file's overview is a sample of its rows and may stop
+            // short of its ends, so the autoscale does too: the whole signal
+            // reaches the file's own first and last rows (_lazyTimeExtent).
+            const lazy = [...new Set((plot.traces || []).map(t => t.fileId))]
+                .map(fileId => this.files.get(fileId)?.data?._duckdb ? this._lazyTimeExtent(fileId) : null)
+                .filter(Boolean);
+            if (!lazy.length || !plot.div) return true;
+            const shown = (plot.div._fullLayout?.xaxis?.range || []).map(v => this._coerceAxisValue(v));
+            const ends = [...lazy.flatMap(extent => [Number(extent[0]), Number(extent[1])]), ...shown].filter(Number.isFinite);
+            if (!ends.length) return true;
+            range = [Math.min(...ends), Math.max(...ends)];
+        }
+        const [a, b] = range[0] <= range[1] ? range : [range[1], range[0]];
+        const fileId = this._primaryTimeFileId?.(plot) || plot.traces?.[0]?.fileId || null;
+        const values = fileId
+            ? [this._plotlyTimeValue(fileId, a, this._getTimeVar(fileId)), this._plotlyTimeValue(fileId, b, this._getTimeVar(fileId))]
+            : [a, b];
+        await Plotly.relayout(plot.div, { 'xaxis.range': values, 'xaxis.autorange': false });
+        return true;
+    }
+
     _autoScalePlot(panelId, plot = this.plots.get(panelId)) {
         if (!plot?.div) return Promise.resolve();
 
         // As for the per-axis buttons: while the time series is on screen this
         // is its button, and the analysis' pane has its own in its corner.
         const fitPlan = this._analysisFitPlan?.(plot);
+        if (fitPlan?.toolbarOwnsMain && fitPlan.entry?.mainFit) {
+            return Promise.resolve(fitPlan.entry.mainFit({ pm: this, panelId, plot }, 'all'));
+        }
         if (fitPlan?.toolbarOwnsMain) return Promise.resolve(this._autoScalePlotTimeOnly(plot));
 
         if (plot.mode === 'fft') {
@@ -5007,7 +5226,7 @@ class PlotManager {
                 update['yaxis.range'] = [-1, 1];
                 update['yaxis.autorange'] = false;
             }
-            if (plot.timeseriesY2Enabled) {
+            if (this._timeseriesY2Drawn(plot)) {
                 if (y2Extent) {
                     update['yaxis2.range'] = this._padAxisRange(y2Extent, this._axisIsLog(plot, 'y2'));
                     update['yaxis2.autorange'] = false;
@@ -5101,7 +5320,10 @@ class PlotManager {
         if (!plot) return;
         const panelEl = document.querySelector(`.layout-panel[data-id="${panelId}"]`);
         if (!panelEl) return;
-        const restoreView = options.restoreView || (options.preserveView ? this._capturePlotView(plot) : null);
+        const captured = options.restoreView || (options.preserveView ? this._capturePlotView(plot) : null);
+        // A signal taken off: the time axis keeps its zoom, Y fits what is left
+        // (the one removed may have been the only one that needed the room).
+        const restoreView = captured && options.refitY ? { ...captured, yRange: null, y2Range: null } : captured;
         this._destroyChart(panelId);
         if (restoreView) plot._pendingViewRestore = restoreView;
         plot.markerTraceIdx = null;
@@ -5310,7 +5532,7 @@ class PlotManager {
         } else {
             update['yaxis.autorange'] = true;
         }
-        if (view.y2Range && plot.timeseriesY2Enabled) {
+        if (view.y2Range && this._timeseriesY2Drawn(plot)) {
             update['yaxis2.range'] = view.y2Range;
             update['yaxis2.autorange'] = false;
         }
@@ -5398,7 +5620,7 @@ class PlotManager {
         };
         setAxis('xaxis', view.xRange);
         setAxis('yaxis', view.yRange);
-        if (plot.timeseriesY2Enabled) setAxis('yaxis2', view.y2Range);
+        if (this._timeseriesY2Drawn(plot)) setAxis('yaxis2', view.y2Range);
 
         const drawn = this._refreshTimeseriesVisuals(panelId, plot, buildRange, { layoutUpdate });
         Promise.resolve(drawn).then(() => {
@@ -5757,7 +5979,7 @@ class PlotManager {
         } else {
             if (view.xRange) { update['xaxis.range'] = view.xRange; update['xaxis.autorange'] = false; }
             if (view.yRange) { update['yaxis.range'] = view.yRange; update['yaxis.autorange'] = false; }
-            if (view.y2Range && plot.timeseriesY2Enabled) { update['yaxis2.range'] = view.y2Range; update['yaxis2.autorange'] = false; }
+            if (view.y2Range && this._timeseriesY2Drawn(plot)) { update['yaxis2.range'] = view.y2Range; update['yaxis2.autorange'] = false; }
         }
         if (!Object.keys(update).length) return Promise.resolve();
         return Plotly.relayout(plot.div, update).then(() => this._updateCameraOverlay(plot));
@@ -5934,6 +6156,7 @@ installPlotStatsLazyMethods(PlotManager);
 installPlotCorrelationMethods(PlotManager);
 installPlotAnalysisBusyMethods(PlotManager);
 installPlotFitLazyMethods(PlotManager);
+installPlotCursorLazyMethods(PlotManager);
 installPlotPhase2dFitMethods(PlotManager);
 installPlotCalendarHeatmapMethods(PlotManager);
 installPlotTemporalProfileMethods(PlotManager);
@@ -5950,5 +6173,6 @@ installPlotAudioLazyMethods(PlotManager);
 installPlotAudioWavMethods(PlotManager);
 installPlotViewHistoryMethods(PlotManager);
 installPlotTraceStyleMethods(PlotManager);
+installPlotSeenColumnsMethods(PlotManager);
 
 export default PlotManager;

@@ -185,6 +185,41 @@ export function installCompactToolsMethods(ViewerClass) {
         return result;
     };
 
+    // A tool page the sheet was hidden on — the plot given the whole screen
+    // to look closer, or to pick points on it — is where Analyze opens again,
+    // while its draft or edit is still there. Opening on the Analyze list
+    // instead left the tool out of sight, with nothing but a line on the Data
+    // tools row to say where it had gone.
+    const compactCloseSheet = proto._closeCompactSheet;
+    proto._closeCompactSheet = function(...args) {
+        const state = this._compactToolsData;
+        const pages = this._compact?.pages || [];
+        if (this._compact?.sheet === 'analyze') {
+            this._compactToolsReopen = !!state?.tool && pages[pages.length - 1] === state.tool.page;
+        }
+        return compactCloseSheet.apply(this, args);
+    };
+
+    const compactOpenSheet = proto._openCompactSheet;
+    proto._openCompactSheet = function(id, options = {}, ...rest) {
+        // Going straight to another sheet from the tool page leaves it the same way.
+        const state = this._compactToolsData;
+        const pages = this._compact?.pages || [];
+        if (this._compact?.sheet === 'analyze' && id !== 'analyze') {
+            this._compactToolsReopen = !!state?.tool && pages[pages.length - 1] === state.tool.page;
+        }
+        const result = compactOpenSheet.call(this, id, options, ...rest);
+        if (id === 'analyze' && this._compact?.sheet === 'analyze' && this._compactToolsReopen && !options?.focus) {
+            this._compactToolsReopen = false;
+            const progress = this._compactToolsFileData() ? this._compactToolsInProgress() : null;
+            if (progress) {
+                this._openCompactToolsHub();
+                this._openCompactTool(progress.tool, { resume: true });
+            }
+        }
+        return result;
+    };
+
     // Back from a tool page is a pop; hiding the sheet is not. Only the first
     // cancels an edit.
     const compactPop = proto._popCompactPage;

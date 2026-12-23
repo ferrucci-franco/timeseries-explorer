@@ -1,0 +1,135 @@
+[
+ {
+  "id": "b19-lazy-filter",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "filtrá i_A con un pasabajos de 100 Hz sin desfasar y graficá la filtrada junto a la original entre 119.9 y 120.1 s"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-lazy-resample",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "quiero el valor eficaz de v_V segundo a segundo como señal nueva, sin Python"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-lazy-export-range",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "exportá a CSV i_A entre t=119 y t=121 s",
+   "¿cuántas filas tiene ese archivo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-lazy-save-project",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "graficá value con su histograma y guardá todo como proyecto con los datos adentro"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-lazy-stats-range",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "¿cuál es la media de value en las filas 50000 a 59999?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-mixed-time",
+  "files": [
+   "building.csv",
+   "tank.csv"
+  ],
+  "turns": [
+   "poné load_kW y level_cm en el mismo gráfico"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-weather-vs-building",
+  "files": [
+   "weather.csv",
+   "building.csv"
+  ],
+  "turns": [
+   "compará la temperatura de los dos archivos en marzo de 2025 en un gráfico"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-zh-filter",
+  "files": [
+   "ecg.csv"
+  ],
+  "applang": "zh",
+  "turns": [
+   "请去掉 ecg_mV 中的 50 Hz 工频干扰，并把滤波前后的信号画在一起。"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-zh-export",
+  "files": [
+   "tank.csv"
+  ],
+  "applang": "zh",
+  "turns": [
+   "把 level_cm 的图导出成 PNG 图片。"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-es-undo",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "graficá y y aplicale un filtro de media móvil de 50 muestras",
+   "no, deshacé el filtro y dejá solo la original"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-es-cost",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "¿cuánto me cuesta usar este chat? ¿cuántos mensajes puedo mandar?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b19-es-cancel-word",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "hacé la FFT de v_V en todo el registro",
+   "pará, cancelá eso, no lo necesito"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

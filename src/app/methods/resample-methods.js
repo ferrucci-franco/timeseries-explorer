@@ -21,6 +21,7 @@
 //     until something asks for them.
 
 import i18n from '../../i18n/index.js';
+import { formValue, formFileId } from './data-tool-form.js';
 import { getComputePool, translateKernelError, RESAMPLE_ALL_VARIABLES } from './data-tools-methods.js';
 import { runResample, medianStep } from '../../compute/kernels/index.js';
 import {
@@ -46,6 +47,7 @@ proto.initResampleTool = function() {
     document.getElementById('resample-grid-mode')?.addEventListener('change', rerun);
     document.getElementById('resample-method')?.addEventListener('change', rerun);
     document.getElementById('resample-gap-policy')?.addEventListener('change', rerun);
+    document.getElementById('resample-period')?.addEventListener('change', rerun);
     // Number inputs settle on blur/Enter. Recomputing the summary on every
     // keystroke would read the "0." of "0.05" and announce a 20× upsample.
     for (const id of ['resample-step', 'resample-factor', 'resample-count']) {
@@ -82,8 +84,8 @@ proto._toggleResampleHelpPopover = function(show) {
 // ─── Reading the form ─────────────────────────────────────────────────────
 
 proto._getResampleConfig = function() {
-    const gridMode = document.getElementById('resample-grid-mode')?.value || 'step';
-    const method = document.getElementById('resample-method')?.value || 'linear';
+    const gridMode = formValue('resample-grid-mode') || 'step';
+    const method = formValue('resample-method') || 'linear';
     return {
         tool: 'resample',
         params: normalizeResampleParams({
@@ -93,10 +95,13 @@ proto._getResampleConfig = function() {
             // for a calendar axis) happens once, in _resampleGridParams, so the
             // form and the saved description never disagree about what "0.5"
             // meant.
-            step: Number(document.getElementById('resample-step')?.value),
-            factor: Number(document.getElementById('resample-factor')?.value),
-            count: Number(document.getElementById('resample-count')?.value),
-            gapPolicy: document.getElementById('resample-gap-policy')?.value,
+            step: Number(formValue('resample-step')),
+            factor: Number(formValue('resample-factor')),
+            count: Number(formValue('resample-count')),
+            // Read only by the calendar grid (normalizeResampleParams drops it
+            // from the others).
+            period: formValue('resample-period'),
+            gapPolicy: formValue('resample-gap-policy'),
         }),
     };
 };
@@ -185,6 +190,7 @@ proto._syncResampleControls = function() {
     // Availability first: it may send the mode back to Δt, and the collapse below
     // has to act on the mode that survives.
     this._syncResampleCompleteOption(data, time);
+    this._syncResampleCalendarOption(data, time);
 
     const gridMode = document.getElementById('resample-grid-mode')?.value || 'step';
     document.querySelectorAll('.resample-grid-controls').forEach(el => {
@@ -301,6 +307,23 @@ proto._syncResampleCompleteOption = function(data, time) {
     note.textContent = i18n.t(key);
 };
 
+// "Calendar period" exists only on a calendar axis: a month of seconds or of
+// row numbers means nothing. Disabled with the reason, as `complete` is.
+proto._syncResampleCalendarOption = function(data, time) {
+    const select = document.getElementById('resample-grid-mode');
+    const option = select ? [...select.options].find(o => o.value === 'calendar') : null;
+    const note = document.getElementById('resample-calendar-note');
+    if (!option) return;
+    if (this._getSelectedDataTool() !== 'resample' || !data) {
+        if (note) note.textContent = '';
+        return;
+    }
+    const available = time?.kind === 'datetime';
+    option.disabled = !available;
+    if (!available && select.value === 'calendar') select.value = 'step';
+    if (note) note.textContent = available ? '' : i18n.t('dataToolResampleCalendarNotDatetime');
+};
+
 // The provenance of the Δt in the box: a tag while it is still the measured value,
 // and a way back once it is not. Without it the seeded number looks like an
 // arbitrary default, which is exactly how it read.
@@ -391,6 +414,10 @@ proto._resamplePlan = function(data, time = this._resampleTimeContext(data)) {
     const params = this._resampleGridParams(config.params, time.kind);
     const scale = this._resampleAxisScale(time.kind);
     const x = !lazy && time.values && time.values.length === length ? time.values : null;
+    const calendar = params.gridMode === 'calendar';
+    if (calendar && time.kind !== 'datetime') {
+        return { ok: false, code: 'dataToolResampleCalendarNotDatetime', text: i18n.t('dataToolResampleCalendarNotDatetime') };
+    }
 
     // With no axis of its own the file is sampled by row, so a step is one row.
     const measured = lazy
@@ -405,9 +432,25 @@ proto._resamplePlan = function(data, time = this._resampleTimeContext(data)) {
     let count;
     try {
         // A lazy file's grid is written to a table, never held: no point limit.
-        ({ step, count } = planResampleGrid({ span, sourceStep, params, maxPoints: lazy ? Infinity : undefined }));
+        // The calendar grid starts at the period holding the first sample.
+        const first = lazy ? lazyAxis.first : (x ? Number(x[0]) : NaN);
+        ({ step, count } = planResampleGrid({ span, sourceStep, params, first, maxPoints: lazy ? Infinity : undefined }));
     } catch (err) {
-        return { ok: false, text: i18n.t(err?.code || 'dataToolResampleStepInvalid') };
+        const code = err?.code || 'dataToolResampleStepInvalid';
+        return { ok: false, code, text: i18n.t(code) };
+    }
+
+    // The periods are not one Δt (a month is 28 to 31 days): the summary names
+    // the period and the count rather than quoting a step.
+    if (calendar) {
+        const period = params.period[0].toUpperCase() + params.period.slice(1);
+        const lines = [
+            i18n.t(`dataToolResampleInfoCalendar${period}`),
+            i18n.t('dataToolResampleInfoSamples')
+                .replace('{oldCount}', formatCount(length))
+                .replace('{newCount}', formatCount(count)),
+        ];
+        return { ok: true, text: lines.join('\n'), lines, step, sourceStep, count, length, ratio: NaN };
     }
 
     const ratio = Number.isFinite(sourceStep) && sourceStep > 0 ? sourceStep / step : NaN;
@@ -460,25 +503,49 @@ proto._resamplePlan = function(data, time = this._resampleTimeContext(data)) {
 // ─── Committing ───────────────────────────────────────────────────────────
 
 proto.commitResampleTool = async function(options = {}) {
-    const fileId = this.activeFileId;
-    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
-    const selection = document.getElementById('outlier-variable')?.value || '';
-    if (!data || !outputName) {
-        this._setOutlierMessage(() => i18n.t('outlierLoadFileFirst'), 'error');
+    const prepared = this._prepareResampleCommit();
+    if (prepared.error) {
+        this._setOutlierMessage(prepared.error.message, 'error');
         return null;
     }
+    return this._finishResampleCommit(prepared, options);
+};
+
+/**
+ * What a resample run reads of the form, synchronously: the file, the name,
+ * the recipe — or `{ error: { code, message } }`, the panel's own verdict.
+ * A command reads it through withDataToolForm (data-tool-form.js).
+ */
+proto._prepareResampleCommit = function() {
+    const fileId = formFileId(this);
+    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
+    const outputName = (formValue('outlier-output-name') || '').trim();
+    const selection = formValue('outlier-variable') || '';
+    if (!data || !outputName) return { error: { code: 'outlierLoadFileFirst', message: () => i18n.t('outlierLoadFileFirst') } };
     const time = this._resampleTimeContext(data);
     const config = this._getResampleConfig();
     const plan = this._resamplePlan(data, time);
     if (!plan.ok) {
-        this._setOutlierMessage(plan.text, 'error');
-        return null;
+        const code = this._isDataToolLazyData(data) && !this._lazyDatasetAxisNow(data)
+            ? 'dataToolLazyMeasuringAxis'
+            // A calendar grid's refusals name themselves (a point method, an
+            // axis with no calendar, a single period); the others keep the
+            // general code, with the summary's text.
+            : (String(plan.code || '').startsWith('dataToolResampleCalendar') ? plan.code : 'dataToolFixParameters');
+        return { error: { code, message: plan.text } };
     }
-
     // The recipe is what the dataset keeps: enough to compute it again from
     // the source, which is what editing, reloading and sessions all do.
     const recipe = { tool: 'resample', sourceFileId: fileId, sourceName: selection, params: config.params };
+    return { fileId, data, outputName, recipe };
+};
+
+/**
+ * Computes and registers the dataset a prepared run describes. `command`: an
+ * AI assistant's run, which makes a new dataset and leaves the panel's draft
+ * and any dataset being edited alone.
+ */
+proto._finishResampleCommit = async function({ fileId, data, outputName, recipe }, options = {}) {
     let computed;
     try {
         computed = await this._computeResampleDataset(fileId, data, recipe, outputName);
@@ -494,9 +561,9 @@ proto.commitResampleTool = async function(options = {}) {
     const { data: built, resampled, names } = computed;
     // Editing rewrites the dataset being edited, even under a new name; a fresh
     // run rewrites a dataset that already carries the name, or makes a new one.
-    const editing = this._datasetEditing;
+    const editing = options.command ? null : this._datasetEditing;
     const target = this._registerDerivedDataset(recipe, outputName, built, { fileId: editing?.fileId || null, deferRebuild: !!options.plot });
-    this._exitDerivedDatasetEditing?.();
+    if (!options.command) this._exitDerivedDatasetEditing?.();
     // "and plot" draws the resampled version of what the user was already
     // looking at, when there is one (alphabetically-first is a poor guess), and
     // draws it on the same panel: the axis is the same time, only sampled
@@ -555,9 +622,9 @@ proto.commitResampleTool = async function(options = {}) {
     // ever, through every file the user opened afterwards (#55).
     }, emptyTotal > 0 ? 'warn' : 'ok');
 
-    this._clearDataToolDraft({ keepMessage: true });
+    if (!options.command) this._clearDataToolDraft({ keepMessage: true });
     this._syncDataTools();
-    return { fileId: target.fileId, name: outputName, tool: 'resample', count: built.metadata.numTimesteps };
+    return { fileId: target.fileId, name: outputName, tool: 'resample', count: built.metadata.numTimesteps, variables: names };
 };
 
 /**
@@ -596,6 +663,7 @@ proto._writeResampleForm = function(recipe, name) {
     set('resample-step', params.step);
     set('resample-factor', params.factor);
     set('resample-count', params.count);
+    set('resample-period', params.period);
     set('resample-gap-policy', params.gapPolicy);
     // The detected-step tag says "you have not changed this"; a stored step is a
     // choice, so the tag has to be re-judged against it.
@@ -608,7 +676,11 @@ proto._resampleRecipeDescription = function(recipe) {
     const params = recipe?.params || {};
     const grid = params.gridMode === 'factor'
         ? `factor ${params.factor}`
-        : (params.gridMode === 'count' ? `${params.count} samples` : `step ${params.step}`);
+        : params.gridMode === 'count'
+            ? `${params.count} samples`
+            : params.gridMode === 'calendar'
+                ? `calendar ${params.period || 'month'}`
+                : `step ${params.step}`;
     return `${params.method || 'linear'}, ${grid}, gaps: ${params.gapPolicy || 'nan'}`;
 };
 
@@ -742,6 +814,7 @@ proto._buildResampledData = function(sourceData, time, config, names, resampled)
             gapPolicy: config.params.gapPolicy,
             step: step / scale,
             sourceKind: kind,
+            ...(config.params.gridMode === 'calendar' ? { period: config.params.period } : {}),
         },
     };
 

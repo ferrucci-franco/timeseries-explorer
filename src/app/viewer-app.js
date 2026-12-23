@@ -11,6 +11,7 @@ import { installDerivedMethods } from './methods/derived-methods.js';
 import { installFormulaEditorMethods } from './methods/formula-editor-methods.js';
 import { installTimeAxisInspectorMethods } from './methods/time-axis-inspector-methods.js';
 import { installDataToolsMethods } from './methods/data-tools-methods.js';
+import { installOutlierManualMethods } from './methods/outlier-manual-methods.js';
 import { installDataToolGalleryMethods } from './methods/data-tool-gallery-methods.js';
 import { installLazyDataToolsMethods } from './methods/lazy-data-tools-methods.js';
 import { installLazyDatasetMethods } from './methods/lazy-dataset-methods.js';
@@ -31,6 +32,14 @@ import { installCompactCursorMethods } from './methods/compact-cursor-methods.js
 import { installCompactDerivedMethods } from './methods/compact-derived-methods.js';
 import { installCompactToolsMethods } from './methods/compact-tools-methods.js';
 import { installVersionCheckMethods } from './methods/version-check-methods.js';
+import { installPythonMethods } from './methods/python-methods.js';
+import { installPythonPanelMethods } from './methods/python-panel-methods.js';
+import { installPythonLoadMethods } from './methods/python-load-methods.js';
+import { installPythonPlotMethods } from './methods/python-plot-methods.js';
+import { installPythonHelpMethods } from './methods/python-help-methods.js';
+import { installAiMethods } from './methods/ai-methods.js';
+import { installAiChatMethods } from './methods/ai-chat-methods.js';
+import { installAiMenuMethods } from './methods/ai-menu-methods.js';
 import { initialCapabilities, resolveCapabilities } from './capabilities.js';
 import { ADVANCED_SETTINGS_VERSION, migrateAdvancedSettings } from './advanced-settings-migration.js';
 import {
@@ -39,7 +48,8 @@ import {
     plotlySeparators,
 } from '../utils/number-format.js';
 import { setPlotNumberSeparators } from '../vendor/plotly.js';
-import { DEMO_MODE, demoParam } from './demo-mode.js';
+import { DEMO_MODE, demoParam, readLocal, writeLocal } from './demo-mode.js';
+import { LANGUAGE_STORAGE_KEY, startupLanguage } from '../i18n/language-preference.js';
 
 class OpenModelicaViewer {
     constructor() {
@@ -88,6 +98,7 @@ class OpenModelicaViewer {
         this.layoutManager.onPanelUnmount = (id)     => this.plotManager.onPanelUnmount(id);
         this.layoutManager.onPanelDetach  = (id)     => this.plotManager.onPanelDetach(id);
         this.plotManager.onTimeAxisVariableDrop = (timeVarName) => this._handleTimeAxisDrop(timeVarName);
+        this.plotManager.onPythonVariableDrop = (panelId, panelEl, source, options) => this._pythonPlotVariable(panelId, panelEl, source, options);
         // An analysis that hands a result back as a signal (Curve Fit) does it as
         // a formula variable, which the app owns.
         this.plotManager.onCreateFormulaVariable = (fileId, name, formula) => this._createFormulaVariableFor(fileId, name, formula);
@@ -107,8 +118,11 @@ class OpenModelicaViewer {
         this.initSidebarResize();
         this.initTopBarToggle();
         i18n.setLanguage('en');
-        // The guide's frame speaks the language of the app around it.
-        if (DEMO_MODE && demoParam('lang') && demoParam('lang') !== 'en') this.setLanguage(demoParam('lang'));
+        // The guide's frame speaks the language of the app around it, and
+        // neither reads nor leaves a preference. Otherwise: the language picked
+        // by hand, else the browser's, else English (language-preference.js).
+        const startLang = DEMO_MODE ? demoParam('lang') : this._startupLanguage();
+        if (startLang && startLang !== 'en') this.setLanguage(startLang);
         // After the language and the stored settings are both in place: the
         // language supplies the default the overrides sit on.
         this._applyNumberFormat();
@@ -138,6 +152,8 @@ class OpenModelicaViewer {
         // A newer build deployed since this page was cached: switch to it, or
         // offer to when files are open (methods/version-check-methods.js).
         this.initVersionCheck();
+        // AI assistants over MCP, on the desktop only (methods/ai-methods.js).
+        if (!DEMO_MODE) this._aiInit?.();
     }
 
     // ─── File management ───────────────────────────────────────────
@@ -171,6 +187,31 @@ class OpenModelicaViewer {
                 spellcheckNoSuggestions: i18n.t('spellcheckNoSuggestions'),
             },
         });
+        // The desktop's save dialogs are titled by the main process too.
+        window.omvDesktop?.setSaveDialogTitle?.(i18n.t('desktopSaveDialogTitle'));
+    }
+
+    // The language to open in: a choice made by hand (the desktop's settings
+    // file first, whose origin does not move with the port, then the
+    // browser's storage), else the browser's languages, else English.
+    _startupLanguage() {
+        let browserLanguages = [];
+        try {
+            browserLanguages = navigator.languages?.length ? [...navigator.languages] : [navigator.language];
+        } catch (_) { /* no navigator: English */ }
+        return startupLanguage({
+            stored: [window.omvDesktop?.uiLanguage, readLocal(LANGUAGE_STORAGE_KEY)].filter(Boolean),
+            browserLanguages,
+        });
+    }
+
+    // A language picked by hand, from the language menu or the phone's
+    // settings: applied, and remembered for the next start. A session that
+    // brings its own language calls setLanguage alone, so it is not.
+    chooseLanguage(lang) {
+        this.setLanguage(lang);
+        writeLocal(LANGUAGE_STORAGE_KEY, this.language);
+        if (!DEMO_MODE) window.omvDesktop?.setUiLanguage?.(this.language);
     }
 
     setLanguage(lang) {
@@ -208,6 +249,8 @@ class OpenModelicaViewer {
         this.layoutManager.render();
         this._compactRefreshTexts?.();
         this._griddedRefreshTexts?.();
+        this._pythonRefreshTexts?.();
+        this._aiChatSyncTopbar?.();
     }
 
     toggleTheme() {
@@ -467,6 +510,7 @@ installDerivedMethods(OpenModelicaViewer);
 installFormulaEditorMethods(OpenModelicaViewer);
 installTimeAxisInspectorMethods(OpenModelicaViewer);
 installDataToolsMethods(OpenModelicaViewer);
+installOutlierManualMethods(OpenModelicaViewer);
 installDataToolGalleryMethods(OpenModelicaViewer);
 installLazyDataToolsMethods(OpenModelicaViewer);
 installLazyDatasetMethods(OpenModelicaViewer);
@@ -487,5 +531,13 @@ installCompactCursorMethods(OpenModelicaViewer);
 installCompactDerivedMethods(OpenModelicaViewer);
 installCompactToolsMethods(OpenModelicaViewer);
 installVersionCheckMethods(OpenModelicaViewer);
+installPythonMethods(OpenModelicaViewer);
+installPythonPanelMethods(OpenModelicaViewer);
+installPythonLoadMethods(OpenModelicaViewer);
+installPythonPlotMethods(OpenModelicaViewer);
+installPythonHelpMethods(OpenModelicaViewer);
+installAiMethods(OpenModelicaViewer);
+installAiChatMethods(OpenModelicaViewer);
+installAiMenuMethods(OpenModelicaViewer);
 
 export default OpenModelicaViewer;

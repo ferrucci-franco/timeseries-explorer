@@ -3,6 +3,10 @@ import Modal from '../../ui/modal.js';
 import { placeTopBarMenu } from '../../ui/top-bar-scroll.js';
 
 const LOCAL_API_BASE = '/__omv_local__';
+// The steps of the live menu's sliders: the interval between reads, and the
+// width of the sliding window of a time plot.
+const LIVE_PRESET_SECONDS = [2, 10, 30, 60, 600];
+
 const LIVE_UPDATE_DUCKDB_APPEND_LIMITS = {
     maxRows: 1_000_000,
     maxBytes: 256 * 1024 * 1024,
@@ -225,6 +229,64 @@ proto._stopLiveUpdate = function(fileId, status = 'idle', message = '') {
     state.message = message;
     this._renderFilesList();
     this._updateLiveUpdateTopBar();
+};
+
+/**
+ * How often a file is read again, as the live menu sets it: one of the
+ * slider's steps, or a custom number of seconds (one decimal, at least 0.1).
+ * `mode` forces 'preset' or 'custom'; left out, a step of the slider is a
+ * preset. Returns the interval it got.
+ */
+proto._setLiveUpdateInterval = function(fileId, seconds, mode = null) {
+    const state = this._ensureLiveUpdateState(fileId);
+    if (!state) return null;
+    const value = Math.max(0.1, Math.round((Number(seconds) || 0) * 10) / 10);
+    const preset = mode ? mode === 'preset' : LIVE_PRESET_SECONDS.includes(value);
+    state.intervalMode = preset ? 'preset' : 'custom';
+    if (preset) state.presetIntervalSec = value;
+    else state.customIntervalSec = value;
+    state.intervalSec = value;
+    this._scheduleLiveUpdate(fileId);
+    return value;
+};
+
+/**
+ * What the plots do as rows arrive, as the live menu sets it (for every
+ * plot of the family): `x` of a time plot 'autoscale' | 'pin-start' | 'keep'
+ * | 'sliding' with `windowSeconds` (a slider step or custom), `y` 'expand' |
+ * 'autoscale' | 'keep', `phase` 'keep' | 'autoscale'.
+ */
+proto._setLiveViewPolicies = function({ x, windowSeconds, y, phase } = {}) {
+    const pm = this.plotManager;
+    const applyNow = [...this.files.values()].some(entry => entry?.liveUpdate?.enabled);
+    const raw = pm.liveViewDefaults?.timeseries || {};
+    if (x && x !== 'sliding') pm.setGlobalLiveViewPolicy('timeseries', { xMode: x }, { applyNow });
+    if (x === 'sliding' || (windowSeconds !== undefined && x === undefined)) {
+        const storedPreset = Number(raw.presetWindowSeconds);
+        const basePreset = LIVE_PRESET_SECONDS.includes(storedPreset) ? storedPreset : 600;
+        let patch;
+        if (windowSeconds === undefined) {
+            patch = raw.xWindowMode === 'custom'
+                ? { xWindowMode: 'custom', windowSeconds: Number(raw.customWindowSeconds) || 600 }
+                : { xWindowMode: 'preset', windowSeconds: basePreset, presetWindowSeconds: basePreset };
+        } else {
+            const value = Math.max(0.1, Math.round(Number(windowSeconds) * 10) / 10);
+            patch = LIVE_PRESET_SECONDS.includes(value)
+                ? { xWindowMode: 'preset', windowSeconds: value, presetWindowSeconds: value }
+                : { xWindowMode: 'custom', windowSeconds: value, customWindowSeconds: value, presetWindowSeconds: basePreset };
+        }
+        pm.setGlobalLiveViewPolicy('timeseries', { xMode: 'sliding', ...patch }, { applyNow });
+    }
+    if (y) pm.setGlobalLiveViewPolicy('timeseries', { yMode: y }, { applyNow });
+    if (phase) pm.setGlobalLiveViewPolicy('phase', { viewMode: phase }, { applyNow });
+    return this._liveViewPoliciesState();
+};
+
+proto._liveViewPoliciesState = function() {
+    const pm = this.plotManager;
+    const ts = pm._normalizeLiveViewPolicy({ mode: 'timeseries', liveView: pm.liveViewDefaults?.timeseries });
+    const ph = pm._normalizeLiveViewPolicy({ mode: 'phase2d', liveView: pm.liveViewDefaults?.phase });
+    return { x: ts.xMode, windowSeconds: ts.xMode === 'sliding' ? Number(ts.windowSeconds) : null, y: ts.yMode, phase: ph.viewMode };
 };
 
 proto._scheduleLiveUpdate = function(fileId) {
@@ -1037,10 +1099,7 @@ proto._renderLiveUpdateTopBarMenu = function(menu) {
         });
         const intervalIndex = Math.max(0, presetSeconds.indexOf(currentPresetInterval));
         addDiscreteSlider(intervalSection, intervalOptions, intervalIndex, !canLive || !intervalPresetMode, option => {
-            state.intervalMode = 'preset';
-            state.presetIntervalSec = option.seconds;
-            state.intervalSec = option.seconds;
-            this._scheduleLiveUpdate(fileId);
+            this._setLiveUpdateInterval(fileId, option.seconds, 'preset');
         });
         addRadio(intervalSection, 'live-update-interval-mode', i18n.t('liveUpdateIntervalCustom'), !intervalPresetMode, !canLive, () => {
             const value = Number(formatOneDecimal(state.customIntervalSec || currentInterval || 5));
@@ -1050,10 +1109,7 @@ proto._renderLiveUpdateTopBarMenu = function(menu) {
             this._scheduleLiveUpdate(fileId);
         });
         addSecondsInput(intervalSection, state.customIntervalSec || currentInterval || 5, !canLive || intervalPresetMode, value => {
-            state.intervalMode = 'custom';
-            state.customIntervalSec = value;
-            state.intervalSec = value;
-            this._scheduleLiveUpdate(fileId);
+            this._setLiveUpdateInterval(fileId, value, 'custom');
         });
 
         const source = state?.message || this._liveUpdateSupportMessage(entry);

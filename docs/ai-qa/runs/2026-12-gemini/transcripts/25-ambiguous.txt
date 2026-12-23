@@ -1,0 +1,184 @@
+# 25-ambiguous  files=['step_response.csv', 'run1.csv'] lazy=False
+# setup: [{"name":"step_response","lazy":false},{"name":"run1","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: Graficá y.
+[ai-chat-msg ai-chat-meta] 25,031 tokens in · 88 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "19b790d6",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "step_response.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 10000,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 9.999
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "u",
+              "unit": ""
+            },
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_ui0ekiw",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "emp
+[ai-chat-msg ai-chat-meta] 25,437 tokens in (22,315 from the cache) · 109 out
+[TOOL] ⚙ add_signal · done · 84 ms
+What the assistant sent
+{
+  "plot": "p_ui0ekiw",
+  "signals": [
+    {
+      "name": "y",
+      "file": "f2"
+    }
+  ]
+}
+What went back to the assistant (84 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_ui0ekiw",
+    "added": [
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f2",
+        "name": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Grafiqué y del archivo run1.csv en el gráfico activo.
+[ai-chat-msg ai-chat-meta] 25,614 tokens in (22,308 from the cache) · 47 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-021-25-ambiguous-t1.png
+
+## TURN 2 (3s, retries 0) USER: La del primer archivo.
+[ai-chat-msg ai-chat-meta] 25,495 tokens in · 364 out
+[TOOL] ⚙ remove_signal · done · 14 ms
+What the assistant sent
+{
+  "signal": {
+    "file": "f2",
+    "name": "y"
+  },
+  "plot": "p_ui0ekiw"
+}
+What went back to the assistant (14 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_ui0ekiw",
+    "removed": {
+      "file": "f2",
+      "name": "y"
+    },
+    "signals": []
+  }
+}
+[TOOL] ⚙ add_signal · done · 51 ms
+What the assistant sent
+{
+  "plot": "p_ui0ekiw",
+  "signals": [
+    {
+      "name": "y",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (51 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_ui0ekiw",
+    "added": [
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He reemplazado la señal anterior por y del archivo step_response.csv.
+[ai-chat-msg ai-chat-meta] 25,971 tokens in (22,296 from the cache) · 36 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-022-25-ambiguous-t2.png
+
+## ERRORS []

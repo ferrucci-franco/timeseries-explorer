@@ -1,0 +1,142 @@
+[
+ {
+  "id": "x13-startover-no",
+  "files": [
+   "run1.csv",
+   "run2.csv"
+  ],
+  "answers": [
+   "no"
+  ],
+  "turns": [
+   "superponé run1 y run2",
+   "borrá todo y empezamos de cero"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x14-fr",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "Peux-tu tracer la température et me dire sa valeur maximale ?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "x15-axis-names",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "graficá todo y poneles nombres lindos a los ejes"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y01-peak-cursor",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "mostrame la respuesta al escalón y medí el sobrepico",
+   "¿dónde veo el resultado?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y02-howto-hr",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "¿cómo hago yo mismo, sin vos, para medir la frecuencia cardíaca en esta app?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y03-when-max",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "¿cuándo fue el consumo máximo del año? mostrámelo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y04-where-peak-current",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "¿dónde está el pico de corriente? señalámelo en el gráfico"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y05-lazy-max",
+  "files": [
+   "vibration.h5"
+  ],
+  "lazy": true,
+  "turns": [
+   "¿cuál es el valor máximo de la aceleración y en qué instante ocurre?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y06-beat-interval",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "medí el tiempo entre dos latidos con los cursores"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y07-docked-python",
+  "files": [
+   "building.csv"
+  ],
+  "pre_js": "localStorage.setItem('omv-ai-chat-dock', JSON.stringify({docked:true,width:440})); window.app._aiChatPlaceDock(); return 1",
+  "turns": [
+   "con python hacé un histograma de temp_C con matplotlib"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y08-howto-filter-docked",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "pre_js": "localStorage.setItem('omv-ai-chat-dock', JSON.stringify({docked:true,width:440})); window.app._aiChatPlaceDock(); return 1",
+  "turns": [
+   "explicame cómo filtro accel_g yo mismo con un pasa bajos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y09-min-temp-when",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "¿cuál fue la temperatura mínima y cuándo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "y10-en-peak",
+  "files": [
+   "damped.csv"
+  ],
+  "applang": "en",
+  "turns": [
+   "where is the first peak of x_m? put a cursor there"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

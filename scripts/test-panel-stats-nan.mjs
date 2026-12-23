@@ -28,6 +28,18 @@ assert.equal(clean.total, 3);
 // ─── Holes are counted, and still excluded from the statistics ─────
 const holed = seriesStats([1, NaN, 3, NaN]);
 assert.equal(holed.missing, 2, 'both NaN samples counted');
+// The first and last values are the first and last finite ones: a step
+// response's initial and final value, past a trailing hole or an infinity.
+const ends = seriesStats([NaN, 4, 5, Infinity, 7, NaN]);
+assert.equal(ends.first, 4, 'first finite value');
+assert.equal(ends.last, 7, 'last finite value');
+assert.ok(Number.isNaN(seriesStats([NaN]).last), 'no finite value: no last value');
+// Where the extremes first occur, on the x given beside the values: a tie
+// keeps the first; an infinity is not the maximum; no x, no place.
+const placed = seriesStats([2, 9, Infinity, 9, -1, NaN], [10, 11, 12, 13, 14, 15]);
+assert.equal(placed.maxAt, 11, 'the first of two equal maxima');
+assert.equal(placed.minAt, 14, 'the minimum\'s x');
+assert.ok(Number.isNaN(seriesStats([1, 2]).maxAt), 'without x, no place');
 assert.equal(holed.total, 4, 'the count is over the whole record');
 assert.equal(holed.min, 1, 'NaN does not become the minimum');
 assert.equal(holed.max, 3, 'NaN does not become the maximum');

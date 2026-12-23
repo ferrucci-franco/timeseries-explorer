@@ -3,6 +3,7 @@ import { DERIVED_CONSTANTS, DERIVED_FUNCTIONS } from '../constants.js';
 import { getCompiledFormula } from '../../expr/compile.js';
 import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand, tokenize as tokenizeExpression } from '../../expr/parse.js';
 import { formulaNameLiteral } from './derived-methods.js';
+import { formulaError, formulaErrorText } from '../../expr/errors.js';
 
 // ─── The formula editor, full size ───────────────────────────────────────────
 //
@@ -668,7 +669,7 @@ export function installFormulaEditorMethods(TargetClass) {
                 const variables = data.variables;
                 const classify = (name) => {
                     const variable = variables[name];
-                    if (!variable) throw new Error(`Unknown variable "${name}".`);
+                    if (!variable) throw formulaError('UnknownVariable', { name }, `Unknown variable "${name}".`);
                     return (variable.kind === 'parameter' || variable.data?.length === 1) ? 'scalar' : 'series';
                 };
                 const compiled = getCompiledFormula(formula, variables, classify);
@@ -676,7 +677,7 @@ export function installFormulaEditorMethods(TargetClass) {
                 text = i18n.t('formulaEditorValid').replace('{count}', String(used.size));
                 tone = 'ok';
             } catch (error) {
-                text = error?.message || String(error);
+                text = formulaErrorText(error, i18n);
                 tone = 'error';
                 // Still mark what it does mention, as far as it can be read.
                 try {

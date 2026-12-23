@@ -80,7 +80,7 @@ exit /b 1
 
 :run_node_static
 echo.
-echo Starting Time Series Explorer Web Preview at:
+echo Starting Unditas Web Preview at:
 echo   %SERVER_URL%
 echo.
 echo This mode matches the web version: no local API and no Live Update.
@@ -97,7 +97,7 @@ exit /b 0
 :run_vite
 if not exist "node_modules\.bin\vite.cmd" (
     echo.
-    echo Preparing Time Series Explorer dependencies...
+    echo Preparing Unditas dependencies...
     echo This may take a few minutes the first time.
     echo.
     call npm.cmd install
@@ -111,7 +111,7 @@ if not exist "node_modules\.bin\vite.cmd" (
 )
 
 echo.
-echo Starting Time Series Explorer Light Web with Vite at:
+echo Starting Unditas Light Web with Vite at:
 echo   %SERVER_URL%
 echo.
 echo This mode matches the web version: no local API and no Live Update.
@@ -133,7 +133,7 @@ exit /b 0
 
 :run_python
 echo.
-echo Starting Time Series Explorer Light Web with Python at:
+echo Starting Unditas Light Web with Python at:
 echo   %SERVER_URL%
 echo.
 echo This mode matches the web version: no local API and no Live Update.

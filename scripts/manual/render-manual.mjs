@@ -69,6 +69,7 @@ export const MANUAL_FIGURES = [
     { section: '17', id: 'create-data' },
     { section: '17', id: 'create-data-scenario' },
     { section: '17', id: 'create-data-phone', device: 'phone' },
+    { section: '18', id: 'python-panel' },
     { section: '11', id: 'memory-saving' },
     { section: '12', id: 'live-update' },
     { section: '13', id: 'export-dialog' },
@@ -260,14 +261,14 @@ export function renderManual({ lang = MANUAL_DEFAULT_LANG, version = '' } = {}) 
         return `<a href="${href}" lang="${code}" hreflang="${code}"${current}>${escapeHtml(LANG_NAMES[code] || code)}</a>`;
     }).join('\n');
 
-    const title = `Time Series Explorer — ${text(lang, 'manualTitle')}`;
+    const title = `Unditas — ${text(lang, 'manualTitle')}`;
     return `<!doctype html>
 <html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<meta name="description" content="${escapeHtml(text(lang, 'helpSec1Title'))} — Time Series Explorer">
+<meta name="description" content="${escapeHtml(text(lang, 'helpSec1Title'))} — Unditas">
 <link rel="icon" href="${appUrl}icons/app-icon.svg" type="image/svg+xml">
 <style>${STYLE}</style>
 </head>
@@ -275,7 +276,7 @@ export function renderManual({ lang = MANUAL_DEFAULT_LANG, version = '' } = {}) 
 <div class="page">
 <header class="top">
 <h1>${escapeHtml(title)}</h1>
-<p>Time Series Explorer${version ? ` ${escapeHtml(version)}` : ''} · <a href="${appUrl}">www.unditas.com</a> · <a href="https://github.com/ferrucci-franco/timeseries-explorer">GitHub</a></p>
+<p>Unditas${version ? ` ${escapeHtml(version)}` : ''} · <a href="${appUrl}">www.unditas.com</a> · <a href="https://github.com/ferrucci-franco/timeseries-explorer">GitHub</a></p>
 <div class="langs">
 ${langLinks}
 </div>
@@ -288,7 +289,7 @@ ${toc.join('\n')}
 <main>
 ${sections.join('\n')}
 </main>
-<footer>Time Series Explorer${version ? ` ${escapeHtml(version)}` : ''} — Franco Ferrucci — MIT License</footer>
+<footer>Unditas${version ? ` ${escapeHtml(version)}` : ''} — Franco Ferrucci — MIT License</footer>
 </div>
 </body>
 </html>

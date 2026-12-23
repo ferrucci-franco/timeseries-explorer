@@ -72,34 +72,63 @@ export function normalizeXcorrParams(params = {}, length = Infinity) {
     };
 }
 
-function finiteMean(values) {
+// 2^k without overflowing on the way (k up to 1023, down to -1074).
+function pow2(k) {
+    if (k > 1000) return 2 ** (k - 1000) * 2 ** 1000;
+    if (k < -1000) return 2 ** (k + 1000) * 2 ** -1000;
+    return 2 ** k;
+}
+
+// The exponent of the largest finite |value|, or 0 for a series of zeros.
+function scaleExponent(values) {
+    let largest = 0;
+    for (let i = 0; i < values.length; i++) {
+        const v = values[i];
+        if (Number.isFinite(v)) {
+            const magnitude = v < 0 ? -v : v;
+            if (magnitude > largest) largest = magnitude;
+        }
+    }
+    return largest > 0 ? Math.max(-1022, Math.floor(Math.log2(largest))) : 0;
+}
+
+function finiteMean(values, unit) {
     let sum = 0;
     let count = 0;
     for (let i = 0; i < values.length; i++) {
         const v = values[i];
-        if (Number.isFinite(v)) { sum += v; count++; }
+        if (Number.isFinite(v)) { sum += v * unit; count++; }
     }
     return count ? sum / count : 0;
 }
 
 // The series with NaN → 0 and its mask, mean removed where asked. Everything
 // downstream works on these two arrays, on both routes.
+//
+// The values are taken in units of 2^k, k the exponent of the largest: in
+// those units they are at most 2 and their products cannot overflow or
+// underflow. Alternating ±1e150 has a finite energy (≈1.6e304) but its
+// spectrum squared does not, and the FFT route gave not one finite
+// coefficient (Codex re-audit M2). A power of two scales without rounding,
+// so wherever the products held, the result has the very same bits.
 function prepare(values, removeMean) {
     const source = asFloat64(values);
     const n = source.length;
     const clean = new Float64Array(n);
     const mask = new Float64Array(n);
-    const mean = removeMean ? finiteMean(source) : 0;
+    const exponent = scaleExponent(source);
+    const unit = pow2(-exponent);
+    const mean = removeMean ? finiteMean(source, unit) : 0;
     let finite = 0;
     for (let i = 0; i < n; i++) {
         const v = source[i];
         if (Number.isFinite(v)) {
-            clean[i] = v - mean;
+            clean[i] = v * unit - mean;
             mask[i] = 1;
             finite++;
         }
     }
-    return { clean, mask, finite, mean };
+    return { clean, mask, finite, mean, exponent };
 }
 
 function correlateDirect(x, y, xMask, yMask, maxLag) {
@@ -178,7 +207,8 @@ function correlateFft(x, y, xMask, yMask, maxLag) {
  *   length: number, maxLag: number, normalization: string, removeMean: boolean,
  *   finitePairs: number, route: 'direct'|'fft',
  * }}
- * @throws {DataToolError} dataToolXcorrLengthMismatch, dataToolXcorrTooShort, dataToolXcorrNoOverlap
+ * @throws {DataToolError} dataToolXcorrLengthMismatch, dataToolXcorrTooShort, dataToolXcorrNoOverlap,
+ *   dataToolXcorrOutOfRange
  */
 export function computeCrossCorrelation(xValues, yValues, params = {}) {
     const x = asFloat64(xValues);
@@ -203,14 +233,29 @@ export function computeCrossCorrelation(xValues, yValues, params = {}) {
     const values = new Float64Array(lagCount);
     for (let i = 0; i < lagCount; i++) lags[i] = i - maxLag;
 
-    // Lag-0 energies for `coeff`, over the finite samples of each series.
+    // Lag-0 energies for `coeff`, over the finite samples of each series, in
+    // the units prepare() chose: between 1 and 4·n unless a series is all
+    // zeros, so the coefficient exists at any scale.
     let xx = 0;
     let yy = 0;
     for (let i = 0; i < n; i++) {
         if (px.mask[i]) xx += px.clean[i] * px.clean[i];
         if (py.mask[i]) yy += py.clean[i] * py.clean[i];
     }
-    const coeffScale = Math.sqrt(xx * yy);
+    if (normalization === 'coeff' && (!Number.isFinite(xx) || !Number.isFinite(yy))) {
+        throw new DataToolError('dataToolXcorrOutOfRange');
+    }
+    const coeffScale = Math.sqrt(xx) * Math.sqrt(yy);
+    // The other normalizations are in the data's own units: the sums are
+    // scaled back, one power of two at a time so the factor itself cannot
+    // overflow. A result beyond the double's range reads ±Infinity, as it is.
+    const back = (value) => {
+        let e = px.exponent + py.exponent;
+        let v = value;
+        while (e > 1000) { v *= 2 ** 1000; e -= 1000; }
+        while (e < -1000) { v *= 2 ** -1000; e += 1000; }
+        return v * 2 ** e;
+    };
 
     let finitePairs = 0;
     for (let i = 0; i < lagCount; i++) {
@@ -218,10 +263,10 @@ export function computeCrossCorrelation(xValues, yValues, params = {}) {
         const sum = sums[i];
         if (!count) { values[i] = NaN; continue; }
         finitePairs += count;
-        if (normalization === 'biased') values[i] = sum / n;
-        else if (normalization === 'unbiased') values[i] = sum / count;
+        if (normalization === 'biased') values[i] = back(sum / n);
+        else if (normalization === 'unbiased') values[i] = back(sum / count);
         else if (normalization === 'coeff') values[i] = coeffScale > 0 ? sum / coeffScale : NaN;
-        else values[i] = sum;
+        else values[i] = back(sum);
     }
     if (!finitePairs) throw new DataToolError('dataToolXcorrNoOverlap');
 

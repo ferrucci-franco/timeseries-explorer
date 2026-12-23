@@ -141,6 +141,39 @@ try {
     assert.equal(prof.models.find(m => m.varName === 'da').nScope, ROWS, 'profile: the derivative too');
     assert.equal(profA.nPeriods, Math.ceil(ROWS / 1440), `profile: one period per day of the file (${profA.nPeriods})`);
 
+    // The legend of the profile reads as the one of the time series above it:
+    // the same names, top to bottom, in the same colours. By day type, the
+    // types of a signal stay together, in its colour.
+    const legends = () => page.evaluate(id => {
+        const plot = window.app.plotManager.plots.get(id);
+        const hex = color => {
+            const parts = String(color).match(/\d+/g) || [];
+            return `#${parts.slice(0, 3).map(part => Number(part).toString(16).padStart(2, '0')).join('')}`;
+        };
+        const read = div => [...div.querySelectorAll('.legend .traces')]
+            .map(item => ({
+                top: item.getBoundingClientRect().top,
+                name: item.querySelector('.legendtext').textContent,
+                color: hex(getComputedStyle(item.querySelector('.legendlines path')).stroke),
+            }))
+            .sort((a, b) => a.top - b.top)
+            .map(({ name, color }) => ({ name, color }));
+        return { time: read(plot.div), profile: read(plot.temporalProfileDiv) };
+    }, panelId);
+    const plain = await legends();
+    assert.equal(plain.time.length, 2, 'both signals are in the legend of the time series');
+    assert.deepEqual(plain.profile, plain.time, 'the profile keeps the names, the order and the colours of the time series');
+    await page.evaluate(id => window.app.plotManager._setTemporalProfileOptions(id, { dayGrouping: 'day-type' }), panelId);
+    await profile();
+    const typed = await legends();
+    assert.deepEqual(
+        typed.profile.map(item => ({ name: item.name.split(' · ')[0], color: item.color })),
+        typed.time.flatMap(item => [item, item, item]),
+        'by day type: three curves per signal, in the order and the colour of the signal',
+    );
+    await page.evaluate(id => window.app.plotManager._setTemporalProfileOptions(id, { dayGrouping: 'all' }), panelId);
+    await profile();
+
     // ── The axis reindexed from an origin date: row × 1 min from 2024-01-01 ──
     await page.evaluate(() => {
         const pm = window.app.plotManager;

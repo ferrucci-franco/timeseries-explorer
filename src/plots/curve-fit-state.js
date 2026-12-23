@@ -240,9 +240,10 @@ export function curveFitFormula(fit, { kind = 'fit', time, signal = null, gain =
         case 'exponential-offset': expr = `${n(fit.a)}*${E}^(${n(fit.b)}*${tp}) + ${n(fit.c)}`; break;
         case 'first-order': expr = `${n(fit.K)}*(1 - ${E}^(${n(fit.alpha)}*${tp}))`; break;
         case 'first-order-offset': expr = `${n(fit.y0)} + ${n(fit.K)}*(1 - ${E}^(${n(fit.alpha)}*${tp}))`; break;
+        case 'damped-sine': expr = `${n(fit.A)}*${E}^(${n(-fit.delta)}*${tp})*sin(${n(fit.omega)}*${tp} - ${n(fit.phi)}) + ${n(fit.B)}`; break;
         default: throw new Error('no-fit');
     }
-    const coefficients = ['a', 'b', 'c', 'b0', 'b1', 'K', 'alpha', 'y0']
+    const coefficients = (fit.model === 'damped-sine' ? ['A', 'delta', 'omega', 'phi', 'B'] : ['a', 'b', 'c', 'b0', 'b1', 'K', 'alpha', 'y0'])
         .filter(key => fit[key] !== undefined && fit[key] !== null && !Number.isNaN(fit[key]));
     if (coefficients.some(key => !Number.isFinite(fit[key]))) throw new Error('coefficient-overflow');
     const g = Number.isFinite(gain) && gain !== 0 ? gain : 1;

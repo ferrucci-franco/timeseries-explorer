@@ -298,6 +298,122 @@ try {
     await settled(page);
     await shot(page, 'desktop-seconds');
 
+    // ── 1b. The time axis block: fields built alike, on one level ──
+    // Every field is a label line, a control, a line under it. Across a row
+    // the labels, the controls and the lines under them are each on one
+    // level, whatever the field holds — the sampling's, with its Period |
+    // Frequency switch at the end of its label, as the others. At the block's
+    // full width the three kinds are one row; narrower, the second group
+    // (sampling, duration, points) goes under the first, whole.
+    {
+        const geometry = target => target.evaluate(() => {
+            const box = (selector) => {
+                const node = document.querySelector(selector);
+                if (!node || !node.offsetParent) return null;
+                const r = node.getBoundingClientRect();
+                return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height) };
+            };
+            return {
+                block: box('.create-data-axis'),
+                kind: { label: box('.create-data-axis-kind .create-data-axis-label'), control: box('.create-data-kinds') },
+                start: { label: box('.create-data-axis-start .create-data-axis-label'), control: box('.create-data-date') },
+                sampling: { label: box('.create-data-axis-sampling .create-data-control-label'), control: box('.create-data-axis-sampling .create-data-number'), unit: box('.create-data-axis-sampling .create-data-unit-select'), hint: box('.create-data-axis-sampling .create-data-twin'), modes: box('.create-data-axis-sampling .create-data-pair-modes'), head: box('.create-data-axis-sampling .create-data-control-head') },
+                duration: { label: box('.create-data-axis-duration .create-data-axis-label'), control: box('#create-data-duration'), unit: box('.create-data-axis-duration .create-data-unit-select'), hint: box('.create-data-axis-duration .create-data-twin') },
+                points: { label: box('.create-data-axis-points .create-data-axis-label'), control: box('.create-data-points'), hint: box('.create-data-axis-points .create-data-twin') },
+            };
+        });
+        const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 2, `${what}: ${a} and ${b}`);
+        for (const [width, height, oneRow] of [[1920, 1080, true], [1366, 768, false], [1100, 800, false]]) {
+            const tidy = await context.newPage();
+            await tidy.setViewportSize({ width, height });
+            await tidy.goto(baseUrl);
+            await tidy.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+            await tidy.evaluate(() => window.app.openCreateData({ card: 'tones' }));
+            await tidy.waitForSelector(PAGE);
+            // Two signals: the points then say what they come to, under them.
+            await tidy.evaluate(() => {
+                const app = window.app; const state = app._createData;
+                state.signals.push(app._createDataSignal(state, 'custom', { name: 'y', formula: '0.8*tones', nameEdited: true }));
+                app._createDataRenderList(); app._createDataShowSignal(); app._createDataAfterChange();
+            });
+            for (const kind of ['seconds', 'duration', 'calendar']) {
+                await tidy.locator(`.create-data-kinds [data-kind="${kind}"]`).click();
+                await settled(tidy);
+                const g = await geometry(tidy);
+                const tag = `${width} px, ${kind}`;
+                // The sampling's field starts where the others start: its
+                // switch is on its label line, not a line of its own.
+                near(g.sampling.control.top, g.duration.control.top, `${tag}: the sampling and the duration fields share a top edge`);
+                near(g.sampling.control.top, g.points.control.top, `${tag}: and the number of points is on their level, in their row`);
+                near(g.sampling.label.top + g.sampling.label.height / 2, g.duration.label.top + g.duration.label.height / 2, `${tag}: their labels are on one line`);
+                near(g.points.label.top, g.duration.label.top, `${tag}: with the label of the points`);
+                assert.ok(g.sampling.modes.top >= g.sampling.head.top - 1 && g.sampling.modes.bottom <= g.sampling.control.top, `${tag}: Period | Frequency is on the label line of the sampling`);
+                assert.ok(g.sampling.modes.height <= 26 && g.sampling.modes.left > g.sampling.label.right, `${tag}: a small switch at the end of the label (${g.sampling.modes.height} px)`);
+                near(g.sampling.control.left, g.sampling.label.left, `${tag}: the sampling field is under its label`);
+                near(g.sampling.hint.top, g.points.hint.top, `${tag}: the lines under the fields are on one level`);
+                if (g.duration.hint) near(g.duration.hint.top, g.sampling.hint.top, `${tag}: the line under the duration too`);
+                for (const [name, control] of [['kind', g.kind.control], ['sampling', g.sampling.control], ['sampling unit', g.sampling.unit], ['duration', g.duration.control], ['duration unit', g.duration.unit], ['points', g.points.control], ...(g.start.control ? [['start', g.start.control]] : [])]) {
+                    near(control.height, 36, `${tag}: the ${name} control is as tall as the others`);
+                }
+                assert.equal(!!g.start.control, kind === 'calendar', `${tag}: a start only on a calendar axis`);
+                if (g.start.control) {
+                    near(g.start.control.top, g.kind.control.top, `${tag}: the start is on the level of the kind`);
+                    near(g.start.label.top, g.kind.label.top, `${tag}: and so is its label`);
+                    assert.ok(g.start.control.right - g.start.control.left >= 215, `${tag}: the start field holds a date and a time whole`);
+                }
+                // One row, or two whole rows: the second group starts at the
+                // left edge of the first, never a step to the right of it.
+                if (oneRow) {
+                    near(g.kind.control.top, g.sampling.control.top, `${tag}: one row — the kind, the sampling and the duration share a top edge`);
+                    if (g.start.control) near(g.start.control.top, g.sampling.control.top, `${tag}: and the start with them`);
+                } else if (Math.abs(g.kind.control.top - g.sampling.control.top) > 2) {
+                    near(g.sampling.label.left, g.kind.label.left, `${tag}: on two rows, the second starts under the first`);
+                    assert.ok(g.sampling.label.top > g.kind.control.bottom, `${tag}: a row under a row`);
+                }
+                for (const field of [g.kind.control, g.sampling.control, g.duration.unit, g.points.control, g.points.hint]) {
+                    assert.ok(field.left >= g.block.left && field.right <= g.block.right, `${tag}: nothing runs out of the block`);
+                }
+            }
+            await tidy.close();
+        }
+    }
+
+    // ── 1c. A sine PWM: the sampling it needs, said and one tap away ──
+    {
+        const pwm = await context.newPage();
+        await pwm.goto(baseUrl);
+        await pwm.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'));
+        await pwm.evaluate(() => window.app.openCreateData({ card: 'spwm' }));
+        await pwm.waitForSelector(PAGE);
+        await settled(pwm);
+        const said = () => pwm.evaluate(() => { const node = document.querySelector('.create-data-notice'); return node.hidden ? '' : node.innerText; });
+        assert.equal(await said(), '', 'the defaults keep 20 samples a switching period on the default axis: nothing to say');
+        assert.equal(await formula(pwm), '2 * (floor(50*t) - floor(50*t - (0.5 + 0.4*sin(2*pi*2*t)))) - 1', 'pulses whose duty follows a sine, from −1 to 1');
+        await pwm.locator('.create-data-topbar button', { hasText: '1 kHz, modulated at 50 Hz' }).click();
+        await settled(pwm);
+        assert.equal(await said(), '', 'its quick start brings a sampling fast enough');
+        await pwm.evaluate(() => {
+            const app = window.app;
+            app._createData.axis.sampling = { mode: 'frequency', value: 5, unit: 'kHz' };
+            app._createDataSyncAxis(); app._createDataAxisChanged();
+        });
+        await settled(pwm);
+        assert.match(await said(), /Only 5 samples per switching period: the duty cycle moves in steps of 20 %/, 'too few samples a period is said');
+        await pwm.locator('.create-data-notice .create-data-fit-btn', { hasText: 'Use 20 kHz' }).click();
+        await settled(pwm);
+        assert.deepEqual(await pwm.evaluate(() => window.app._createData.axis.sampling), { mode: 'frequency', value: 20, unit: 'kHz' }, 'and the button gives it 20 samples a period');
+        assert.equal(await said(), '', 'after which there is nothing to say');
+        await pwm.evaluate(() => {
+            const app = window.app;
+            const signal = app._createDataSelected();
+            signal.values.duty = 80;
+            app._createDataShowSignal(); app._createDataAfterChange();
+        });
+        await settled(pwm);
+        assert.match(await said(), /overmodulation/, 'a duty pushed past 100 % is said');
+        await pwm.close();
+    }
+
     // ── 2. A card's rhythm is the same pair ──
     assert.equal(await card(page, 'sine').getAttribute('aria-pressed'), 'true');
     assert.equal(await formula(page), 'sin(2*pi*50*t)', 'the formula is over t');
@@ -378,7 +494,18 @@ try {
     const input = page.locator('.create-data-formula-input');
     await input.fill('');
     await input.pressSequentially('0.8*x');
-    const options = () => page.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts();
+    // The names of the list as it is shown: it waits for the list to be on
+    // screen. allInnerTexts() alone also reads a list that is hidden, so a
+    // check could pass on a closed list — and the Escape below then closed
+    // the page instead (seen once in CI).
+    const list = page.locator('#create-data-suggestions:not([hidden])');
+    // And for its first name: the list can be shown a frame before its
+    // names are in it, which read [] (seen in CI).
+    const options = async () => {
+        await list.waitFor();
+        await list.locator('.create-data-suggestion .derived-suggestion-name').first().waitFor();
+        return list.locator('.create-data-suggestion .derived-suggestion-name').allInnerTexts();
+    };
     assert.deepEqual(await options(), ['x'], 'autocomplete offers the signal above, by name');
     assert.equal(await page.locator('.create-data-suggestion .derived-suggestion-kind').innerText(), 'signal');
     await page.keyboard.press('Enter');
@@ -393,6 +520,7 @@ try {
     assert.ok((await options()).includes('pi'), 'constants');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator(PAGE).count(), 1, 'Escape closes the list, not the page');
+    assert.equal(await page.locator('#create-data-suggestions').isHidden(), true, 'the list is closed');
     await input.pressSequentially('i + 0*t');
     assert.deepEqual(await options(), ['t', 'tan()', 'tanh()'], 't, the time in seconds, first');
     await page.keyboard.press('Escape');

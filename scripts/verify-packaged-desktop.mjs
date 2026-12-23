@@ -44,6 +44,14 @@ const required = [
   // (scripts/fetch-duckdb-extensions.mjs).
   /dist\/duckdb-extensions\/manifest\.json$/,
   /dist\/duckdb-extensions\/v[^/]+\/wasm_eh\/parquet\.duckdb_extension\.wasm$/,
+  // Python, so it runs with no network (scripts/fetch-pyodide.mjs): the
+  // manifest is written only when the interpreter and every wheel are there.
+  /dist\/pyodide\/manifest\.json$/,
+  /dist\/pyodide\/pyodide\.asm\.wasm$/,
+  /dist\/pyodide\/numpy-[^/]+\.whl$/,
+  /dist\/pyodide\/pandas-[^/]+\.whl$/,
+  /dist\/pyodide\/scipy-[^/]+\.whl$/,
+  /dist\/pyodide\/matplotlib-[^/]+\.whl$/,
 ];
 for (const pattern of required) {
   assert.ok(normalizedFiles.some(file => pattern.test(file)), `Missing packaged runtime file matching ${pattern}`);

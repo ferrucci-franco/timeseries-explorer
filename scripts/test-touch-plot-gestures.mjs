@@ -38,7 +38,7 @@ import {
     isFollowUpTap,
     movedBeyondSlop,
     touchGestureOwnsDrag,
-    WINDOW_ZOOM_AXIS_ANGLE_DEG,
+    WINDOW_ZOOM_AXIS_LOCK_PX,
     windowZoomAxis,
     windowZoomRange,
     windowZoomTakesAxis,
@@ -46,6 +46,7 @@ import {
 } from '../src/utils/touch-plot-gestures.js';
 import { rangeFromLinear, rangeToLinear } from '../src/ui/plot-touch-gestures.js';
 import { panUnitsPerPixel } from '../src/ui/plot-3d-gestures.js';
+import { zoomBoxFromPath } from '../src/ui/plot-zoom-box.js';
 
 // ── Whose gesture is it ─────────────────────────────────────────────────────
 assert.equal(touchGestureOwnsDrag('zoom'), true, 'the box zoom is the default nobody chose');
@@ -261,36 +262,73 @@ assert.equal(windowZoomAxis(-80, 30), 'x');
 assert.equal(windowZoomAxis(10, 80), 'y', 'up or down is Y');
 assert.equal(windowZoomAxis(20, -60), 'y');
 assert.equal(windowZoomAxis(0, 0), 'x', 'before it moves, X, as it always was');
-// The rule: within 30° of an axis it is that axis; the 30° around the diagonal
-// are a rectangle of both.
-assert.equal(WINDOW_ZOOM_AXIS_ANGLE_DEG, 30);
+// The rule is Plotly's own for a mouse, with a finger's threshold: less than
+// 32 px up or down it is a span of X, less than 32 px sideways a span of Y,
+// more both ways a rectangle of exactly what was dragged.
+assert.equal(WINDOW_ZOOM_AXIS_LOCK_PX, 32);
+assert.ok(WINDOW_ZOOM_AXIS_LOCK_PX > 20, 'a finger gets more than the 20 px Plotly gives a mouse');
+assert.ok(WINDOW_ZOOM_AXIS_LOCK_PX >= 2 * WINDOW_ZOOM_MIN_WIDTH_PX, 'and a rectangle is never a slip');
 {
-    const at = (degrees, length = 100) => {
-        const a = degrees * Math.PI / 180;
-        return windowZoomAxis(length * Math.cos(a), length * Math.sin(a));
-    };
-    for (const degrees of [0, 10, 20, 29]) assert.equal(at(degrees), 'x', `${degrees}° is a span of X`);
-    for (const degrees of [31, 40, 45, 50, 59]) assert.equal(at(degrees), 'xy', `${degrees}° is a rectangle`);
-    for (const degrees of [61, 70, 80, 90]) assert.equal(at(degrees), 'y', `${degrees}° is a span of Y`);
+    const T = WINDOW_ZOOM_AXIS_LOCK_PX;
+    // A drag along a line, with the wobble of a finger: the line.
+    for (const [dx, dy] of [[80, 0], [200, 10], [400, 25], [600, T - 1], [T, 0], [1500, 31]]) assert.equal(windowZoomAxis(dx, dy), 'x', `${dx} across, ${dy} down: a span of X`);
+    for (const [dx, dy] of [[0, 80], [10, 200], [25, 400], [T - 1, 600], [0, T], [31, 1500]]) assert.equal(windowZoomAxis(dx, dy), 'y', `${dx} across, ${dy} down: a span of Y`);
+    // A rectangle of any shape: square, tall and narrow, wide and flat. (By
+    // its angle, the last two were a span of one axis: 5° and 85°.)
+    for (const [dx, dy] of [[T, T], [100, 100], [40, 400], [T, 900], [400, 40], [900, T], [60, 35], [35, 60]]) {
+        assert.equal(windowZoomAxis(dx, dy), 'xy', `${dx} across, ${dy} down: a rectangle`);
+    }
+    // On either side of the threshold.
+    assert.equal(windowZoomAxis(300, T - 0.5), 'x');
+    assert.equal(windowZoomAxis(300, T), 'xy');
+    assert.equal(windowZoomAxis(T - 0.5, 300), 'y');
+    assert.equal(windowZoomAxis(T, 300), 'xy');
     // Whichever way it is drawn: left, right, up, down.
     for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
         assert.equal(windowZoomAxis(80 * sx, 10 * sy), 'x');
-        assert.equal(windowZoomAxis(60 * sx, 60 * sy), 'xy', 'the diagonal is both');
+        assert.equal(windowZoomAxis(60 * sx, 60 * sy), 'xy', 'across is both');
+        assert.equal(windowZoomAxis(40 * sx, 300 * sy), 'xy', 'tall and narrow is both');
         assert.equal(windowZoomAxis(10 * sx, 80 * sy), 'y');
     }
     // No memory: the same point is the same answer however the finger got
     // there, so the window drawn is the one a release zooms to.
     assert.equal(windowZoomAxis(100, 5), 'x');
     assert.equal(windowZoomAxis(100, 80), 'xy', 'a drag that set off sideways and swung down is a rectangle');
-    assert.equal(windowZoomAxis(20, 100), 'y', 'and one that went on down is a span of Y');
-    // Shorter than a slip there is no direction to read: X, which zooms nothing.
+    assert.equal(windowZoomAxis(20, 100), 'y', 'and one that came back under the start is a span of Y');
+    // A short drag, under the threshold both ways, is read by its longer side.
+    assert.equal(windowZoomAxis(25, 12), 'x');
+    assert.equal(windowZoomAxis(12, 25), 'y');
+    assert.equal(windowZoomAxis(20, 20), 'x', 'a tie is X');
+    // Shorter than a slip both ways there is no direction to read: X, which zooms nothing.
     assert.equal(windowZoomAxis(4, 6), 'x');
     assert.equal(windowZoomAxis(0, WINDOW_ZOOM_MIN_WIDTH_PX - 1), 'x');
     assert.equal(windowZoomAxis(0, WINDOW_ZOOM_MIN_WIDTH_PX), 'y');
     // A subplot whose y axis takes no window: X whichever way the finger goes.
     assert.equal(windowZoomAxis(10, 80, { allowY: false }), 'x');
     assert.equal(windowZoomAxis(60, 60, { allowY: false }), 'x');
+    assert.equal(windowZoomAxis(40, 400, { allowY: false }), 'x');
     assert.equal(windowZoomAxis(NaN, undefined), 'x');
+}
+// ── A mouse's zoom box is drawn like a finger's window ──────────────────────
+// Plotly's path is the plotting area, then the box cut out of it
+// (ui/plot-zoom-box.js): what the band laid over it is, and which edges it has.
+{
+    const area = 'M0,0H800V400H0V0';
+    assert.equal(zoomBoxFromPath(`${area}Z`), null, 'no box yet');
+    assert.equal(zoomBoxFromPath(`${area}M120,400v0h0v-0h-0Z`), null, 'a drag still too short has no box');
+    assert.deepEqual(zoomBoxFromPath(`${area}M120,0v400h260v-400h-260Z`), { left: 120, top: 0, width: 260, height: 400, axis: 'x' }, 'as tall as the area: a span of X');
+    assert.deepEqual(zoomBoxFromPath(`${area}M0,90v130h800v-130h-800Z`), { left: 0, top: 90, width: 800, height: 130, axis: 'y' }, 'as wide as the area: a span of Y');
+    assert.deepEqual(zoomBoxFromPath(`${area}M120.5,90.25v130.5h260v-130.5h-260Z`), { left: 120.5, top: 90.25, width: 260, height: 130.5, axis: 'xy' }, 'anything else: a rectangle');
+    assert.deepEqual(zoomBoxFromPath(`${area}M0,0v400h800v-400h-800Z`).axis, 'xy', 'the whole area is a rectangle');
+    assert.equal(zoomBoxFromPath('M250,250L300,200A70,70 0 0,1 320,260Z'), undefined, 'a path that is not a cartesian box is left to Plotly');
+    assert.equal(zoomBoxFromPath(''), undefined);
+    assert.equal(zoomBoxFromPath(null), undefined);
+    const look = readFileSync(new URL('../src/ui/plot-zoom-box.js', import.meta.url), 'utf8');
+    assert.match(look, /const BAND_CLASS = 'touch-window-zoom-band';/, 'the band is the touch window\'s: one element, one set of styles');
+    assert.doesNotMatch(look, /relayout|preventDefault|stopPropagation/, 'and the zoom itself stays Plotly\'s: nothing is asked of it, nothing is kept from it');
+    assert.match(content, /\.zoom-box-look \.js-plotly-plot \.zoomlayer \.zoombox,\s+\.zoom-box-look \.js-plotly-plot \.zoomlayer \.zoombox-corners \{\s+visibility: hidden;/, 'Plotly\'s own drawing is hidden only while ours is installed');
+    const vendor = readFileSync(new URL('../src/vendor/plotly.js', import.meta.url), 'utf8');
+    assert.match(vendor, /installZoomBoxLook\(\);/, 'installed with Plotly, for every plot');
 }
 // Which y axes a window may zoom, and which are under the finger.
 {

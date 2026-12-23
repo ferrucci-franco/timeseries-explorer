@@ -15,6 +15,7 @@ import {
     TREND_LAYOUTS,
     TREND_MAX_SEGMENTS,
     TREND_NO_ACTIVE,
+    defaultTrendSegment,
     trendBandKeyMove,
     trendColor,
     trendSegmentBand,
@@ -158,8 +159,10 @@ export function installPlotTrendMethods(TargetClass) {
         const plot = this.plots.get(panelId);
         if (!plot?.div || plot.mode !== 'trend') return;
         clearTimeout(plot._trendRecomputeTimer);
+        plot._trendRecomputeTimer = null;
         this._abortStaleTrendJobs?.(plot);
         const run = () => {
+            plot._trendRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
             if (this.plots.get(panelId) !== plot || plot.mode !== 'trend' || !plot.div) return;
             this._setTrendStatus(plot, i18n.t('trendCalculating'), 'loading');
             this._runAnalysisAfterPaint(
@@ -758,7 +761,7 @@ export function installPlotTrendMethods(TargetClass) {
         const index = (plot.traces || []).indexOf(trace);
         if (index >= 0) plot.traces.splice(index, 1);
         if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        else this._rebuildPanel(panelId, { preserveView: true, refitY: true });
     };
 
     // ── Dragging: the segment's edges, and its band's lines ───────
@@ -951,6 +954,7 @@ export function installPlotTrendMethods(TargetClass) {
             plot[key] = null;
         }
         clearTimeout(plot?._trendRecomputeTimer);
+        if (plot) plot._trendRecomputeTimer = null;
         plot?._trendBandHandles?.remove();
         if (plot) plot._trendBandHandles = null;
         this._stopLazyTrends?.(plot);
@@ -1079,6 +1083,71 @@ export function installPlotTrendMethods(TargetClass) {
             'xaxis.range': [toX(lo - pad), toX(hi + pad)],
             'xaxis.autorange': false,
         });
+    };
+
+    /**
+     * The whole list of segments, and the options under it, at once — what a
+     * command sets (src/ai/commands.js); the drawer's curve boxes and unit of
+     * t′ call it too. `segments` replaces the list: each `{ fileId, varName,
+     * rangeFull, x1, x2, band: { lower, upper } | null, expModel }`, a
+     * selection without bounds seeded as Add seeds it (clear of the others).
+     * Returns whether anything changed.
+     */
+    proto._setTrends = function(panelId, { segments, curves, timeUnit } = {}) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return false;
+        const state = this._ensureTrendState(plot);
+        let recompute = false;
+        let redraw = false;
+        if (Array.isArray(segments)) {
+            const next = [];
+            for (const spec of segments.slice(0, TREND_MAX_SEGMENTS)) {
+                const band = spec.band && typeof spec.band === 'object' ? spec.band : null;
+                const segment = defaultTrendSegment({
+                    fileId: spec.fileId ?? null,
+                    varName: spec.varName ?? null,
+                    rangeFull: spec.rangeFull === true,
+                    x1: Number.isFinite(spec.x1) ? spec.x1 : null,
+                    x2: Number.isFinite(spec.x2) ? spec.x2 : null,
+                    bandOn: !!band,
+                    lower: Number.isFinite(band?.lower) ? band.lower : null,
+                    upper: Number.isFinite(band?.upper) ? band.upper : null,
+                    expModel: TREND_EXP_OPTIONS.some(option => option.id === spec.expModel) ? spec.expModel : 'none',
+                });
+                this._trendTraceFor(plot, segment);
+                if (!segment.rangeFull && (segment.x1 === null || segment.x2 === null)) {
+                    this._seedTrendSelection(plot, segment, { avoid: next });
+                }
+                next.push(segment);
+            }
+            if (!next.length) {
+                const segment = this._newTrendSegment(plot);
+                this._seedTrendSelection(plot, segment);
+                next.push(segment);
+            }
+            for (const old of state.segments) plot._trendCache?.delete(old.id);
+            state.segments.splice(0, state.segments.length, ...next);
+            state.activeSegment = 0;
+            recompute = true;
+        }
+        for (const kind of TREND_CURVES) {
+            const value = curves?.[kind];
+            if (typeof value === 'boolean' && (state.curves[kind] !== false) !== value) {
+                state.curves[kind] = value;
+                redraw = true;
+            }
+        }
+        if (Object.hasOwn(CURVE_FIT_TIME_UNITS, timeUnit ?? '') && state.timeUnit !== timeUnit) {
+            state.timeUnit = timeUnit;
+            recompute = true;
+        }
+        if (recompute) {
+            this._updateTrendSelectionShapes(plot);
+            this._scheduleTrendRecompute(panelId, { immediate: true });
+        } else if (redraw) {
+            this._replaceTrendTraces(plot, plot._trendResults || []);
+        }
+        return recompute || redraw;
     };
 
     proto._updateTrendSegment = function(panelId, patch) {
@@ -1627,10 +1696,7 @@ export function installPlotTrendMethods(TargetClass) {
             box.type = 'checkbox';
             box.checked = state.curves[kind] !== false;
             box.dataset.trendCurve = kind;
-            box.addEventListener('change', () => {
-                state.curves[kind] = box.checked;
-                this._replaceTrendTraces(plot, plot._trendResults || []);
-            });
+            box.addEventListener('change', () => this._setTrends(panelId, { curves: { [kind]: box.checked } }));
             const text = document.createElement('span');
             text.textContent = i18n.t(CURVE_LABEL_KEY[kind]);
             label.append(box, text);
@@ -1710,10 +1776,7 @@ export function installPlotTrendMethods(TargetClass) {
                 option.selected = unit === state.timeUnit;
                 unitSelect.appendChild(option);
             }
-            unitSelect.addEventListener('change', () => {
-                state.timeUnit = unitSelect.value;
-                this._scheduleTrendRecompute(panelId, { immediate: true });
-            });
+            unitSelect.addEventListener('change', () => this._setTrends(panelId, { timeUnit: unitSelect.value }));
             drawer.appendChild(field('trendTimeUnit', unitSelect));
         }
 
@@ -1876,6 +1939,7 @@ export function installPlotTrendMethods(TargetClass) {
             'insufficient-n': i18n.t('phase2dFitInsufficientN'),
             'x-constant': i18n.t('phase2dFitNoData'),
             'y-constant': i18n.t('phase2dFitYConstant'),
+            'out-of-range': i18n.t('fitOutOfRange'),
             singular: i18n.t('phase2dFitSingular'),
             'coefficient-overflow': i18n.t('fitCoefficientOverflow'),
         };

@@ -1,0 +1,85 @@
+# t01-example  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (599s, retries 0) USER: abrí algún ejemplo de la app que tenga una FFT interesante
+[ai-chat-msg ai-chat-meta] 25,307 tokens in · 187 out
+[TOOL] ⚙ open_file · done · 588991 ms
+What the assistant sent
+{
+  "example": "noisy-chirp-fourier-transform"
+}
+What went back to the assistant (588991 ms)
+{
+  "ok": true,
+  "result": {
+    "opened": [
+      "f2"
+    ],
+    "files": [
+      {
+        "id": "f2",
+        "name": "noisy_chirp_fourier_transform.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 60001,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "seconds",
+          "unit": "s",
+          "start": 0,
+          "end": 3
+        },
+        "variables": {
+          "count": 4,
+          "first": [
+            {
+              "name": "chirp_clean",
+              "unit": "pu"
+            },
+            {
+              "name": "chirp_noisy",
+              "unit": "pu"
+            },
+            {
+              "name": "noise",
+              "unit": "pu"
+            },
+            {
+              "name": "instantaneous_frequency",
+              "unit": "Hz"
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_iet6b94",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "fft",
+        "signals": [
+          {
+            "file": "f2",
+            "name": "chirp_noisy"
+          },
+          {
+            "file": "f2",
+            "name": "chirp_clean"
+          }
+        ],
+        "analysis_state": {
+          "settings": {
+            "windowType": "none",
+            "removeMean": true,
+[ai-chat-msg ai-chat-assistant] He abierto el ejemplo "Noisy Chirp Fourier Transform", que es ideal para este análisis.El archivo noisy_chirp_fourier_transform.csv ya está cargado y el primer gráfico (plot 1) muestra tanto la señal limpia (chirp_clean) como la ruidosa (chirp_noisy), y tiene el análisis FFT ya configurado para calcularse.Si quieres ver el espectro, ya está en proceso de cálculo. ¿Te gustaría ajustar alguna configuración del FFT, como cambiar la ventana (por ejemplo a "hann") o la escala de amplitud?
+[ai-chat-msg ai-chat-meta] 25,817 tokens in · 219 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-034-t01-example-t1.png
+
+## ERRORS []

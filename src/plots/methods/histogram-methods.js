@@ -15,10 +15,12 @@ import {
     HISTOGRAM_BAR_MODES,
     HISTOGRAM_BIN_MODES,
     HISTOGRAM_VALUE_RANGE_MODES,
+    HISTOGRAM_EXACT_QUANTILE_MAX_N,
     resolveHistogramEdges,
     normalizeHistogramCounts,
     histogramBinGeometry,
 } from '../../utils/histogram.js';
+import { buildHistogramExportColumns } from '../../utils/histogram-export.js';
 import { histogramCountsOf, histogramStatsOf } from '../../compute/analysis/histogram.js';
 
 const HIST_LAYOUTS = new Set(['horizontal', 'vertical']);
@@ -128,7 +130,7 @@ proto._addHistogramTrace = function(panelId, varName, panelEl, plot) {
     if (!plot.div) {
         this._createHistogramChart(panelId, panelEl);
     } else {
-        this._refreshHistogramTimePlot(panelId, plot, { preserveView: true });
+        this._refreshHistogramTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         // Re-render the drawer so trace-count-dependent controls (e.g. the
         // "Total" toggle, enabled only with 2+ signals) reflect the new trace.
         this._renderHistogramOptionsPanel(panelId, plot);
@@ -359,10 +361,7 @@ proto._handleHistogramLegendClick = function(panelId, plot, clickedName, shiftCl
     const trace = (plot.traces || []).find(t => this._traceName(t.varName, t.fileId) === clickedName);
     if (!trace) return;
     if (shiftClick) {
-        const index = plot.traces.indexOf(trace);
-        if (index >= 0) plot.traces.splice(index, 1);
-        if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        this._removeHistogramTraceFromLegend(panelId, plot, trace);
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -389,8 +388,17 @@ proto._setHistogramLegendSelection = function(panelId, plot, selectedTrace, acti
 proto._removeHistogramTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis,
+    // which shows the whole signal, so the zoom the user had was lost. The time
+    // pane keeps its X and refits Y to the signals left; the drawer is rendered
+    // again (its controls depend on how many signals there are).
+    this._refreshHistogramTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderHistogramOptionsPanel(panelId, plot);
+    this._scheduleHistogramRecompute(panelId, { immediate: true });
 };
 
 // ─── Time plot (top/left pane) ─────────────────────────────────────
@@ -414,7 +422,9 @@ proto._buildHistogramTimeLayout = function(plot) {
 proto._refreshHistogramTimePlot = function(panelId, plot = this.plots.get(panelId), options = {}) {
     if (!plot?.div || plot.mode !== 'histogram') return Promise.resolve();
     const xRange = options.preserveView ? plot.div._fullLayout?.xaxis?.range : null;
-    const yRange = options.preserveView ? plot.div._fullLayout?.yaxis?.range : null;
+    // preserveY === false leaves Y on autorange so it takes in a signal added or
+    // dropped; X keeps the zoom.
+    const yRange = options.preserveView && options.preserveY !== false ? plot.div._fullLayout?.yaxis?.range : null;
     const layout = this._buildHistogramTimeLayout(plot);
     if (Array.isArray(xRange)) layout.xaxis = { ...(layout.xaxis || {}), range: xRange, autorange: false };
     if (Array.isArray(yRange)) layout.yaxis = { ...(layout.yaxis || {}), range: yRange, autorange: false };
@@ -446,6 +456,14 @@ proto._histogramValueUnit = function(plot) {
     if (units.size === 1) return { unit: [...units][0], mixed: false };
     if (units.size > 1) return { unit: '', mixed: true };
     return { unit: '', mixed: false };
+};
+
+// The panel's data table: the bars as they are drawn. No columns, no bars.
+proto._histogramExportTable = function(plot) {
+    return buildHistogramExportColumns(plot?.histogramDiv?.data, {
+        unit: this._histogramValueUnit(plot).unit,
+        nameFor: bar => this._traceName(bar.meta.varName, bar.meta.fileId, { units: false }),
+    });
 };
 
 proto._buildHistogramBarLayout = function(plot) {
@@ -496,7 +514,10 @@ proto._scheduleHistogramRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.histogramDiv || plot.mode !== 'histogram') return;
     clearTimeout(plot._histRecomputeTimer);
+    plot._histRecomputeTimer = null;
     const run = () => {
+        // Run: no longer waiting (_analysisBusy reads the timer).
+        plot._histRecomputeTimer = null;
         const state = this._ensureHistogramState(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'histogram');
         if (adjusted) this._updateHistogramSelectionShapes(panelId, plot);
@@ -778,13 +799,17 @@ proto._recomputeHistogramNow = async function(panelId, plot, token, signal) {
             width: Array.from(widths),
             name,
             visible: trace.visible ?? true,
+            // Which signal it is, for the CSV's headers.
+            meta: { fileId: trace.fileId, varName: trace.varName },
             // Semi-transparent, so overlaid distributions read through each
             // other and a stack still shows its parts.
             marker: { color: trace.color, opacity: HISTOGRAM_DEFAULT_OPACITY, line: { color: trace.color, width: 1 } },
             customdata,
             hovertemplate: `<b>%{fullData.name}</b><br>%{customdata[6]}<br>${i18n.t('histogramCount')} = %{customdata[7]}<br>${i18n.t('histogramPercent')} = %{customdata[8]}<extra></extra>`,
         });
-        if (visible) summary.push({ name, nFinite: stat.nFinite, nInvalid: stat.nInvalid, nBinned: counted.nBinned, underflow: counted.underflow, overflow: counted.overflow });
+        // `fileId`, `varName` and `counts` are for a command's summary of the
+        // result (src/ai/result-summary.js); the panel reads the rest.
+        if (visible) summary.push({ name, fileId: trace.fileId, varName: trace.varName, nFinite: stat.nFinite, nInvalid: stat.nInvalid, nBinned: counted.nBinned, underflow: counted.underflow, overflow: counted.overflow, counts: counted.counts });
     }
 
     state.warnings = warnings;
@@ -797,14 +822,22 @@ proto._recomputeHistogramNow = async function(panelId, plot, token, signal) {
         this._syncHistogramSummary(plot, spec, unit);
     });
 
-    const methodLabel = `${i18n.t(`histogramMethod_${spec.method}`) || spec.method} · ${spec.k} ${i18n.t('histogramBinsShort')}`;
-    this._setHistogramStatus(plot, methodLabel, warnings.length ? 'warning' : 'ready', warnings);
+    let methodLabel = `${i18n.t(`histogramMethod_${spec.method}`) || spec.method} · ${spec.k} ${i18n.t('histogramBinsShort')}`;
+    // Past the quartile limit the bin width of Freedman-Diaconis comes from
+    // quartiles of a sample (utils/histogram.js): said, as the counts are not.
+    let hint = '';
+    if (spec.method === 'fd' && spec.quartilesApprox) {
+        const n = i18n.formatNumber(HISTOGRAM_EXACT_QUANTILE_MAX_N);
+        methodLabel += ` · ${i18n.t('histogramQuartilesSampled').replaceAll('{n}', n)}`;
+        hint = i18n.t('histogramQuartilesSampledHint').replaceAll('{n}', n);
+    }
+    this._setHistogramStatus(plot, methodLabel, warnings.length ? 'warning' : 'ready', warnings, hint);
 };
 
 // The topbar carries a short summary; warning prose — which can run to a full
 // paragraph — goes to the drawer box, exactly as FFT, Heatmap, Profile and
 // Integral do. The bar only points there and keeps the text as its tooltip.
-proto._setHistogramStatus = function(plot, text, kind = 'muted', warnings = []) {
+proto._setHistogramStatus = function(plot, text, kind = 'muted', warnings = [], hint = '') {
     // While it loads, the shared computing pill with its Cancel button.
     this._noteAnalysisStatus?.(plot, kind, { label: text });
     const list = Array.isArray(warnings) ? warnings.filter(Boolean) : [];
@@ -815,7 +848,7 @@ proto._setHistogramStatus = function(plot, text, kind = 'muted', warnings = []) 
         const pointer = list.length ? i18n.t('histogramWarningSeePanel') : '';
         status.textContent = [text, pointer].filter(Boolean).join(' · ');
         status.className = `hist-status hist-status-${plot._histogramStatusKind}`;
-        status.title = plot._histogramWarningMessage || text || '';
+        status.title = plot._histogramWarningMessage || hint || text || '';
     }
     this._syncHistogramMessage(plot);
 };
@@ -951,6 +984,7 @@ proto._installHistogramSelectionHandlers = function(panelId, plot) {
         if (lo > hi) [lo, hi] = [hi, lo];
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.x1 = Math.max(domain.min, Math.min(domain.max, lo));
         state.x2 = Math.max(domain.min, Math.min(domain.max, hi));
         this._updateHistogramSelectionShapes(panelId, plot);
@@ -977,6 +1011,7 @@ proto._setHistogramRangeMode = function(panelId, full) {
     if (state.rangeFull === full) return;
     state.autoRangeWarning = null;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.rangeFull = full;
     if (!full) {
         // Initialize the selection from the currently visible time span.
@@ -1051,6 +1086,7 @@ proto._resetHistogramView = function(panelId) {
     const state = this._ensureHistogramState(plot);
     state.rangeFull = true;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.autoRangeWarning = null;
     state.x1 = null;
     state.x2 = null;
@@ -1071,6 +1107,92 @@ proto._autoScaleHistogramPanel = function(panelId, plot = this.plots.get(panelId
         ? Plotly.relayout(plot.histogramDiv, { 'xaxis.autorange': true, 'yaxis.autorange': true })
         : Promise.resolve();
     return Promise.all([timePromise, histogramPromise]);
+};
+
+// The settings the options panel changes, each as its control does: the
+// panel calls this, and so does a command (src/ai/commands.js). A choice
+// between modes (bins, value range, normalization, bars) recomputes at once
+// and rebuilds the panel where it shows other fields; a typed number waits
+// for the debounce. A value the control would not take is ignored, as there.
+proto._setHistogramOptions = function(panelId, patch = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    const state = this._ensureHistogramState(plot);
+    let changed = false;
+    let immediate = false;
+    let rebuild = false;
+    const set = (key, value) => {
+        if (state[key] === value) return;
+        state[key] = value;
+        changed = true;
+    };
+    for (const [key, value] of Object.entries(patch)) {
+        if (key === 'binMode' && HISTOGRAM_BIN_MODES.has(value) && state.binMode !== value) {
+            set('binMode', value);
+            // Seed a sensible bin width from the last resolved edges so the
+            // field is never empty (which would read as an error).
+            if (value === 'width' && !(Number(state.binWidth) > 0)) {
+                const w = plot._histSpec?.width;
+                if (Number.isFinite(w) && w > 0) state.binWidth = w;
+            }
+            immediate = rebuild = true;
+        } else if (key === 'binCount') {
+            const n = Number(value);
+            if (Number.isInteger(n) && n >= 1 && n <= HISTOGRAM_MANUAL_MAX_BINS) set('binCount', n);
+        } else if (key === 'binWidth') {
+            set('binWidth', finiteOrNull(value));
+        } else if (key === 'valueRangeMode' && HISTOGRAM_VALUE_RANGE_MODES.has(value) && state.valueRangeMode !== value) {
+            set('valueRangeMode', value);
+            // Pre-fill Manual min/max with the current data range so the fields
+            // are never empty (the auto spec's lo/hi are the signals' min/max).
+            if (value === 'manual') {
+                const spec = plot._histSpec;
+                if (spec && Number.isFinite(spec.lo) && Number.isFinite(spec.hi)) {
+                    if (state.valueMin == null) state.valueMin = spec.lo;
+                    if (state.valueMax == null) state.valueMax = spec.hi;
+                }
+            }
+            immediate = rebuild = true;
+        } else if (key === 'valueMin' || key === 'valueMax') {
+            set(key, finiteOrNull(value));
+        } else if (key === 'normalization' && HISTOGRAM_NORMALIZATIONS.has(value)) {
+            if (state.normalization !== value) immediate = true;
+            set('normalization', value);
+        } else if (key === 'barMode' && HISTOGRAM_BAR_MODES.has(value)) {
+            if (state.barMode !== value) immediate = rebuild = true;
+            set('barMode', value);
+        } else if (key === 'yScale' && (value === 'log' || value === 'linear') && state.yScale !== value) {
+            // The View menu's toggle: the axis changes, nothing is recomputed.
+            this._toggleHistogramLogY(panelId);
+        }
+    }
+    if (!changed) return;
+    if (rebuild) this._renderHistogramOptionsPanel(panelId, plot);
+    this._scheduleHistogramRecompute(panelId, immediate ? { immediate: true } : {});
+};
+
+// The range the histogram reads, as the range section sets it: the whole
+// signal, or [x1, x2] on the time axis (seconds, or milliseconds since 1970 on
+// a calendar axis), kept inside the signal. The user's from here on.
+proto._setHistogramRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    if (full) {
+        this._setHistogramRangeMode(panelId, true);
+        return;
+    }
+    const state = this._ensureHistogramState(plot);
+    const domain = this._histogramDomain(plot);
+    const clamp = (value) => (domain ? Math.max(domain.min, Math.min(domain.max, value)) : value);
+    state.autoRangeWarning = null;
+    state.autoRangeLimited = false;
+    state.rangeByUser = true;
+    state.rangeFull = false;
+    state.x1 = clamp(Math.min(x1, x2));
+    state.x2 = clamp(Math.max(x1, x2));
+    this._updateHistogramSelectionShapes(panelId, plot);
+    this._renderHistogramOptionsPanel(panelId, plot);
+    this._scheduleHistogramRecompute(panelId, { immediate: true });
 };
 
 /** Toggle log counts (View menu). The Y window is refitted in the new scale. */
@@ -1209,6 +1331,7 @@ proto._renderHistogramOptionsPanel = function(panelId, plot) {
     const writeBound = (key, value) => {
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state[key] = clamped(value);
         this._updateHistogramSelectionShapes(panelId, plot);
     };
@@ -1238,27 +1361,15 @@ proto._renderHistogramOptionsPanel = function(panelId, plot) {
             { label: i18n.t('histogramBinWidth'), value: 'width', title: i18n.t('histogramBinWidthTip') },
         ],
         state.binMode,
-        (mode) => {
-            state.binMode = mode;
-            // Seed a sensible bin width from the last resolved edges so the
-            // field is never empty (which would read as an error).
-            if (mode === 'width' && !(Number(state.binWidth) > 0)) {
-                const w = plot._histSpec?.width;
-                if (Number.isFinite(w) && w > 0) state.binWidth = w;
-            }
-            this._renderHistogramOptionsPanel(panelId, plot);
-            this._scheduleHistogramRecompute(panelId, { immediate: true });
-        },
+        (mode) => this._setHistogramOptions(panelId, { binMode: mode }),
     ));
     if (state.binMode === 'count') {
         row(i18n.t('histogramBinCount'), numberInput(state.binCount, (v) => {
-            const n = Number(v);
-            if (Number.isInteger(n) && n >= 1 && n <= HISTOGRAM_MANUAL_MAX_BINS) { state.binCount = n; this._scheduleHistogramRecompute(panelId); }
+            this._setHistogramOptions(panelId, { binCount: Number(v) });
         }, { min: 1 }), i18n.t('histogramBinCountTip'));
     } else if (state.binMode === 'width') {
         row(i18n.t('histogramBinWidth'), numberInput(state.binWidth ?? '', (v) => {
-            state.binWidth = finiteOrNull(v);
-            this._scheduleHistogramRecompute(panelId);
+            this._setHistogramOptions(panelId, { binWidth: finiteOrNull(v) });
         }, { min: 0 }), i18n.t('histogramBinWidthTip'));
     }
 
@@ -1270,24 +1381,11 @@ proto._renderHistogramOptionsPanel = function(panelId, plot) {
             { label: i18n.t('histogramRangeManual'), value: 'manual', title: i18n.t('histogramRangeManualTip') },
         ],
         state.valueRangeMode,
-        (mode) => {
-            state.valueRangeMode = mode;
-            // Pre-fill Manual min/max with the current data range so the fields
-            // are never empty (the auto spec's lo/hi are the signals' min/max).
-            if (mode === 'manual') {
-                const spec = plot._histSpec;
-                if (spec && Number.isFinite(spec.lo) && Number.isFinite(spec.hi)) {
-                    if (state.valueMin == null) state.valueMin = spec.lo;
-                    if (state.valueMax == null) state.valueMax = spec.hi;
-                }
-            }
-            this._renderHistogramOptionsPanel(panelId, plot);
-            this._scheduleHistogramRecompute(panelId, { immediate: true });
-        },
+        (mode) => this._setHistogramOptions(panelId, { valueRangeMode: mode }),
     ));
     if (state.valueRangeMode === 'manual') {
-        row(i18n.t('histogramValueMin'), numberInput(state.valueMin == null ? '' : formatHistInputValue(state.valueMin), (v) => { state.valueMin = finiteOrNull(v); this._scheduleHistogramRecompute(panelId); }));
-        row(i18n.t('histogramValueMax'), numberInput(state.valueMax == null ? '' : formatHistInputValue(state.valueMax), (v) => { state.valueMax = finiteOrNull(v); this._scheduleHistogramRecompute(panelId); }));
+        row(i18n.t('histogramValueMin'), numberInput(state.valueMin == null ? '' : formatHistInputValue(state.valueMin), (v) => this._setHistogramOptions(panelId, { valueMin: finiteOrNull(v) })));
+        row(i18n.t('histogramValueMax'), numberInput(state.valueMax == null ? '' : formatHistInputValue(state.valueMax), (v) => this._setHistogramOptions(panelId, { valueMax: finiteOrNull(v) })));
     }
 
     // Normalization + bars.
@@ -1299,7 +1397,7 @@ proto._renderHistogramOptionsPanel = function(panelId, plot) {
             { label: i18n.t('histogramDensity'), value: 'density' },
         ],
         state.normalization,
-        (mode) => { state.normalization = mode; this._scheduleHistogramRecompute(panelId, { immediate: true }); },
+        (mode) => this._setHistogramOptions(panelId, { normalization: mode }),
     ));
     // Stacked needs at least two visible signals to mean anything.
     const visibleCount = (plot.traces || []).filter(t => this._isVisible(t)).length;
@@ -1309,7 +1407,7 @@ proto._renderHistogramOptionsPanel = function(panelId, plot) {
             { label: i18n.t('histogramStacked'), value: 'stacked', title: i18n.t('histogramStackedTip'), disabled: visibleCount < 2 },
         ],
         state.barMode,
-        (mode) => { state.barMode = mode; this._renderHistogramOptionsPanel(panelId, plot); this._scheduleHistogramRecompute(panelId, { immediate: true }); },
+        (mode) => this._setHistogramOptions(panelId, { barMode: mode }),
     ));
 
     // Sample summary.

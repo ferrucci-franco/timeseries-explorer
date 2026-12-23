@@ -220,7 +220,7 @@ function listenOnAvailablePort(port) {
 
 const { port } = await listenOnAvailablePort(preferredPort);
 const url = `http://localhost:${port}/index.html`;
-console.log(`Time Series Explorer local server`);
+console.log(`Unditas local server`);
 console.log(`Serving ${packageRoot}`);
 if (webPreviewOnly) {
     console.log(`Web preview mode: local API disabled`);

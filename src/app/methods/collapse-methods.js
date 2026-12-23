@@ -22,6 +22,7 @@ import {
     timestampRuns,
 } from '../../compute/kernels/collapse-repeats.js';
 import { RESAMPLE_ALL_VARIABLES } from './data-tools-methods.js';
+import { formValue, formFileId } from './data-tool-form.js';
 import { treeForDerivedData } from '../../parsers/csv-tree-grouping.js';
 
 export const COLLAPSE_FIELD_IDS = ['collapse-aggregate'];
@@ -34,7 +35,7 @@ export function installCollapseMethods(TargetClass) {
 // be shown and then ignored here, so choosing one variable still wrote a copy
 // of the whole file.
 proto._collapseSelection = function() {
-    return document.getElementById('outlier-variable')?.value || RESAMPLE_ALL_VARIABLES;
+    return formValue('outlier-variable') || RESAMPLE_ALL_VARIABLES;
 };
 
 proto.initCollapseTool = function() {
@@ -77,7 +78,7 @@ proto._collapsePlan = function(data, selection = this._collapseSelection()) {
 };
 
 proto._getCollapseConfig = function() {
-    const aggregate = normalizeCollapseAggregate(document.getElementById('collapse-aggregate')?.value);
+    const aggregate = normalizeCollapseAggregate(formValue('collapse-aggregate'));
     return { tool: 'collapse', method: aggregate, params: { aggregate } };
 };
 
@@ -195,19 +196,23 @@ proto._buildCollapsedData = function(sourceData, time, names, result) {
 };
 
 proto.commitCollapseTool = async function(options = {}) {
-    const fileId = this.activeFileId;
-    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
-    const outputName = (document.getElementById('outlier-output-name')?.value || '').trim();
-    if (!data || !outputName) {
-        this._setOutlierMessage(() => i18n.t('outlierLoadFileFirst'), 'error');
+    const prepared = this._prepareCollapseCommit();
+    if (prepared.error) {
+        this._setOutlierMessage(prepared.error.message, 'error');
         return null;
     }
+    return this._finishCollapseCommit(prepared, options);
+};
+
+/** The form, read synchronously (as _prepareResampleCommit): a run, or `{ error }`. */
+proto._prepareCollapseCommit = function() {
+    const fileId = formFileId(this);
+    const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
+    const outputName = (formValue('outlier-output-name') || '').trim();
+    if (!data || !outputName) return { error: { code: 'outlierLoadFileFirst', message: () => i18n.t('outlierLoadFileFirst') } };
     const selection = this._collapseSelection();
     const plan = this._collapsePlan(data, selection);
-    if (!plan.ok) {
-        this._setOutlierMessage(() => i18n.t(plan.code || 'dataToolFixParameters'), 'error');
-        return null;
-    }
+    if (!plan.ok) return { error: { code: plan.code || 'dataToolFixParameters', message: () => i18n.t(plan.code || 'dataToolFixParameters') } };
     const config = this._getCollapseConfig();
     // The selection goes into the recipe, so editing, reloading and sessions
     // rebuild the same variables.
@@ -217,6 +222,11 @@ proto.commitCollapseTool = async function(options = {}) {
         sourceName: selection === RESAMPLE_ALL_VARIABLES ? '' : selection,
         params: config.params,
     };
+    return { fileId, data, outputName, recipe };
+};
+
+/** Computes and registers a prepared run (`command`: as _finishResampleCommit). */
+proto._finishCollapseCommit = async function({ fileId, data, outputName, recipe }, options = {}) {
     let computed;
     try {
         computed = await this._computeCollapseDataset(fileId, data, recipe, outputName);
@@ -227,12 +237,12 @@ proto.commitCollapseTool = async function(options = {}) {
         return null;
     }
     const { data: built, result, names } = computed;
-    const editing = this._datasetEditing;
+    const editing = options.command ? null : this._datasetEditing;
     const target = this._registerDerivedDataset(recipe, outputName, built, {
         fileId: editing?.fileId || null,
         deferRebuild: !!options.plot,
     });
-    this._exitDerivedDatasetEditing?.();
+    if (!options.command) this._exitDerivedDatasetEditing?.();
     // "and plot" draws the collapsed version next to the original, on the panel
     // that already shows it: the time axis means the same thing — only with one
     // row per instant — and comparing the two is the point. It used to go onto
@@ -254,9 +264,9 @@ proto.commitCollapseTool = async function(options = {}) {
         return [base, memory].filter(Boolean).join(' ');
     }, 'ok');
 
-    this._clearDataToolDraft({ keepMessage: true });
+    if (!options.command) this._clearDataToolDraft({ keepMessage: true });
     this._syncDataTools();
-    return { fileId: target.fileId, name: outputName, tool: 'collapse', count: result.groups };
+    return { fileId: target.fileId, name: outputName, tool: 'collapse', count: result.groups, variables: names, collapsed: result.collapsed };
 };
 
 /** Push a recipe back into the form, for editing. */
@@ -277,7 +287,7 @@ proto._collapseRecipeDescription = function(recipe) {
 };
 
 proto._suggestCollapseFileName = function() {
-    const base = this.files.get(this.activeFileId)?.name || 'data';
+    const base = this.files.get(formFileId(this))?.name || 'data';
     const candidate = `${base} ${i18n.t('dataToolCollapseFileSuffix')}`;
     const taken = name => [...this.files.values()].some(entry => entry?.name === name);
     if (!taken(candidate)) return candidate;

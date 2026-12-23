@@ -1,0 +1,176 @@
+# u01-daily-pattern  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (14s, retries 0) USER: ¿cómo es el consumo típico a lo largo del día?
+[ai-chat-msg ai-chat-meta] 25,415 tokens in · 122 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "163c7e89",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_sin593e",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,812 tokens in · 226 out
+[TOOL] ⚙ add_signal · done · 146 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "load_kW",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_sin593e"
+}
+What went back to the assistant (146 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_sin593e",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_analysis · done · 688 ms
+What the assistant sent
+{
+  "analysis": "temporal-profile",
+  "plot": "p_sin593e",
+  "params": {
+    "period": "day",
+    "renderMode": "line"
+  }
+}
+What went back to the assistant (688 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_sin593e",
+    "analysis": "temporal-profile",
+    "settings": {
+      "period": "day",
+      "resolutionMinutes": 60,
+      "yearResolution": "day",
+      "renderMode": "line",
+      "groupedBars": false,
+      "dayGrouping": "all",
+      "combineWeekends": false,
+      "workdays": true,
+      "weekends": true,
+      "saturdays": true,
+      "sundays": true,
+      "discardIncomplete": false
+    },
+    "range": {
+      "full": true
+    },
+    "status": "done",
+    "status_text": "24 bins · UTC",
+    "on_screen": "the time series above, the result below; its settings in a panel at the plot's right",
+    "result": {
+      "period": "day",
+      "resolution_minutes": 60,
+      "time_zone": "UTC",
+      "signals": [
+        {
+          "signal": {
+            "file": "f1",
+            "name": "load_kW"
+          },
+          "unit": null,
+          "periods": {
+            "included": 365,
+            "total": 365,
+            "discarded": 0,
+            "partial": 0
+          },
+          "bins": 24,
+          "profile": [
+            {
+              "bin": "00:00",
+              "mean": 45.2144,
+              "std": 6.11576,
+              "periods": 365
+            },
+            {
+              "bin": "01:00",
+              "mean": 45.9402,
+      
+[ai-chat-msg ai-chat-assistant] El consumo típico a lo largo del día, según los datos cargados (load_kW), muestra un patrón claramente definido:•Horas de madrugada y mañana temprana (00:00 - 06:00): El consumo se mantiene estable y bajo, oscilando entre los 45 y 46 kW.•Aumento matutino: A partir de las 08:00, hay un salto significativo en la demanda, que sube a unos 61 kW.•Durante el día (08:00 - 18:00): El consumo se mantiene elevado y bastante constante, variando ligeramente entre 58 y 60 kW.•Caída vespertina: A las 19:00 se observa una caída marcada en la demanda, bajando a unos 41 kW.•Noche (19:00 - 23:00): A partir de ese punto, el consumo comienza una recuperación lenta y constante, terminando el día cerca de los 44 kW.Este comportamiento sugiere un perfil de actividad muy ligado a horarios laborales o de operación estándar, con un aumento claro durante el horario comercial y una reducción drástica al finalizar la jornada.
+[ai-chat-msg ai-chat-meta] 27,198 tokens in · 478 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-050-u01-daily-pattern-t1.png
+
+## ERRORS []

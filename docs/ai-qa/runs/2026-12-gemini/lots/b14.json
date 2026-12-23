@@ -1,0 +1,83 @@
+[
+ {
+  "id": "w01-ecg-hr",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "¿cuál es la frecuencia cardíaca?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w02-spectrogram",
+  "files": [
+   "vibration.h5"
+  ],
+  "turns": [
+   "¿cambia la frecuencia de la vibración con el tiempo? mostrámelo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w03-annotate",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "marcá en el gráfico el sobrepico de la respuesta"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w04-export-csv",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "exportá los datos de los primeros 60 s a CSV"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w05-lazy-python",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "con python, calculá la potencia media por hora"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w06-layout",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "poné cada señal en un gráfico distinto, uno debajo del otro"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w07-tank",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "¿en qué momento se llena el tanque?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w08-gaps",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "¿faltan datos en este archivo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

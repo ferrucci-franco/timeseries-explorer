@@ -9,6 +9,7 @@
 // points (file panel, tree row, drag) must all do the same thing.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { formatSamplingRate } from '../src/utils/time-unit-format.js';
 import i18n from '../src/i18n/index.js';
 import translations from '../src/i18n/translations.js';
 import { installDerivedMethods, TIME_AXIS_VARIABLE_KINDS } from '../src/app/methods/derived-methods.js';
@@ -696,6 +697,24 @@ assert.match(sidebarCss, /\.tree-time-axis-inspect\s*\{/, 'the tree shortcut is 
         assert.ok(!/lazy|duckdb|sql/i.test(translations[lang].timeAxisDiagSortedOrderNote),
             `${lang}: neither does the footnote`);
     }
+}
+
+// ── The sampling rate, 1/Δt ─────────────────────────────────────────────────
+// Given for a uniform step in seconds only: an irregular series has no one
+// rate, and a row-index axis has no seconds.
+{
+    assert.equal(formatSamplingRate(1e-4), '10 kHz');
+    assert.equal(formatSamplingRate(1 / 44100), '44.1 kHz');
+    assert.equal(formatSamplingRate(600), '1.66667 mHz', 'a 10 min step');
+    assert.equal(formatSamplingRate(3600), '277.778 µHz', 'an hourly step');
+    assert.equal(formatSamplingRate(1e-9), '1 GHz', 'rounded before the unit is chosen');
+    assert.equal(formatSamplingRate(1), '1 Hz');
+    for (const none of [0, -1, NaN, Infinity, undefined]) assert.equal(formatSamplingRate(none), '—');
+    const inspector = readFileSync(new URL('../src/app/methods/time-axis-inspector-methods.js', import.meta.url), 'utf8');
+    const uniform = inspector.slice(inspector.indexOf("rows.push([i18n.t('timeAxisDiagStepConstant')"));
+    const irregular = inspector.slice(inspector.indexOf("diagnostics.verdict === 'irregular'"), inspector.indexOf("rows.push([i18n.t('timeAxisDiagStepConstant')"));
+    assert.match(uniform.slice(0, 600), /if \(!unitless\) rows\.push\(\[i18n\.t\('timeAxisDiagRate'\)/, 'the rate follows a uniform Δt, when the axis is in seconds');
+    assert.doesNotMatch(irregular, /timeAxisDiagRate/, 'and is not given for an irregular one');
 }
 
 console.log('Time-axis inspector tests passed.');

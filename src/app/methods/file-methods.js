@@ -2,6 +2,7 @@ import { DEMO_MODE } from '../demo-mode.js';
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
 import CsvParsingPreviewDialog from '../../ui/csv-parsing-preview-dialog.js';
+import { csvSkippedRowCounts } from '../../parsers/csv-skipped-rows.js';
 import { csvProfileWithoutScan } from '../../parsers/csv-column-types.js';
 import {
     PYPSA_NETCDF_DESKTOP_EAGER_LIMIT_BYTES,
@@ -28,7 +29,7 @@ import {
 import WorkerPool, { canUseWorkers, spawnWorker } from '../../core/worker-pool.js';
 import { APP_VERSION, BUILD_DATE, BUILD_SHA, GRIB_EXTENSIONS } from '../constants.js';
 import { checkDecodedAudioLimit, checkFullLoadLimit, checkLoadedNetcdfLimit } from '../file-size-limits.js';
-import { describeLoadError, formatLoadErrorMessage } from '../load-error-messages.js';
+import { describeLoadError, formatLoadErrorMessage, noRowsError } from '../load-error-messages.js';
 import {
     SPREADSHEET_EXTENSIONS,
     TEXT_TABLE_EXTENSIONS,
@@ -41,6 +42,7 @@ import {
 import { MICROCAP_SNIFF_BYTES, looksLikeMicroCapText } from '../../parsers/microcap-sniff.js';
 import { reloadNoticeSections } from '../../utils/reload-report.js';
 import { repeatedTimestampSummary, repeatedTimestampsWorthSaying } from '../../utils/repeated-timestamps.js';
+import { fitPopoverToViewport, popoverTopLimit } from '../../ui/popover-fit.js';
 
 const LOCAL_API_BASE = '/__omv_local__';
 const PARQUET_STRONG_HINT_BYTES = 2 * 1024 * 1024 * 1024;
@@ -132,6 +134,14 @@ function isTransientFileReadError(err) {
     return name === 'NotReadableError'
         || name === 'NotFoundError'
         || (name === 'TypeError' && /fetch|network|load failed|terminated/i.test(message));
+}
+
+// The data of a file just read, or an error when it has no rows. Readers that
+// do not count their rows (null, undefined) are taken at their word.
+function requireRows(data, filename) {
+    if (data?.metadata?.numTimesteps !== 0) return data;
+    Promise.resolve(data._duckdb?.source?.release?.(data)).catch(() => null);
+    throw noRowsError(filename);
 }
 
 function waitForFileRetry(attempt) {
@@ -323,6 +333,7 @@ proto.loadFile = async function(file, options = {}) {
                     await data?._duckdb?.source?.release?.(data);
                     return null;
                 }
+                requireRows(data, currentFile.name);
                 break;
             } catch (err) {
                 if (isTransientFileReadError(err) && attempt < 4) {
@@ -368,12 +379,14 @@ proto.loadFile = async function(file, options = {}) {
             this._clearVariableSelection();
             this.renderVariablesTree(data.tree);
             this._updateActionButtons();
+            if (this._gridded?.visibleFileId) await this._griddedLeaveMap();
         }
         if (hideParquetOverlayAfterLoad && !options.deferUi) {
             this._hideFileLoadingOverlay();
         }
         if (!options.deferUi) {
             await this._showDatetimeAxisWarningIfNeeded(fileId, data);
+            this._showCsvSkippedRowsNotice(fileId, data);
             this._showSpreadsheetParquetHint(this.files.get(fileId));
         }
 
@@ -385,6 +398,13 @@ proto.loadFile = async function(file, options = {}) {
         }
         console.error('Error loading file:', err);
         if (options.throwOnError) throw err;
+        // In a batch of several files a failure is noted and the batch goes
+        // on: one dialog per failure stopped every file after it until it was
+        // closed. The batch says what happened at its end (loadFiles).
+        if (typeof options.onLoadError === 'function') {
+            options.onLoadError(err, currentFileNameForError(currentFile, file));
+            return null;
+        }
         await this._showLoadError(err, currentFileNameForError(currentFile, file));
         return null;
     }
@@ -419,9 +439,13 @@ proto._showLoadError = async function(error, filename = '') {
 };
 
 proto.loadFiles = async function(items = []) {
+    // A project saved by the app is not a data file: it is opened as the menu
+    // opens it, first, since it replaces the files that are open.
+    const dataItems = await this._openProjectArchives(Array.from(items || []));
+    if (!dataItems.length) return [];
     // Sheet selection happens before the loading overlay so the picker is not
     // stacked under it and the progress counter reflects the expanded count.
-    const excelEntries = await this._expandExcelEntries(Array.from(items || []));
+    const excelEntries = await this._expandExcelEntries(dataItems);
     const matEntries = await this._expandMatEntries(excelEntries);
     // netCDF: ZIP archives listed, non-data files explained, gridded files
     // opened (header only) and offered as one dataset when they belong together.
@@ -443,6 +467,12 @@ proto.loadFiles = async function(items = []) {
     }
 
     const loaded = [];
+    // Several files: a file that cannot be opened is noted, the next one is
+    // opened, and a summary at the end says which opened and which did not.
+    // One file keeps its own error dialog, and no summary.
+    const batch = entries.length > 1;
+    const failures = [];
+    const opened = [];
     let preferredActiveId = null;
     this._showFileLoadingOverlay(entries.length, loadToken);
     await this._yieldToBrowser();
@@ -471,8 +501,10 @@ proto.loadFiles = async function(items = []) {
                 netcdfProbed: item?.netcdfProbed === true,
                 netcdfAsSeries: item?.netcdfAsSeries === true,
                 loadToken,
+                onLoadError: batch ? (error, name) => failures.push({ error, name: name || file?.name || fileHandle?.name || '' }) : undefined,
             });
             if (result) {
+                opened.push(file?.name || fileHandle?.name || this.files.get(result.fileId)?.name || '');
                 loaded.push(result);
                 // A later file in the batch takes the active place as usual;
                 // the rest of a workbook's sheets do not.
@@ -508,20 +540,53 @@ proto.loadFiles = async function(items = []) {
     }
 
     // The last gridded dataset of the batch opens on its map. A batch with no
-    // map in it is now the active file, and the map of a file loaded before
-    // comes down: it would otherwise stay over the new file's plots.
+    // map in it is now the active file: the app leaves the map of a file
+    // loaded before, which keeps its tab, for a tab of plots.
     const lastGridded = [...loaded].reverse().find(result => result.gridded);
     if (lastGridded) this._openGriddedMap(lastGridded.fileId);
-    else if (loaded.length && this._gridded?.visibleFileId) this._hideGriddedView();
+    else if (loaded.length && this._gridded?.visibleFileId) await this._griddedLeaveMap();
 
     for (const result of loaded) {
         if (result.gridded) continue;
         await this._showDatetimeAxisWarningIfNeeded(result.fileId, result.data);
+        this._showCsvSkippedRowsNotice(result.fileId, result.data);
         if (result.data?._duckdb) this._showLazyFileNotice(result.fileId, result.data);
+        else if (result.data?.metadata?.wholeReason) this._showLazyFileNotice(result.fileId, result.data, { whole: true });
         this._showNetcdfPartialLoadNotice(result.fileId);
     }
 
+    if (batch && !loadToken.cancelled) await this._showLoadSummary(opened, failures);
+
     return loaded;
+};
+
+// The end of a batch of several files in which some could not be opened: which
+// opened, and which did not with the reason each gave. A batch with no failure
+// says nothing: the files are in the list.
+proto._showLoadSummary = async function(opened, failures) {
+    const real = failures
+        .map(f => ({ ...f, described: describeLoadError(f.error) }))
+        .filter(f => !f.described.cancelled);
+    if (!real.length) return;
+    const esc = (text) => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const total = opened.length + real.length;
+    const failedItems = real.map(f => {
+        const reason = f.described.key
+            ? formatLoadErrorMessage(i18n.t(f.described.key), { ...f.described.params, file: f.name })
+            : f.described.raw;
+        return `<li><b>${esc(f.name)}</b><br><span class="load-summary-reason">${esc(reason)}</span></li>`;
+    }).join('');
+    const openedItems = opened.map(name => `<li>${esc(name)}</li>`).join('');
+    const body = `<div class="load-summary">`
+        + `<p>${esc(i18n.t('loadSummaryIntro').replace('{ok}', String(opened.length)).replace('{total}', String(total)))}</p>`
+        + `<div class="load-summary-heading">${esc(i18n.t('loadSummaryFailed').replace('{n}', String(real.length)))}</div>`
+        + `<ul class="load-summary-list load-summary-failed">${failedItems}</ul>`
+        + (opened.length
+            ? `<div class="load-summary-heading">${esc(i18n.t('loadSummaryOpened').replace('{n}', String(opened.length)))}</div>`
+                + `<ul class="load-summary-list load-summary-opened">${openedItems}</ul>`
+            : '')
+        + `</div>`;
+    await Modal.alert(i18n.t('loadSummaryTitle'), body, { html: true, className: 'load-summary-modal' });
 };
 
 // Expands each spreadsheet in a load batch into one entry per selected sheet.
@@ -1035,7 +1100,7 @@ proto._hideFileLoadingOverlay = function(loadToken = null) {
     setTimeout(() => overlay.remove(), 220);
 };
 
-proto._showLazyFileNotice = function(fileId, data = null) {
+proto._showLazyFileNotice = function(fileId, data = null, { whole = false } = {}) {
     const entry = this.files.get(fileId);
     if (!entry) return;
     const noticeId = `lazy-file-notice-${fileId}`;
@@ -1051,12 +1116,14 @@ proto._showLazyFileNotice = function(fileId, data = null) {
     content.className = 'dismissible-notice-content';
     const title = document.createElement('div');
     title.className = 'dismissible-notice-title';
-    title.textContent = i18n.t('lazyFileNoticeTitle');
+    title.textContent = i18n.t(whole ? 'wholeFileNoticeTitle' : 'lazyFileNoticeTitle');
     const body = document.createElement('div');
     body.className = 'dismissible-notice-body';
     // A file can be here for two reasons, and they call for different advice:
     // over the limit is a setting; not fitting whole is this machine.
-    const bodyKey = data?.metadata?.lazyReason === 'memory' ? 'lazyFileNoticeBodyMemory' : 'lazyFileNoticeBody';
+    // Or a third: over the limit, but in a form the memory-saving mode cannot read.
+    const bodyKey = whole ? (data?.metadata?.wholeReason === 'encoding' ? 'wholeFileNoticeBodyEncoding' : 'wholeFileNoticeBodyFormat')
+        : data?.metadata?.lazyReason === 'memory' ? 'lazyFileNoticeBodyMemory' : 'lazyFileNoticeBody';
     body.textContent = i18n.t(bodyKey).replace('{file}', this._fileDisplayName(entry));
     const actions = document.createElement('div');
     actions.className = 'dismissible-notice-actions';
@@ -1102,6 +1169,68 @@ proto._showLazyFileNotice = function(fileId, data = null) {
  * notice is modelled on the memory-saving one above: same class of message, a
  * file that loaded but not the way its contents would lead you to assume.
  */
+proto._csvSkippedRowsText = function(counts) {
+    const parts = [];
+    if (counts.columnCount) parts.push(i18n.t('csvSkippedRowsColumnCount').replace('{count}', i18n.formatNumber(counts.columnCount)));
+    if (counts.invalidTime) parts.push(i18n.t('csvSkippedRowsInvalidTime').replace('{count}', i18n.formatNumber(counts.invalidTime)));
+    if (counts.malformed) parts.push(i18n.t('csvSkippedRowsMalformed').replace('{count}', i18n.formatNumber(counts.malformed)));
+    return parts.join(' · ');
+};
+
+proto._showCsvSkippedRowsNotice = function(fileId, data = null) {
+    const entry = this.files.get(fileId);
+    const metadata = (data || this.plotManager.files.get(fileId)?.data)?.metadata;
+    const counts = csvSkippedRowCounts(metadata);
+    if (!entry || !counts || metadata?.csvProfile?.profileSource === 'user') return;
+    const noticeId = `csv-skipped-rows-notice-${fileId}`;
+    document.getElementById(noticeId)?.remove();
+
+    const notice = document.createElement('div');
+    notice.id = noticeId;
+    notice.className = 'dismissible-notice csv-skipped-rows-notice';
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
+    const content = document.createElement('div');
+    content.className = 'dismissible-notice-content';
+    const title = document.createElement('div');
+    title.className = 'dismissible-notice-title';
+    title.textContent = i18n.t('csvSkippedRowsTitle').replace('{count}', i18n.formatNumber(counts.total));
+    const body = document.createElement('div');
+    body.className = 'dismissible-notice-body';
+    body.textContent = i18n.t('csvSkippedRowsBody')
+        .replace('{file}', this._fileDisplayName(entry))
+        .replace('{details}', this._csvSkippedRowsText(counts));
+
+    const actions = document.createElement('div');
+    actions.className = 'dismissible-notice-actions';
+    const understood = document.createElement('button');
+    understood.type = 'button';
+    understood.className = 'dismissible-notice-action';
+    understood.textContent = i18n.t('lazyFileNoticeUnderstood');
+    understood.addEventListener('click', () => notice.remove());
+    const adjust = document.createElement('button');
+    adjust.type = 'button';
+    adjust.className = 'dismissible-notice-action primary csv-skipped-rows-adjust';
+    adjust.textContent = i18n.t('csvPreviewAction');
+    adjust.addEventListener('click', () => {
+        notice.remove();
+        this.adjustCsvParsing(fileId);
+    });
+    actions.append(understood, adjust);
+    content.append(title, body, actions);
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'dismissible-notice-close';
+    close.textContent = '×';
+    close.title = i18n.t('dismiss');
+    close.setAttribute('aria-label', i18n.t('dismiss'));
+    close.addEventListener('click', () => notice.remove());
+    notice.append(content, close);
+    document.body.appendChild(notice);
+    requestAnimationFrame(() => notice.classList.add('show'));
+};
+
 proto._showNetcdfPartialLoadNotice = function(fileId) {
     const entry = this.files.get(fileId);
     const partial = this.plotManager.files.get(fileId)?.data?.metadata?.partialVariables || [];
@@ -1246,6 +1375,11 @@ proto.reloadActiveFile = async function() {
         if (failures.length) this._reportReloadOutcome([], failures);
         return;
     }
+    // A dataset of Python variables takes their values as they are now.
+    if (entry.python) {
+        await this._pythonRefreshPlots?.({ only: id });
+        return;
+    }
     // A generated dataset is made again from its recipe and its formulas: the
     // same values, to the last bit.
     if (this._generatedRecipe?.(entry)) {
@@ -1279,6 +1413,7 @@ proto.reloadActiveFile = async function() {
             excelSheetName: entry.excel?.sheetName || null,
             matSelection: entry.matlab || null,
         });
+        requireRows(data, this._fileDisplayName(entry));
         if (data?.metadata?.excel) entry.excel = { ...entry.excel, ...data.metadata.excel };
         if (data?.metadata?.matlab) entry.matlab = { ...data.metadata.matlab };
         this._reapplyDerivedVariables(id, data);
@@ -1434,6 +1569,7 @@ proto.reloadActiveFileAsNewVersion = async function() {
             excelSheetName: source.excel?.sheetName || null,
             matSelection: source.matlab || null,
         });
+        requireRows(data, this._fileDisplayName(source));
 
         const fileId = `f${this._nextFileId++}`;
         this._copyDerivedDefinitions(sourceId, fileId);
@@ -1755,7 +1891,9 @@ proto._isDesktopStreamablePath = function(filePath) {
 };
 
 proto._isPypsaNetcdfExtension = function(extension) {
-    return extension === '.nc' || extension === '.nc4' || extension === '.netcdf' || extension === '.cdf';
+    // netCDF4 is HDF5: a plain HDF5 file (.h5, from h5py or a logger) opens
+    // with the same reader, its groups as folders of series.
+    return ['.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5'].includes(extension);
 };
 
 // What the desktop fetches from its local server rather than through IPC:
@@ -2046,38 +2184,45 @@ proto._readLocalResultPath = async function(filePath, { signal = null } = {}) {
     const lastModified = Number(response.headers.get('x-omv-last-modified')) || Date.now();
     return new File([blob], name, { lastModified, type: response.headers.get('content-type') || 'application/octet-stream' });
 };
+// Opens files of this computer by path (the desktop): the Open dialog's
+// choice, or the AI assistant's open_file. Resolves to what loadFiles
+// loaded, or null when the copy was cancelled.
+proto._openLocalPaths = async function(paths) {
+    const picked = [];
+    // netCDF, GRIB and the CDS ZIP are copied whole from the local
+    // server before anything else (_readLocalResultPath), which on a
+    // large file is the longest wait of the open: the overlay goes up
+    // for it, and Cancel or Escape stops the copy where it is.
+    const copyToken = createLoadToken();
+    try {
+        for (const [index, localPath] of paths.entries()) {
+            if (copyToken.cancelled) return null;
+            if (this._isDesktopFetchedByPartsExtension(this._fileExtension(localPath))) {
+                this._showFileLoadingOverlay(paths.length, copyToken);
+                this._updateFileLoadingOverlay(index + 1, paths.length, String(localPath).split(/[\\/]/).filter(Boolean).pop() || '');
+                await this._waitForNextPaint();
+            }
+            const file = await this._readLocalResultPath(localPath, { signal: copyToken.signal });
+            picked.push({ file, fileHandle: null, localPath });
+        }
+    } catch (err) {
+        if (copyToken.cancelled) return null;
+        throw err;
+    } finally {
+        // Down before loadFiles: a sheet or variable picker it may
+        // open first would otherwise share Escape with this overlay.
+        this._hideFileLoadingOverlay();
+    }
+    return this.loadFiles(picked);
+};
+
 proto._openResultFilesFromUser = async function() {
     const desktopPicker = globalThis.omvDesktop?.selectFilePaths;
     if (this.capabilities?.isDesktop && typeof desktopPicker === 'function') {
         try {
             const paths = await desktopPicker({ title: 'Select result files' });
             if (!paths?.length) return;
-            const picked = [];
-            // netCDF, GRIB and the CDS ZIP are copied whole from the local
-            // server before anything else (_readLocalResultPath), which on a
-            // large file is the longest wait of the open: the overlay goes up
-            // for it, and Cancel or Escape stops the copy where it is.
-            const copyToken = createLoadToken();
-            try {
-                for (const [index, localPath] of paths.entries()) {
-                    if (copyToken.cancelled) return;
-                    if (this._isDesktopFetchedByPartsExtension(this._fileExtension(localPath))) {
-                        this._showFileLoadingOverlay(paths.length, copyToken);
-                        this._updateFileLoadingOverlay(index + 1, paths.length, String(localPath).split(/[\\/]/).filter(Boolean).pop() || '');
-                        await this._waitForNextPaint();
-                    }
-                    const file = await this._readLocalResultPath(localPath, { signal: copyToken.signal });
-                    picked.push({ file, fileHandle: null, localPath });
-                }
-            } catch (err) {
-                if (copyToken.cancelled) return;
-                throw err;
-            } finally {
-                // Down before loadFiles: a sheet or variable picker it may
-                // open first would otherwise share Escape with this overlay.
-                this._hideFileLoadingOverlay();
-            }
-            await this.loadFiles(picked);
+            await this._openLocalPaths(paths);
             return;
         } catch (err) {
             this._hideFileLoadingOverlay();
@@ -3380,10 +3525,12 @@ const CONVERTIBLE_EXTENSIONS = Object.freeze([
     ...SPREADSHEET_EXTENSIONS,
 ]);
 
-proto.convertFileToParquet = async function() {
-    let file = null;
+// `given`: a file already in hand (an AI assistant's, by its path); without
+// it the user picks one.
+proto.convertFileToParquet = async function(given = null) {
+    let file = given;
     try {
-        file = await this._pickFileToConvert();
+        if (!file) file = await this._pickFileToConvert();
     } catch (err) {
         if (err?.name === 'AbortError') return;
         console.error('Could not pick a file to convert:', err);
@@ -4141,8 +4288,15 @@ proto._parseCsvResultBuffer = async function(filename, buffer, file = null, opti
     const fileSize = file?.size ?? (buffer?.byteLength || 0);
     const legacyFallbackUnsafe = fileSize >= LEGACY_CSV_FALLBACK_MAX_BYTES;
     let csvProfile = options.csvProfile ? cloneCsvProfileForIpc(options.csvProfile) : null;
+    // Past the limit, a file that reaches the JS parser opens whole: the
+    // memory-saving mode cannot read it (columns aligned with spaces, a text
+    // that is not UTF-8). Marked, so the user and an assistant are told why
+    // it is in memory (issue #587), never silently.
+    let wholeReason = null;
     const attachCsvProfile = data => {
+        requireRows(data, filename);
         if (data?.metadata && csvProfile) data.metadata.csvProfile = csvProfile;
+        if (data?.metadata && wholeReason && !data._duckdb) data.metadata.wholeReason = wholeReason;
         return data;
     };
 
@@ -4186,6 +4340,10 @@ proto._parseCsvResultBuffer = async function(filename, buffer, file = null, opti
     }
     if (legacyFallbackUnsafe) {
         throw this._largeCsvDuckDbError(filename, fileSize, null);
+    }
+    const limitBytes = this._csvFullLoadLimitBytes();
+    if (limitBytes > 0 && fileSize >= limitBytes) {
+        wholeReason = file && this._canUseDuckDb() && !duckDbCsvCompatible ? 'encoding' : 'format';
     }
     if (!buffer && file) {
         buffer = await (file.arrayBuffer ? file.arrayBuffer() : this._readAsArrayBuffer(file));
@@ -4363,8 +4521,10 @@ proto.removeFile = async function(fileId, options = {}) {
     // a cascade closes without asking again.
     let confirmed = !!options.cascade || !!options.confirmed;
     let cascaded = false;
+    // `derivedConfirmed`: the caller has already asked about the datasets too
+    // (a command of an AI assistant names them in its own question).
     if (!options.cascade && this._derivedDatasetsUnder?.(fileId).length) {
-        if (!(await this._confirmClosingDerivedDatasets(fileId))) return;
+        if (!options.derivedConfirmed && !(await this._confirmClosingDerivedDatasets(fileId))) return;
         await this._closeDerivedDatasetsUnder(fileId);
         confirmed = true;
         cascaded = true;
@@ -4384,6 +4544,8 @@ proto.removeFile = async function(fileId, options = {}) {
     // rebuilds them all once its own file is gone.
     this.plotManager.removeFile(fileId, { deferRebuild: !!options.cascade, rebuildAll: cascaded });
     this.files.delete(fileId);
+    // Its memory-saving notice, if still open, speaks of a file that is gone.
+    document.getElementById(`lazy-file-notice-${fileId}`)?.remove();
     this.derivedByFile.delete(fileId);
     this._clearDataToolDefinitions?.(fileId);
     this._expandedFileTransforms.delete(fileId);
@@ -4397,7 +4559,7 @@ proto.removeFile = async function(fileId, options = {}) {
         else this.renderVariablesTree(null);
     } else {
         this.renderVariablesTree(null);
-        document.getElementById('drop-zone').classList.add('active');
+        this._syncStartScreen();
     }
     if (!options.cascade) this._resetLayoutWhenNoFilesLeft();
     this._updateTopBar();
@@ -4448,9 +4610,10 @@ proto._releaseQueryEngineIfIdle = async function() {
 
 proto.setActiveFile = function(fileId) {
     if (!this.files.has(fileId)) return;
-    // The map belongs to its file: picking another file takes it down, or it
-    // would stay over that file's plots. Its file row's Map button reopens it.
-    if (this._gridded?.visibleFileId && this._gridded.visibleFileId !== fileId) this._hideGriddedView();
+    // The map belongs to its file, and keeps its tab: picking another file
+    // goes to a tab of plots. Settled when the promise returned is.
+    const settled = this._gridded?.visibleFileId && this._gridded.visibleFileId !== fileId
+        ? this._griddedLeaveMap() : undefined;
     this.plotManager.setActiveFile(fileId);
     this._clearVariableSelection();
     const d = this.plotManager.files.get(fileId)?.data;
@@ -4458,6 +4621,7 @@ proto.setActiveFile = function(fileId) {
     this._updateActionButtons();
     this._updateTopBar();
     this._renderFilesList();
+    return settled;
 };
 
 proto._updateTopBar = function() {
@@ -4522,6 +4686,15 @@ proto._updateActionButtons = function() {
  * purpose: every panel is empty by the time we get here, so there is nothing
  * to confirm and nothing to lose.
  */
+// The start screen covers the plots. It is there while there is nothing to
+// plot: no file, and no Python panel, whose variables are drawn by dragging
+// them onto a plot, which has to be in sight.
+proto._syncStartScreen = function() {
+    if (typeof document === 'undefined') return;
+    const show = this.files.size === 0 && !this._pythonPanel?.open;
+    document.getElementById('drop-zone')?.classList.toggle('active', show);
+};
+
 proto._resetLayoutWhenNoFilesLeft = function() {
     if (this.files.size > 0) return;
     if (this.layoutManager?.root?.type !== 'split') return;
@@ -4552,12 +4725,12 @@ proto._isInMemoryFile = function(entryData) {
  * badge stays: a copy on disk is not the same as this file being backed by one,
  * and reloading the app would still lose it.
  */
-proto.saveInMemoryFile = async function(fileId) {
+proto.saveInMemoryFile = async function(fileId, { download = false, fileName = null } = {}) {
     const entry = this.files.get(fileId);
     if (!this._isInMemoryFile(entry)) return false;
 
     const extension = entry.extension || '.csv';
-    const base = this._safeFileName(this._fileBaseName(this._fileDisplayName(entry)));
+    const base = this._safeFileName(this._fileBaseName(fileName || this._fileDisplayName(entry)));
     const filename = base.toLowerCase().endsWith(extension) ? base : `${base}${extension}`;
 
     try {
@@ -4577,7 +4750,9 @@ proto.saveInMemoryFile = async function(fileId) {
         } else {
             blob = new Blob([await entry.syntheticBytes()], { type: 'text/csv' });
         }
-        const picker = globalThis.showSaveFilePicker;
+        // An assistant's call has no click to open a save dialog with (the
+        // browser asks for one): the copy goes where downloads go.
+        const picker = download ? null : globalThis.showSaveFilePicker;
         if (typeof picker === 'function') {
             let handle;
             try {
@@ -4616,6 +4791,9 @@ proto.saveInMemoryFile = async function(fileId) {
 };
 
 proto._renderFilesList = function() {
+    // Every change to what a file shows comes through here: what Python made
+    // of a file that changed is marked out of date (python-plot-methods.js).
+    this._pythonCheckStale?.();
     const list = document.getElementById('files-list');
     const count = document.getElementById('files-count');
     if (count) count.textContent = `(${this.files.size})`;
@@ -4989,7 +5167,8 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
             : i18n.t('fileInMemoryTooltip');
         // A derived dataset's badge already says it is computed (and its tooltip
         // that it is not on disk); two badges on a narrow row hid the name.
-        memoryBadge.hidden = !inMemory || !!recipe || !!generatedRecipe;
+        // So does the badge of a dataset of Python variables.
+        memoryBadge.hidden = !inMemory || !!recipe || !!generatedRecipe || !!entryData.python;
         memoryBadge.addEventListener('click', () => this.setActiveFile(fileId));
 
         // Drawn rather than typed: ⤓ as a glyph comes out hairline thin at this
@@ -5066,9 +5245,9 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
 
         const liveIndicator = document.createElement('span');
         liveIndicator.className = 'file-entry-live-indicator';
-        liveIndicator.title = 'This file is being polled in real time';
+        liveIndicator.title = i18n.t('liveUpdateIndicator');
         liveIndicator.setAttribute('role', 'img');
-        liveIndicator.setAttribute('aria-label', 'This file is being polled in real time');
+        liveIndicator.setAttribute('aria-label', i18n.t('liveUpdateIndicator'));
         liveIndicator.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h8V3l-3.35 3.35Z"/></svg>';
 
         // Phone layout only: the row's small buttons are gathered on one page.
@@ -5140,6 +5319,9 @@ proto._renderFileListItem = function(fileId, entryData, depth = 0, options = {})
 };
 
 proto._fileTypeLabel = function(_entry, fileId = null) {
+    // Made of Python variables; out of date once a file they came from changed
+    // (short: the dataset's name already says Python, and the row is narrow).
+    if (_entry?.python) return i18n.t(_entry.python.stale ? 'fileTypePythonStale' : 'fileTypePython');
     const metadata = fileId ? this.plotManager.files.get(fileId)?.data?.metadata : null;
     if (metadata?.format === 'gridded-netcdf') return i18n.t('fileTypeGriddedNetcdf');
     if (metadata?.format === 'pypsa-netcdf' || metadata?.source === 'pypsa') {
@@ -5167,7 +5349,8 @@ proto._fileTypeLabel = function(_entry, fileId = null) {
 
 proto._fileTypeHasWarnings = function(_entry, fileId = null) {
     const metadata = fileId ? this.plotManager.files.get(fileId)?.data?.metadata : null;
-    return Number(metadata?.skippedDynamicCount || metadata?.skippedDynamic?.length || 0) > 0
+    return !!_entry?.python?.stale
+        || Number(metadata?.skippedDynamicCount || metadata?.skippedDynamic?.length || 0) > 0
         || Number(metadata?.partialVariablesCount || metadata?.partialVariables?.length || 0) > 0
         || Number(metadata?.skippedVariablesCount || metadata?.skippedVariables?.length || 0) > 0
         || Number(metadata?.skippedColumnsCount || metadata?.skippedColumns?.length || 0) > 0
@@ -5176,6 +5359,7 @@ proto._fileTypeHasWarnings = function(_entry, fileId = null) {
 };
 
 proto._fileTypeTooltip = function(_entry, fileId = null, fallback = '') {
+    if (_entry?.python) return this._pythonDatasetTooltip?.(_entry) || fallback;
     const metadata = fileId ? this.plotManager.files.get(fileId)?.data?.metadata : null;
     const skipped = Number(metadata?.skippedDynamicCount || metadata?.skippedDynamic?.length || 0);
     if ((metadata?.format === 'pypsa-netcdf' || metadata?.source === 'pypsa') && skipped > 0) {
@@ -5430,6 +5614,14 @@ proto._renderFileTransformPanel = function(fileId, entryData) {
     // without rebuilding the whole sidebar (_refreshTimeAxisSummary).
     panel.dataset.fileId = fileId;
     panel.addEventListener('click', e => e.stopPropagation());
+    const skippedRows = csvSkippedRowCounts(this.plotManager.files.get(fileId)?.data?.metadata);
+    if (skippedRows) {
+        const skippedHint = document.createElement('div');
+        skippedHint.className = 'file-transform-hint csv-skipped-rows-hint';
+        skippedHint.textContent = i18n.t('csvSkippedRowsHint')
+            .replace('{details}', this._csvSkippedRowsText(skippedRows));
+        panel.appendChild(skippedHint);
+    }
 
     // Yellow "?" help button that opens a FLOATING popup (not an in-flow box):
     // the popover is fixed-positioned and lives on <body> only while open, so it
@@ -5455,14 +5647,21 @@ proto._renderFileTransformPanel = function(fileId, entryData) {
         const positionPopover = () => {
             const rect = btn.getBoundingClientRect();
             const margin = 8;
+            popover.style.maxHeight = '';
             const w = popover.offsetWidth;
             const h = popover.offsetHeight;
             let left = Math.min(rect.left, window.innerWidth - w - margin);
             left = Math.max(margin, left);
+            // Below the button; above it only where it fits better there. What
+            // does not fit either way scrolls inside the popover.
+            const minTop = popoverTopLimit(margin);
+            const below = window.innerHeight - margin - (rect.bottom + 6);
+            const above = rect.top - 6 - minTop;
             let top = rect.bottom + 6;
-            if (top + h > window.innerHeight - margin) top = Math.max(margin, rect.top - h - 6);
+            if (h > below && above > below) top = Math.max(minTop, rect.top - 6 - Math.min(h, above));
             popover.style.left = `${left}px`;
             popover.style.top = `${top}px`;
+            fitPopoverToViewport(popover, { margin });
         };
         const onDocMouseDown = (event) => {
             if (!popover.contains(event.target) && event.target !== btn) close();
@@ -6439,6 +6638,8 @@ proto._updateFileTransform = function(fileId, patch, options = {}) {
         this._renderFilesList();
         return;
     }
+    // What Python made of this file's signals is now out of date.
+    this._pythonCheckStale?.();
     if (options.rerender) this._renderFilesList();
     else {
         const isActive = this._isFileTransformActive(entry.transform);

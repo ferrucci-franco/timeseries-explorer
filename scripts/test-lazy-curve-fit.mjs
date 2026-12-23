@@ -70,24 +70,27 @@ const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 214748
 // as passes over the stream.
 const ROWS = 60013;
 // a: a first-order step response with noise and holes; b: a decay to an
-// offset, with an `inf`; c: positive, for the power model.
-const lines = ['t,a,b,c'];
+// offset, with an `inf`; c: positive, for the power model; d: a damped sine
+// about an offset (some 16 periods), with holes.
+const lines = ['t,a,b,c,d'];
 for (let i = 0; i < ROWS; i++) {
     const t = i * 0.01;
     const a = 2 + 5 * (1 - Math.exp(-t / 90)) + (random() - 0.5) * 0.05;
     const b = 1 + 8 * Math.exp(-t / 140) + (random() - 0.5) * 0.02;
     const c = 0.5 + 3 * Math.pow(t + 1, 0.7) + random() * 0.01;
+    const d = 0.4 + 3 * Math.exp(-t / 300) * Math.sin(2 * Math.PI * t / 37 - 0.6) + (random() - 0.5) * 0.1;
+    const dText = i % 211 === 17 ? '' : String(Math.round(d * 1e6) / 1e6);
     const aText = i % 173 === 9 ? '' : String(Math.round(a * 1e6) / 1e6);
     const bText = i === 31337 ? 'inf' : String(Math.round(b * 1e6) / 1e6);
-    lines.push(`${t.toFixed(2)},${aText},${bText},${Math.round(c * 1e6) / 1e6}`);
+    lines.push(`${t.toFixed(2)},${aText},${bText},${Math.round(c * 1e6) / 1e6},${dText}`);
 }
 const generatedProfile = {
     delimiter: ',',
     decimalSeparator: '.',
-    rawHeaders: ['t', 'a', 'b', 'c'],
-    headers: [{ name: 't' }, { name: 'a' }, { name: 'b' }, { name: 'c' }],
+    rawHeaders: ['t', 'a', 'b', 'c', 'd'],
+    headers: [{ name: 't' }, { name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }],
     dataStartIndex: 1,
-    numericColumnIndexes: [1, 2, 3],
+    numericColumnIndexes: [1, 2, 3, 4],
     sampleRows: [],
     timeSource: { ok: true, strategy: 'generated-index', name: 'index' },
 };
@@ -151,11 +154,11 @@ function assertSame(got, want, label) {
     assert.equal(got, want, label);
 }
 
-const MODELS = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset'];
+const MODELS = ['linear', 'quadratic', 'power', 'exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'];
 // The signal each model is tried on: a has holes, b an `inf`, c is positive.
 const SIGNAL_FOR = {
     linear: 'a', quadratic: 'b', power: 'c', exponential: 'b',
-    'exponential-offset': 'b', 'first-order': 'a', 'first-order-offset': 'a',
+    'exponential-offset': 'b', 'first-order': 'a', 'first-order-offset': 'a', 'damped-sine': 'd',
 };
 const CHUNK = 7001;
 const TRANSFORMS = [
@@ -380,6 +383,43 @@ for (const { name, transform, inverted } of TRANSFORMS) {
     controller.abort();
     await assert.rejects(hl._collectLazyFitRows('f', names, [lo, hi], 1e9, { signal: controller.signal }), error => error?.name === 'AbortError');
     console.log('lazy curve fit: the rows collected for a worker fit are the rows of the single read');
+}
+
+// ── "Full" is the file's ends, not the overview's ──
+// The overview is a sample: its first and last times are not the file's, and
+// a range taken from them left the rows past them out of a Full fit (80 of
+// 300 001 in a browser check). The fits' domains add the file's own ends
+// (_lazyTimeExtent, from the scan's MIN and MAX), as the FFT's and the
+// histogram's do; over them, every row of the file is fitted.
+{
+    const hl = harness(lazy);
+    const extent = hl._lazyTimeExtent('f');
+    assert.ok(extent?.length === 2, 'a lazy file knows its own ends');
+    assert.equal(extent[0], 0, 'the first row');
+    assert.equal(extent[1], Number(((ROWS - 1) * 0.01).toFixed(2)), 'the last row');
+    const overview = hl._getTransformedTimeDataForVariable('f', 'a');
+    assert.ok(overview.length < ROWS / 10, 'the overview is a sample');
+    const fetched = await hl._fetchLazyFitRows('f', ['a'], [extent[0], extent[1]]);
+    assert.equal(fetched.ok, true);
+    assert.equal(fetched.time.length, ROWS, 'a fit over the file\'s ends reads every row');
+    // Each fit's domain takes them.
+    for (const [file, fn] of [
+        ['src/plots/methods/curve-fit-methods.js', '_curveFitTraceTimeArrays'],
+        ['src/plots/methods/phase2d-fit-methods.js', '_phase2dFitDomain'],
+        ['src/plots/methods/correlation-methods.js', '_correlationDomain'],
+    ]) {
+        const source = read(file);
+        const start = source.indexOf(`proto.${fn} = function`);
+        assert.ok(start >= 0, `${fn} is present`);
+        const body = source.slice(start, source.indexOf('\n    };', start));
+        assert.match(body, /this\._lazyTimeExtent\?\.\(/, `${fn} takes a lazy file's own ends`);
+    }
+    const curveFit = read('src/plots/methods/curve-fit-methods.js');
+    for (const fn of ['_curveFitDomain', '_curveFitTraceDomain']) {
+        const start = curveFit.indexOf(`proto.${fn} = function`);
+        assert.match(curveFit.slice(start, curveFit.indexOf('\n    };', start)), /_curveFitTraceTimeArrays/, `${fn} through it`);
+    }
+    console.log('lazy curve fit: Full reaches the file\'s first and last rows, not the overview\'s');
 }
 
 console.log('lazy curve fit: every row, the in-memory fit bit for bit');

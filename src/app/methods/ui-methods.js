@@ -46,6 +46,9 @@ import {
     sendFeedbackReport,
     shrinkScreenshot,
 } from '../feedback-transport.js';
+import { fitPopoverToViewport } from '../../ui/popover-fit.js';
+import { pythonLogo } from '../../ui/python-logo.js';
+import { aiIcon } from '../../ui/ai-icon.js';
 
 // Which sentence the user reads when the send did not go through. The kinds
 // come from FeedbackSendError; anything unforeseen reads as the server one,
@@ -92,6 +95,8 @@ const HELP_ICON_PATHS = {
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 10.5v6M12 7.25h.01"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 18.5h3"/>',
     gear: '<circle cx="12" cy="12" r="3.4"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/>',
+    code: '<path d="m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5M13.5 5l-3 14"/>',
+    robot: '<rect x="4.5" y="7.5" width="15" height="11" rx="2.5"/><path d="M12 7.5V4.5M12 3.5h.01M2.5 12v3M21.5 12v3M9.5 15.5h5"/><circle cx="9" cy="11.5" r="1"/><circle cx="15" cy="11.5" r="1"/>',
 };
 
 function helpIcon(name, className = 'help-topic-icon-svg') {
@@ -345,6 +350,14 @@ proto.initEventListeners = function() {
         this._setScrollablePlotArea(!this.scrollablePlotArea);
     });
     this._syncScrollablePlotAreaUI();
+
+    // Python's panel, from the top bar (python-panel-methods.js).
+    document.getElementById('python-btn')?.addEventListener('click', () => this.togglePythonPanel?.());
+    this._pythonSyncTopbar?.();
+    // AI, from the top bar: a chooser between the chat and the connection of
+    // an AI app (ai-menu-methods.js); its state (ai-chat-methods.js).
+    this._initAiMenu?.();
+    this._aiChatSyncTopbar?.();
 
     const mouseWheelZoomToggle = document.getElementById('mouse-wheel-zoom');
     if (mouseWheelZoomToggle) {
@@ -608,6 +621,7 @@ proto._closePeerMenus = function(except = '') {
     if (except !== 'example') this._closeExampleMenu?.();
     if (except !== 'extra') this._closeExtraMenu?.();
     if (except !== 'language') this._closeLanguageMenu?.();
+    if (except !== 'ai') this._closeAiMenu?.();
 };
 
 proto._setReloadAsNewVersionMode = function(enabled) {
@@ -1029,6 +1043,7 @@ proto._showTouchHintIfNeeded = function() {
     const body = `<ul>${[
         i18n.t('touchHintDrag'),
         i18n.t('touchHintZoom'),
+        i18n.t('touchHintWindow'),
         i18n.t('touchHintReset'),
     ].map(line => `<li>${escape(line)}</li>`).join('')}</ul>`;
     Modal.alert(i18n.t('touchHintTitle'), body, { html: true, icon: '\u261d', className: 'modal-dialog-wide' });
@@ -1055,6 +1070,57 @@ proto._showTransientStatus = function(message, duration = 1600) {
     this._transientStatusTimer = setTimeout(() => {
         toast.classList.remove('show');
     }, duration);
+};
+
+// The Display settings, changed as the dialog changes them: the dialog's
+// controls and set_app_options (src/ai/commands.js) both come here. `changes`
+// holds the advanced settings by their own names (viewer-app.js), plus
+// timeDetail / trajectoryDetail (points drawn, null for every point) and
+// reset. Returns what is set then (_displaySettingsState).
+proto._setDisplaySettings = function(changes = {}) {
+    const pm = this.plotManager;
+    // A new punctuation draws every panel again (below). The points drawn are
+    // then only noted, not redrawn first: a panel drawn again while Plotly is
+    // still redrawing it is lost.
+    const redraw = !!changes.reset || 'decimalSeparator' in changes || 'thousandsSeparator' in changes;
+    const setPoints = (limit, setter, normalize, field) => {
+        if (redraw) pm[field] = pm[normalize](limit);
+        else pm[setter](limit);
+    };
+    if (changes.reset) {
+        setPoints(2000, 'setTimeseriesDownsamplingLimit', '_normalizeTimeseriesDownsamplingLimit', 'timeseriesVisualMaxPoints');
+        setPoints(4000, 'setPhaseDownsamplingLimit', '_normalizePhaseDownsamplingLimit', 'phaseVisualMaxPoints');
+        this._resetAdvancedSettings();
+        pm.setRelayoutRefreshMode(this.advancedSettings.panZoomRefreshMode);
+        this._applyNumberFormat();
+    }
+    if ('timeDetail' in changes) setPoints(changes.timeDetail, 'setTimeseriesDownsamplingLimit', '_normalizeTimeseriesDownsamplingLimit', 'timeseriesVisualMaxPoints');
+    if ('trajectoryDetail' in changes) setPoints(changes.trajectoryDetail, 'setPhaseDownsamplingLimit', '_normalizePhaseDownsamplingLimit', 'phaseVisualMaxPoints');
+    const keys = Object.keys(this._defaultAdvancedSettings()).filter(key => key in changes);
+    if (keys.length) {
+        const next = { ...(this.advancedSettings || {}) };
+        for (const key of keys) next[key] = changes[key];
+        this._saveAdvancedSettings(next);
+        if (keys.includes('panZoomRefreshMode')) this.plotManager.setRelayoutRefreshMode(this.advancedSettings.panZoomRefreshMode);
+        // Every number already on screen was punctuated under the old
+        // setting, and Plotly reads `separators` when a plot is drawn — so
+        // the panels are drawn again (below) for the choice to mean anything.
+        if (keys.includes('decimalSeparator') || keys.includes('thousandsSeparator')) this._applyNumberFormat();
+    }
+    if (redraw) {
+        this.plotManager.preserveViewsForNextRender();
+        this.layoutManager.render();
+    }
+    return this._displaySettingsState();
+};
+
+proto._displaySettingsState = function() {
+    const pm = this.plotManager;
+    return {
+        timeDetail: pm.timeseriesVisualMaxPoints ?? null,
+        trajectoryDetail: pm.phaseVisualMaxPoints ?? null,
+        ...(this.advancedSettings || {}),
+    };
 };
 
 proto.showDisplaySettings = function() {
@@ -1138,6 +1204,7 @@ proto.showDisplaySettings = function() {
         const show = helpPopover.hidden;
         helpPopover.hidden = !show;
         helpBtn.setAttribute('aria-expanded', String(show));
+        if (show) fitPopoverToViewport(helpPopover);
     });
 
     helpWrap.append(helpBtn, helpPopover);
@@ -1284,18 +1351,11 @@ proto.showDisplaySettings = function() {
     };
 
     const applyNumberSettings = () => {
-        this._saveAdvancedSettings({
-            ...(this.advancedSettings || {}),
+        this._setDisplaySettings({
             decimalSeparator: decimalControl.select.value,
             thousandsSeparator: thousandsControl.select.value,
         });
-        this._applyNumberFormat();
         syncNumberControls();
-        // Every number already on screen was punctuated under the old setting,
-        // and Plotly reads `separators` when a plot is drawn — so the panels
-        // have to be drawn again for the choice to mean anything.
-        this.plotManager.preserveViewsForNextRender();
-        this.layoutManager.render();
     };
     decimalControl.select.addEventListener('change', applyNumberSettings);
     thousandsControl.select.addEventListener('change', applyNumberSettings);
@@ -1389,10 +1449,11 @@ proto.showDisplaySettings = function() {
         const show = compactPopover.hidden;
         compactPopover.hidden = !show;
         compactHelp.setAttribute('aria-expanded', String(show));
+        if (show) fitPopoverToViewport(compactPopover);
     });
 
     const applyFileSettings = () => {
-        const next = { ...(this.advancedSettings || {}) };
+        const next = {};
         for (const control of [...fileLimitControls, compactControl]) {
             // An emptied field keeps its previous value. Number('') is 0, and
             // now that 0 means "never ask", a cleared field would otherwise
@@ -1401,7 +1462,7 @@ proto.showDisplaySettings = function() {
             if (raw === '') continue;
             next[control.key] = Number(raw);
         }
-        this._saveAdvancedSettings(next);
+        this._setDisplaySettings(next);
         for (const control of [...fileLimitControls, compactControl]) {
             control.input.value = String(this.advancedSettings[control.key]);
         }
@@ -1412,9 +1473,7 @@ proto.showDisplaySettings = function() {
     }
 
     const applyPanZoomSettings = () => {
-        const nextMode = panZoomControl.select.value;
-        this.plotManager.setRelayoutRefreshMode(nextMode);
-        this._saveAdvancedSettings({ ...(this.advancedSettings || {}), panZoomRefreshMode: nextMode });
+        this._setDisplaySettings({ panZoomRefreshMode: panZoomControl.select.value });
         panZoomControl.select.value = this.advancedSettings.panZoomRefreshMode;
     };
     panZoomControl.select.addEventListener('change', applyPanZoomSettings);
@@ -1470,7 +1529,7 @@ proto.showDisplaySettings = function() {
     storageControl.field.append(keptRow);
     syncKept().catch(() => { keptRow.hidden = true; });
     storageControl.select.addEventListener('change', () => {
-        this._saveAdvancedSettings({ ...(this.advancedSettings || {}), lazyResultsStorage: storageControl.select.value });
+        this._setDisplaySettings({ lazyResultsStorage: storageControl.select.value });
         storageControl.select.value = this.advancedSettings.lazyResultsStorage;
     });
 
@@ -1480,8 +1539,10 @@ proto.showDisplaySettings = function() {
     const applySettings = () => {
         const timeRaw = timeControl.select.value;
         const trajectoryRaw = trajectoryControl.select.value;
-        this.plotManager.setTimeseriesDownsamplingLimit(timeRaw === 'none' ? null : Number(timeRaw));
-        this.plotManager.setPhaseDownsamplingLimit(trajectoryRaw === 'none' ? null : Number(trajectoryRaw));
+        this._setDisplaySettings({
+            timeDetail: timeRaw === 'none' ? null : Number(timeRaw),
+            trajectoryDetail: trajectoryRaw === 'none' ? null : Number(trajectoryRaw),
+        });
     };
 
     timeControl.select.addEventListener('change', applySettings);
@@ -1493,20 +1554,15 @@ proto.showDisplaySettings = function() {
     resetBtn.className = 'modal-btn modal-btn-cancel plot-settings-reset';
     resetBtn.textContent = i18n.t('resetDisplaySettings');
     resetBtn.addEventListener('click', () => {
+        this._setDisplaySettings({ reset: true });
         timeControl.select.value = '2000';
         trajectoryControl.select.value = '4000';
-        applySettings();
-        this._resetAdvancedSettings();
-        this.plotManager.setRelayoutRefreshMode(this.advancedSettings.panZoomRefreshMode);
         panZoomControl.select.value = this.advancedSettings.panZoomRefreshMode;
         for (const control of [...fileLimitControls, compactControl]) {
             control.input.value = String(this.advancedSettings[control.key]);
         }
-        this._applyNumberFormat();
         syncNumberControls();
         storageControl.select.value = this.advancedSettings.lazyResultsStorage;
-        this.plotManager.preserveViewsForNextRender();
-        this.layoutManager.render();
     });
 
     form.append(timeControl.field, trajectoryControl.field, panZoomControl.field);
@@ -1723,7 +1779,7 @@ proto._initLanguageMenu = function() {
     document.querySelectorAll('.lang-btn').forEach(item => {
         item.addEventListener('click', (e) => {
             this._closeLanguageMenu?.();
-            this.setLanguage(e.currentTarget.getAttribute('data-lang'));
+            this.chooseLanguage(e.currentTarget.getAttribute('data-lang'));
         });
     });
     if (!btn || !menu) return;
@@ -1903,7 +1959,7 @@ proto._renderExtraMenu = function() {
         iconSpan.className = 'extra-menu-icon';
         if (options.iconClass) iconSpan.classList.add(options.iconClass);
         if (options.iconHtml) iconSpan.innerHTML = icon;
-        else iconSpan.textContent = icon;
+        else iconSpan.append(icon);
 
         const name = document.createElement('span');
         name.className = 'example-name';
@@ -1970,6 +2026,49 @@ proto._renderExtraMenu = function() {
 
     // A signal made in the app, for whoever has no file (create-data-methods.js).
     const createDataItem = makeAction('∿', 'extraCreateData', () => this.openCreateData(), { titleKey: 'extraCreateDataTooltip' });
+
+    // Python in the app (python-panel-methods.js): not where there is no
+    // worker to run it in, nor on a phone's screen, which has no room for
+    // it. The phone layout on a larger window offers it, in More.
+    const pythonItem = this._pythonIsOffered?.()
+        ? makeAction(pythonLogo(), 'extraPython', () => this.togglePythonPanel(), { titleKey: 'extraPythonTooltip' })
+        : null;
+
+    // AI: the entries of the chooser of the top bar's AI button
+    // (ai-menu-methods.js), under a heading of their own, only while that
+    // button is not on screen: where the bar has no room for it, and on the
+    // phone layout, whose More page is made of this menu. The chat panel
+    // (ai-chat-methods.js), with the user's API key, wears the sign of the AI
+    // (ui/ai-icon.js); the connection of an AI app (ai-methods.js), over MCP,
+    // a plug — on the web too, where it says it is the desktop's.
+    const aiInTopBar = !this._compactIsActive?.()
+        && !!document.getElementById('ai-chat-btn')?.getClientRects().length;
+    const aiChatItem = !aiInTopBar && this._aiChatOffered?.()
+        ? makeAction(aiIcon(), 'extraAiChat', () => this.openAiChat(), { titleKey: 'extraAiChatTooltip' })
+        : null;
+    let aiItem = null;
+    if (!aiInTopBar && (aiChatItem || this._aiConnectOffered?.())) {
+        aiItem = makeAction('🔌', 'extraAiAssistants', () => this.openAiConnect(), { titleKey: 'extraAiAssistantsTooltip' });
+        if (!this._aiConnectOffered?.()) {
+            const note = document.createElement('span');
+            note.className = 'extra-menu-note';
+            note.textContent = i18n.t('aiMenuDesktopOnly');
+            aiItem.appendChild(note);
+        }
+    }
+    // Which one suits me? (ai-menu-methods.js): the two compared.
+    const aiWhichItem = aiItem
+        ? makeAction('?', 'aiWhichButton', () => this.openAiWhich(), { titleKey: 'aiWhichIntro' })
+        : null;
+    const aiHeading = aiItem ? document.createElement('div') : null;
+    if (aiHeading) {
+        aiHeading.className = 'extra-menu-heading';
+        aiHeading.setAttribute('role', 'presentation');
+        aiHeading.textContent = i18n.t('aiMenuButton');
+        aiChatItem?.classList.add('extra-menu-ai-item');
+        aiItem.classList.add('extra-menu-ai-item');
+        aiWhichItem.classList.add('extra-menu-ai-item');
+    }
 
     const helpItem = makeAction('?', 'help', () => {
         this.showHelp();
@@ -2054,7 +2153,9 @@ proto._renderExtraMenu = function() {
     versionRow.append(versionIcon, versionLabel, versionValue);
     if (buildText) versionRow.append(versionBuild);
 
-    const items = [createDataItem, saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem];
+    const items = [createDataItem];
+    if (pythonItem) items.push(pythonItem);
+    items.push(saveViewItem, saveProjectItem, loadSessionItem, convertParquetItem, displaySettingsItem);
     if (phoneLayoutItem) items.push(phoneLayoutItem);
     const zoomRow = this._createZoomRow();
     if (zoomRow) items.push(zoomRow);
@@ -2066,6 +2167,8 @@ proto._renderExtraMenu = function() {
     items.push(feedbackItem, versionRow);
     if (guideItem) items.push(guideItem);
     items.push(helpItem);
+    // AI closes the menu, under its heading, apart from the rest.
+    if (aiHeading) items.push(aiHeading, ...[aiChatItem, aiItem, aiWhichItem].filter(Boolean));
     menu.append(...items);
 };
 
@@ -2531,7 +2634,7 @@ proto.showFeedbackForm = function() {
     // `fit`: cut a long body to what a GitHub link can carry. The failed-send
     // fallback opens the link it always has; the GitHub link under Send fits.
     const openIssue = (feedback, filename, screenshotNames = [], { fit = false } = {}) => {
-        const subject = `[Time Series Explorer] ${feedback.summary || i18n.t('extraFeedback')}`;
+        const subject = `[Unditas] ${feedback.summary || i18n.t('extraFeedback')}`;
         const body = this._formatFeedbackIssueBody(feedback, false, filename, screenshotNames);
         // What a cut keeps whole: the build details and the files to drag in,
         // which are at the end of the body, after everything typed.
@@ -2793,7 +2896,7 @@ proto._createFeedbackField = function(labelKey, tagName, attributes = {}) {
 // what makes them show up in the report instead of as a link to an archive.
 proto._formatFeedbackIssueBody = function(feedback, includeAttachmentList = false, packageFilename = '', screenshotNames = []) {
     const lines = [
-        'Time Series Explorer feedback',
+        'Unditas feedback',
         '',
         `Category: ${feedback.category}`,
         `Contact: ${feedback.contact || 'not provided'}`,
@@ -3246,7 +3349,29 @@ proto._showDesktopDownloadDialog = function(manifest, publishedAssets = null) {
     setTimeout(() => closeButton.focus(), 100);
 };
 
-proto.loadExample = async function(exampleId = 'pendulum') {
+/**
+ * Whether opening an example asks first, and why: a project example replaces
+ * the workspace; a single-file one clears the plots where there are no tabs
+ * to open it in. null: it asks nothing.
+ */
+proto._exampleConfirmKey = function(exampleId) {
+    const ex = EXAMPLES.find(entry => entry.id === exampleId);
+    if (!ex) return null;
+    const isProjectExample = !!ex.projectPath;
+    const useNewTab = !isProjectExample && this._tabsEnabled?.()
+        && (this.plotManager.hasAnyTraces() || !!this._griddedMapHoldsTab?.());
+    const needsConfirm = isProjectExample
+        ? (this.files.size > 0 || this.plotManager.hasAnyTraces())
+        : (!useNewTab && this.plotManager.hasAnyTraces());
+    if (!needsConfirm) return null;
+    return isProjectExample ? 'loadProjectExampleWarning' : 'loadExampleWarning';
+};
+
+/**
+ * `confirmed`: whoever asked has asked the user already (the assistant asks in
+ * its own dialog, which names it): the app does not ask a second time.
+ */
+proto.loadExample = async function(exampleId = 'pendulum', { confirmed = false } = {}) {
     if (this._exampleLoading) return;
     const ex = EXAMPLES.find(e => e.id === exampleId);
     if (!ex) throw new Error(`Unknown example: ${exampleId}`);
@@ -3260,15 +3385,11 @@ proto.loadExample = async function(exampleId = 'pendulum') {
     // used to clear the plots of the one workspace there was and warn about
     // it; with tabs there is nothing to clear and nothing to warn about.
     const isProjectExample = !!ex.projectPath;
-    const useNewTab = !isProjectExample && this._tabsEnabled?.() && this.plotManager.hasAnyTraces();
-    const needsConfirm = isProjectExample
-        ? (this.files.size > 0 || this.plotManager.hasAnyTraces())
-        : (!useNewTab && this.plotManager.hasAnyTraces());
-    if (needsConfirm) {
-        const ok = await Modal.confirm(
-            i18n.t(isProjectExample ? 'loadProjectExampleWarning' : 'loadExampleWarning'),
-            { icon: '🎓' },
-        );
+    const useNewTab = !isProjectExample && this._tabsEnabled?.()
+        && (this.plotManager.hasAnyTraces() || !!this._griddedMapHoldsTab?.());
+    const confirmKey = this._exampleConfirmKey(exampleId);
+    if (confirmKey && !confirmed) {
+        const ok = await Modal.confirm(i18n.t(confirmKey), { icon: '🎓' });
         if (!ok) return;
     }
 
@@ -3786,7 +3907,7 @@ proto.initDragAndDrop = function() {
     const hideDropTarget = () => {
         dragDepth = 0;
         dropZone.classList.remove('dragging', 'subsequent-drop', 'initial-file-drop');
-        if (!wasInitiallyVisible && this.files?.size) dropZone.classList.remove('active');
+        if (!wasInitiallyVisible) dropZone.classList.remove('active');
     };
 
     // The initial drop zone is hidden after the first load, so file drops must
@@ -3854,6 +3975,25 @@ proto.initTopBarToggle = function() {
         onToggle: () => this.toggleTopBar(),
     });
     topBar.insertAdjacentElement('afterend', this._topBarEdgeToggle);
+    // A menu of the bar that opens over the pill covers it; one that opens
+    // elsewhere leaves it whole.
+    const sync = () => requestAnimationFrame(() => this._syncTopBarPillUnderMenu());
+    new MutationObserver(sync).observe(topBar, { subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
+    window.addEventListener('resize', sync);
+};
+
+proto._syncTopBarPillUnderMenu = function() {
+    const rail = this._topBarEdgeToggle;
+    const pill = rail?.querySelector('.edge-toggle') || rail;
+    const topBar = document.querySelector('.top-bar');
+    if (!rail || !pill || !topBar) return;
+    const p = pill.getBoundingClientRect();
+    const covered = [...topBar.querySelectorAll('.example-menu')].some((menu) => {
+        if (menu.hidden || !menu.getClientRects().length) return false;
+        const m = menu.getBoundingClientRect();
+        return m.left < p.right + 4 && m.right > p.left - 4 && m.top < p.bottom + 4 && m.bottom > p.top - 4;
+    });
+    rail.classList.toggle('is-under-menu', covered);
 };
 
 // ─── Sidebar resize ────────────────────────────────────────────
@@ -3872,6 +4012,20 @@ proto.toggleSidebar = function() {
 proto._syncSidebarEdgeToggle = function() {
     if (!this._sidebarEdgeToggle) return;
     syncEdgeToggle(this._sidebarEdgeToggle, document.getElementById('sidebar')?.classList.contains('hidden'));
+};
+
+/**
+ * The sidebar's width in px, within what a drag of its edge allows
+ * (200–600). Returns the width it got.
+ */
+proto.setSidebarWidth = function(width) {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return null;
+    const w = Math.round(Math.max(200, Math.min(600, Number(width))));
+    sidebar.style.width = `${w}px`;
+    this._updateSidebarResizeProxy?.();
+    setTimeout(() => this.plotManager.resizeAll(), 50);
+    return w;
 };
 
 proto.initSidebarResize = function() {
@@ -3918,6 +4072,7 @@ proto.initSidebarResize = function() {
 
     handle.addEventListener('pointerdown', startResize);
     proxy.addEventListener('pointerdown', startResize);
+    this._updateSidebarResizeProxy = updateProxy;
 
     document.addEventListener('pointermove', (e) => {
         if (!isResizing) return;

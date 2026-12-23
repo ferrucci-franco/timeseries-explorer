@@ -97,10 +97,16 @@ full-height bands.
 
   | fraction | level | opacity |
   |---|---|---|
-  | (0, 10 %) | 1 | 0.35 |
-  | [10 %, 50 %) | 2 | 0.55 |
-  | [50 %, 100 %) | 3 | 0.8 |
+  | (0, 10 %) | 1 | 0.6 |
+  | [10 %, 50 %) | 2 | 0.75 |
+  | [50 %, 100 %) | 3 | 0.9 |
   | 100 % | 4 | 1.0 |
+
+  The strip is 8 px high (`NAN_STRIP_HEIGHT_PX`), and a mark is never narrower
+  than 6 px (`NAN_STRIP_MIN_MARK_PX`), widened about its centre. Until 2026-12
+  it was 5 px high, a mark as narrow as its 2 px column and level 1 at 0.35: one
+  glitch replaced by NaN in a pendulum logged for three minutes (one sample in
+  9 500) drew a 2 × 5 px mark at 35 % that nobody could find.
 
   Adjacent columns of the same level merge into one bar. This keeps the useful parts of
   the old amber levels (the "dense" wash that showed *where* scattered NaN sit, and the
@@ -177,6 +183,13 @@ Gaps ─────────────────────────
   cursor readout. It stays inside the plot panel and keeps its place (per panel) when
   its settings change or it is reopened.
 - One block per file on the panel: Δt is a property of each file's time axis.
+- **Several files** (since 2026-12): one block per file stacked ten identical forms
+  taller than the plot (ten runs of the same logger). With more than one file the panel
+  opens on a block **All n files** — Δt (when the files all measure time, or all count
+  rows), the threshold and Auto, applied to every file — and the total of gaps, then
+  **one line per file**: its name, its Δt and what it found, amber when it has gaps. A
+  line opens that file's own block under it, one at a time. The panel never grows past
+  the plot: the list scrolls under the header. One file: the block as before.
 - Calendar axes offer ms / s / min / h / d; other axes show a plain number in the axis
   units.
 - Editing Δt switches that file to *manual*; **Auto** re-runs the estimate and switches

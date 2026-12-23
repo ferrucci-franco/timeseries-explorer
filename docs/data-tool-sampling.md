@@ -2,7 +2,7 @@
 
 > Status: **implemented**.
 > Scope: four new entries in the sidebar *Data tools* picker — *Fill missing
-> data*, *Detrend*, *Digital filter* and *Resample*. The original four tools are
+> data*, *Detrend*, *Filter* (first called *Digital filter*) and *Resample*. The original four tools are
 > untouched. §§1–4b and 5–7 cover filling and resampling; §9 covers detrending
 > and filtering.
 
@@ -85,13 +85,35 @@ ends* is set to hold the nearest known value.
 Not to be confused with `resample.js` next to it, which is min/max decimation
 for the *drawing* path and never touches stored data.
 
-Three ways to say what grid you want, all resolving to one Δt through
+Four ways to say what uniform grid you want, all resolving to one Δt through
 `planResampleGrid`:
 
 - **New Δt** — an absolute step, in seconds on a calendar axis and in the axis's
   own units otherwise. Explicitly **not** required to divide the original Δt.
 - **Rate factor** — 2 doubles the sample rate, 0.5 halves it.
 - **Number of samples** — spanning the same interval.
+- **Complete missing timestamps** — the file's own Δt, offered only when every
+  step is a whole multiple of it.
+
+And one grid that is not uniform:
+
+- **Calendar period** (`gridMode: 'calendar'`, `period`: `day`, `week`, `month`
+  or `year`; #585) — one value per UTC calendar period, the monthly mean of a
+  daily record, say. A month is 28 to 31 days, so no Δt gives it. Each bin is
+  the period itself, `[start, next start)`, half-open, labelled at its **start**
+  (pandas' `'MS'`); weeks start on Monday. The edges are `utcPeriodStart` /
+  `utcPeriodEnd` from `definite-integral.js`, the functions the integral's
+  *Group by* uses, so a month is the same month in both. The first bin is the
+  period holding the first sample, the last the one holding the last; a period
+  with no samples comes out NaN and is counted as empty. Only on a calendar
+  axis (elsewhere the option is disabled with the reason, and the kernel
+  refuses it: `dataToolResampleCalendarNotDatetime`), and only with a bin
+  method — a period is an interval, there is no instant in it to read
+  (`dataToolResampleCalendarBinOnly`). The summary names the period and the
+  count instead of a Δt; the dataset's `metadata.resample.step` is the mean
+  length of its periods. A lazy file runs the same bins a chunk at a time
+  (`createResampler`), bit for bit (`scripts/test-resample-calendar.mjs`,
+  `scripts/test-lazy-datasets.mjs`).
 
 The field opens holding the file's *own* Δt, so any edit reads as a change from
 the status quo, and a live summary states the result before anything is
@@ -114,7 +136,8 @@ the interval around *t* and reduce every source sample in it. `mean` is a boxcar
 low-pass followed by sampling, i.e. the anti-aliased downsample; `median` is its
 outlier-proof sibling; `min`/`max` keep the envelope, so a spike survives a 100×
 reduction instead of being averaged away. Bins are centred on their grid point
-(`[t − Δt/2, t + Δt/2)`) so the reduced series stays in phase with the original.
+(`[t − Δt/2, t + Δt/2)`) so the reduced series stays in phase with the original
+— except on the calendar grid, where a bin is its period, labelled at its start.
 
 ## 4. Holes are not bridged by the resampler
 
@@ -548,7 +571,7 @@ non-finite. For a linear detrend the panel reports the drift it removed, per
 second on a real time axis and per sample without one — the one number that
 makes a detrend checkable, since the result looks trendless either way.
 
-### Digital filter
+### Filter
 
 `a₀·y[n] = b₀·x[n] + b₁·x[n−1] + … − a₁·y[n−1] − …`. The coefficients come from
 one of two places, chosen at the top of the panel:

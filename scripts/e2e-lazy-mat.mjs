@@ -16,6 +16,9 @@
 //     in-memory ones draw — same instants, same values;
 //   · the histogram of a series of the second table has the same edges and
 //     the same bars in both;
+//   · a 0/1 series (a boolean) goes through the data tools and a formula in
+//     both: offered as a source, a filter, a moving average and a formula
+//     read every row and match the in-memory ones;
 //   · a derivative made with the Data Tools panel on the lazy file is an
 //     expression over the file, with values;
 //   · reloading the file reads it by parts again and keeps the plots;
@@ -198,6 +201,74 @@ try {
     assert.equal(histMemory.finite[0], STEPS);
     assert.deepEqual(histLazy.edges, histMemory.edges, 'the same bins');
     assert.deepEqual(histLazy.bars, histMemory.bars, 'the same bars');
+
+    // A 0/1 series (rotor2.s2, a boolean) in the data tools and in a formula:
+    // the panel offers it in both modes, a filter, a moving average and a
+    // formula over it read every row of the file, and give the numbers they
+    // give in memory (the moving average to rounding: SQL sums in another
+    // order). Its overview follows the time axis when the file's overview is
+    // read again (it was left out, and kept the old instants).
+    {
+        const FLAG = 'rotor2.s2';
+        const call = (page, name, args) => page.evaluate(
+            ({ name, args }) => window.app._aiRunner().call(name, args, { client: 'e2e', connection: 'mat' }),
+            { name, args },
+        );
+        const made = {};
+        for (const [mode, { page }] of Object.entries({ memory, lazy })) {
+            await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'results'));
+            const kind = await page.evaluate(name => {
+                const data = [...window.app.plotManager.files.values()][0].data;
+                return {
+                    type: data.variables[name].dataType,
+                    offered: window.app._getDataToolSourceEntries(data, 'filter').some(([source]) => source === name),
+                };
+            }, FLAG);
+            assert.deepEqual(kind, { type: 'boolean', offered: true }, `${mode}: a boolean the panel offers`);
+            for (const [tool, output, params] of [
+                ['filter', 'flag_lp', { design: { family: 'butterworth', response: 'lowpass', order: 2, cutoff: 5 } }],
+                ['movingAverage', 'flag_ma', { window: 7 }],
+            ]) {
+                const answer = await call(page, 'run_data_tool', { tool, signal: { name: FLAG }, output_name: output, params });
+                assert.ok(answer.ok, `${mode} ${tool}: ${JSON.stringify(answer)}`);
+            }
+            const formula = await call(page, 'create_formula', { name: 'flag_pm', formula: `2*${FLAG} - 1` });
+            assert.ok(formula.ok, `${mode} formula: ${JSON.stringify(formula)}`);
+            assert.equal(formula.result.warning, undefined, `${mode}: the formula has an SQL form, every row`);
+            await page.waitForFunction(() => !window.app._dataToolBusy, null, { timeout: 120000 });
+            await settle(page);
+            // Every row of a window, from the engine or from memory.
+            made[mode] = await page.evaluate(async (names) => {
+                const data = [...window.app.plotManager.files.values()][0].data;
+                const [t0, t1] = [20, 21];
+                if (data._duckdb) {
+                    const result = await data._duckdb.source.getRawColumnsRange(data, names, t0, t1, 10000);
+                    return {
+                        x: Array.from(result.x),
+                        y: Object.fromEntries(names.map(name => [name, Array.from(result.yByVar.get(name))])),
+                        overview: data.variables['rotor2.s2'].data.length === data.variables[data.metadata.timeName].data.length,
+                    };
+                }
+                const time = data.variables[data.metadata.timeName].data;
+                const rows = [];
+                for (let i = 0; i < time.length; i++) if (time[i] >= t0 - 1e-9 && time[i] <= t1 + 1e-9) rows.push(i);
+                return {
+                    x: rows.map(i => time[i]),
+                    y: Object.fromEntries(names.map(name => [name, rows.map(i => data.variables[name].data[i])])),
+                    overview: true,
+                };
+            }, [FLAG, 'flag_lp', 'flag_ma', 'flag_pm']);
+        }
+        assert.ok(made.memory.x.length >= 100, `a window of rows (${made.memory.x.length})`);
+        assert.deepEqual(made.lazy.x, made.memory.x, 'the same rows');
+        assert.deepEqual(made.lazy.y[FLAG], made.memory.y[FLAG], 'the 0/1 series itself');
+        assert.ok(made.memory.y[FLAG].some(v => v === 0) && made.memory.y[FLAG].some(v => v === 1));
+        assert.deepEqual(made.lazy.y.flag_pm, made.memory.y.flag_pm, 'the formula, bit for bit');
+        assert.deepEqual(made.lazy.y.flag_lp, made.memory.y.flag_lp, 'the filter, bit for bit (the same kernel, by chunks)');
+        made.memory.y.flag_ma.forEach((value, i) => assert.ok(Math.abs(made.lazy.y.flag_ma[i] - value) <= 1e-12,
+            `the moving average at row ${i}: ${made.lazy.y.flag_ma[i]} vs ${value}`));
+        assert.equal(made.lazy.overview, true, 'the 0/1 overview follows the time axis');
+    }
 
     // A data tool on the lazy result: an expression over the file.
     {

@@ -378,7 +378,7 @@ assert.match(
 );
 assert.match(
     plotManagerSource,
-    /plotly_legenddoubleclick[\s\S]{0,700}?_refreshMissingOverlayForVisibility\(panelId, plot\)/,
+    /plotly_legenddoubleclick[\s\S]{0,1200}?_refreshMissingOverlayForVisibility\(panelId, plot\)/,
     'legend double-click (isolate / restore) repaints it too',
 );
 // And it costs nothing when the overlay is off: with no bands on screen, no

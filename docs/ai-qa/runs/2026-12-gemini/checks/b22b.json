@@ -1,0 +1,26 @@
+[
+ {
+  "id": "b22-runs90-v2-1",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-runs90-v2-2",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

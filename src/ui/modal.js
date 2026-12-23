@@ -15,10 +15,18 @@ function markTextIcon(icon) {
 }
 
 const Modal = {
+    /** Set by the AI command runner while a command runs: see alert(). */
+    alertSink: null,
+
     /**
      * Show a confirmation dialog
      * @param {string} message - The message to display
-     * @param {Object} options - Optional configuration
+     * @param {Object} options - Optional configuration. Beside title, icon,
+     *   confirmText, cancelText, className and html: `requester` names who
+     *   asks (an AI assistant) in a line above the title; `timeoutMs` answers
+     *   no once it has passed; `focusCancel` puts the focus on Cancel, so a
+     *   key pressed out of habit does not say yes; `signal` (an AbortSignal)
+     *   closes the dialog with a no.
      * @returns {Promise<boolean>} - Resolves to true if confirmed, false if cancelled
      */
     confirm(message, options = {}) {
@@ -46,6 +54,13 @@ const Modal = {
             else icon.textContent = options.icon || '⚠️';
             markTextIcon(icon);
             content.appendChild(icon);
+
+            if (options.requester) {
+                const requester = document.createElement('div');
+                requester.className = 'modal-requester';
+                requester.textContent = options.requester;
+                content.appendChild(requester);
+            }
 
             // Message
             const messageDiv = document.createElement('div');
@@ -81,16 +96,25 @@ const Modal = {
             document.body.appendChild(overlay);
 
             let settled = false;
+            let timer = 0;
+            const onAbort = () => finish(false);
             const finish = (result) => {
                 if (settled) return;
                 settled = true;
+                clearTimeout(timer);
+                options.signal?.removeEventListener?.('abort', onAbort);
                 document.removeEventListener('keydown', escHandler);
                 this.close(overlay, previousActive);
                 resolve(result);
             };
+            if (Number(options.timeoutMs) > 0) timer = setTimeout(() => finish(false), Number(options.timeoutMs));
+            if (options.signal) {
+                if (options.signal.aborted) queueMicrotask(onAbort);
+                else options.signal.addEventListener('abort', onAbort, { once: true });
+            }
 
-            // Focus confirm button
-            setTimeout(() => confirmBtn.focus(), 100);
+            // Focus confirm button (or Cancel, when asked)
+            setTimeout(() => (options.focusCancel ? cancelBtn : confirmBtn).focus(), 100);
 
             // Close on overlay click
             overlay.addEventListener('click', (e) => {
@@ -393,6 +417,20 @@ const Modal = {
      * with ESC or an overlay click reports the box as the user left it.
      */
     alert(title, body, options = {}) {
+        // While an AI assistant's command runs (src/ai/commands.js), a notice
+        // it causes goes back in the command's answer instead of a dialog
+        // that waits for a click: a user who drives the app by voice could
+        // not close it. Questions (confirm, choice) are always shown.
+        if (typeof Modal.alertSink === 'function') {
+            let text = String(body ?? '');
+            if (options.html) {
+                const holder = document.createElement('div');
+                holder.innerHTML = text;
+                text = holder.textContent || '';
+            }
+            Modal.alertSink({ title: String(title || ''), text: [text, options.highlightText].filter(Boolean).join('\n').trim() });
+            return Promise.resolve(options.checkboxLabel ? { checked: false } : undefined);
+        }
         return new Promise((resolve) => {
             const previousActive = document.activeElement;
             const overlay = document.createElement('div');

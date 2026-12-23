@@ -67,13 +67,78 @@ try {
     const box = await page.locator(`.layout-panel[data-id="${panelId}"] .nsewdrag`).first().boundingBox();
     const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
 
+    // ── The mouse's zoom box looks like a finger's window ──
+    // Plotly's own box — the plot greyed around it, corner marks — is not
+    // shown; the app's band is laid over the box Plotly has in mind: a light
+    // fill inside, edges of the accent colour. The zoom stays Plotly's.
+    const band = () => page.evaluate((id) => {
+        const el = document.querySelector('.touch-window-zoom-band');
+        const plotly = document.querySelector(`.layout-panel[data-id="${id}"] .zoomlayer .zoombox`);
+        const corners = document.querySelector(`.layout-panel[data-id="${id}"] .zoomlayer .zoombox-corners`);
+        const r = el?.getBoundingClientRect();
+        const style = el && getComputedStyle(el);
+        return {
+            band: el ? { source: el.dataset.source, axis: el.dataset.axis, left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+                edges: ['Top', 'Right', 'Bottom', 'Left'].filter(side => parseFloat(style[`border${side}Width`]) > 0).join(' '),
+                filled: style.backgroundColor !== 'rgba(0, 0, 0, 0)' } : null,
+            plotly: plotly ? getComputedStyle(plotly).visibility : null,
+            corners: corners ? getComputedStyle(corners).visibility : null,
+        };
+    }, panelId);
+    const close = (a, b, what) => assert.ok(Math.abs(a - b) <= 2, `${what}: ${a} and ${b}`);
+    {
+        const start = at(0.3, 0.2);
+        await page.mouse.move(...start);
+        await page.mouse.down();
+        // Sideways, nearly level: Plotly's span of X, the height of the plot.
+        const level = [at(0.55, 0.2)[0], start[1] + 6];
+        await page.mouse.move(...level, { steps: 6 });
+        await page.waitForTimeout(120);
+        let seen = await band();
+        assert.deepEqual([seen.band?.source, seen.band?.axis, seen.band?.edges, seen.band?.filled], ['mouse', 'x', 'Right Left', true], 'a level drag: a filled band with a left and a right edge');
+        close(seen.band.left, start[0], 'from where the button went down');
+        close(seen.band.right, level[0], 'to where the pointer is');
+        close(seen.band.top, box.y, 'the height of the plot');
+        close(seen.band.bottom, box.y + box.height, 'to its bottom');
+        assert.deepEqual([seen.plotly, seen.corners], ['hidden', 'hidden'], 'Plotly\'s grey and its corner marks are not shown');
+        // Up or down, nearly straight: its span of Y, the width of the plot.
+        const straight = [start[0] + 5, at(0.3, 0.7)[1]];
+        await page.mouse.move(...straight, { steps: 6 });
+        await page.waitForTimeout(120);
+        seen = await band();
+        assert.deepEqual([seen.band?.axis, seen.band?.edges], ['y', 'Top Bottom'], 'a straight drag down: a band with a top and a bottom edge');
+        close(seen.band.left, box.x, 'the width of the plot');
+        close(seen.band.right, box.x + box.width, 'to its right edge');
+        close(seen.band.top, start[1], 'from the start');
+        close(seen.band.bottom, straight[1], 'to the pointer');
+        // Across: a rectangle of what was dragged.
+        const corner = at(0.5, 0.6);
+        await page.mouse.move(...corner, { steps: 6 });
+        await page.waitForTimeout(120);
+        seen = await band();
+        assert.deepEqual([seen.band?.axis, seen.band?.edges, seen.band?.filled], ['xy', 'Top Right Bottom Left', true], 'across: a filled rectangle with four edges');
+        close(seen.band.left, start[0], 'its left'); close(seen.band.top, start[1], 'its top');
+        close(seen.band.right, corner[0], 'its right'); close(seen.band.bottom, corner[1], 'its bottom');
+        // Back to where it started: no box, and letting go zooms nothing.
+        await page.mouse.move(start[0] + 2, start[1] + 2, { steps: 6 });
+        await page.waitForTimeout(120);
+        assert.equal((await band()).band, null, 'back at the start there is no box');
+        await page.mouse.up();
+        await page.waitForTimeout(SETTLE);
+        assert.deepEqual(await xRange(page, panelId), initial, 'and nothing was zoomed');
+        assert.equal(await lastViewDisabled(), true, 'nor anything to go back to');
+    }
+
     // ── Step 1: box zoom with the mouse ──
     await page.mouse.move(...at(0.3, 0.2));
     await page.mouse.down();
     await page.mouse.move(...at(0.45, 0.6), { steps: 8 });
     await page.mouse.move(...at(0.6, 0.8), { steps: 8 });
+    await page.waitForTimeout(120);
+    assert.equal((await band()).band?.axis, 'xy', 'the box of the zoom is the band');
     await page.mouse.up();
     await page.waitForTimeout(SETTLE);
+    assert.equal(await page.locator('.touch-window-zoom-band').count(), 0, 'released, the band is gone');
     const zoomed = await xRange(page, panelId);
     assert.ok(zoomed[1] - zoomed[0] < (initial[1] - initial[0]) * 0.5, `the box zoom narrowed X (${zoomed})`);
     assert.equal(await lastViewDisabled(), false, 'Last view is enabled once the view changed');

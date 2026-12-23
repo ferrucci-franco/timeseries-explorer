@@ -10,9 +10,11 @@
 // built on the arrays the in-memory path holds (_buildDataToolResult). Bit for
 // bit, with the counts and the notes the panel shows:
 //
-//   · spikes at every sensitivity, replaced by NaN and by interpolation; hard
-//     bounds and IQR replaced by interpolation (IQR by NaN stays SQL); the
-//     outlier count;
+//   · spikes at every sensitivity (the narrower windows of 11 to 20 too),
+//     replaced by NaN and by interpolation; hard bounds and IQR replaced by
+//     interpolation (IQR by NaN stays SQL); points picked by hand (rectangles
+//     that add and take out, clicks that flip a point), by NaN and by
+//     interpolation; the outlier count;
 //   · the fill: the seven methods, gap limits, the ends held or left, on a
 //     jittered axis (in time) and on one that goes backwards (on row numbers);
 //     the counts and the note on what was left missing;
@@ -166,6 +168,29 @@ async function create(h, sourceName, outputName, config) {
         targetMode: 'create', tool: config.tool, lazy: true,
     }, config, { silent: true });
 }
+// A selection by hand over `name` of an in-memory copy: what the panel
+// builds from rectangles drawn and points clicked, in the data's coordinates.
+function manualOps(eagerData, name) {
+    const t = eagerData.variables[eagerData.metadata.timeName].data;
+    const v = eagerData.variables[name].data;
+    const n = v.length;
+    const at = (i) => ({ t: t[i], v: v[i] });
+    const finiteFrom = (i) => { while (!Number.isFinite(v[i])) i++; return i; };
+    const p = at(finiteFrom(Math.floor(n * 0.7)));
+    const q = at(finiteFrom(Math.floor(n * 0.05)));
+    return [
+        // Everything above 40 in the first half of the file: its spikes.
+        { op: 'add', t0: t[0], t1: t[Math.floor(n / 2)], v0: 40, v1: 100 },
+        // A band of ordinary samples, drawn right to left, bottom to top.
+        { op: 'add', t0: t[Math.floor(n * 0.6)], t1: t[Math.floor(n * 0.55)], v0: 1, v1: -1 },
+        // Part of the first rectangle taken back out.
+        { op: 'remove', t0: t[Math.floor(n * 0.1)], t1: t[Math.floor(n * 0.2)], v0: -1e9, v1: 1e9 },
+        // A click selects one point, another takes one of the band back.
+        { op: 'toggle', ...p },
+        { op: 'toggle', ...q },
+        { op: 'toggle', ...q },
+    ];
+}
 // The in-memory tool, built as the panel builds it.
 function expected(eh, eagerData, sourceName, config) {
     const variable = eagerData.variables[sourceName];
@@ -212,7 +237,7 @@ const eh = app(eager);
     let created = 0;
     let withNotes = 0;
     for (const source of ['a', 'b']) {
-        for (const sensitivity of [1, 4, 6, 10]) {
+        for (const sensitivity of [1, 4, 6, 10, 13, 17, 20]) {
             for (const replacement of ['nan', 'interpolate']) {
                 const config = { tool: 'removeOutliers', method: 'spike', params: { sensitivity }, replacement };
                 const { want } = await check(h, eh, lazy, eager, source, `sp_${source}_${sensitivity}_${replacement}`,
@@ -232,6 +257,15 @@ const eh = app(eager);
             await check(h, eh, lazy, eager, 'a', `o_${method}_${params.lower ?? 'x'}_${replacement}`, config, ['method', 'replacement', 'outlierCount']);
             created++;
         }
+    }
+    // Picked by hand: rectangles in the data's coordinates (time, value), one
+    // that takes points back out, clicks on a row's own time and value — one
+    // selecting a point, one flipping a point a rectangle had selected.
+    for (const replacement of ['nan', 'interpolate']) {
+        const config = { tool: 'removeOutliers', method: 'manual', params: { ops: manualOps(eager, 'a') }, replacement };
+        const { want } = await check(h, eh, lazy, eager, 'a', `man_${replacement}`, config, ['method', 'replacement', 'outlierCount']);
+        assert.ok(want.count > 20, `manual (${replacement}): the selection holds rows (${want.count})`);
+        created++;
     }
     const sinkRun = h.dataToolVariablesByFile.get('f').get('o_iqr_x_interpolate');
     assert.ok(sinkRun.lazySink, 'an interpolating IQR run has a sink');
@@ -292,6 +326,8 @@ const eh = app(eager);
     const axis = await h._lazyAxisSteps(lazy);
     const jobs = [
         ['spikes', { tool: 'removeOutliers', method: 'spike', params: { sensitivity: 6 }, replacement: 'interpolate', sourceName: 'a' }],
+        ['narrow spikes', { tool: 'removeOutliers', method: 'spike', params: { sensitivity: 19 }, replacement: 'nan', sourceName: 'a' }],
+        ['manual', { tool: 'removeOutliers', method: 'manual', params: { ops: manualOps(eager, 'a') }, replacement: 'interpolate', sourceName: 'a' }],
         ['fill', { tool: 'interpolate', params: { method: 'akima', maxGap: 0, edges: 'hold', window: 21 }, sourceName: 'a' }],
         ['integral', { tool: 'integrate', params: { method: 'trapezoidal', gapPolicy: 'interpolate', initial: 0 }, sourceName: 'a' }],
     ];
@@ -334,6 +370,7 @@ for (const [label, profile] of [['row filter and rows without time', filteredPro
     const fh = app(data);
     const rh = app(reference);
     await check(fh, rh, data, reference, 'v', 'sp', { tool: 'removeOutliers', method: 'spike', params: { sensitivity: 6 }, replacement: 'interpolate' }, ['outlierCount'], `${label}: spikes`);
+    await check(fh, rh, data, reference, 'v', 'mp', { tool: 'removeOutliers', method: 'manual', params: { ops: manualOps(reference, 'v') }, replacement: 'interpolate' }, ['outlierCount'], `${label}: picked by hand`);
     await check(fh, rh, data, reference, 'v', 'fi', { tool: 'interpolate', params: { method: 'linear', maxGap: 0, edges: 'leave', window: 21 } }, ['filledCount', 'skippedCount'], `${label}: fill`);
     await check(fh, rh, data, reference, 'v', 'ii', { tool: 'integrate', params: { method: 'trapezoidal', gapPolicy: 'interpolate', initial: 0 } }, ['nanSegmentCount', 'gapCount', 'uncoveredTime'], `${label}: integral`);
     await duck.release(data);

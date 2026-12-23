@@ -216,6 +216,7 @@ proto._ensureIntegralState = function(plot) {
 proto._invalidateIntegralForDataChange = function(plot) {
     if (!plot || plot.mode !== 'integral') return;
     clearTimeout(plot._integralRecomputeTimer);
+    plot._integralRecomputeTimer = null;
     plot._integralToken = (plot._integralToken || 0) + 1;
     const state = this._ensureIntegralState(plot);
     state.warnings = [];
@@ -274,7 +275,7 @@ proto._addIntegralTrace = function(panelId, varName, panelEl, plot) {
     this._ensureIntegralState(plot);
     if (!plot.div) this._createIntegralChart(panelId, panelEl);
     else {
-        this._refreshIntegralTimePlot(panelId, plot, { preserveView: true });
+        this._refreshIntegralTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         this._scheduleIntegralRecompute(panelId, { immediate: true });
     }
 };
@@ -431,9 +432,13 @@ proto._createIntegralChart = function(panelId, panelEl) {
         const observer = new ResizeObserver(() => {
             clearTimeout(timer);
             timer = setTimeout(() => {
-                Plotly.Plots.resize(timeDiv);
-                Plotly.Plots.resize(integralDiv);
-                Plotly.Plots.resize(pieDiv);
+                // A chart hidden or taken off the page (the panel was split or
+                // rebuilt meanwhile) has nothing to resize; Plotly would reject.
+                for (const div of [timeDiv, integralDiv, pieDiv]) {
+                    if (div?.isConnected && div.offsetParent !== null && div._fullLayout) {
+                        Plotly.Plots.resize(div)?.catch?.(() => {});
+                    }
+                }
             }, 50);
         });
         observer.observe(panelEl);
@@ -477,7 +482,9 @@ proto._buildIntegralTimeLayout = function(plot) {
 proto._refreshIntegralTimePlot = function(panelId, plot = this.plots.get(panelId), options = {}) {
     if (!plot?.div || plot.mode !== 'integral') return Promise.resolve();
     const xRange = options.preserveView ? plot.div._fullLayout?.xaxis?.range : null;
-    const yRange = options.preserveView ? plot.div._fullLayout?.yaxis?.range : null;
+    // preserveY === false leaves Y on autorange so it takes in a signal added or
+    // dropped; X keeps the zoom.
+    const yRange = options.preserveView && options.preserveY !== false ? plot.div._fullLayout?.yaxis?.range : null;
     const layout = this._buildIntegralTimeLayout(plot);
     if (Array.isArray(xRange)) layout.xaxis = { ...(layout.xaxis || {}), range: xRange, autorange: false };
     if (Array.isArray(yRange)) layout.yaxis = { ...(layout.yaxis || {}), range: yRange, autorange: false };
@@ -564,8 +571,16 @@ proto._setIntegralLegendSelection = function(panelId, plot, selectedTrace, actio
 proto._removeIntegralTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis on
+    // the whole signal and lost the user's zoom. X stays; Y refits to the
+    // signals left; the drawer is rendered again for the signals it lists.
+    this._refreshIntegralTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderIntegralOptionsPanel(panelId, plot);
+    this._scheduleIntegralRecompute(panelId, { immediate: true });
 };
 
 // ─── Temporal selection (identical mechanic to FFT / Histogram / Profile) ──
@@ -698,6 +713,7 @@ proto._installIntegralSelectionHandlers = function(panelId, plot) {
         if (lo > hi) [lo, hi] = [hi, lo];
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.x1 = Math.max(domain.min, Math.min(domain.max, lo));
         state.x2 = Math.max(domain.min, Math.min(domain.max, hi));
         this._updateIntegralSelectionShapes(panelId, plot);
@@ -723,6 +739,7 @@ proto._setIntegralRangeMode = function(panelId, full) {
     if (state.rangeFull === full) return;
     state.autoRangeWarning = null;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.rangeFull = full;
     if (!full) {
         const axis = plot.div?._fullLayout?.xaxis;
@@ -804,6 +821,7 @@ proto._resetIntegralView = function(panelId) {
     const state = this._ensureIntegralState(plot);
     state.rangeFull = true;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.autoRangeWarning = null;
     state.x1 = null;
     state.x2 = null;
@@ -861,6 +879,23 @@ proto._installIntegralSplitterHandlers = function(panelId, plot) {
     void panelId;
 };
 
+/**
+ * The share of the result area the bars take beside the pie (0.2–0.85), as
+ * dragging the splitter between them sets it. Returns the share kept, or null
+ * when the pie is not shown and there is no split.
+ */
+proto._setIntegralPieSplit = function(panelId, fraction) {
+    const plot = this.plots.get(panelId);
+    if (!plot?.integralContainer || !Number.isFinite(fraction)) return null;
+    const state = this._ensureIntegralState(plot);
+    state.pieSplit = Math.max(0.2, Math.min(0.85, fraction));
+    plot.integralContainer.style.setProperty('--integral-pie-split', `${Math.round(state.pieSplit * 1000) / 10}%`);
+    if (!plot._integralPieVisible) return null;
+    Plotly.Plots.resize(plot.integralDiv);
+    if (plot.integralPieDiv) Plotly.Plots.resize(plot.integralPieDiv);
+    return state.pieSplit;
+};
+
 // The bars|pie splitter. Same mechanic as the one above it, on the PERPENDICULAR
 // axis: with rows outside the split runs left-right, with columns outside it
 // runs top-bottom, so neither pane is ever squeezed into a sliver.
@@ -878,10 +913,7 @@ proto._installIntegralPieSplitterHandlers = function(panelId, plot) {
         const fraction = state.layout === 'vertical'
             ? (event.clientX - rect.left) / rect.width
             : (event.clientY - rect.top) / rect.height;
-        state.pieSplit = Math.max(0.2, Math.min(0.85, fraction));
-        plot.integralContainer.style.setProperty('--integral-pie-split', `${Math.round(state.pieSplit * 1000) / 10}%`);
-        Plotly.Plots.resize(plot.integralDiv);
-        if (plot.integralPieDiv) Plotly.Plots.resize(plot.integralPieDiv);
+        this._setIntegralPieSplit(panelId, fraction);
     };
     splitter.addEventListener('mousedown', event => { dragging = true; event.preventDefault(); document.body.classList.add('fft-split-dragging'); });
     const onMove = event => { if (dragging) apply(event); };
@@ -894,16 +926,85 @@ proto._installIntegralPieSplitterHandlers = function(panelId, plot) {
 
 // ─── Computation ──────────────────────────────────────────────────────────
 
+const INTEGRAL_OPTION_KEYS = new Set(['method', 'unitOverride', 'integralUnit', 'scale', 'extendLastSample',
+    'discardIncompleteEnds', 'missingPolicy', 'groupBy', 'quantity', 'orientation', 'sort', 'showPie', 'showValues']);
+const INTEGRAL_FLAGS = new Set(['extendLastSample', 'discardIncompleteEnds', 'showPie', 'showValues']);
+// What only a calendar axis offers (the panel greys it out elsewhere).
+const INTEGRAL_CALENDAR_ONLY = {
+    discardIncompleteEnds: value => value === true,
+    missingPolicy: value => value.startsWith('discard-'),
+    groupBy: value => value !== 'none',
+    quantity: value => value === 'per-day',
+};
+
+// The settings the options panel changes, each as its control does: the panel
+// calls this, and so does a command (src/ai/commands.js). Each recomputes; the
+// grouping rebuilds the panel, the unit relabels the time plot. A value the
+// control would not take (or greys out without a calendar axis) is ignored,
+// as there. Returns whether anything changed.
+proto._setIntegralOptions = function(panelId, patch = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return false;
+    const state = this._ensureIntegralState(plot);
+    const calendar = this._integralHasCalendarAxis(plot);
+    let changed = false;
+    let rebuild = false;
+    let relabel = false;
+    for (const [key, raw] of Object.entries(patch)) {
+        if (!INTEGRAL_OPTION_KEYS.has(key)) continue;
+        if (INTEGRAL_FLAGS.has(key) ? typeof raw !== 'boolean' : typeof raw !== 'string') continue;
+        const value = key === 'unitOverride' ? raw.trim().slice(0, 24) : raw;
+        // The app's own reading of a saved state says what is valid.
+        if (this._normalizeIntegralState({ [key]: value })[key] !== value) continue;
+        if (!calendar && INTEGRAL_CALENDAR_ONLY[key]?.(value)) continue;
+        if (state[key] === value) continue;
+        state[key] = value;
+        changed = true;
+        if (key === 'groupBy') rebuild = true;
+        if (key === 'unitOverride') relabel = true;
+    }
+    if (!changed) return false;
+    if (rebuild) this._renderIntegralOptionsPanel(panelId, plot);
+    if (relabel) this._refreshIntegralTimePlot(panelId, plot, { preserveView: true });
+    this._scheduleIntegralRecompute(panelId, { immediate: true });
+    return true;
+};
+
+// The range the integral reads, as the range section sets it: the whole
+// signal, or [x1, x2] on the time axis, kept inside the signal.
+proto._setIntegralRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    if (full) {
+        this._setIntegralRangeMode(panelId, true);
+        return;
+    }
+    const state = this._ensureIntegralState(plot);
+    const domain = this._integralDomain(plot);
+    const clamp = (value) => (domain ? Math.max(domain.min, Math.min(domain.max, value)) : value);
+    state.autoRangeWarning = null;
+    state.autoRangeLimited = false;
+    state.rangeByUser = true;
+    state.rangeFull = false;
+    state.x1 = clamp(Math.min(x1, x2));
+    state.x2 = clamp(Math.max(x1, x2));
+    this._updateIntegralSelectionShapes(panelId, plot);
+    this._renderIntegralOptionsPanel(panelId, plot);
+    this._scheduleIntegralRecompute(panelId, { immediate: true });
+};
+
 proto._scheduleIntegralRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.integralDiv || plot.mode !== 'integral') return;
     clearTimeout(plot._integralRecomputeTimer);
+    plot._integralRecomputeTimer = null;
     // A lazy file's read in flight answers settings that have just changed:
     // stop it now, so the new one does not wait behind it (#385). What it drew
     // stays on screen until the new result replaces it.
     this._abortAnalysisRun(plot, '_integralRunAbort');
     this._abortAnalysisRun(plot, '_integralEagerAbort');
     const run = () => {
+        plot._integralRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
         const state = this._ensureIntegralState(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'integral');
         if (adjusted) this._updateIntegralSelectionShapes(panelId, plot);
@@ -1908,6 +2009,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         if (v !== null && domain) v = Math.max(domain.min, Math.min(domain.max, v));
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state[key] = v;
         this._updateIntegralSelectionShapes(panelId, plot);
     };
@@ -1933,8 +2035,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'trapezoidal', label: text('integralTrapezoidal') },
         { value: 'rectangular', label: text('integralRectangular') },
     ], state.method, value => {
-        state.method = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { method: value });
     }));
     // Declaring the signal's unit. Free text, because the space of units is
     // infinite and a dropdown of them could only ever be wrong — but free text
@@ -1965,11 +2066,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
     renderUnitHint();
     unitInput.addEventListener('input', renderUnitHint);
     const commitUnit = () => {
-        const value = unitInput.value.trim().slice(0, 24);
-        if (value === state.unitOverride) return;
-        state.unitOverride = value;
-        this._refreshIntegralTimePlot(panelId, plot, { preserveView: true });
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { unitOverride: unitInput.value });
     };
     unitInput.addEventListener('change', commitUnit);
     unitInput.addEventListener('blur', commitUnit);
@@ -1981,8 +2078,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'hour', label: text('integralPerHour') },
         { value: 'second', label: text('integralPerSecond') },
     ], state.integralUnit, value => {
-        state.integralUnit = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { integralUnit: value });
     }));
     row(text('integralScale'), select([
         { value: 'auto', label: text('integralScaleAuto') },
@@ -1994,8 +2090,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'm', label: 'm (10⁻³)' },
         { value: 'u', label: 'µ (10⁻⁶)' },
     ], state.scale, value => {
-        state.scale = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { scale: value });
     }));
 
     // ── Data handling ──
@@ -2003,12 +2098,10 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
     // Points or periods. This is an assertion about what the timestamps MEAN, so
     // it sits with the other data-reading choices rather than under Display.
     row(text('integralExtendLast'), checkbox(state.extendLastSample, checked => {
-        state.extendLastSample = checked;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { extendLastSample: checked });
     }), text('integralExtendLastTip'));
     row(text('integralDiscardEnds'), checkbox(state.discardIncompleteEnds && calendar, checked => {
-        state.discardIncompleteEnds = checked;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { discardIncompleteEnds: checked });
     }, !calendar), calendar ? text('integralDiscardEndsTip') : `${text('integralDiscardEndsTip')} — ${i18n.t('temporalProfileCalendarRequired')}`);
     row(text('integralMissing'), select([
         { value: 'zero', label: text('integralMissingZero') },
@@ -2016,8 +2109,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'discard-day-own', label: text('integralMissingDiscardOwn') },
         { value: 'discard-day-all', label: text('integralMissingDiscardAll') },
     ], state.missingPolicy, value => {
-        state.missingPolicy = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { missingPolicy: value });
     }, calendar ? new Set() : new Set(['discard-day-own', 'discard-day-all'])), text('integralMissingTip'));
 
     // Splitting the domain of integration into calendar periods. It belongs
@@ -2030,9 +2122,7 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'month', label: text('integralGroupMonth') },
         { value: 'year', label: text('integralGroupYear') },
     ], calendar ? state.groupBy : 'none', value => {
-        state.groupBy = value;
-        this._renderIntegralOptionsPanel(panelId, plot);
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { groupBy: value });
     }, calendar ? new Set() : new Set(['day', 'week', 'month', 'year'])),
     calendar ? text('integralGroupByTip') : `${text('integralGroupByTip')} — ${i18n.t('temporalProfileCalendarRequired')}`);
 
@@ -2045,15 +2135,13 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'per-day', label: text('integralQuantityPerDay') },
         { value: 'mean', label: text('integralQuantityMean') },
     ], state.quantity, value => {
-        state.quantity = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { quantity: value });
     }, calendar ? new Set() : new Set(['per-day'])), text('integralQuantityTip'));
     row(text('integralOrientation'), segmented([
         { label: text('integralVertical'), value: 'vertical' },
         { label: text('integralHorizontal'), value: 'horizontal' },
     ], state.orientation, value => {
-        state.orientation = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { orientation: value });
     }));
     // Order only has a meaning when the bars ARE the signals. Grouped, the
     // categories are calendar periods and re-sorting them by size would throw
@@ -2064,18 +2152,15 @@ proto._renderIntegralOptionsPanel = function(panelId, plot) {
         { value: 'desc', label: text('integralSortDesc') },
         { value: 'asc', label: text('integralSortAsc') },
     ], grouped ? 'panel' : state.sort, value => {
-        state.sort = value;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { sort: value });
     });
     sortSelect.disabled = grouped;
     row(text('integralSort'), sortSelect);
     row(text('integralShowPie'), checkbox(state.showPie, checked => {
-        state.showPie = checked;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { showPie: checked });
     }));
     row(text('integralShowValues'), checkbox(state.showValues, checked => {
-        state.showValues = checked;
-        this._scheduleIntegralRecompute(panelId, { immediate: true });
+        this._setIntegralOptions(panelId, { showValues: checked });
     }));
 
     section(text('integralSummary'));

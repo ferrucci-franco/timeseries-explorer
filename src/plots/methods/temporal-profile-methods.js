@@ -5,6 +5,7 @@ import { appendCopyButton } from '../../ui/copy-button.js';
 import { blockText } from '../../utils/clipboard.js';
 import Plotly from '../../vendor/plotly.js';
 import { HOVER_READOUT_TOKEN } from '../../utils/hover-readout.js';
+import { traceColorHex } from '../trace-style.js';
 import {
     AXIS_TICK_LABEL_WIDTH_PX,
     AXIS_TICK_LABEL_WIDTH_SHORT_PX,
@@ -24,6 +25,11 @@ const PROFILE_CATEGORIES = ['workday', 'saturday', 'sunday'];
 const PROFILE_WEEKEND_CATEGORIES = ['workday', 'weekend'];
 const PROFILE_RECOMPUTE_DEBOUNCE_MS = 150;
 const PROFILE_BAR_OPACITY = 0.68;
+// By day type a signal has one curve per type of day, all of its colour: the
+// first type (workdays) is drawn plain, the others dashed or, in columns, in a
+// lighter fill of the same outline.
+const PROFILE_CATEGORY_DASHES = ['solid', 'dash', 'dot'];
+const PROFILE_CATEGORY_FILLS = [1, 0.5, 0.15];
 const PROFILE_RESOLUTION_PRESETS = [1440, 60, 30, 15, 5, 1];
 const PROFILE_PERIOD_DURATION_MINUTES = Object.freeze({
     day: 24 * 60,
@@ -164,9 +170,9 @@ function hasFinite(value) {
 }
 
 function rgba(color, alpha) {
-    const match = /^#([0-9a-f]{6})$/i.exec(String(color || ''));
-    if (!match) return `rgba(100,116,139,${alpha})`;
-    const value = Number.parseInt(match[1], 16);
+    const hex = traceColorHex(color);
+    if (!hex) return `rgba(100,116,139,${alpha})`;
+    const value = Number.parseInt(hex.slice(1), 16);
     return `rgba(${value >> 16},${(value >> 8) & 255},${value & 255},${alpha})`;
 }
 
@@ -325,6 +331,7 @@ proto._ensureTemporalProfileState = function(plot) {
 proto._invalidateTemporalProfileForDataChange = function(plot, fileId = null) {
     if (!plot || plot.mode !== 'temporal-profile') return;
     clearTimeout(plot._temporalProfileRecomputeTimer);
+    plot._temporalProfileRecomputeTimer = null;
     plot._temporalProfileToken = (plot._temporalProfileToken || 0) + 1;
     const state = this._ensureTemporalProfileState(plot);
     state.warnings = [];
@@ -350,7 +357,7 @@ proto._addTemporalProfileTrace = function(panelId, varName, panelEl, plot) {
     this._ensureTemporalProfileState(plot);
     if (!plot.div) this._createTemporalProfileChart(panelId, panelEl);
     else {
-        this._refreshTemporalProfileTimePlot(panelId, plot, { preserveView: true });
+        this._refreshTemporalProfileTimePlot(panelId, plot, { preserveView: true, preserveY: false });
         this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
     }
 };
@@ -519,7 +526,9 @@ proto._buildTemporalProfileTimeLayout = function(plot) {
 proto._refreshTemporalProfileTimePlot = function(panelId, plot = this.plots.get(panelId), options = {}) {
     if (!plot?.div || plot.mode !== 'temporal-profile') return Promise.resolve();
     const xRange = options.preserveView ? plot.div._fullLayout?.xaxis?.range : null;
-    const yRange = options.preserveView ? plot.div._fullLayout?.yaxis?.range : null;
+    // preserveY === false leaves Y on autorange so it takes in a signal added or
+    // dropped; X keeps the zoom.
+    const yRange = options.preserveView && options.preserveY !== false ? plot.div._fullLayout?.yaxis?.range : null;
     const layout = this._buildTemporalProfileTimeLayout(plot);
     if (Array.isArray(xRange)) layout.xaxis = { ...(layout.xaxis || {}), range: xRange, autorange: false };
     if (Array.isArray(yRange)) layout.yaxis = { ...(layout.yaxis || {}), range: yRange, autorange: false };
@@ -579,10 +588,7 @@ proto._handleTemporalProfileLegendClick = function(panelId, plot, key, name, shi
         : plot.traces.find(candidate => this._traceName(candidate.varName, candidate.fileId) === name);
     if (!trace) return;
     if (shiftClick) {
-        const index = plot.traces.indexOf(trace);
-        if (index >= 0) plot.traces.splice(index, 1);
-        if (!plot.traces.length) this._clearPanel(panelId);
-        else this._rebuildPanel(panelId, { preserveView: true });
+        this._removeTemporalProfileTraceFromLegend(panelId, plot, trace);
         return;
     }
     trace.visible = trace.visible === 'legendonly' ? true : 'legendonly';
@@ -624,8 +630,16 @@ proto._setTemporalProfileLegendSelection = function(panelId, plot, selectedTrace
 proto._removeTemporalProfileTraceFromLegend = function(panelId, plot, trace) {
     const index = (plot.traces || []).indexOf(trace);
     if (index >= 0) plot.traces.splice(index, 1);
-    if (!plot.traces.length) this._clearPanel(panelId);
-    else this._rebuildPanel(panelId, { preserveView: true });
+    if (!plot.traces.length) {
+        this._clearPanel(panelId);
+        return;
+    }
+    // Updated in place, as adding one is: a rebuild re-opened the analysis on
+    // the whole signal and lost the user's zoom. X stays; Y refits to the
+    // signals left; the drawer is rendered again for the signals it lists.
+    this._refreshTemporalProfileTimePlot(panelId, plot, { preserveView: true, preserveY: false });
+    this._renderTemporalProfileOptionsPanel(panelId, plot);
+    this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
 };
 
 proto._temporalProfileUnit = function(trace) {
@@ -667,16 +681,103 @@ proto._temporalProfileMinimumResolutionMinutes = function(plot, period = this._e
     return Math.round(minimum * 1e6) / 1e6;
 };
 
+const PROFILE_FLAGS = ['workdays', 'weekends', 'saturdays', 'sundays', 'groupedBars', 'discardIncomplete'];
+
+// The settings the options panel changes, each as its control does: the panel
+// calls this, and so does a command (src/ai/commands.js). Each recomputes; a
+// choice that shows other fields rebuilds the panel. `resolutionMinutes` is
+// the bin width of the period being set (or the current one), kept no finer
+// than the data's step; a preset width is a preset unless `customResolution`.
+// A value the control would not take is ignored, as there. Returns whether
+// anything changed.
+proto._setTemporalProfileOptions = function(panelId, patch = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return false;
+    const state = this._ensureTemporalProfileState(plot);
+    let changed = false;
+    let rebuild = false;
+    const set = (key, value) => {
+        if (state[key] === value) return false;
+        state[key] = value;
+        changed = true;
+        return true;
+    };
+    // The period first: a resolution in the same patch is that period's.
+    const keys = Object.keys(patch).sort((a, b) => (b === 'period') - (a === 'period'));
+    for (const key of keys) {
+        const value = patch[key];
+        if (key === 'period' && TEMPORAL_PROFILE_PERIODS.has(value)) {
+            if (set('period', value)) rebuild = true;
+        } else if (key === 'dayGrouping' && (value === 'all' || value === 'day-type')) {
+            if (set('dayGrouping', value)) rebuild = true;
+        } else if (key === 'combineWeekends' && typeof value === 'boolean') {
+            if (!set('combineWeekends', value)) continue;
+            if (value) state.weekends = state.saturdays || state.sundays;
+            rebuild = true;
+        } else if (PROFILE_FLAGS.includes(key) && typeof value === 'boolean') {
+            set(key, value);
+        } else if (key === 'yearResolution' && (value === 'day' || value === 'month')) {
+            set('yearResolution', value);
+        } else if (key === 'renderMode' && PROFILE_RENDER_MODES.has(value)) {
+            if (set('renderMode', value)) rebuild = true;
+        } else if (key === 'resolutionMinutes') {
+            const period = state.period;
+            const number = Number(value);
+            if (period === 'year' || period === 'multi-year' || !(Number.isFinite(number) && number > 0)) continue;
+            const minimum = this._temporalProfileMinimumResolutionMinutes(plot, period);
+            const resolution = resolutionBelowStep(number, minimum) ? minimum : number;
+            const custom = patch.customResolution === true || !resolutionPresetsForPeriod(period).includes(resolution);
+            if (state.resolutionByPeriod[period] !== resolution) {
+                state.resolutionByPeriod[period] = resolution;
+                changed = true;
+            }
+            if (state.customResolutionByPeriod[period] !== custom) {
+                state.customResolutionByPeriod[period] = custom;
+                changed = rebuild = true;
+            }
+        }
+    }
+    if (!changed) return false;
+    if (rebuild) this._renderTemporalProfileOptionsPanel(panelId, plot);
+    this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+    return true;
+};
+
+// The range the profile reads, as the range section sets it: the whole signal,
+// or [x1, x2] (milliseconds since 1970), kept inside the signal.
+proto._setTemporalProfileRange = function(panelId, { full = true, x1 = null, x2 = null } = {}) {
+    const plot = this.plots.get(panelId);
+    if (!plot) return;
+    if (full) {
+        this._setTemporalProfileRangeMode(panelId, true);
+        return;
+    }
+    const state = this._ensureTemporalProfileState(plot);
+    const domain = this._temporalProfileDomain(plot);
+    const clamp = (value) => (domain ? Math.max(domain.min, Math.min(domain.max, value)) : value);
+    state.autoRangeWarning = null;
+    state.autoRangeLimited = false;
+    state.rangeByUser = true;
+    state.rangeFull = false;
+    state.x1 = clamp(Math.min(x1, x2));
+    state.x2 = clamp(Math.max(x1, x2));
+    this._updateTemporalProfileSelectionShapes(panelId, plot);
+    this._renderTemporalProfileOptionsPanel(panelId, plot);
+    this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+};
+
 proto._scheduleTemporalProfileRecompute = function(panelId, options = {}) {
     const plot = this.plots.get(panelId);
     if (!plot?.temporalProfileDiv || plot.mode !== 'temporal-profile') return;
     clearTimeout(plot._temporalProfileRecomputeTimer);
+    plot._temporalProfileRecomputeTimer = null;
     // A lazy file's query in flight answers settings that have just changed:
     // stop it now, so the new one does not queue behind it on DuckDB (#384).
     // What it drew stays on screen until the new result replaces it.
     this._abortAnalysisRun(plot, '_temporalProfileRunAbort');
     this._abortAnalysisRun(plot, '_temporalProfileEagerAbort');
     const run = () => {
+        plot._temporalProfileRecomputeTimer = null; // fired: no longer waiting (_analysisBusy)
         const state = this._ensureTemporalProfileState(plot);
         const adjusted = this._autoLimitAnalysisRange(plot, state, 'temporal-profile');
         if (adjusted) this._updateTemporalProfileSelectionShapes(panelId, plot);
@@ -946,11 +1047,6 @@ proto._recomputeTemporalProfile = async function(panelId, plot = this.plots.get(
     this._setTemporalProfileStatus(plot, warnings.length ? warnings.join(' | ') : ready, warnings.length ? 'warning' : 'ready');
 };
 
-proto._temporalProfileSeriesColor = function(model, categoryIndex) {
-    if (model.result.period !== 'day' || categoryIndex < 0) return model.trace.color;
-    return this._nextColor(model.traceIndex * 3 + categoryIndex);
-};
-
 proto._buildTemporalProfileTraces = function(plot, models = []) {
     const state = this._ensureTemporalProfileState(plot);
     const traces = [];
@@ -960,7 +1056,8 @@ proto._buildTemporalProfileTraces = function(plot, models = []) {
         const categories = model.result.categories.filter(category => this._temporalProfileCategoryEnabled(state, category.id));
         categories.forEach((category) => {
             const categoryIndex = state.period === 'day' ? temporalProfileCategoryIds(state).indexOf(category.id) : 0;
-            const color = this._temporalProfileSeriesColor(model, categoryIndex);
+            // The colour the signal has in the time series above.
+            const color = model.trace.color;
             const categoryLabel = profileCategoryLabel(category.id);
             const name = categoryLabel ? `${model.name} · ${categoryLabel}` : model.name;
             const x = category.bins.map(bin => bin.centerHours);
@@ -989,7 +1086,7 @@ proto._buildTemporalProfileTraces = function(plot, models = []) {
                     type: 'bar', x, y,
                     name, visible, meta,
                     marker: {
-                        color,
+                        color: categoryIndex > 0 ? rgba(color, PROFILE_CATEGORY_FILLS[categoryIndex]) : color,
                         opacity: PROFILE_BAR_OPACITY,
                         line: { color, width: 1 },
                     },
@@ -1036,7 +1133,7 @@ proto._buildTemporalProfileTraces = function(plot, models = []) {
             traces.push({
                 type: 'scatter', mode: 'lines', x, y,
                 name, visible, meta,
-                line: { color, width: 2 },
+                line: { color, width: 2, dash: PROFILE_CATEGORY_DASHES[categoryIndex] || 'solid' },
                 customdata, hovertemplate,
                 _hoverReadout: hoverReadout,
                 connectgaps: false,
@@ -1056,7 +1153,10 @@ proto._buildTemporalProfileLayout = function(plot, units = {}, models = []) {
         plot_bgcolor: bg,
         font: { color: fontColor, size: 11, family: 'system-ui, sans-serif' },
         showlegend: this.legendPosition !== 'hidden',
-        legend: this._legendConfig(legendBg, gridColor),
+        // In the order of the signals, as the time series above: Plotly turns
+        // the legend round when a trace fills down to the one before it, which
+        // is how the band of the standard deviation is drawn.
+        legend: { ...this._legendConfig(legendBg, gridColor), traceorder: 'normal' },
         barmode: state.groupedBars ? 'group' : 'overlay',
         bargap: state.groupedBars ? 0.08 : 0,
         bargroupgap: state.groupedBars ? 0.04 : 0,
@@ -1272,6 +1372,7 @@ proto._installTemporalProfileSelectionHandlers = function(panelId, plot) {
         if (lo > hi) [lo, hi] = [hi, lo];
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state.x1 = Math.max(domain.min, Math.min(domain.max, lo));
         state.x2 = Math.max(domain.min, Math.min(domain.max, hi));
         this._updateTemporalProfileSelectionShapes(panelId, plot);
@@ -1297,6 +1398,7 @@ proto._setTemporalProfileRangeMode = function(panelId, full) {
     if (state.rangeFull === full) return;
     state.autoRangeWarning = null;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.rangeFull = full;
     if (!full) {
         const axis = plot.div?._fullLayout?.xaxis;
@@ -1373,6 +1475,7 @@ proto._resetTemporalProfileView = function(panelId) {
     const state = this._ensureTemporalProfileState(plot);
     state.rangeFull = true;
     state.autoRangeLimited = false;
+    state.rangeByUser = true;
     state.autoRangeWarning = null;
     state.x1 = null;
     state.x2 = null;
@@ -1516,6 +1619,7 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         if (v !== null && domain) v = Math.max(domain.min, Math.min(domain.max, v));
         state.autoRangeWarning = null;
         state.autoRangeLimited = false;
+        state.rangeByUser = true;
         state[key] = v;
         this._updateTemporalProfileSelectionShapes(panelId, plot);
     };
@@ -1542,21 +1646,13 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         { label: text('temporalProfileMonth'), value: 'month' },
         { label: text('temporalProfileYear'), value: 'year' },
         { label: text('temporalProfileMultiYear'), value: 'multi-year', title: text('temporalProfileMultiYearTip') },
-    ], state.period, period => {
-        state.period = period;
-        this._renderTemporalProfileOptionsPanel(panelId, plot);
-        this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
-    }));
+    ], state.period, period => this._setTemporalProfileOptions(panelId, { period })));
     if (state.period === 'day') {
         section(text('temporalProfileDayGrouping'));
         options.appendChild(segmented([
             { label: text('temporalProfileAllDays'), value: 'all' },
             { label: text('temporalProfileByDayType'), value: 'day-type' },
-        ], state.dayGrouping, grouping => {
-            state.dayGrouping = grouping;
-            this._renderTemporalProfileOptionsPanel(panelId, plot);
-            this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
-        }));
+        ], state.dayGrouping, grouping => this._setTemporalProfileOptions(panelId, { dayGrouping: grouping })));
         if (state.dayGrouping === 'day-type') {
             const weekendSelect = document.createElement('select');
             weekendSelect.className = 'fft-select';
@@ -1572,20 +1668,17 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
             });
             weekendSelect.value = state.combineWeekends ? 'combined' : 'separate';
             weekendSelect.addEventListener('change', () => {
-                const weekendMode = weekendSelect.value;
-                state.combineWeekends = weekendMode === 'combined';
-                if (state.combineWeekends) state.weekends = state.saturdays || state.sundays;
-                this._renderTemporalProfileOptionsPanel(panelId, plot);
-                this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+                this._setTemporalProfileOptions(panelId, { combineWeekends: weekendSelect.value === 'combined' });
             });
             options.appendChild(weekendSelect);
             section(text('temporalProfileCategories'));
-            row(text('temporalProfileWorkdays'), checkbox(state.workdays, checked => { state.workdays = checked; this._scheduleTemporalProfileRecompute(panelId, { immediate: true }); }));
+            const category = key => checkbox(state[key], checked => this._setTemporalProfileOptions(panelId, { [key]: checked }));
+            row(text('temporalProfileWorkdays'), category('workdays'));
             if (state.combineWeekends) {
-                row(text('temporalProfileWeekends'), checkbox(state.weekends, checked => { state.weekends = checked; this._scheduleTemporalProfileRecompute(panelId, { immediate: true }); }));
+                row(text('temporalProfileWeekends'), category('weekends'));
             } else {
-                row(text('temporalProfileSaturdays'), checkbox(state.saturdays, checked => { state.saturdays = checked; this._scheduleTemporalProfileRecompute(panelId, { immediate: true }); }));
-                row(text('temporalProfileSundays'), checkbox(state.sundays, checked => { state.sundays = checked; this._scheduleTemporalProfileRecompute(panelId, { immediate: true }); }));
+                row(text('temporalProfileSaturdays'), category('saturdays'));
+                row(text('temporalProfileSundays'), category('sundays'));
             }
         }
     }
@@ -1621,8 +1714,7 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         select.append(dayOption, monthOption);
         select.value = state.yearResolution;
         select.addEventListener('change', () => {
-            state.yearResolution = select.value === 'month' ? 'month' : 'day';
-            this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+            this._setTemporalProfileOptions(panelId, { yearResolution: select.value === 'month' ? 'month' : 'day' });
         });
         row(text('temporalProfileResolution'), select);
     } else {
@@ -1641,10 +1733,13 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         ? 'custom'
         : (presets.includes(currentResolution) ? String(currentResolution) : 'custom');
     select.addEventListener('change', () => {
-        state.customResolutionByPeriod[state.period] = select.value === 'custom';
-        if (select.value !== 'custom') state.resolutionByPeriod[state.period] = Number(select.value);
+        if (select.value === 'custom') {
+            state.customResolutionByPeriod[state.period] = true;
+            this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+        } else {
+            this._setTemporalProfileOptions(panelId, { resolutionMinutes: Number(select.value) });
+        }
         this._renderTemporalProfileOptionsPanel(panelId, plot);
-        this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
     });
     row(text('temporalProfileResolution'), select);
     if (select.value === 'custom') {
@@ -1657,10 +1752,8 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         input.addEventListener('change', () => {
             const number = Number(input.value);
             if (Number.isFinite(number) && number > 0) {
-                const resolution = resolutionBelowStep(number, minimumResolution) ? minimumResolution : number;
-                state.resolutionByPeriod[state.period] = resolution;
-                input.value = String(resolution);
-                this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+                this._setTemporalProfileOptions(panelId, { resolutionMinutes: number, customResolution: true });
+                input.value = String(state.resolutionByPeriod[state.period]);
             }
         });
         row(text('temporalProfileMinutes'), input);
@@ -1672,15 +1765,10 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
         { label: text('temporalProfileColumns'), value: 'columns' },
         { label: text('temporalProfileLine'), value: 'line' },
         { label: `±1σ`, value: 'line-band' },
-    ], state.renderMode, renderMode => {
-        state.renderMode = renderMode;
-        this._renderTemporalProfileOptionsPanel(panelId, plot);
-        this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
-    }));
+    ], state.renderMode, renderMode => this._setTemporalProfileOptions(panelId, { renderMode })));
     if (state.renderMode === 'columns') {
         row(text('temporalProfileSideBySide'), checkbox(state.groupedBars, checked => {
-            state.groupedBars = checked;
-            this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+            this._setTemporalProfileOptions(panelId, { groupedBars: checked });
         }));
     }
     // The label names the period the checkbox actually discards. Multi-year
@@ -1690,8 +1778,7 @@ proto._renderTemporalProfileOptionsPanel = function(panelId, plot) {
             : state.period === 'month' ? 'temporalProfileDiscardMonth'
                 : 'temporalProfileDiscardYear';
     row(text(discardKey), checkbox(state.discardIncomplete, checked => {
-        state.discardIncomplete = checked;
-        this._scheduleTemporalProfileRecompute(panelId, { immediate: true });
+        this._setTemporalProfileOptions(panelId, { discardIncomplete: checked });
     }), text('temporalProfileDiscardTip'));
 
     section(text('temporalProfileSummary'));

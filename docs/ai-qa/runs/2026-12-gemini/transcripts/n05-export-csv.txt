@@ -1,0 +1,199 @@
+# n05-export-csv  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (13s, retries 0) USER: exportá a CSV solo enero de load_kW
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Save a file?Assistant (Google (Gemini)) wants to save plot 1 as “timeseries_export.csv” (CSV) on this computer.Don’t allowSave it
+[ai-chat-msg ai-chat-meta] 25,513 tokens in (22,324 from the cache) · 125 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "00c1f894",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_cjls7t4",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "var
+[ai-chat-msg ai-chat-meta] 26,400 tokens in · 1,070 out
+[TOOL] ⚙ add_signal · done · 124 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    }
+  ],
+  "plot": "p_cjls7t4"
+}
+What went back to the assistant (124 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_cjls7t4",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_file_transform · done · 49 ms
+What the assistant sent
+{
+  "crop_start": "2025-01-01T00:00:00Z",
+  "file": "f1",
+  "crop_end": "2025-02-01T00:00:00Z"
+}
+What went back to the assistant (49 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "transform": {
+      "time_shift": 0,
+      "gain": 1,
+      "y_offset": 0,
+      "crop_start": "2025-01-01T00:00:00.000Z",
+      "crop_end": "2025-02-01T00:00:00.000Z",
+      "time_source": "file",
+      "time_display": "calendar",
+      "clock": "24h"
+    },
+    "time": {
+      "name": "timestamp",
+      "kind": "calendar",
+      "unit": "datetime",
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-02-01T00:00:00.000Z"
+    },
+    "note": "crop_start and crop_end are on the file's own x axis, before time_shift is added. Plots and analyses of this file follow the change."
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,787 tokens in (24,348 from the cache) · 85 out
+[TOOL] ⚙ export · done · 418 ms
+What the assistant sent
+{
+  "format": "csv",
+  "plot": "p_cjls7t4"
+}
+What went back to the assistant (418 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_cjls7t4",
+    "format": "csv",
+    "file_name": "timeseries_export.csv",
+    "note": "Handed to the app's download: where it lands is the user's choice (the desktop may ask them)."
+  }
+}
+[TOOL] ⚙ set_file_transform · done · 55 ms
+What the assistant sent
+{
+  "file": "f1",
+  "reset": true
+}
+What went back to the assistant (55 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "transform": {
+      "time_shift": 0,
+      "gain": 1,
+      "y_offset": 0,
+      "crop_start": null,
+      "crop_end": null,
+      "time_source": "file",
+      "time_display": "calendar",
+      "clock": "24h"
+    },
+    "time": {
+      "name": "timestamp",
+      "kind": "calendar",
+      "unit": "datetime",
+      "start": "2025-01-01T00:00:00.000Z",
+      "end": "2025-12-31T23:00:00.000Z"
+    },
+    "note": "crop_start and crop_end are on the file's own x axis, before time_shift is added. Plots and analyses of this file follow the change."
+  }
+}
+[ai-chat-msg ai-chat-assistant] He exportado los datos de load_kW correspondientes al mes de enero a un archivo CSV. He recortado temporalmente la vista del archivo a ese periodo para realizar la exportación y después he restablecido el archivo a su estado completo.
+[ai-chat-msg ai-chat-meta] 28,129 tokens in (24,335 from the cache) · 67 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-067-n05-export-csv-t1.png
+
+## ERRORS []

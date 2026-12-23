@@ -275,7 +275,7 @@ html.compact.compact-landscape .compact-nav {
 }
 
 .compact-nav-btn[aria-pressed="true"] {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -420,7 +420,7 @@ html.compact.compact-landscape .compact-sheet-restore .compact-btn-icon svg {
 
 html.compact.compact-landscape .compact-sheet-restore:active,
 html.compact.compact-landscape .compact-sheet-restore:focus-visible {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border-color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color) 20%, var(--bg-primary));
 }
@@ -676,7 +676,7 @@ html.compact.compact-landscape .compact-sheet-size {
     height: 36px;
     border-radius: 10px;
     background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-menu-icon svg {
@@ -1000,7 +1000,7 @@ html.compact .version-update-notice .dismissible-notice-action {
     padding: 0 8px;
     border: none;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-weight: 600;
     cursor: pointer;
@@ -1437,7 +1437,7 @@ html.compact .tree-item.compact-pending {
 html.compact .tree-item.compact-pending::after {
     margin-left: auto;
     padding: 0 6px 0 10px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 700;
 }
 
@@ -1445,7 +1445,7 @@ html.compact .tree-item.compact-on-plot::after {
     content: '✓';
     margin-left: auto;
     padding: 0 6px 0 10px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 700;
 }
 
@@ -2086,7 +2086,7 @@ html.compact .layout-panel-placeholder {
 
 .csv-preview-tab.is-active {
     border-bottom-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -2214,7 +2214,7 @@ html.compact-landscape .csv-preview-compact .csv-preview-options-toggle {
 html.compact-landscape .csv-preview-compact .csv-preview-options-toggle[aria-pressed="true"] {
     background: color-mix(in srgb, var(--primary-color) 18%, var(--bg-tertiary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 html.compact-landscape .csv-preview-compact [data-tab="options"] .csv-preview-body {
@@ -2532,7 +2532,7 @@ html.compact .state-anim-slots {
     flex: 0 0 auto;
     min-width: 28px;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-state-display {
@@ -2757,7 +2757,7 @@ html.compact .compact-page-time-axis .file-transform-panel > .file-transform-act
 
 .csv-preview-pin-time[aria-pressed="true"] {
     background: color-mix(in srgb, var(--primary-color) 18%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .csv-preview-pin-time[aria-pressed="true"] svg {
@@ -2928,7 +2928,7 @@ html.compact .compact-page-time-axis .file-transform-actions button.is-done.is-d
 
 html.compact .compact-page-time-axis .file-transform-wide-action {
     width: 100%;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* A question or a notice on a phone: an alert card, not a desktop dialog.
@@ -3005,7 +3005,7 @@ html.compact .compact-alert-dialog .modal-btn {
 html.compact .compact-alert-dialog .modal-btn-cancel {
     border: none;
     background: var(--bg-tertiary);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* An analysis on the plot on screen: Analyze glows in its own colour, so
@@ -3145,7 +3145,7 @@ html.compact .compact-cursor-chip.is-open {
 .compact-cursor-chip-tap {
     flex: 0 0 auto;
     display: inline-flex;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-cursor-chip-tap svg {
@@ -3473,7 +3473,7 @@ html.compact .compact-derived-name[aria-invalid="true"] {
 
 .compact-derived-keyboard.is-active {
     background: color-mix(in srgb, var(--primary-color) 16%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 html.compact .compact-derived-formula {
@@ -3537,7 +3537,7 @@ html.compact .compact-derived-formula {
 }
 
 .compact-derived-key.is-operator {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-derived-key.is-operator .compact-btn-label {
@@ -3593,7 +3593,7 @@ html.compact .compact-derived-formula {
 }
 
 .compact-derived-suggestion.kind-fn {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-derived-suggestion.kind-const,
@@ -3888,7 +3888,7 @@ html.compact .compact-derived-search .compact-derived-filter {
 
 .compact-derived-var-tag.tag-time {
     background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-derived-var-add {
@@ -3900,7 +3900,7 @@ html.compact .compact-derived-search .compact-derived-filter {
     justify-content: center;
     border-radius: 15px;
     background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-derived-var-add svg {
@@ -3971,7 +3971,7 @@ html.compact .compact-derived-search .compact-derived-filter {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.95rem;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-derived-fn.is-constant .compact-derived-fn-sig {
@@ -4686,7 +4686,7 @@ html.compact:not(.compact-sheet-full):not(.compact-landscape) .compact-derived-f
 
 /* Analyze: the row, and a dot on Analyze while a draft or an edit waits. */
 .compact-tools-analyze-row .compact-menu-subtitle.is-waiting {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -4739,7 +4739,7 @@ html.compact:not(.compact-sheet-full):not(.compact-landscape) .compact-derived-f
 }
 
 .compact-tool-help-btn {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-tool-help-btn .compact-btn-icon svg {
@@ -4779,7 +4779,7 @@ html.compact:not(.compact-sheet-full):not(.compact-landscape) .compact-derived-f
 }
 
 .compact-tool-signal.is-empty .compact-tool-signal-name {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -4925,7 +4925,7 @@ html.compact:not(.compact-sheet-full):not(.compact-landscape) .compact-derived-f
 .compact-tool-settings .data-tool-slider-value {
     font-size: 15px;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .compact-tool-settings .data-tool-select,
@@ -4950,7 +4950,7 @@ html.compact:not(.compact-sheet-full):not(.compact-landscape) .compact-derived-f
     border: 2px solid color-mix(in srgb, var(--primary-color) 70%, transparent);
     border-radius: 18px;
     background: transparent;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 16px;
     font-weight: 700;
 }
@@ -5292,7 +5292,7 @@ html.compact:not(.compact-sheet-full):not(.compact-landscape) .compact-derived-f
 }
 
 .compact-tool-signal-mark {
-    color: var(--primary-color) !important;
+    color: var(--primary-text, var(--primary-color)) !important;
 }
 
 .compact-derived-var-tag.tag-plot {
@@ -5623,7 +5623,7 @@ html.compact body.theme-dark .compact-tool-settings .data-tool-help-toggle {
     border: none;
     border-radius: 50%;
     background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 15px;
     font-weight: 700;
     line-height: 1;
@@ -5978,4 +5978,45 @@ html.compact .audio-strip-loading {
 
 html.compact .audio-loading-cancel {
     min-height: 40px;
+}
+
+/* ── The plots menu: "Plot 1 of 4 ▾" in the app bar drops it down ───── */
+.compact-plot-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1240;
+    background: transparent;
+}
+
+.compact-plot-menu {
+    position: fixed;
+    top: calc(var(--compact-chrome-top) + 6px);
+    left: calc(var(--compact-chrome-left, 0px) + 8px);
+    z-index: 1250;
+    width: min(340px, calc(100vw - var(--compact-chrome-left, 0px) - 16px - var(--sar, 0px)));
+    max-height: calc(100dvh - var(--compact-chrome-top) - var(--compact-chrome-bottom, 0px) - 20px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.compact-plot-menu .compact-action-row {
+    margin-top: 0;
+}
+
+.compact-plot-selector[aria-expanded="true"] .compact-plot-selector-caret {
+    transform: rotate(180deg);
+}
+
+.compact-plot-selector-caret {
+    display: inline-flex;
+    transition: transform 0.15s ease;
 }

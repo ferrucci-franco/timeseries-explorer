@@ -27,7 +27,7 @@ const classMethod = (name) => {
     const stop = source.indexOf('\n    }', sig.index) + '\n    }'.length;
     return source.slice(sig.index, stop).replace(sig[0], `proto.${name} = function(${sig[1]}) {`);
 };
-vm.runInNewContext(['_axisIsLog', '_extentInAxisUnits', '_padAxisRange'].map(classMethod).join('\n'), { proto });
+vm.runInNewContext(['_axisIsLog', '_extentInAxisUnits', '_padAxisRange', '_timeseriesY2Drawn'].map(classMethod).join('\n'), { proto });
 
 class Harness {
     constructor() {
@@ -68,6 +68,7 @@ Harness.prototype._autoScaleAxisUpdate = proto._autoScaleAxisUpdate;
 Harness.prototype._axisIsLog = proto._axisIsLog;
 Harness.prototype._extentInAxisUnits = proto._extentInAxisUnits;
 Harness.prototype._padAxisRange = proto._padAxisRange;
+Harness.prototype._timeseriesY2Drawn = proto._timeseriesY2Drawn;
 Harness.prototype._axisDataRange = function(axis) {
     const [lo, hi] = axis.range.map(Number);
     return axis.type === 'log' ? [10 ** lo, 10 ** hi] : [lo, hi];
@@ -76,7 +77,9 @@ Harness.prototype._axisDataRange = function(axis) {
 function tsPlot(range, { y2 = false } = {}) {
     const traces = [{ fileId: 'f', varName: 'A' }, { fileId: 'f', varName: 'B' }];
     if (y2) traces.push({ fileId: 'f', varName: 'C', axis: 'y2' });
-    return { mode: 'timeseries', timeseriesY2Enabled: y2, traces, div: { _fullLayout: { xaxis: { range } } } };
+    // Plotly lays out the right-hand axis only while a curve is drawn on it.
+    const fullLayout = y2 ? { xaxis: { range }, yaxis2: { range: [0, 1] } } : { xaxis: { range } };
+    return { mode: 'timeseries', timeseriesY2Enabled: y2, traces, div: { _fullLayout: fullLayout } };
 }
 
 const h = new Harness();
@@ -110,6 +113,18 @@ h._y = { A: [100, 20, 5, 30, 15], B: [-50, -5, 8, 2, 1], C: [1000, 200, 300, 400
     const u = h._autoScaleAxisUpdate(tsPlot([1, 3], { y2: true }), 'y');
     assert.deepEqual(u['yaxis.range'], [-5, 30], 'primary Y from A/B in window');
     assert.deepEqual(u['yaxis2.range'], [200, 400], 'Y2 from C in window [1,3]');
+}
+
+// ── Y2 turned on with no curve on it: Plotly draws no right-hand axis ────────
+// Writing `yaxis2.range` then makes Plotly throw and drops the whole update
+// (the Home button and the double-click did nothing). Only Y is fitted.
+{
+    const plot = tsPlot([1, 3]);
+    plot.timeseriesY2Enabled = true;
+    assert.equal(h._timeseriesY2Drawn(plot), false, 'Y2 on, but no axis drawn');
+    const u = h._autoScaleAxisUpdate(plot, 'y');
+    assert.deepEqual(u['yaxis.range'], [-5, 30], 'primary Y is fitted');
+    assert.ok(!Object.keys(u).some(key => key.startsWith('yaxis2')), 'nothing is written to an axis Plotly does not draw');
 }
 
 // ── Log axes: ranges in log10, fitted to the positive values only ────────────

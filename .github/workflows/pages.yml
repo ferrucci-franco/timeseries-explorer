@@ -1,4 +1,4 @@
-name: Deploy Time Series Explorer to GitHub Pages
+name: Deploy Unditas to GitHub Pages
 
 on:
   push:
@@ -41,6 +41,9 @@ jobs:
           # The site serves DuckDB's Parquet module itself, so opening a
           # Parquet file makes no request to a third party. No module, no deploy.
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+          # The same for Python: the site serves Pyodide and its packages
+          # itself (scripts/fetch-pyodide.mjs).
+          OMV_REQUIRE_PYODIDE: '1'
           # Where the Feedback form's Send button posts (server/feedback-worker).
           # Set as a repository variable; unset, the form still opens and says
           # sending is unavailable in this build.

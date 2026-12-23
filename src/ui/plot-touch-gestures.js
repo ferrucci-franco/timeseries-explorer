@@ -21,10 +21,10 @@
 //   tap, then     window       where the plot asks for it: the second touch
 //   touch again   zoom         draws a window and zooms to it — a span of X
 //                              dragged sideways, of Y dragged up or down, a
-//                              rectangle of both dragged across (within 30° of
-//                              an axis it is that axis alone; see
-//                              utils/touch-plot-gestures.js for the rule and
-//                              the timing); or, where the plot asks for a box,
+//                              rectangle of both dragged across (less than a
+//                              fingertip off an axis it is that axis alone;
+//                              see utils/touch-plot-gestures.js for the rule
+//                              and the timing); or, where the plot asks for a box,
 //                              draws a rectangle and hands it over (the map's
 //                              regions)
 //
@@ -282,10 +282,11 @@ export function installTouchPlotGestures(div, plotly) {
     };
 
     // The window follows the drag, and its direction says what it is (the rule
-    // is windowZoomAxis, in utils/touch-plot-gestures.js): within 30° of the
-    // horizontal a span of X (a band the plot's height), within 30° of the
-    // vertical a span of Y (a band the subplot's width), in between a
-    // rectangle that zooms both. It is read from the whole drag so far at
+    // is windowZoomAxis, in utils/touch-plot-gestures.js, Plotly's own for a
+    // mouse with a finger's threshold): less than 32 px up or down, a span of
+    // X (a band the plot's height); less than 32 px sideways, a span of Y (a
+    // band the subplot's width); more both ways, a rectangle of exactly what
+    // was dragged, which zooms both. It is read from the whole drag so far at
     // every move, so what is drawn is what a release does, and a hand that
     // starts one way and means another is not held to its first few pixels.
     //

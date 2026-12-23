@@ -30,7 +30,7 @@ timestamps repetidos), las exportaciones, las vistas guardadas, la escucha y
 los resultados conservados en disco trabajan sobre **todas las filas del
 archivo**, con los mismos números que en memoria. Ningún análisis retiene la
 página más de 250 ms, y el CI lo comprueba
-(`npm run e2e:analysis-responsive`, `docs/analysis-responsiveness.md`).
+(`npm run e2e:analysis-responsive-lazy` y `-eager`, `docs/analysis-responsiveness.md`).
 
 Lo que cerró cada tramo:
 
@@ -65,7 +65,9 @@ anotadas acá. Un límite dicho es parte del producto.
 | **Huecos de más de 4 M muestras seguidas** | el relleno y la integral no los cruzan, y lo informan | "Implementado (fase 4b-3)" |
 | **La coordenada X de un netCDF** | se lee entera, como la lee el camino en memoria, porque toda decisión sobre el eje sale de sus valores: 8 bytes por paso, unos 250 MB a 30 millones de pasos. Lo que el modo lazy levanta es el costo de las *series*, que es donde está el tamaño de un netCDF | "Implementado: las series de un netCDF por trozos" |
 | **La copia de un `.mat` lazy** | ocupa disco del orden de `data_2`, y recargar copia de nuevo; un archivo corto y muy ancho ahorra poca memoria | "Implementado: resultados `.mat` en lazy" |
-| **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto o booleana, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
+| **Cargar señales en Python** | Python guarda en memoria lo que recibe: una carga lleva como mucho 50 millones de números (filas × (señales + el tiempo), 400 MB). El cuadro lo dice y no deja cargar más cuando las filas se conocen; con un recorte sobre un archivo lazy avisa, y la carga se detiene al pasarlo, con un mensaje. Por debajo del límite se cargan todas las filas del archivo, las mismas que en memoria (`npm run test:lazy-python-load`, `npm run e2e:python-load`) | `docs/python-scripting-engine.md`, sección 7 |
+| **Dibujar variables de Python** | Lo que se dibuja de Python vive en memoria en la app (un conjunto "Python · eje"), venga o no de un archivo lazy: un arrastre lleva como mucho 100 millones de números (filas × (variables del conjunto + el eje)). Más allá no se dibuja y la consola lo dice (`npm run e2e:python-plot` cubre el camino). Cuando el eje X es **el tiempo de un archivo abierto**, la app lo lee del archivo — todas las filas, como se ven, el mismo código en memoria y lazy, bit a bit (`npm run test:lazy-python-load`, `npm run e2e:python-plot`) — con avance y Detener; las filas de un archivo lazy con recorte se cuentan al leerlo, y el cuadro lo dice | `docs/python-scripting-engine.md`, sección 8 |
+| **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
 
 ### Formatos que no haremos por ahora
 
@@ -89,10 +91,14 @@ un millón de filas en mil bloques, pero no la misma escala.
 **#394**, un fallo intermitente del CI en `e2e:gridded-netcdf`: la página se
 pierde mientras carga un proyecto guardado. Dos de sus tres candidatos están
 descartados con evidencia (el chequeo de versión, por construcción; la
-re-optimización de dependencias de Vite, por medición), se reproduce
-localmente, y los e2e ahora registran toda navegación que nadie pidió
-(`scripts/support/e2e-navigation-log.mjs`), que es lo que va a nombrar la
-próxima. Y la velocidad en memoria: se arregló que la página no se congele, no
+re-optimización de dependencias de Vite, por medición). El mismo mensaje en
+`e2e:lazy-mat` (PR #575, una corrida de cada tres en el CI) resultó no ser una
+navegación: el Chromium 141 de Playwright suelta la promesa que espera un
+`page.evaluate` una vez resuelta, y una recolección de basura antes de leerla
+da "Promise was collected", que Playwright informa como contexto destruido. El
+helper de los e2e (`scripts/support/e2e-navigation-log.mjs`) responde ahora
+esas promesas desde una tarea tranquila, y dice si la página fue de verdad
+reemplazada; el paso de #394 es un `evaluate` asíncrono como ese. Y la velocidad en memoria: se arregló que la página no se congele, no
 el tiempo hasta el resultado.
 
 ### Para quien retome
@@ -188,11 +194,17 @@ Verificado en `src/data/duckdb-source.js`, `src/app/methods/data-tools-methods.j
 | Análisis de tendencia | **exacto sobre todas las filas de cada tramo** (sección "Implementado: análisis de tendencia exacto"): los agregados de las dos pasadas en una consulta por pasada para todos los tramos; un eje generado del número de fila se lee por trozos, con los mismos números que en memoria (#413); se rechaza, diciéndolo, solo una señal que existe únicamente en el resumen | `trendLazyOverviewOnly` |
 | FFT | filas crudas hasta `_fftHardMaxNfft`, leídas por trozos con `streamColumns` (antes `getRawColumnsRange`, que congelaba la página: sección "Implementado: la FFT lazy no congela la página") | *"Selection is too large for FFT (live limit {live} NFFT; hard limit {hard})"* |
 | Estadísticas del panel (Σ) | ~~calculadas sobre el resumen, sin aviso~~ **exactas sobre todas las filas** (sección "Implementado: estadísticas del panel exactas"); una señal que existe solo en el resumen se nombra debajo de la tabla, sin cifras | `statsLazyOverviewOnly` |
+| Comandos de la IA (`get_state`, `describe_signal`) | los extremos del eje de un archivo recortado ~~salían del resumen~~ **se leen del archivo** (`timeExtentOver`: mínimo y máximo del tiempo dentro del recorte); las estadísticas de `describe_signal` son las del Σ, exactas; una señal que existe solo en el resumen se rechaza diciéndolo (`not_available_lazy`) | — |
+| Comandos de la IA (`run_data_tool`, `create_formula`) | corre la herramienta con el mismo código que el botón Crear del panel (`_createDataToolVariable`, y para remuestreo, xcorr y colapsar `_finish…Commit`), así que en lazy lee el archivo por trozos con el ejecutor y su sumidero; una fórmula sin forma SQL cubre solo el resumen y la respuesta lo dice (`warning`); `e2e:ai-data-tools` compara las cifras del Σ de cada resultado entre los dos modos (bit a bit; el detrend lineal al redondeo, como la fila del detrend) | — |
+| Comandos de la IA (`export`, `save_view`) | `export` llama a `_runExport` del diálogo de exportar: el CSV de un plot lazy trae todas las filas del archivo, no las del resumen (`e2e:ai-view` cuenta las filas y compara la última con la del archivo en memoria); `save_view` guarda la vista, y un proyecto con un archivo lazy hace lo que hace el menú | — |
+| Cursores A\|B (y `get_cursors` / `set_cursors` de la IA) | ~~leían la curva como está dibujada a ese zoom; su tope era el último punto dibujado; el salto a máximo/mínimo leía filas crudas solo sin transformación~~ **leen las filas del archivo que rodean cada cursor** (`fetchSourceWindow`, 16 por lado), transformadas como las del panel (`_transformFetchedPhaseTrajectory`), e interpolan con el mismo código que en memoria: las mismas cifras bit a bit, a cualquier zoom (`src/plots/methods/cursor-lazy-methods.js`). Mientras llegan, la cifra es la de la curva dibujada y se marca ≈ (también Δy y la pendiente), con una nota; una posición nueva descarta la consulta de la anterior. El tope es la primera y la última fila del archivo (o del recorte, leídas del archivo). Los saltos (máx., mín., cero, muestra) buscan en las filas del archivo, transformadas, también con transformación. La IA espera las filas y responde `values_from: "file"`. También con la fecha mostrada como número de fila (modo filas, fila siguiente) | `test:lazy-cursors` (paridad con memoria, con y sin transformación, eje de tiempo y eje generado); `e2e:ai-view` (las mismas cifras al acercar y alejar) |
+| Eje como número de fila ("Row index") de un archivo con tiempo propio | ~~las filas se ubicaban por su tiempo, en proporción entre el primero y el último: exacto solo con un paso constante; con una pausa o una ráfaga, el resumen se dibujaba miles de filas corrido, y el rango de un análisis o de un cursor nombraba otras filas del archivo, o ninguna (también con una columna numérica mostrada como índice)~~ **modo filas** (`DuckDbSource.enterRowAxis`): el archivo se lee como uno sin columna de tiempo, con su eje el número de cada fila que tiene tiempo, en el orden del archivo, como lo numera la memoria. Cada consulta (resumen, zoom, cursor, análisis) nombra filas, exactas. Al pasar a "Row index" se lee el resumen de nuevo, numerado; al volver, el del tiempo vuelve sin consulta. Al entrar, una pasada cuenta las filas con tiempo y lee el resumen (0,8 s en un CSV de 1,2 M de filas, una vez). Después cada consulta numera las filas del archivo (una ventana `ROW_NUMBER() OVER ()`, la de un archivo sin tiempo) y lee los valores solo de las filas de la ventana; la fecha no se lee si ninguna fila carece de ella. En ese CSV, un zoom tarda 185 ms (283 ms sobre el eje de tiempo) y la ventana de un cursor 309 ms (649); en un Parquet, en cambio, el zoom pierde el salto por *row groups* mientras dure el modo. Solo en ese modo: el eje de tiempo no cambia | `test:lazy-row-index` (resumen, rangos, zoom y cursores, fila por fila contra la memoria, con fecha y con número irregulares y una fila sin tiempo) |
 | Exportar CSV | ~~escribe el resumen~~ **resuelto en la fase 2** para series temporales, también con varios archivos lazy y en memoria mezclados; las variables calculadas sobre el resumen siguen exportándolo, ahora con aviso | `csvExportOverviewNotice` |
 | Escuchar (🔊) | ~~deshabilitado: solo el resumen está en memoria~~ **lee del archivo cada fila del rango que suena** (sección "Implementado: escuchar un archivo lazy"); la uniformidad del paso se comprueba en el rango al leerlo, no en el archivo entero, y se rechaza, diciéndolo, una señal que existe solo en el resumen | `audioRangeNotUniform`, `audioReasonLazyNoSource` |
 | Exportar WAV (#92) | nació en lazy: **cada fila del rango, en dos pasadas por trozos hacia un `Blob` hecho de partes**, sin el tope del búfer de la escucha; los mismos bytes que en memoria | — |
 | Marcas de muestras (Marks → Samples) | ~~no se mostraban: "not shown yet for files loaded in memory-saving mode"~~ **los mismos puntos, sobre las mismas filas, que en memoria** (sección "Implementado: marcas de muestras en lazy"); solo queda fuera, dicho, una señal que existe únicamente en el resumen | `timeseriesSamplesLazy` |
 | Marcas de timestamps repetidos (Marks → Repeated) | ~~no se marcaban: "not marked yet for files loaded in memory-saving mode"~~ **las mismas barras, el mismo texto y los mismos anillos que en memoria** (sección "Implementado: timestamps repetidos en lazy") | — |
+| Abrir en lazy un texto con columnas alineadas con espacios, o que no es UTF-8 | **no hay camino lazy**: DuckDB no lee un delimitador de espacios variables y el texto no UTF-8 va al lector JS (`docs/csv-parsing-backend-parity.md`, sección 4). Por encima del límite, el archivo se abre entero, en memoria, y lo dice: un aviso al usuario y `memory_reason` en `get_state` (#587); antes quedaba en memoria en silencio. Brecha conocida: un archivo así de más de 450 MB no abre | `wholeFileNoticeBodyFormat`, `wholeFileNoticeBodyEncoding` |
 | Guardar proyecto | ~~rechazado, con el consejo de subir el límite~~ **el diálogo ofrece guardar la vista**, que es lo que conserva el trabajo sobre un archivo grande (sección "Decidido (fase 5)") | `sessionProjectLazyFilesBody`, `sessionProjectLazyFilesViewHint` |
 
 La última cadena merece una nota: para un CSV de 5 GB, "subí el límite y
@@ -1467,7 +1479,12 @@ colapsar):
   materializa: `resampleGridLayout` decide `first`, `last`, `step`, `count`
   y si la define el *span* (modos *count* y *complete*) o el *step*, y
   `resampleGridValue(layout, i)` coloca el punto `i` con la misma aritmética
-  que `buildResampleGrid` (que ahora la llama). Cada pedazo de grilla se
+  que `buildResampleGrid` (que ahora la llama). La grilla *calendar* (un valor
+  por día, semana, mes o año UTC, #585) lleva en el *layout* el período y el
+  comienzo del primero, y coloca cada comienzo sin materializarlos; su bin es
+  `[comienzo, comienzo siguiente)` y un bin está completo cuando hay una
+  muestra pasado ese borde (`scripts/test-resample-calendar.mjs`, en trozos
+  de 1, 2, 3, 7, 97… filas; `scripts/test-lazy-datasets.mjs` contra memoria). Cada pedazo de grilla se
   remuestrea con el propio `resampleValues` sobre las filas guardadas y
   leídas: un método puntual necesita las **dos muestras siguientes** al punto
   (el par que lo encierra y la vecina que lee la pendiente cúbica), y guarda
@@ -1581,7 +1598,10 @@ Pruebas:
 
 El histograma de un archivo lazy cuenta **todas las filas del archivo**, no
 las ~10 000 del resumen, y sus barras son las del histograma en memoria: las
-mismas estadísticas, los mismos bordes, los mismos conteos.
+mismas estadísticas, los mismos bordes, los mismos conteos. Su CSV
+(`src/utils/histogram-export.js`) son esas barras — límites, conteo,
+porcentaje y densidad —, así que también es el mismo en los dos modos
+(`npm run e2e:lazy-histogram`).
 
 El histograma en memoria lee los valores transformados de cada traza
 (`_getTransformedVariableData`: recorte, desplazamiento de tiempo, ganancia,
@@ -1605,6 +1625,9 @@ variables que leen sus trazas:
    pasan, no se lee nada más: los cuartiles y los conteos salen de ellos.
 2. Solo con número de bins **automático** y más de 2 M valores finitos: la
    muestra por paso fijo que toma el kernel en memoria, para los cuartiles.
+   Cuando esos cuartiles eligen el ancho (Freedman-Diaconis), la línea de
+   estado lo dice («cuartiles de una muestra de 2 000 000 valores», con la
+   explicación en su tooltip), en memoria y en lazy: los conteos no cambian.
 3. Solo por encima del límite: los **conteos**, contra los bordes compartidos.
 
 Un archivo cuyo eje mostrado es un número de fila (eje generado) se lee
@@ -1849,6 +1872,18 @@ da **los mismos números, bit a bit**:
   residuos para el SSE exacto. Con `keepRows`, la segunda pasada guarda las
   filas escaladas y el resto se hace en memoria: es la forma del núcleo
   anterior, que en memoria sigue igual de rápido.
+- senoidal amortiguada con offset (`dampedSineFitSteps`,
+  `src/utils/damped-sine-fit.js`, y = A·e^(−δx)·sin(ωx − φ) + B):
+  estadísticas (con el ruido de las medias por bloques de 1, 4, 16… filas);
+  los cruces por la media de esos bloques, que dan las frecuencias candidatas
+  (y guardan las filas escaladas cuando `keepRows` lo permite); sin ellas, el
+  subconjunto espaciado donde se busca (al menos 40 filas por período); la
+  grilla (ω, δ), Brent sobre ω y Levenberg–Marquardt de los cinco coeficientes
+  sobre el subconjunto, en memoria; y Levenberg–Marquardt sobre todas las
+  filas, una pasada por paso (7–9 pasadas en total a 1,2 M filas). Entre dos
+  pasadas el núcleo entrega pasos *idle* (`{ idle: true }`): `runPassesOnChunks`
+  espera un tick en cada uno, así la búsqueda en memoria no tiene a la página
+  en una sola tarea larga (la más larga, ~130 ms a 1,2 M filas).
 
 En memoria, `fitPair` corre las pasadas sobre los arreglos. En lazy
 (`src/plots/methods/fit-lazy-methods.js`, sin Plotly para poder probarlo en
@@ -1861,6 +1896,13 @@ mostrado). Un exponencial de no más de `FIT_KEEP_LAZY_ROWS` filas (6 M: unos
 encima, cada evaluación del pulido es una lectura más. El ajuste temporal hace
 una pasada más para los residuos, diezmados al vuelo
 (`createMinMaxDecimator`, igual a `decimateMinMax`).
+
+**"Completo" llega a los extremos del archivo.** El dominio de los dos
+ajustes —y el de la correlación— suma la extensión real del archivo lazy
+(`_lazyTimeExtent`, el MIN y MAX del escaneo), como el FFT, el histograma o la
+integral. Antes tomaba solo el resumen, cuyas primera y última filas no son
+las del archivo: un ajuste *Completo* de 300 001 filas dejaba afuera 80 de los
+extremos (`scripts/test-lazy-curve-fit.mjs`, `scripts/e2e-damped-sine-fit.mjs`).
 
 Mientras tanto la píldora de cálculo dice *"Ajustando todas las filas del
 archivo: pasada 3, 1 234 567 filas leídas…"*. Un pedido nuevo con otra clave cancela el
@@ -1892,7 +1934,7 @@ fila de memoria transitoria, y queda para cuando se mida en el navegador.
 
 Pruebas:
 
-- `scripts/test-fit-passes.mjs`: los siete modelos, con huecos e infinitos,
+- `scripts/test-fit-passes.mjs`: los ocho modelos, con huecos e infinitos,
   por debajo y por encima de las 20 000 filas, en arreglos y en trozos de
   tamaño al azar —leyendo en cada pasada, guardando las filas y guardándolas
   solo bajo un límite superado—: los mismos números con `Object.is`. El
@@ -1905,6 +1947,10 @@ Pruebas:
   desplazamiento, ganancia, offset y signo; en todo el archivo y en una
   selección; en un eje generado; el pulido realmente lee en cada pasada sin
   guardar; cancelar detiene; el cableado de los dos análisis.
+- `scripts/test-damped-sine-fit.mjs`: la senoidal amortiguada encuentra sus
+  cinco coeficientes sin valor inicial (pocos y muchos períodos, ruido que
+  cruza la media, seis filas por período, x lejos de 0), igual en arreglos y
+  en trozos, sin un paso propio largo a 1,2 M filas, y su fórmula guardada.
 - `scripts/e2e-curve-fit.mjs` (Chromium): sobre el CSV lazy de 300 000 filas,
   el ajuste por trozos en el navegador da el ajuste, los residuos y la curva
   que muestra el panel.
@@ -2822,7 +2868,8 @@ con un `diff()` adentro, y solo lo paga la mención que de otro modo se
 escribiría dos veces.
 
 **Lo que sigue sin forma SQL**, y queda como límite declarado: un nombre que no
-resuelve —una columna de texto o booleana, el resultado de una herramienta
+resuelve —una columna de texto (una 0/1 sí la tiene: "las señales 0/1 en
+lazy"), el resultado de una herramienta
 cuya tabla se borró, una variable de índice independiente— y el tope de 20 000
 caracteres como red, ahora a 62 pasos de profundidad en vez de 11.
 
@@ -2892,6 +2939,56 @@ valores, puntos × señales) está por debajo de donde el modo de ahorro de
 memoria empieza a hacer falta. Por eso `t` —los segundos desde el inicio del
 conjunto, el operando de sus fórmulas— no tiene ni necesita forma SQL; `exp()`,
 añadida con él, sí la tiene (y está en `scripts/test-formula-sql.mjs`).
+
+### Implementado: las señales 0/1 en lazy, como en memoria
+
+Una serie que sólo vale 0 y 1 (el estado de una llave en un resultado de
+Modelica, un `step()` de fórmula) es "booleana" para la app: se dibuja en
+escalones. En lazy quedaba afuera de tres caminos, aunque en el motor es una
+columna DOUBLE (la copia de `columnar-ingest.js`) o una expresión numérica:
+el panel de herramientas no la ofrecía como fuente (y el asistente se negaba
+a correr una), una fórmula que la leía no tenía forma SQL y vivía sólo sobre
+el resumen, y `refreshOverview` no la volvía a leer, así que su resumen
+quedaba con los instantes viejos mientras el eje de tiempo tomaba los
+nuevos. Ahora entra en los tres como cualquier número (`castDouble`); sólo
+el texto queda afuera. `npm run e2e:lazy-mat` abre el mismo resultado en
+memoria y en lazy y compara, fila por fila sobre una ventana del archivo,
+la serie 0/1, un filtro y una fórmula sobre ella (bit a bit) y una media
+móvil (a 1e-12: SQL suma en otro orden), y que su resumen sigue al eje.
+
+### Implementado: outliers elegidos a mano, y la sensibilidad de los picos hasta 20
+
+*Quitar outliers → Manual*: los puntos se eligen en el gráfico con
+rectángulos (añadir, o quitar con Alt o con *Deseleccionar*) y clics (un clic
+cambia un punto de lado). Lo que se guarda es la **lista de acciones, en
+orden, en coordenadas de los datos** — el tiempo de la fila tal como lo leen
+los kernels (el eje, o la posición de la fila si el archivo no tiene tiempo) y
+el valor de la variable —, no en las del gráfico
+(`src/compute/kernels/outliers.js`, `manualOutlierFlags`). Cada fila se juzga
+sola, así que en lazy es un núcleo sin estado más del ejecutor por trozos
+(`_lazyOutlierKernel`, rama `manual`: el tiempo de cada fila del stream, o su
+número entre las filas servidas), y el reemplazo por interpolación es el de
+siempre. Mismos bits que en memoria.
+
+Lo que el modo lazy muestra de otra forma, y la UI lo dice: antes de crear la
+variable, el panel no cuenta los puntos elegidos de un archivo lazy (dice
+cuántas acciones hay y que el conteo se hace sobre todas las filas al
+crearla); los anillos que marcan los puntos elegidos se dibujan sobre los
+puntos que el gráfico tiene en pantalla, que con el zoom son las filas del
+archivo. La selección, el conteo final y el resultado cubren todas las filas.
+
+La sensibilidad del detector de picos va ahora de 1 a 20: 1–10 sin cambios
+(ventana de 51), 11–20 con ventanas más estrechas y umbrales más bajos
+(`spikeParamsFromSensitivity`); el solape de los trozos lazy
+(`spikeOverlapRows`) sigue la ventana.
+
+Paridad: `scripts/test-lazy-window-tools.mjs` (elegidos a mano con NaN e
+interpolación, por el ejecutor en trozos de 1, 777 y 5000 filas, con filtro de
+filas y con eje generado; picos a las sensibilidades nuevas) y
+`scripts/test-window-chunks.mjs`; la semántica en
+`scripts/test-outliers-manual.mjs`; en el navegador,
+`scripts/e2e-outliers-manual.mjs` (en memoria, con el puntero) y
+`scripts/e2e-lazy-data-tools.mjs` (lazy, el conteo sobre el archivo).
 
 ### Implementado (fase 4b-5): los resultados en disco, conservados entre sesiones, y la continuación en vivo
 

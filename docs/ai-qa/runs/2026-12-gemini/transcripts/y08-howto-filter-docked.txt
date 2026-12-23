@@ -1,0 +1,103 @@
+# y08-howto-filter-docked  files=['sensor_log.csv'] lazy=False
+# setup: [{"name":"sensor_log","lazy":false}]
+chat ready
+
+
+## TURN 1 (18s, retries 0) USER: explicame cómo filtro accel_g yo mismo con un pasa bajos
+[ai-chat-msg ai-chat-meta] 25,262 tokens in (22,322 from the cache) · 130 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "73b94477",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "sensor_log.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 10000,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.9995
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "accel_g",
+              "unit": ""
+            },
+            {
+              "name": "temp_C",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_7eumb8a",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": 
+[ai-chat-msg ai-chat-meta] 26,092 tokens in (22,320 from the cache) · 249 out
+[TOOL] ⚙ show_help · done · 27 ms
+What the assistant sent
+{
+  "topic": "signals",
+  "what": "help"
+}
+What went back to the assistant (27 ms)
+{
+  "ok": true,
+  "result": {
+    "shown": "help",
+    "topic": "signals",
+    "title": "Create and process signals",
+    "text": "Derived variables\n\nCreate reusable signals from variables and parameters with + - * / ^, parentheses, autocomplete, and functions such as sqrt, abs, log, log10, power, and root.\n\nmin and max compare sample by sample and accept as many operands as you give them: a variable and a constant (min(x, 0)), two variables (max(x, y)), or a list of variables in square brackets (min([x, y, z])).\n\nTrigonometry is available too — sin, cos, tan, asin, acos, atan, in radians, plus the hyperbolic sinh, cosh and tanh — along with the constants pi and e (your own variables win if the file already has a name like that; math.pi and math.e always mean the number).\n\nSynthesizing a signal\n\nThe time vector is an operand like any other, so a formula can build a signal rather than only transform one. sin(2*pi*1000*time) is a pure 1 kHz tone, and x + 0.1*sin(2*pi*50*time) adds 50 Hz hum to an existing signal — useful for testing a filter against a disturbance you control. sign and step turn a wave into a square one: sign(sin(…)) reads +1 or -1 either side of zero (and 0 on a sample landing exactly there), while 2*step(sin(…))-1 is strictly two-valued. Frequencies read in Hz while the time axis is in seconds; a date/time axis counts in milliseconds.\n\nNoise a
+[ai-chat-msg ai-chat-assistant] Para filtrar tu señal accel_g tú mismo usando un filtro pasa bajos, puedes seguir estos pasos usando el panel de Data tools (Herramientas de datos) en la barra lateral izquierda:1.Selecciona la señal: Asegúrate de que accel_g esté activa (o selecciónala en la lista de variables).2.Abre el panel de Data tools: En la barra lateral izquierda, busca la sección "Data tools" y haz clic en ella.3.Elige la herramienta "Filter": Selecciona la opción Filter de la lista.4.Configura el filtro:•En el panel que aparecerá a la derecha, verás las opciones de configuración:•Response: Cámbialo a lowpass (pasa bajos).•Cutoff: Introduce la frecuencia de corte (en Hz) a partir de la cual quieres filtrar las variaciones rápidas.•Family: Puedes dejar "Butterworth" (es una opción estándar excelente para suavizado general).5.Aplica: El resultado se añadirá automáticamente como una nueva señal procesada en tu archivo, la cual podrás ver en la lista de variables y arrastrar a un gráfico para comparar con la original.Si no estás seguro de qué frecuencia de corte usar, puedes abrir primero un FFT (en el menú de análisis del gráfico) para ver en qué frecuencias tiene más energía tu señal y elegir un valor por debajo de ese pico.
+[ai-chat-msg ai-chat-meta] 27,553 tokens in (24,353 from the cache) · 478 out
+[UI] {'tabs': ['Tab 1', 'Overview and quick start', 'Files and importing', 'Modelica simulation results', 'Variables and the sidebar', 'Time-series plots', 'Align and reindex files', 'Frequency, distribution and correlation'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 440}
+[SHOT] <scratch>/ai/shot-015-y08-howto-filter-docked-t1.png
+
+## ERRORS []

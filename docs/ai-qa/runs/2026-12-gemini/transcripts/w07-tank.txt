@@ -1,0 +1,180 @@
+# w07-tank  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (18s, retries 0) USER: ¿en qué momento se llena el tanque?
+[ai-chat-msg ai-chat-meta] 25,412 tokens in · 115 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "60384e40",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_2yhucpe",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots
+[ai-chat-msg ai-chat-meta] 26,232 tokens in (22,322 from the cache) · 114 out
+[TOOL] ⚙ add_signal · done · 133 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "level_cm"
+    }
+  ],
+  "plot": "p_2yhucpe"
+}
+What went back to the assistant (133 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_2yhucpe",
+    "added": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,418 tokens in (24,343 from the cache) · 59 out
+[TOOL] ⚙ describe_signal · done · 1 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "name": "level_cm",
+    "file": "f1"
+  }
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "level_cm",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 720,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 47.95865191272144,
+      "max": 120.43907977167974,
+      "min_at": 3590,
+      "max_at": 5,
+      "mean": 84.04134215929814,
+      "rms": 86.57807363685397,
+      "std": 20.804221752621938,
+      "first": 119.64134327148565,
+      "last": 48.00451896951478,
+      "missing": 0,
+      "total": 720,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,726 tokens in (24,337 from the cache) · 166 out
+[TOOL] ⚙ capture_plot · done · 40 ms
+What the assistant sent
+{
+  "plot": "p_2yhucpe"
+}
+What went back to the assistant (40 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_2yhucpe",
+    "chart": "plot",
+    "charts": [
+      "plot"
+    ],
+    "width": 900,
+    "height": 656
+  }
+}
+
+[ai-chat-msg ai-chat-assistant] El tanque no se llena durante el periodo registrado. Según los datos en el archivo tank.csv, el nivel comienza en su valor máximo (aprox. 120.4 cm) en el segundo 5 y disminuye continuamente hasta el final de la grabación (3595 s), donde alcanza su nivel más bajo. El archivo muestra únicamente el proceso de vaciado.
+[ai-chat-msg ai-chat-meta] 28,035 tokens in · 123 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-080-w07-tank-t1.png
+
+## ERRORS []

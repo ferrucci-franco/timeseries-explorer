@@ -34,7 +34,7 @@
 > - **Animated guide**: not offered in the phone layout, by design.
 >
 > Built and not in the list below: the window zoom also zooms Y (drag up or
-> down) and both at once (drag diagonally: a rectangle) — the rule is in
+> down) and both at once (drag a box: a rectangle of any shape) — the rule is in
 > §6.1 — and every one of the nine analyses is in the Analyze sheet.
 
 Status: first slice built (2026-10-04), extended since. It covers time series and
@@ -291,9 +291,11 @@ Each destination opens a sheet.
 ### 4.4 One plot at a time
 
 The desktop split tree is kept intact in state but is not drawn in compact mode. The
-user sees one panel at a time and switches with the **plot selector** in the app bar,
-a list of plots with a short summary of each. The selector also offers **New plot**
-and **Remove plot**. Returning to the desktop layout shows the original split
+user sees one panel at a time and switches with the **plot selector** in the app bar:
+a tap on "Plot 1 of 4 ▾" drops down a list of plots with a short summary of each,
+over the plot and any open sheet. The selector also offers **New plot** and **Remove
+plot**; a choice, a tap beside the list or Escape closes it. The Plot sheet holds the
+same list at its foot. Returning to the desktop layout shows the original split
 geometry.
 
 Horizontal swipe is **not** used to switch plots, because one-finger drag belongs to
@@ -390,6 +392,10 @@ More holds everything app-level.
   (§3.1) and the file limits (§9).
 - Language, theme, help, feedback and version.
 - **Install app** (§8.1) when the browser allows it.
+- **Python**, only where the window has room for its dock: compact mode chosen by hand
+  on a window the automatic choice would give the desktop layout (§3.1). The dock opens
+  under the plot, as on the desktop; made as small as a phone's screen, the window
+  closes it (Python keeps running) and More no longer offers it.
 
 Hidden in compact mode, because they are desktop-only or meaningless on a phone:
 
@@ -546,7 +552,7 @@ covers. The phone has pages of its own:
     family, and one line of what it does (there is no hover to say it):
     *Clean* (remove outliers, fill NaN, collapse repeated timestamps),
     *Calculus* (derivative, integral), *Smooth and filter* (moving average,
-    detrend, digital filter), *Resample and compare* (resample,
+    detrend, filter), *Resample and compare* (resample,
     cross-correlation, edge interval and rate). A tool a memory-saving file cannot run is a dimmed
     tile that says so;
   - the file's **transformations as cards**, in chain order: the result on
@@ -619,21 +625,40 @@ covers. The phone has pages of its own:
   says "drag across the plot…" and the next drag draws the window. A quick double
   tap stays Plotly's reset. Time series and FFT panes only.
 
-  *As built.* The direction of the drag says what the window is
-  (`windowZoomAxis` in `src/utils/touch-plot-gestures.js`). Take the straight
-  line from where the finger came down to where it is now:
+  *As built.* How far the finger has gone, sideways and up or down, says
+  what the window is (`windowZoomAxis` in `src/utils/touch-plot-gestures.js`).
+  It is the rule of Plotly's own box zoom with a mouse, in pixels, with a
+  threshold the size of a finger — 32 px (`WINDOW_ZOOM_AXIS_LOCK_PX`):
 
-  | The line is | The window is | On release |
+  | From where it came down, the finger is | The window is | On release |
   | --- | --- | --- |
-  | within 30° of the horizontal | a band the height of the plot | X zooms to it, Y stays |
-  | within 30° of the vertical | a band the width of the plot | Y zooms to it, X stays |
-  | in between (the 30° around the diagonal) | a rectangle | X and Y both zoom to it |
+  | less than 32 px up or down | a band the height of the plot | X zooms to it, Y stays |
+  | less than 32 px sideways | a band the width of the plot | Y zooms to it, X stays |
+  | 32 px or more both ways | a rectangle of exactly what was dragged | X and Y both zoom to it |
+
+  A rectangle can be any shape — tall and narrow, wide and flat. (The first
+  rule was an angle, 30° around each axis: it asked for a box about as wide
+  as tall, and a tall narrow one came out as a span of Y.) Why 32 px: Plotly
+  gives a mouse 20; a fingertip on glass is 8 to 10 mm across, 32 to 40 CSS
+  pixels, and a finger drawn along a line strays from it by a part of its own
+  width — one fingertip is the least that keeps a line a line, and the
+  smallest side of a rectangle is then about the size of the finger drawing
+  it. Under 32 px both ways the drag is short and is read by its longer side.
 
   The direction is read again at every move and never remembered: it depends
   only on where the finger is now, so the window on screen is always the one a
   release zooms to, and a hand that set off one way can still swing to another.
-  A drag shorter than 10 px has no direction yet (it is drawn as X and zooms
-  nothing). A rectangle with a side shorter than 10 px zooms nothing either.
+  A drag shorter than 10 px both ways has no direction yet (it is drawn as X),
+  and a span shorter than 10 px zooms nothing.
+
+  One look for every zoom box: a mouse's box zoom — Plotly's own, which it
+  draws as the plot greyed around the box, with corner marks — is drawn with
+  the same light blue band and blue edges (`src/ui/plot-zoom-box.js`:
+  Plotly's two paths are hidden, and the band is laid over the box read from
+  them at every frame). The zoom itself stays Plotly's: when a thin drag is a
+  span of X or of Y alone (20 px, its mouse threshold), the zoom on release,
+  the double click that resets it. A span of X has a left and a right edge, a
+  span of Y a top and a bottom one, a rectangle four — by mouse as by finger.
 
   Y means the y axes of the subplot the finger came down on: the left axis
   and a right-hand axis laid over it both take the same band of pixels, each
@@ -650,13 +675,16 @@ covers. The phone has pages of its own:
   gets all three windows. The panes that offer no window at all are unchanged
   (`windowZoom` in `src/app/methods/compact-analyses.js`): the calendar
   heatmap (fixed rows), the integral's bars, the trend's table of segments,
-  the correlation's results pane (a row per pair, a fixed [-1, 1]), the 2D
-  plot and the main pane of its fit, the dashboard, 3D. The gridded map's
+  the correlation's results pane (a row per pair, a fixed [-1, 1]), the
+  dashboard, 3D. The 2D plot (x against y) and the main pane of its fit take
+  the window as a time series does — a span of x, of y, or a rectangle of
+  both (`COMPACT_WINDOW_ZOOM_MODES`). The gridded map's
   Region tool asks for a box and gets one whatever the direction.
 
-  The window belongs to the phone layout: in the desktop layout on a touch
-  device a slow double tap arms nothing (only the map's Region box and the 3D
-  pan use it there).
+  The window is the same in the desktop layout on a touch screen (a computer
+  or a tablet in the full layout), where a finger has no other box zoom:
+  `_installTouchWindowZoom` in `src/app/methods/compact-methods.js` gives
+  every plot the same opt-in, pane by pane, in either layout.
 - A touch that starts on a sheet's handle moves the sheet. Inside a sheet, vertical
   drag scrolls its content.
 - **No edge-swipe gestures.** Android's gesture navigation and Safari both reserve

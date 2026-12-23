@@ -167,7 +167,7 @@ const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'
     // The 2D fit offers the same models.
     const phase2d = read('src/plots/methods/phase2d-fit-methods.js');
     assert.match(phase2d, /FIT_MODEL_OPTIONS\.forEach/, 'the 2D drawer lists the shared models');
-    assert.match(phase2d, /EXP_FAMILY_MODELS\.has\(this\._phase2dPairModel\(p\)\)/, 'a lazy 2D exponential fit reads rows instead of SQL aggregates');
+    assert.match(phase2d, /ROW_FIT_MODELS\.has\(this\._phase2dPairModel\(p\)\)/, 'a lazy 2D exponential or damped-sine fit reads rows instead of SQL aggregates');
 }
 
 console.log('curve-fit analysis tests passed');

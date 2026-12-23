@@ -13,14 +13,17 @@ import {
 // `**bold**` inside a translated string, and nothing else. Everything is escaped
 // before the markers are honoured, so the only tags that can reach the DOM are
 // the ones produced here — a translation file is data, not markup.
-function renderRichText(text) {
+export function renderRichText(text) {
     const escaped = String(text ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
-    return escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    // Lazily, to the next `**`: a bold formula keeps its own single `*`
+    // (**sin(2*pi*t/(24*3600))**), which `[^*]+` could not cross — the pair
+    // then matched the wrong markers and the stars showed.
+    return escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 }
 
 const i18n = {

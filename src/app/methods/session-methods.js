@@ -4,6 +4,7 @@ import Modal from '../../ui/modal.js';
 import SessionFileRemapDialog from '../../ui/session-file-remap-dialog.js';
 import { APP_VERSION, RESULT_FILE_EXTENSIONS } from '../constants.js';
 import { csvProfileWithoutScan } from '../../parsers/csv-column-types.js';
+import { extractZipEntry, listZipEntries } from '../../gridded/zip-reader.js';
 
 const SESSION_FORMAT = 'openmodelica-viewer-session';
 const SESSION_VERSION = 1;
@@ -11,7 +12,9 @@ const SESSION_VERSION = 1;
 export function installSessionMethods(TargetClass) {
     const proto = TargetClass.prototype;
 
-proto.saveViewSession = async function() {
+// `fileName`: a name of the caller's (the AI assistant's save_view); the
+// default otherwise. Returns the name saved under, or nothing.
+proto.saveViewSession = async function({ fileName = '' } = {}) {
     if (!this.files.size) {
         await Modal.alert(i18n.t('sessionNoFilesTitle'), i18n.t('sessionNoFilesBody'), { icon: 'JSON' });
         return;
@@ -19,21 +22,27 @@ proto.saveViewSession = async function() {
 
     const session = this._createSessionSnapshot({ includeData: false });
     const json = `${JSON.stringify(session, null, 2)}\n`;
-    this._downloadBlob(new Blob([json], { type: 'application/json' }), this._defaultSessionFileName('view', 'json'));
+    const name = fileName || this._defaultSessionFileName('view', 'json');
+    this._downloadBlob(new Blob([json], { type: 'application/json' }), name);
+    return name;
 };
 
-proto.saveProjectSession = async function() {
+/** The files a complete project cannot copy: those in memory-saving mode, by name. */
+proto._projectLazyFileNames = function() {
+    const names = [];
+    for (const [fileId, entry] of this.files) {
+        if (this.plotManager.files.get(fileId)?.data?._duckdb) names.push(this._fileDisplayName(entry));
+    }
+    return names;
+};
+
+proto.saveProjectSession = async function({ fileName = '' } = {}) {
     if (!this.files.size) {
         await Modal.alert(i18n.t('sessionNoFilesTitle'), i18n.t('sessionNoFilesBody'), { icon: 'ZIP' });
         return false;
     }
 
-    const lazyFiles = [];
-    for (const [fileId, entry] of this.files) {
-        if (this.plotManager.files.get(fileId)?.data?._duckdb) {
-            lazyFiles.push(this._fileDisplayName(entry));
-        }
-    }
+    const lazyFiles = this._projectLazyFileNames();
     if (lazyFiles.length) {
         // A complete project copies every source file into the archive. A file
         // in memory-saving mode is one that does not fit in memory, so its copy
@@ -56,7 +65,7 @@ proto.saveProjectSession = async function() {
             className: 'modal-dialog-session-missing',
             confirmText: i18n.t('extraSaveViewJson'),
         });
-        if (saveView) await this.saveViewSession();
+        if (saveView) await this.saveViewSession({ fileName: fileName ? fileName.replace(/\.zip$/i, '.json') : '' });
         return false;
     }
 
@@ -93,7 +102,7 @@ proto.saveProjectSession = async function() {
     }
 
     const zipped = zipSync(zipEntries, { level: 6 });
-    this._downloadBlob(new Blob([zipped], { type: 'application/zip' }), this._defaultSessionFileName('project', 'zip'));
+    this._downloadBlob(new Blob([zipped], { type: 'application/zip' }), fileName || this._defaultSessionFileName('project', 'zip'));
     return true;
 };
 
@@ -174,6 +183,48 @@ proto.openSessionOrProjectFromUser = function() {
     });
 };
 
+// Whether a file is a project this app saved: a .zip whose session.json says
+// so. Only the archive's directory and that entry are read, so a large ZIP of
+// data costs nothing here.
+proto._isProjectArchive = async function(file) {
+    if (!file || this._fileExtension(file.name) !== '.zip') return false;
+    try {
+        const entry = (await listZipEntries(file)).find(item => item.name === 'session.json');
+        if (!entry) return false;
+        return JSON.parse(await (await extractZipEntry(file, entry)).text())?.format === SESSION_FORMAT;
+    } catch {
+        return false;
+    }
+};
+
+// The projects among the files a user dropped or picked are opened as
+// Menu > Load view/project opens them, confirmation and errors included; the
+// other files are handed back, to be loaded as data.
+proto._openProjectArchives = async function(items) {
+    const rest = [];
+    const projects = [];
+    for (const item of items) {
+        const name = (item?.file || item?.fileHandle || item)?.name;
+        if (this._fileExtension(name) !== '.zip') {
+            rest.push(item);
+            continue;
+        }
+        const file = item.file || (item.fileHandle ? await this._getFileHandleSnapshot(item.fileHandle) : item);
+        if (await this._isProjectArchive(file)) projects.push(file);
+        else rest.push(item);
+    }
+    for (const file of projects) {
+        try {
+            await this.loadSessionOrProjectFile(file);
+        } catch (err) {
+            if (err?.name === 'AbortError') continue;
+            console.error('Load session failed:', err);
+            await Modal.alert(i18n.t('sessionLoadFailedTitle'), err?.message || String(err), { icon: '📂' });
+        }
+    }
+    return rest;
+};
+
 // A session or a project being loaded, counted while it is: the version
 // check reads this (_versionCheckBusy).
 //
@@ -199,7 +250,7 @@ proto._loadSessionOrProjectFile = async function(file, options = {}) {
     if (extension === '.json') {
         const text = await file.text();
         const session = this._parseSessionJson(text);
-        const previousSession = this._createSessionSnapshot({ includeData: false });
+        const previousSession = this._createSessionSnapshot({ includeData: false, rollback: true });
         try {
             return await this._applySessionSnapshot(session, { source: 'view' });
         } catch (err) {
@@ -251,6 +302,10 @@ proto._createSessionSnapshot = function(options = {}) {
     const usedArchiveNames = new Set();
 
     for (const [fileId, entry] of this.files) {
+        // What Python computed is not saved: the script is, below, and the
+        // user runs it again (python-plot-methods.js). A snapshot taken to
+        // come back to (`rollback`) keeps everything that is open.
+        if (entry?.python && !options.rollback) continue;
         // A derived dataset is saved as its recipe, under the file it was
         // computed from (see derivedDatasets below) — never as its rows. Only an
         // orphan, whose source is gone, is saved as the plain file it now is.
@@ -336,7 +391,7 @@ proto._createSessionSnapshot = function(options = {}) {
         });
     }
 
-    return {
+    const snapshot = {
         format: SESSION_FORMAT,
         version: SESSION_VERSION,
         appVersion: APP_VERSION,
@@ -351,6 +406,9 @@ proto._createSessionSnapshot = function(options = {}) {
         // plots above.
         tabs: this._captureTabsForSession?.() || null,
     };
+    // The Python script goes in; the traces drawn from Python's variables,
+    // whose values are not saved, come out.
+    return options.rollback ? snapshot : (this._pythonStripSession?.(snapshot) || snapshot);
 };
 
 proto._captureSessionSettings = function() {
@@ -473,7 +531,7 @@ proto._loadProjectDataFromZip = async function(session, entries, options = {}) {
     }
 
     const previousActiveFileId = this.activeFileId;
-    const previousSession = this._createSessionSnapshot({ includeData: false });
+    const previousSession = this._createSessionSnapshot({ includeData: false, rollback: true });
     const previousFiles = [...this.files.entries()];
     const previousPlotFiles = [...this.plotManager.files.entries()];
     const previousDerivedByFile = [...this.derivedByFile.entries()];
@@ -663,6 +721,9 @@ proto._applySessionSnapshot = async function(session, options = {}) {
     this._applySessionLayout(session.layout);
     await this._applySessionPlots(session.plots || [], fileMap);
 
+    // The Python script the view was saved with, in the editor: not run.
+    this._pythonRestoreSession?.(session);
+
     const mappedActive = fileMap.get(session.activeFileId);
     if (mappedActive) this.setActiveFile(mappedActive);
     else if (this.files.size) this.setActiveFile([...this.files.keys()][0]);
@@ -677,9 +738,7 @@ proto._applySessionSnapshot = async function(session, options = {}) {
     // map of a session that was saved with one open.
     this._showRestoredGriddedView();
     this._resetDataToolPicker?.();
-    if (typeof document !== 'undefined') {
-        document.getElementById('drop-zone')?.classList.toggle('active', this.files.size === 0);
-    }
+    this._syncStartScreen?.();
 
     if (!options.silent) {
         let body = i18n.t(options.source === 'project' ? 'sessionProjectLoadedBody' : 'sessionViewAppliedBody');

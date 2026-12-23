@@ -199,7 +199,7 @@ does the same:
   `scripts/e2e-analysis-cancel-memory.mjs` and `scripts/test-analysis-jobs.mjs`
   (files in memory).
 - list it in `scripts/bench-analysis-responsiveness.mjs`: `npm run
-  e2e:analysis-responsive` fails when an action on an analysis runs a
+  e2e:analysis-responsive-lazy` and `-eager` fail when an action on an analysis runs a
   computation task of more than 250 ms, and when the menus offer an analysis
   it does not measure.
 
@@ -225,7 +225,20 @@ Recommended smoke tests:
 ## Automated tests
 
 - `npm run test:release` runs the offline unit suite (every `test:*` script). It
-  runs the code against hand-made stubs and needs no browser.
+  runs the code against hand-made stubs and needs no browser. Adding a
+  `test:*` entry to `package.json` is the whole registration; the suite finds
+  it from there.
+  It runs four scripts at once (about 230 s for the 261 of them, against 811 s
+  one after the other) and runs them all even after one fails, so a run names
+  every failure rather than the first — with that script's own output printed
+  whole under its name. `-- --concurrency=1` goes back to one at a time, which
+  is what to use when a failure might come from two scripts running side by
+  side; `-- --verbose` prints the output of the ones that pass too, and
+  `-- --timings=times.json` writes how long each took.
+  `scripts/release-suite.mjs` holds the list of the slow scripts, which are
+  started first so that none is picked up at the end of a run; re-measure it
+  with `--timings` when it drifts, and `npm run test:release-runner` fails if
+  it names a script that no longer exists.
 - `npm run e2e` drives the real app in Chromium through Playwright. It covers
   what the stubs cannot show: Plotly's own behaviour and a browser clock in a
   time zone other than UTC (the A|B cursors on a date axis, #176; the time
@@ -235,24 +248,38 @@ Recommended smoke tests:
   browser once with `npx playwright install chromium`.
   Every one of those scripts imports `scripts/support/e2e-navigation-log.mjs`
   for its effect: it prints nothing while a run goes well, and names any
-  navigation the script did not ask for — with the address, so a `?build=` one
-  reads as the version check and the same address as a reload — plus the
-  reason the page gave for it and a renderer that crashed. A page lost in the
-  middle of a check used to leave nothing to go on (#394). A new e2e script
+  navigation to a new document the script did not ask for — with the address,
+  so a `?build=` one reads as the version check and the same address as a
+  reload — plus the reason the page gave for it and a renderer that crashed; a
+  same-document one (`history.pushState`) replaces nothing and is not named.
+  When an evaluate fails with "Execution context was destroyed", it also says
+  whether the page was in fact replaced. And it answers every evaluate whose
+  function returns a promise from a quiet task: the Chromium of the pinned
+  Playwright (141) holds that promise only weakly once it has settled, and a
+  garbage collection before Playwright reads it fails the call with "Promise
+  was collected", which Playwright reports as a destroyed context —
+  `e2e:lazy-mat` lost about one run in three to it (PR #575). A new e2e script
   wants that import line too, and `npm run e2e:navigation-log` is what keeps
   the helper honest.
 
 CI runs both on every pull request and on every push to `main`: the unit
-suite and the build in one job, the browser checks in three jobs side by side
-("Browser checks (1/3)", "(2/3)", "(3/3)"), because one after the other they
-no longer fit in an hour. The three lists are in `scripts/e2e-groups.mjs`,
-each check with the seconds it takes, balanced so that the jobs last about the
-same; `npm run e2e` still runs every check locally, and
+suite in two jobs ("Tests (1/2)", "Tests (2/2) and build", the second of which
+also builds; `scripts/release-suite.mjs` deals the scripts out on their
+measured seconds, and `npm run test:release -- --shard=1/2` runs one), the
+browser checks in twelve jobs side by side ("Browser checks (1/12)" to
+"(12/12)"), because one after the other they take over an hour.
+`scripts/e2e-groups.mjs` lists every check with the seconds it takes on CI and
+deals them out to the twelve groups, longest first, each to the group with the
+least time so far, so that the jobs last about the same (some six minutes); `npm run e2e` still runs every check locally, and
 `npm run e2e:group -- 2` runs one group. **A new `e2e:*` script has to be
-added to a group** — the one with the smallest total — or
-`npm run test:e2e-groups` (in the release suite) fails: a check that is in no
-group would never run in CI. The runner prints how long each check took, which
-is what to rebalance the groups with.
+added to that list with its seconds**, or `npm run test:e2e-groups` (in the
+release suite) fails: a check that is in no group would never run in CI. Each
+job prints how long each check took, which is what to update the seconds with.
+
+Two more jobs, "Tests and build" and "Browser checks", pass only when every job
+of their kind did. They are the ones the branch protection rule of `main`
+requires, so the number of jobs can change without touching the rule: keep
+their names.
 
 ## Build check
 

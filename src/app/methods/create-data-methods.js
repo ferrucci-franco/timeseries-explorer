@@ -53,7 +53,7 @@ import {
 import {
     SIGNAL_CARDS, aliasedFrequencies, cardArtPath, completeValues, defaultValues, formulaNumber, paramDefault,
     paramRange, periodsInWindow, phaseDelay, presetValues, presetsFor, seriesPath, signalCard, signalFormula,
-    signalRhythms, uniqueSignalName, zoomSamples,
+    signalNotices, signalRhythms, uniqueSignalName, zoomSamples,
 } from '../../generator/signals.js';
 import { SCENARIOS, SCENARIO_AXES, SCENARIO_AXIS, generateScenario, SCENARIO_ORDER, blockSignals, firstPlot, scenario as scenarioOf, scenarioContext, scenarioValues, scenarioValuesAfter } from '../../generator/energy/scenarios.js';
 import { dayLength, defaultTilt } from '../../generator/energy/solar.js';
@@ -62,6 +62,7 @@ import { createMiniPlot } from '../../ui/mini-plot.js';
 import { amountText, normalizeGeneratedRecipe, unitText } from './generated-dataset-methods.js';
 import { derivedNameToken } from './derived-methods.js';
 import { emphasizeList, emphasizedToHtml } from '../../ui/emphasis.js';
+import { formulaErrorText } from '../../expr/errors.js';
 
 // How many columns the preview draws a long signal in, and how many samples
 // its spectrum reads at most.
@@ -827,7 +828,16 @@ export function installCreateDataMethods(TargetClass) {
         els.pointsTotal = el('span', 'create-data-twin');
         pointsField.append(els.points, els.pointsTotal);
 
-        row.append(kindField, els.startDateField, samplingField, durationField, pointsField);
+        // Two groups, each a row of fields built alike — a label, a control,
+        // a line under it: how time is shown (the kind, and a calendar's
+        // start), and how much of it there is (sampling × duration = points).
+        // Wide, they are one row; narrower, the second goes under the first,
+        // whole: a field never ends up alone at the end of a row.
+        const shown = el('div', 'create-data-axis-group create-data-axis-shown');
+        shown.append(kindField, els.startDateField);
+        const size = el('div', 'create-data-axis-group create-data-axis-size');
+        size.append(samplingField, durationField, pointsField);
+        row.append(shown, size);
         els.pointsWarning = el('p', 'create-data-points-warning');
         els.pointsWarning.hidden = true;
         els.pointsWarning.setAttribute('role', 'alert');
@@ -1265,6 +1275,42 @@ export function installCreateDataMethods(TargetClass) {
     };
 
     // The number of points, the end of a calendar axis, and the limits.
+    // One line of a card's notice (signalNotices in src/generator/signals.js).
+    proto._createDataNoticeLine = function(notice) {
+        const state = this._createData;
+        const hzText = hz => amountText(hzAsAmount(hz));
+        const round = (value, digits = 2) => i18n.formatNumber(Number(Number(value).toPrecision(digits)));
+        const line = el('span', 'create-data-notice-line');
+        if (notice.key === 'createDataPwmFewSamples') {
+            line.textContent = `${i18n.t('createDataPwmFewSamples')
+                .replace('{samples}', round(notice.samples))
+                .replace('{resolution}', round(notice.resolution))
+                .replace('{rate}', hzText(notice.suggestHz))} `;
+            // The sampling that gives the PWM its 20 samples a period, typed
+            // the way the axis types its sampling now.
+            const kind = axisFromInput(state.axis).kind;
+            const units = rhythmFor(kind);
+            const sampling = state.axis.sampling?.mode === 'period'
+                ? { mode: 'period', ...secondsAsAmount(1 / notice.suggestHz, units.period) }
+                : { mode: 'frequency', ...hzAsAmount(notice.suggestHz, units.frequency) };
+            const apply = el('button', 'create-data-fit-btn', i18n.t('createDataUseStep').replace('{step}', amountText(sampling)));
+            apply.type = 'button';
+            apply.addEventListener('click', () => {
+                state.axis.sampling = sampling;
+                this._createDataSyncAxis();
+                this._createDataAxisChanged();
+            });
+            line.append(apply);
+        } else if (notice.key === 'createDataPwmModulationFast') {
+            line.textContent = i18n.t('createDataPwmModulationFast')
+                .replace('{modulation}', hzText(notice.modulation))
+                .replace('{carrier}', hzText(notice.carrier));
+        } else {
+            line.textContent = i18n.t(notice.key);
+        }
+        return line;
+    };
+
     proto._createDataSyncPoints = function() {
         const state = this._createData;
         const { els } = state;
@@ -2199,13 +2245,21 @@ export function installCreateDataMethods(TargetClass) {
             }
         }
         // Above Nyquist: said, not refused — a teacher may want to show it.
-        const aliased = signal.locked && !signal.block && !card.custom ? aliasedFrequencies(signal.card, signal.values, axis) : [];
-        els.notice.hidden = !aliased.length;
+        // And what a card says of its own settings on this axis (a PWM with
+        // too few samples a period), each on a line, with the sampling that
+        // fixes it one tap away.
+        const formWritten = signal.locked && !signal.block && !card.custom;
+        const aliased = formWritten ? aliasedFrequencies(signal.card, signal.values, axis) : [];
+        const notices = formWritten ? signalNotices(signal.card, signal.values, axis) : [];
+        const lines = [];
         if (aliased.length) {
-            els.notice.textContent = i18n.t('createDataAlias')
+            lines.push(el('span', 'create-data-notice-line', i18n.t('createDataAlias')
                 .replace('{f}', amountText(hzAsAmount(Math.max(...aliased))))
-                .replace('{nyquist}', amountText(hzAsAmount(axisRate(axis) / 2)));
+                .replace('{nyquist}', amountText(hzAsAmount(axisRate(axis) / 2)))));
         }
+        for (const notice of notices) lines.push(this._createDataNoticeLine(notice));
+        els.notice.hidden = !lines.length;
+        els.notice.replaceChildren(...lines);
 
         this._createDataSyncPoints();
         this._createDataSyncStatus();
@@ -2368,6 +2422,7 @@ export function installCreateDataMethods(TargetClass) {
             const unknown = /^Unknown variable "(.+)"\.$/.exec(item.error);
             if (unknown && later.get(unknown[1]) > index) item.error = i18n.t('createDataUsesLater').replace('{name}', unknown[1]);
             else if (unknown && unknown[1] === item.name) item.error = i18n.t('createDataUsesItself').replace('{name}', unknown[1]);
+            else if (item.error) item.error = formulaErrorText(item.error, i18n, outcome.errorInfo || null);
             // A formula that parses and gives no number (log of a negative, 0/0).
             if (!item.error && outcome.stats && !outcome.stats.finite) item.error = i18n.t('createDataFormulaNotFinite');
             // The row's little drawing is the signal itself.
@@ -2634,7 +2689,7 @@ export function installCreateDataMethods(TargetClass) {
                 }
             }
             this.closeCreateData();
-            this._showGeneratedDataset(fileId);
+            await this._showGeneratedDataset(fileId);
             // The new signals are drawn together, in one panel: beside a
             // signal of the dataset that is already drawn, when there is one.
             const drawn = editing

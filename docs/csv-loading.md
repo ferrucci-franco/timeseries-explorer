@@ -102,6 +102,23 @@ in a worker when one is available) reads:
 - everything, when DuckDB is unavailable;
 - the CSV view of an Excel sheet, which exists only as a buffer.
 
+Whitespace-aligned columns are read field by field
+(`src/parsers/csv-whitespace.js`): a field quoted whole is one field even
+when it holds a space (`"equipo norte"`), and a doubled quote inside it is one
+quote. The sample, the import and the time detection share that reader.
+
+**Rows left out are said.** A row with more or fewer cells than the header,
+or a time that cannot be read, is left out by every reader. The in-memory
+reader counts them (`skippedColumnCountRows`, `skippedInvalidTimeRows`);
+DuckDB counts the rows `ignore_errors` drops from a rejects table that only
+the load's own pass fills (a lazy view is re-created without it, so later
+queries store nothing), and the rows without a time in the same pass
+(`COUNT(*) FILTER`). After the load, a notice gives the counts and the way
+to **Adjust CSV parsing...**; the file's time-axis panel repeats them. A
+profile the user confirmed in the dialog was chosen with those rows in view,
+so it gets no notice. `npm run test:csv-skipped-rows` checks the three
+readers give the same counts.
+
 It reads the whole file as one string, so it is refused at **450 MB**
 (`LEGACY_CSV_FALLBACK_MAX_BYTES`). The error then says to convert the file to
 Parquet. With a user-confirmed profile it reads with `parseWithProfile`;

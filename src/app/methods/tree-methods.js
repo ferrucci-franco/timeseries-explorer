@@ -2,6 +2,7 @@ import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
 import { namesBetween } from '../../utils/selection-range.js';
 import { installTouchDragSource, isTouchCapable } from '../../ui/touch-drag.js';
+import { formulaNameLiteral } from './derived-methods.js';
 
 export function transposeMatrixSeries(series) {
     if (!Array.isArray(series) || !series.length) return [];
@@ -800,7 +801,11 @@ proto._renderVarLeaves = function(entries, parentElement, options = {}) {
                 names: varNames,
                 ...(foreign ? { fileId: leafFileId } : {}),
             }));
-            e.dataTransfer.setData('text/plain', varNames[0] || variable.name);
+            // The text a formula box takes on a drop: the name as a formula
+            // writes it, between backticks where it needs them (`grid:x1`,
+            // `Date Time`), as the formula editor's chips do. A panel reads
+            // the payload above, not this.
+            e.dataTransfer.setData('text/plain', formulaNameLiteral(varNames[0] || variable.name));
             e.dataTransfer.effectAllowed = 'copy';
             document.querySelectorAll('.tree-item.selected').forEach(item => item.classList.add('dragging'));
             itemDiv.classList.add('dragging');

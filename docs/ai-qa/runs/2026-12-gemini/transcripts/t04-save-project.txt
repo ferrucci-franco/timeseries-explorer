@@ -1,0 +1,185 @@
+# t04-save-project  files=['weather.csv'] lazy=False
+# setup: [{"name":"weather","lazy":false}]
+chat ready
+
+
+## TURN 1 (5s, retries 0) USER: graficá temperatura y humedad
+[ai-chat-msg ai-chat-meta] 25,301 tokens in · 164 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "b9d0fa21",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "weather.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8604,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-03-01T00:00:00.000Z",
+          "end": "2025-04-29T23:50:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "humidity_pct",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_3ff624m",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      
+[ai-chat-msg ai-chat-meta] 26,233 tokens in (22,322 from the cache) · 227 out
+[TOOL] ⚙ add_signal · done · 200 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "temp_C"
+    },
+    {
+      "file": "f1",
+      "name": "humidity_pct"
+    }
+  ],
+  "plot": "p_3ff624m"
+}
+What went back to the assistant (200 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3ff624m",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "humidity_pct"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "humidity_pct"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,564 tokens in (24,345 from the cache) · 149 out
+[TOOL] ⚙ set_trace · done · 247 ms
+What the assistant sent
+{
+  "signal": {
+    "name": "humidity_pct",
+    "file": "f1"
+  },
+  "axis": "y2",
+  "plot": "p_3ff624m"
+}
+What went back to the assistant (247 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_3ff624m",
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C",
+        "color": "#2196F3",
+        "line": "linear"
+      },
+      {
+        "file": "f1",
+        "name": "humidity_pct",
+        "axis": "y2",
+        "color": "#FF5722",
+        "line": "linear"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado temp_C y humidity_pct del archivo weather.csv. Para una mejor visualización, he colocado la humedad en el eje secundario (derecho), ya que tienen escalas diferentes.
+[ai-chat-msg ai-chat-meta] 26,818 tokens in (24,338 from the cache) · 85 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-037-t04-save-project-t1.png
+
+## TURN 2 (7s, retries 0) USER: guardá todo como proyecto para seguir mañana
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Save the workspace?Assistant (Google (Gemini)) wants to save the workspace as a project (ZIP: plots, settings and a copy of the files) (“weather-project-2026-12-22-10-27-13.zip”) on this computer.Don’t allowSave it
+[ai-chat-msg ai-chat-meta] 26,453 tokens in (24,338 from the cache) · 217 out
+[TOOL] ⚙ save_view · done · 779 ms
+What the assistant sent
+{
+  "kind": "project"
+}
+What went back to the assistant (779 ms)
+{
+  "ok": true,
+  "result": {
+    "kind": "project",
+    "saved": true,
+    "file_name": "weather-project-2026-12-22-10-27-13.zip"
+  }
+}
+[ai-chat-msg ai-chat-assistant] He guardado tu trabajo actual como un proyecto. El archivo se llama weather-project-2026-12-22-10-27-13.zip. Podrás abrirlo mañana para continuar exactamente donde lo dejaste.
+[ai-chat-msg ai-chat-meta] 26,728 tokens in · 94 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-038-t04-save-project-t2.png
+
+## ERRORS []

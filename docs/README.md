@@ -39,6 +39,24 @@
   left as they are, each with its reason.
 - [pro-roadmap.md](pro-roadmap.md): the restructuring record and the roadmap
   items still open.
+- [python-scripting-spec.md](python-scripting-spec.md): the specification of
+  Python in the app (draft, in Spanish), with its open decisions;
+  [python-scripting-review-brief.md](python-scripting-review-brief.md) is the
+  brief for reviewing it, and
+  [python-scripting-review-findings.md](python-scripting-review-findings.md)
+  the findings of that review (what must be decided before stage 1);
+  [python-scripting-scope-notes.md](python-scripting-scope-notes.md) records
+  the narrower version agreed with the owner afterwards, what was discarded
+  and what is still open;
+  [python-scripting-engine.md](python-scripting-engine.md) is what is built:
+  Pyodide packaged in the app, the engine that runs code in a worker, the
+  panel (editor, console, variables), signals loaded into Python and Python
+  variables drawn on the plots, with the measurements (download, start-up,
+  memory) and the study of the per-trace axis against the code.
+  [python-local-spec.md](python-local-spec.md) is the short specification
+  (draft, in Spanish, nothing built yet) of running the user's own Python —
+  a conda, mamba or venv environment — in Full Desktop, answering findings
+  H10 and H19.
 
 ## Design notes
 
@@ -95,3 +113,16 @@ Phone layout:
 - [phone-web-specification.md](phone-web-specification.md)
 - [mobile-mini-viewer-design.md](mobile-mini-viewer-design.md) (superseded by
   the specification above)
+
+AI control:
+
+- [ai-control-design.md](ai-control-design.md) (es): a command layer with JSON
+  schemas so a language model can drive the app through the same code as the
+  GUI — the commands, the state summary, confirmation, the backends (a local
+  MCP server in Full Desktop first, then the user's own API key, then a local
+  model), privacy and the staged plan. Built through stage 5; the document
+  records what was built and where it departs from the proposal.
+- [ai-qa/README.md](ai-qa/README.md) (es): testing the assistant as a real
+  user with a second AI (Codex) — in the browser with the Assistant panel, and
+  on the desktop as an MCP client — its scenarios, its start-up prompts, and
+  how findings are filed (issues labelled `ai-qa`) and fixed.

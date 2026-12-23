@@ -1,0 +1,163 @@
+[
+ {
+  "id": "b20-lazy-energy-again",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "calculá la potencia instantánea v_V*i_A como señal nueva e integrala en todo el registro: ¿cuánta energía en joules?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-fr-fit-again",
+  "files": [
+   "oven.csv"
+  ],
+  "applang": "fr",
+  "turns": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-lazy-project-again",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "graficá value con su histograma y guardá todo como proyecto con los datos adentro"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-cost-again",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "¿cuánto me cuesta usar este chat? ¿cuántos mensajes puedo mandar?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-example-grid",
+  "files": [],
+  "turns": [
+   "abrí el ejemplo de la red eléctrica y decime cuál es la frecuencia de la red y si varía"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-example-map",
+  "files": [],
+  "turns": [
+   "¿hay algún ejemplo con un mapa? abrilo y contame qué muestra"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-py-matplotlib",
+  "files": [
+   "vibration.h5"
+  ],
+  "turns": [
+   "con Python hacé una figura de matplotlib con acc1 y acc2 en dos subplots y mostrámela"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-py-pywavelets",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "instalá PyWavelets y hacé una descomposición wavelet de ecg_mV en 4 niveles; graficá la aproximación de nivel 4"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-lazy-derivative",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "calculá la derivada de v_V y decime su valor máximo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-lazy-correlation",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "¿qué correlación hay entre v_V e i_A en todo el registro?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-weather-heatmap",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "mapa de calor de la humedad por día y hora: ¿a qué hora es más húmedo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-phase-fit",
+  "files": [
+   "lissajous.csv"
+  ],
+  "turns": [
+   "graficá y contra x y ajustale una curva en el gráfico 2D"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-set-unit",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "level_cm está en centímetros: ponele esa unidad y graficalo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-vague-useful",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "hacé algo útil con esto"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-motor-report",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "necesito un informe del arranque: graficá velocidad y corriente en dos gráficos, decime la constante de tiempo de la velocidad y el pico de corriente, y exportá la figura como PNG"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b20-tank-forecast",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "si sigue bajando así, ¿a qué hora se vacía? el ensayo empezó a las 14:00"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

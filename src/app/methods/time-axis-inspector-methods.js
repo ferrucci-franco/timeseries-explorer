@@ -6,7 +6,7 @@ import {
     finalizeTimeAxisDiagnostics,
     mergeTimeAxisSteps,
 } from '../../data/time-axis-diagnostics.js';
-import { formatTimeValue, pickTimeUnit } from '../../utils/time-unit-format.js';
+import { formatSamplingRate, formatTimeValue, pickTimeUnit } from '../../utils/time-unit-format.js';
 import { timeAxisViewsDiffer } from '../../utils/time-axis-transform-view.js';
 
 // ─── Time-axis inspector ──────────────────────────────────────────────────────
@@ -394,6 +394,10 @@ proto._renderTimeAxisDiagnosticsBlock = function(container, diagnostics, state =
         // is the better of the two, being the span divided by the step count
         // rather than one measured interval, so it carries no float noise.
         rows.push([i18n.t('timeAxisDiagStepConstant'), step(diagnostics.dtMean)]);
+        // Its rate, 1/Δt. Only here: an irregular series has no one rate (its
+        // row says min / median / max instead), and a row-index axis counts
+        // rows, not seconds, so it has no hertz either.
+        if (!unitless) rows.push([i18n.t('timeAxisDiagRate'), formatSamplingRate(diagnostics.dtMean)]);
     }
     rows.push([i18n.t('timeAxisDiagRepeated'), String(diagnostics.repeated)]);
     rows.push([i18n.t('timeAxisDiagGaps'), diagnostics.gaps === null ? unknown : String(diagnostics.gaps)]);

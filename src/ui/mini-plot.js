@@ -94,7 +94,7 @@ export function createMiniPlot(host) {
         const style = getComputedStyle(host);
         const text = cssVar(style, '--text-secondary', '#757575');
         const grid = cssVar(style, '--border-color', '#cccccc');
-        const line = cssVar(style, '--mini-plot-line', cssVar(style, '--primary-color', '#2196F3'));
+        const line = cssVar(style, '--mini-plot-line', cssVar(style, '--primary-color', '#1976D2'));
         const fontSize = width < 420 ? 10.5 : 11.5;
         ctx.font = `${fontSize}px ${cssVar(style, '--mini-plot-font', 'system-ui, -apple-system, "Segoe UI", sans-serif')}`;
 

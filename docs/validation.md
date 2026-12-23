@@ -1,6 +1,6 @@
 # How the numbers are verified
 
-Time Series Explorer computes spectra, fits, integrals, statistics and filters
+Unditas computes spectra, fits, integrals, statistics and filters
 in its own JavaScript code. This page says how those results are checked.
 
 ## Against NumPy and SciPy
@@ -31,7 +31,7 @@ SciPy are needed only to regenerate it.
 | --- | --- | --- |
 | FFT (complex, 256 points) | `numpy.fft.fft` | 2 × 10⁻¹⁵ |
 | Window functions (Hann, Hamming, Blackman, flat top) | `scipy.signal.get_window` | 3 × 10⁻¹⁶ |
-| Amplitude spectrum (zero-padded, three windows) | `numpy.fft.rfft` | 6 × 10⁻¹⁵ |
+| Amplitude spectrum (N even, odd and prime, without padding and at 4 N, with and without a window) | `numpy.fft.rfft` | 1 × 10⁻¹⁵ |
 | Pearson correlation | `scipy.stats.pearsonr` | 3 × 10⁻¹⁶ |
 | Linear fit (intercept, slope, r, R², SSE, RMSE) | `scipy.stats.linregress` | 5 × 10⁻¹⁵ |
 | Quadratic fit | `numpy.polyfit` | 3 × 10⁻¹⁴ |
@@ -57,6 +57,12 @@ Conventions worth knowing when comparing with another tool:
 - Windows are periodic (SciPy's `fftbins=True`), not symmetric.
 - The amplitude spectrum is single-sided: `|FFT| / sum(window)`, doubled except
   at DC and at the Nyquist frequency, so a sinusoid of amplitude A reads A.
+- The transform has exactly N points at zero padding x1, whatever N is (even,
+  odd, a large prime), and exactly 2, 4, 8 or 16 times N at x2 … x16:
+  `numpy.fft.rfft(x, factor * N)`. Nothing is rounded up to a power of two, so
+  the bins of x1 are part of every denser grid. Lengths whose prime factors are
+  13 or less go through a mixed-radix FFT, the others through Bluestein's
+  algorithm (`src/utils/real-dft.js`, `scripts/test-real-dft.mjs`).
 - A positive cross-correlation lag k pairs `x[n + k]` with `y[n]`.
 - The Bessel filter is normalised to −3 dB at the cut-off (SciPy's
   `norm="mag"`).
@@ -71,6 +77,40 @@ Each kernel also has a test of its own against values known in closed form
 (the integral of a constant, a sinusoid centred on an FFT bin, a fit of exact
 data) and of its edge cases: missing values, gaps, repeated timestamps,
 calendar time. They are the `test:*` scripts of `package.json`, in `scripts/`.
+
+## Extreme scales
+
+A double reaches about 1.8e308, and its normal numbers go down to about
+2.2e-308. The second moments of values near 1e77 are near 1e154, so their
+product left that range, and r came out 0 and R² 1 for data whose answer is
+0.8 and 0.64, with nothing to say so. Correlation and the linear fit (in the 2D fit, the trend and the curve
+fit) now combine the moments without that product, so their answers hold
+from about 1e-150 to 1e150. Past that a moment itself overflows or
+underflows, and the analysis reports the values as out of range rather than
+a number. `test:extreme-scales` checks both, in memory and through DuckDB.
+
+A large base with a small spread is the other trap: X = 1.7e9 + Y·2⁻²²
+steps by one unit in the last place, and a running mean drops each step,
+so an exact line read r = 0.58. The pair moments are taken about an origin,
+the first finite pair in memory and one pair of the range in DuckDB (a
+`LIMIT 1` query before the aggregates), and the fitted line is drawn
+through that origin (ŷ = y₀ + b₁·(x − x₀)) rather than as b₀ + b₁·x. The
+lazy correlation reads the same moments into the same function as the
+kernel, so a pair out of range is refused alike; and DuckDB's first pass
+carries Y's span, so a Y whose variance underflowed is out of range, not
+constant.
+
+The cross-correlation, the panel's mean and its RMS hold at any scale: they
+take the values in units of 2^k, k the exponent of the largest, where no
+product can leave the range (a power of two scales without rounding, so in
+the ordinary range the bits do not change). The coefficient of alternating
+±1e150 is 1 at lag 0 on both routes (the FFT route gave not one finite
+value); the RMS of [s, NaN, 2s] is √2.5·s at 1e160 and 1e-180 (it read
+Infinity and 0). A normalization in the data's units whose answer itself is
+past the range reads ±Infinity.
+
+Not covered yet: an integral or an FFT of values near 1e308 overflows to
+Infinity, which shows as such.
 
 ## In memory and in memory-saving mode
 

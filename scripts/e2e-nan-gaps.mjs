@@ -43,7 +43,8 @@ async function state(page, panelId) {
             marksText: marksBtn?.textContent,
             marksActive: marksBtn?.classList.contains('active'),
             strip: shapes.filter(s => s.ysizemode === 'pixel').map(s => ({ x0: s.x0, x1: s.x1, y0: s.y0, y1: s.y1 })),
-            bands: shapes.filter(s => s.ysizemode !== 'pixel' && s.y0 === 0 && s.y1 === 1).map(s => [s.x0, s.x1]),
+            bands: shapes.filter(s => s.type !== 'line' && s.ysizemode !== 'pixel' && s.y0 === 0 && s.y1 === 1).map(s => [s.x0, s.x1]),
+            guides: shapes.filter(s => s.type === 'line' && s.y0 === 0 && s.y1 === 1).map(s => s.x0),
             vBroken: plot.div.data[0].y.some(y => Number.isNaN(Number(y)) || y === null),
             wBroken: !!plot.div.data[1]?.y?.some(y => Number.isNaN(Number(y)) || y === null),
             lineShapes: plot.div.data.map(d => d.line?.shape),
@@ -114,6 +115,7 @@ try {
     assert.ok(s.strip.length >= 2, `the block and the single NaN are on the strip (${s.strip.length})`);
     assert.ok(s.strip.every(r => r.y1 <= 0 && r.y0 < r.y1), 'the strip hangs from the top, in pixels');
     assert.equal(s.bands.length, 0, 'NaN/Inf draws no full-height band');
+    assert.equal(s.guides.length, s.strip.length, 'a few NaN marks: a dotted guide line under each, to find them');
     const box = await page.evaluate((id) => {
         const div = window.app.plotManager.plots.get(id).div;
         const layout = div._fullLayout;
@@ -259,6 +261,79 @@ try {
     assert.match(s.panel.result, /^2 /, `lazy: the summary query counts both dropouts (${s.panel.result})`);
     assert.equal(s.bands.length, 2, 'lazy: both dropouts banded');
     if (shots) await lazyPage.screenshot({ path: `${shots}/gaps-lazy.png` });
+
+    // ── Many files on one plot: the panel stays inside the plot ──
+    // One block sets every file, then a line per file — its Δt and what it
+    // found — which opens on its own settings, one at a time. Ten files of the
+    // same logger made a column of ten identical forms, taller than the plot.
+    {
+        const manyPage = await context.newPage();
+        manyPage.on('pageerror', e => errors.push(e.message));
+        await manyPage.goto(baseUrl);
+        await manyPage.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 60000 });
+        for (let f = 0; f < 10; f++) {
+            const lines = ['Time,Angle'];
+            for (let i = 0; i < 1500; i++) {
+                if (f === 3 && i > 700 && i < 730) continue; // one file with a dropout
+                lines.push(`${(i * 0.02).toFixed(2)},${(Math.sin(i / 15) * (100 - f * 5)).toFixed(2)}`);
+            }
+            const before = await manyPage.evaluate(() => window.app.plotManager.files.size);
+            await manyPage.setInputFiles('#file-input', [{ name: `logger_${f}.csv`, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n') + '\n') }]);
+            await manyPage.waitForFunction(n => window.app.plotManager.files.size === n + 1, before, { timeout: 60000 });
+        }
+        const manyPanel = await manyPage.evaluate(() => {
+            const app = window.app;
+            const panelEl = document.querySelector('.layout-panel');
+            for (const key of app.plotManager.files.keys()) { app.setActiveFile(key); app.plotManager.addTrace(panelEl.dataset.id, 'Angle', panelEl); }
+            return panelEl.dataset.id;
+        });
+        await manyPage.waitForFunction(id => window.app.plotManager.plots.get(id)?.div?._fullLayout?.xaxis?._length > 0, manyPanel);
+        await mark(manyPage, manyPanel, 'gaps');
+        await manyPage.waitForSelector(`.layout-panel[data-id="${manyPanel}"] .gaps-panel .gaps-panel-file-line`);
+        const look = () => manyPage.evaluate(id => {
+            const panelEl = document.querySelector(`.layout-panel[data-id="${id}"]`);
+            const gaps = panelEl.querySelector('.gaps-panel');
+            const list = gaps.querySelector('.gaps-panel-files');
+            return {
+                height: gaps.getBoundingClientRect().height,
+                bottom: gaps.getBoundingClientRect().bottom,
+                panelBottom: panelEl.getBoundingClientRect().bottom,
+                lines: gaps.querySelectorAll('.gaps-panel-file-line').length,
+                forms: gaps.querySelectorAll('.gaps-panel-file').length,
+                flagged: [...gaps.querySelectorAll('.gaps-panel-file-line.has-gaps')].map(l => l.title),
+                all: gaps.querySelector('.gaps-panel-all .gaps-panel-file-name')?.textContent,
+                total: gaps.querySelector('.gaps-panel-all .gaps-panel-result')?.textContent,
+                scrolls: list ? list.scrollHeight >= list.clientHeight : false,
+            };
+        }, manyPanel);
+        let g = await look();
+        assert.equal(g.lines, 10, 'a line per file');
+        assert.equal(g.forms, 0, 'no file\'s form open at first');
+        assert.match(g.all, /All 10 files/, 'a block for all of them');
+        assert.match(g.total, /^1 gaps/, `the total over the files (${g.total})`);
+        assert.deepEqual(g.flagged, ['logger_3'], 'the file with a gap stands out');
+        assert.ok(g.bottom <= g.panelBottom + 1, `the panel stays inside the plot (${g.bottom} ≤ ${g.panelBottom})`);
+        assert.ok(g.scrolls, 'the list of files scrolls');
+        await manyPage.locator(`.layout-panel[data-id="${manyPanel}"] .gaps-panel-file-line[title="logger_3"]`).click();
+        await manyPage.waitForTimeout(300);
+        g = await look();
+        assert.equal(g.forms, 1, 'a line opens its file\'s settings');
+        await manyPage.locator(`.layout-panel[data-id="${manyPanel}"] .gaps-panel-file-line[title="logger_5"]`).click();
+        await manyPage.waitForTimeout(300);
+        g = await look();
+        assert.equal(g.forms, 1, 'one at a time');
+        // The threshold for every file at once.
+        const all = manyPage.locator(`.layout-panel[data-id="${manyPanel}"] .gaps-panel .gaps-panel-all-factor`);
+        await all.fill('40');
+        await all.press('Enter');
+        await manyPage.waitForTimeout(600);
+        const factors = await manyPage.evaluate(() => [...window.app.plotManager.files.keys()].map(k => window.app.plotManager._resolvedGapStep(k).factor));
+        assert.deepEqual([...new Set(factors)], [40], 'the block sets the threshold of every file');
+        g = await look();
+        assert.match(g.total, /^0 gaps/, `and the total follows (${g.total})`);
+        if (shots) await manyPage.screenshot({ path: `${shots}/gaps-many-files.png` });
+        await manyPage.close();
+    }
 
     assert.deepEqual(errors, [], 'no page errors');
     console.log('NaN/Inf and Gaps end-to-end checks passed.');

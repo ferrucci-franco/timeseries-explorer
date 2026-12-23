@@ -1,0 +1,87 @@
+# s01-example  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (9s, retries 0) USER: abrí algún ejemplo de la app que tenga una FFT interesante
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Open an example?Assistant (Google (Gemini)) wants to open the example “Noisy Chirp Fourier Transform”. It is a project: it replaces your workspace — every loaded file, plot and tab.Don’t allowOpen it
+[ai-chat-msg ai-chat-meta] 25,415 tokens in · 137 out
+[TOOL] ⚙ open_file · done · 1473 ms
+What the assistant sent
+{
+  "example": "noisy-chirp-fourier-transform"
+}
+What went back to the assistant (1473 ms)
+{
+  "ok": true,
+  "result": {
+    "opened": [
+      "f2"
+    ],
+    "files": [
+      {
+        "id": "f2",
+        "name": "noisy_chirp_fourier_transform.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 60001,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "seconds",
+          "unit": "s",
+          "start": 0,
+          "end": 3
+        },
+        "variables": {
+          "count": 4,
+          "first": [
+            {
+              "name": "chirp_clean",
+              "unit": "pu"
+            },
+            {
+              "name": "chirp_noisy",
+              "unit": "pu"
+            },
+            {
+              "name": "noise",
+              "unit": "pu"
+            },
+            {
+              "name": "instantaneous_frequency",
+              "unit": "Hz"
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_iet6b94",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "fft",
+        "signals": [
+          {
+            "file": "f2",
+            "name": "chirp_noisy"
+          },
+          {
+            "file": "f2",
+            "name": "chirp_clean"
+          }
+        ],
+        "analysis_state": {
+          "settings": {
+            "windowType": "none",
+            "removeMean": true,
+ 
+[ai-chat-msg ai-chat-assistant] He abierto el ejemplo "Noisy Chirp Fourier Transform", que es ideal para ver cómo funciona una FFT (Transformada Rápida de Fourier).Este archivo contiene una señal de tipo chirp (una frecuencia que aumenta con el tiempo) tanto limpia como con ruido. El gráfico ya está configurado con el análisis FFT activo, lo que te permite ver cómo la señal se desplaza en el espectro de frecuencias a medida que el chirp evoluciona.¿Te gustaría que analice alguna parte específica del espectro o que ajuste los parámetros de la FFT (como la ventana o el suavizado)?
+[ai-chat-msg ai-chat-meta] 25,875 tokens in (22,319 from the cache) · 206 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-046-s01-example-t1.png
+
+## ERRORS []

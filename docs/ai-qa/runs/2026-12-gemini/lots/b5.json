@@ -1,0 +1,168 @@
+[
+ {
+  "id": "w01-export-month",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "poné una ganancia de 2 al archivo",
+   "exportá a CSV solo enero de load_kW"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w02-settling",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas y decime cuál tarda más en estabilizarse"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w03-axis-title",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "graficá T_oven y poné como título del eje y \"Temperatura del horno [°C]\""
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w04-deny",
+  "files": [
+   "building.csv"
+  ],
+  "answers": [
+   false
+  ],
+  "turns": [
+   "graficá load_kW arriba y temp_C abajo",
+   "cerrá el gráfico de abajo",
+   "¿por qué no lo cerraste?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w05-paper",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "make this plot look nice for a paper: u and y, white background, and save it as an image"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w06-vague-better",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "graficá todo",
+   "así no se entiende nada, mejoralo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w07-what-now",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "graficá ecg_mV",
+   "¿y ahora qué hago? soy estudiante y es la primera vez que uso esto"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w08-explain-fft",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "no entiendo qué es la FFT. explicámela usando mis datos, sin fórmulas"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w09-howto-filter",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "¿cómo filtro el ruido de 50 Hz a mano, sin que lo hagas vos? decime dónde hago clic"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w10-compare-units",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "quiero comparar temperatura y humedad en el tiempo, que se lean bien las dos"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w11-cancel-question",
+  "files": [
+   "dist.csv"
+  ],
+  "turns": [
+   "hacé un histograma de value",
+   "cambialo a 500 bins",
+   "mejor dejalo como estaba"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w12-wrong-file",
+  "files": [
+   "building.csv",
+   "weather.csv"
+  ],
+  "turns": [
+   "graficá la temperatura",
+   "no, la del otro archivo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w13-it",
+  "files": [
+   "tank.csv"
+  ],
+  "applang": "it",
+  "turns": [
+   "traccia il livello e dimmi quando si svuota il serbatoio"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w14-zh",
+  "files": [
+   "damped.csv"
+  ],
+  "applang": "zh",
+  "turns": [
+   "画出 x_m，并告诉我阻尼比"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "w15-many-steps",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "quiero un informe: velocidad y corriente en dos gráficos, el valor final de cada una, y el pico de corriente"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

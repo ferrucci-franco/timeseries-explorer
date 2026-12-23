@@ -267,9 +267,129 @@ export function detectIqrOutliers(values, params = {}) {
     return indexes;
 }
 
-export function detectOutlierIndexes(values, method, params = {}) {
+// ─── Picked by hand ───────────────────────────────────────────────────────
+//
+// The manual method keeps what the person did on the plot, in order: a
+// rectangle that adds the points inside it to the selection, one that takes
+// them out, a click that flips one point. A row is selected when the last of
+// those that touches it says so. The coordinates are the DATA's — the time of
+// the row as the kernels read it (the time axis, or the row's position when
+// the file has none: `manualRowX`) and the value of the source variable — not
+// the plot's, so the selection means the same rows whatever the plot does to
+// its axes, and a lazy file (read a chunk at a time) flags exactly the rows
+// the same file flags in memory: each row is judged alone.
+//
+//   { op: 'add' | 'remove', t0, t1, v0, v1 }   a rectangle, bounds included
+//   { op: 'toggle', t, v }                     one point (a click)
+
+export const MANUAL_OUTLIER_OPS = new Set(['add', 'remove', 'toggle']);
+// A click names a point by its two numbers. They come from the same file, but
+// a time read back from DuckDB and one parsed in memory may differ in the last
+// bit, so a point matches within a few units of the last place.
+const MANUAL_POINT_TOLERANCE = 1e-9;
+
+function manualNumber(value) {
+    if (value === null || value === undefined || value === '') return NaN;
+    return Number(value);
+}
+
+/**
+ * The operations of a manual selection, cleaned: unknown ones and ones with
+ * numbers missing are dropped, the bounds of a rectangle are put in order.
+ * An open side (±Infinity) is allowed. Returns a new array of plain objects.
+ */
+export function normalizeManualOps(ops) {
+    if (!Array.isArray(ops)) return [];
+    const out = [];
+    for (const raw of ops) {
+        const op = raw?.op;
+        if (!MANUAL_OUTLIER_OPS.has(op)) continue;
+        if (op === 'toggle') {
+            const t = manualNumber(raw.t);
+            const v = manualNumber(raw.v);
+            if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
+            out.push({ op, t, v });
+            continue;
+        }
+        let t0 = manualNumber(raw.t0);
+        let t1 = manualNumber(raw.t1);
+        let v0 = manualNumber(raw.v0);
+        let v1 = manualNumber(raw.v1);
+        if ([t0, t1, v0, v1].some(n => Number.isNaN(n))) continue;
+        if (t0 > t1) [t0, t1] = [t1, t0];
+        if (v0 > v1) [v0, v1] = [v1, v0];
+        out.push({ op, t0, t1, v0, v1 });
+    }
+    return out;
+}
+
+function near(a, b) {
+    return Math.abs(a - b) <= MANUAL_POINT_TOLERANCE * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+/** Whether one operation touches the point (x, value). */
+export function manualOpTouches(op, x, value) {
+    if (!Number.isFinite(value) || !Number.isFinite(x)) return false;
+    if (op.op === 'toggle') return near(op.t, x) && near(op.v, value);
+    return x >= op.t0 && x <= op.t1 && value >= op.v0 && value <= op.v1;
+}
+
+/** Whether the operations, in order, leave the point (x, value) selected. */
+export function manualPointSelected(ops, x, value) {
+    let selected = false;
+    for (let k = 0; k < ops.length; k++) {
+        const op = ops[k];
+        if (!manualOpTouches(op, x, value)) continue;
+        selected = op.op === 'add' ? true : op.op === 'remove' ? false : !selected;
+    }
+    return selected;
+}
+
+/** The x of row `index` as the manual method reads it: its time, or its position. */
+export function manualRowX(timeValues, index) {
+    return timeValues ? Number(timeValues[index]) : index;
+}
+
+/**
+ * A byte per row of a run of rows, 1 where the selection holds it. `xs` is
+ * the x of each row (manualRowX) or null, and then the rows are numbered from
+ * `firstRow`. Each row is judged alone, so a chunk gives what the whole series
+ * gives for its rows.
+ */
+export function manualOutlierFlags(values, xs, firstRow, ops) {
+    const src = asFloat64(values);
+    const list = normalizeManualOps(ops);
+    const flags = new Uint8Array(src.length);
+    if (!list.length) return flags;
+    // A row is only worth judging inside the span the operations cover.
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const op of list) {
+        const a = op.op === 'toggle' ? op.t - Math.abs(op.t) * MANUAL_POINT_TOLERANCE - MANUAL_POINT_TOLERANCE : op.t0;
+        const b = op.op === 'toggle' ? op.t + Math.abs(op.t) * MANUAL_POINT_TOLERANCE + MANUAL_POINT_TOLERANCE : op.t1;
+        if (a < lo) lo = a;
+        if (b > hi) hi = b;
+    }
+    for (let i = 0; i < src.length; i++) {
+        const x = xs ? Number(xs[i]) : firstRow + i;
+        if (!(x >= lo && x <= hi)) continue;
+        if (manualPointSelected(list, x, src[i])) flags[i] = 1;
+    }
+    return flags;
+}
+
+export function detectManualOutliers(values, params = {}, time = null) {
+    const timeValues = time?.values && time.values.length === values.length && time.kind !== 'index' ? time.values : null;
+    const flags = manualOutlierFlags(values, timeValues, 0, params.ops);
+    const indexes = [];
+    for (let i = 0; i < flags.length; i++) if (flags[i]) indexes.push(i);
+    return indexes;
+}
+
+export function detectOutlierIndexes(values, method, params = {}, time = null) {
     if (method === 'bounds') return detectBoundsOutliers(values, params);
     if (method === 'iqr') return detectIqrOutliers(values, params);
+    if (method === 'manual') return detectManualOutliers(values, params, time);
     return detectSpikeOutliers(values, params);
 }
 

@@ -105,7 +105,7 @@
 .primary-btn:hover {
     background-color: var(--primary-hover);
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(33, 150, 243, 0.4);
+    box-shadow: 0 4px 12px rgba(25, 118, 210, 0.4);
 }
 
 .primary-btn:active {
@@ -226,7 +226,7 @@
 
 .light-notice-kicker {
     margin-bottom: 0.25rem;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 0.76rem;
     font-weight: 800;
     text-transform: uppercase;
@@ -419,6 +419,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior: contain;
+    /* Its colours: base.css, with the shared skin. */
     scrollbar-width: thin;
 }
 
@@ -499,7 +500,7 @@
     padding: 0.05rem 0.35rem;
     border: 1px solid color-mix(in srgb, var(--primary-color) 38%, var(--border-color));
     border-radius: 999px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-primary));
     font-size: 0.68rem;
     font-weight: 600;
@@ -636,7 +637,7 @@
     margin-left: auto;
     font-style: normal;
     font-weight: 700;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     padding: 0 4px;
 }
 
@@ -789,7 +790,7 @@
 .file-entry.active .file-entry-transform[aria-expanded="true"] {
     background: #fff;
     border-color: #fff;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .file-entry.active .file-entry-transform:not([aria-expanded="true"]) {
@@ -873,10 +874,27 @@
 .file-entry.active .file-entry-transform[aria-expanded="true"]:hover {
     background: #fff;
     border-color: #fff;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .file-entry.transformed .file-entry-transform:hover {
+    background: color-mix(in srgb, #d32f2f 24%, var(--bg-primary));
+    border-color: #b71c1c;
+    color: #b71c1c;
+}
+
+/* A transformed file keeps its red button on the selected row too, open or
+   closed: the selected row's white button rules above are more specific than
+   the red ones, so without these it turned red only under the pointer. */
+.file-entry.transformed.active .file-entry-transform,
+.file-entry.transformed.active .file-entry-transform[aria-expanded="true"] {
+    background: color-mix(in srgb, #d32f2f 18%, var(--bg-primary));
+    border-color: #d32f2f;
+    color: #d32f2f;
+}
+
+.file-entry.transformed.active .file-entry-transform:hover,
+.file-entry.transformed.active .file-entry-transform[aria-expanded="true"]:hover {
     background: color-mix(in srgb, #d32f2f 24%, var(--bg-primary));
     border-color: #b71c1c;
     color: #b71c1c;
@@ -2264,7 +2282,7 @@
 
 .layout-panel-placeholder.drag-over {
     border-color: var(--primary-color);
-    background-color: rgba(33, 150, 243, 0.06);
+    background-color: rgba(25, 118, 210, 0.06);
 }
 
 /* Mode and view button groups in panel toolbar */
@@ -2327,7 +2345,7 @@
 .panel-toggle-btn.active:hover:not(:disabled) {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     box-shadow: inset 0 1px 2px color-mix(in srgb, var(--primary-color) 20%, transparent);
 }
 
@@ -2392,7 +2410,7 @@
     height: 14px;
     border: 1px solid var(--border-color);
     border-radius: 3px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 11px;
     line-height: 1;
 }
@@ -2417,7 +2435,7 @@
     justify-content: center;
     width: 14px;
     height: 14px;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 13px;
     line-height: 1;
 }
@@ -2472,7 +2490,7 @@
 .marks-menu-radio.checked:hover:not(:disabled) {
     border-color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color) 14%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* Log axis (View menu): how many values ≤ 0 it cannot draw. A small note in
@@ -2510,7 +2528,7 @@
     border-color: color-mix(in srgb, var(--primary-color) 60%, var(--border-color));
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 600;
 }
 
@@ -2529,7 +2547,7 @@
 .layout-toolbar-btn.timeseries-analysis-menu-btn[aria-expanded="true"] {
     background: color-mix(in srgb, var(--primary-color) 22%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 /* An analysis is on: the button is filled and names it. */
@@ -2899,8 +2917,81 @@
 
 .gaps-panel-auto.active {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background: color-mix(in srgb, var(--primary-color) 12%, var(--bg-primary));
+}
+
+/* Several files: the panel never grows past the plot; the list of files
+   scrolls under the header and the block that sets them all. */
+.gaps-panel.gaps-panel-many {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100% - 56px);
+    width: min(360px, calc(100% - 24px));
+}
+
+.gaps-panel-all {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.gaps-panel-files {
+    min-height: 0;
+    overflow-y: auto;
+    margin-top: 6px;
+}
+
+.gaps-panel-file-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.gaps-panel-file-line:hover {
+    background: var(--hover-bg, color-mix(in srgb, var(--text-primary) 8%, transparent));
+}
+
+.gaps-panel-chevron {
+    flex: 0 0 auto;
+    transition: transform 0.15s;
+}
+
+.gaps-panel-file-line.open .gaps-panel-chevron {
+    transform: rotate(90deg);
+}
+
+.gaps-panel-file-line-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gaps-panel-file-line-meta {
+    flex: 0 0 auto;
+    color: var(--text-secondary, var(--text-primary));
+    opacity: 0.85;
+    white-space: nowrap;
+}
+
+.gaps-panel-file-line.has-gaps .gaps-panel-file-line-meta {
+    color: #b26a00;
+    opacity: 1;
+    font-weight: 600;
+}
+
+.gaps-panel-files .gaps-panel-file {
+    margin: 0 0 6px 18px;
 }
 
 .gaps-panel-file + .gaps-panel-file {
@@ -2978,6 +3069,12 @@
     line-height: 1.35;
     pointer-events: none;
     white-space: nowrap;
+    /* Placed where it fits (src/ui/pointer-label.js); a line longer than the
+       window (many file names) is cut rather than run off its edge. */
+    max-width: calc(100vw - 12px);
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
 }
 
@@ -3055,7 +3152,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: rgba(33, 150, 243, 0.12);
+    background-color: rgba(25, 118, 210, 0.12);
     border: 2px dashed var(--primary-color);
     border-radius: 4px;
     pointer-events: none;   /* let drag events pass through to the panel */
@@ -3063,7 +3160,7 @@
     transition: opacity 0.15s ease;
     font-size: 0.9rem;
     font-weight: 500;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     text-align: center;
     padding: 1rem;
 }
@@ -3128,7 +3225,7 @@
 /* Persistent hint while waiting for next variable drop */
 .drop-overlay.pending {
     opacity: 0.7;
-    background-color: rgba(33, 150, 243, 0.06);
+    background-color: rgba(25, 118, 210, 0.06);
     animation: pending-pulse 2s ease-in-out infinite;
 }
 
@@ -3154,7 +3251,7 @@
 
 .pending-cancel-btn:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .drop-overlay .pending-cancel-btn {
@@ -3287,7 +3384,7 @@
     padding: 2px 0;
     border: 0;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     cursor: pointer;
 }
@@ -3572,6 +3669,19 @@
     pointer-events: none;
 }
 
+/* A lazy cursor's value read from the drawn curve while the file's rows
+   come (cursor-lazy-methods.js). */
+.cursor-value-approx {
+    cursor: help;
+    margin-right: 1px;
+}
+
+.cursor-provisional-note {
+    font-size: 0.85em;
+    opacity: 0.75;
+    margin-top: 2px;
+}
+
 .cursor-info-hint {
     margin: -1px 0 6px;
     color: var(--text-secondary);
@@ -3758,7 +3868,7 @@ body.cursor-box-dragging {
 }
 
 .legend-toggle-btn.is-open {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .legend-toggle-btn svg {
@@ -3790,6 +3900,15 @@ body.cursor-box-dragging {
     background: color-mix(in srgb, var(--primary-color) 16%, transparent);
     border-left: 2px solid var(--primary-color);
     border-right: 2px solid var(--primary-color);
+}
+
+/* A mouse's box zoom is drawn with the same band (ui/plot-zoom-box.js), so
+ * Plotly's own drawing of it — the plot greyed around the box, the corner
+ * marks — is not shown. Only while that is installed: without it, Plotly's
+ * box is the box. */
+.zoom-box-look .js-plotly-plot .zoomlayer .zoombox,
+.zoom-box-look .js-plotly-plot .zoomlayer .zoombox-corners {
+    visibility: hidden;
 }
 
 /* Dragged up or down, the window is a span of Y: a band across the plot. */
@@ -4007,7 +4126,7 @@ body.cursor-box-dragging {
 .fft-tool-btn.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .fft-status {
@@ -4029,7 +4148,7 @@ body.cursor-box-dragging {
 }
 
 .fft-status-loading {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .fft-workspace {
@@ -4164,7 +4283,7 @@ body.cursor-box-dragging {
 }
 
 .fft-message-loading {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border: 1px solid color-mix(in srgb, var(--primary-color) 38%, var(--border-color));
     background: color-mix(in srgb, var(--primary-color) 9%, var(--bg-primary));
 }
@@ -4255,7 +4374,7 @@ body.cursor-box-dragging {
 .fft-segmented button.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     position: relative;
     z-index: 1;
 }
@@ -4320,7 +4439,7 @@ body.cursor-box-dragging {
 .fft-help-btn:hover,
 .fft-help-btn[aria-expanded="true"] {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .fft-help-popover {
@@ -5001,7 +5120,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .hist-tool-btn.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 .hist-status {
     margin-left: auto;
@@ -5015,7 +5134,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .hist-status-warning { color: var(--warning-color); }
 .hist-status-error { color: var(--danger-color, #dc2626); }
 .hist-status-ready { color: color-mix(in srgb, #16a34a 78%, var(--text-primary)); }
-.hist-status-loading { color: var(--primary-color); }
+.hist-status-loading { color: var(--primary-text, var(--primary-color)); }
 .hist-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .hist-plot-area {
     flex: 1;
@@ -5090,7 +5209,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 }
 .hist-seg-btn.active {
     background: color-mix(in srgb, var(--primary-color) 18%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 .hist-seg-btn:disabled {
     opacity: 0.4;
@@ -5298,12 +5417,12 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .heatmap-tool-btn.active {
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     box-shadow: inset 0 1px 2px color-mix(in srgb, var(--primary-color) 20%, transparent);
 }
 
 .heatmap-tool-btn:disabled { opacity: 0.42; cursor: not-allowed; }
-.heatmap-refresh-btn { color: var(--primary-color); }
+.heatmap-refresh-btn { color: var(--primary-text, var(--primary-color)); }
 
 .heatmap-status {
     margin-left: auto;
@@ -5316,7 +5435,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 }
 
 .heatmap-status-muted { color: var(--text-secondary); }
-.heatmap-status-loading { color: var(--primary-color); }
+.heatmap-status-loading { color: var(--primary-text, var(--primary-color)); }
 .heatmap-status-ready { color: color-mix(in srgb, #16a34a 78%, var(--text-primary)); }
 .heatmap-status-warning,
 .heatmap-status-dirty { color: var(--warning-color); }
@@ -5493,7 +5612,7 @@ body.cursor-pair-dragging .cursor-overlay-line {
 .heatmap-segmented-btn.active {
     position: relative;
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .heatmap-range-bound { min-width: 0; margin: 2px 0 8px; }

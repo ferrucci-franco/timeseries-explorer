@@ -325,7 +325,7 @@ try {
             await page.waitForTimeout(420);
             await touch('touchStart', yx, yy); await page.waitForTimeout(60); await touch('touchEnd');
             await page.waitForSelector('.touch-window-zoom-hint');
-            assert.match(await page.locator('.touch-window-zoom-hint').innerText(), /sideways to zoom on X, up or down on Y, diagonally on both/, 'the hint names the three');
+            assert.match(await page.locator('.touch-window-zoom-hint').innerText(), /sideways to zoom on X, up or down on Y, or draw a box for both/, 'the hint names the three');
             await touch('touchStart', yx, yy);
             for (let i = 1; i <= 8; i++) { await touch('touchMove', yx + i * 2, yy + i * 18); await page.waitForTimeout(16); }
             assert.equal(await page.locator('.touch-window-zoom-band.is-vertical').count(), 1, 'dragged down, the window is a band across');
@@ -341,9 +341,10 @@ try {
             await page.waitForTimeout(300);
         }
         // ── The window's direction: X, Y, or a rectangle of both ────────────
-        // Read from the drag so far at every move: within 30° of an axis it is
-        // that axis, in between a rectangle; what is drawn is what a release
-        // does.
+        // Read from the drag so far at every move, in pixels: less than 32 px
+        // up or down it is a span of X, less than 32 px sideways a span of Y,
+        // more both ways a rectangle of exactly what was dragged — whatever
+        // its shape; what is drawn is what a release does.
         {
             const ranges = () => page.evaluate(() => {
                 const layout = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div._fullLayout;
@@ -414,7 +415,7 @@ try {
                 const to = { x: from.x + 130, y: from.y + 22 };
                 const want = await expected(from, to);
                 const [drawn] = await drawWindow(from, [to]);
-                assert.equal(drawn.axis, 'x', 'ten degrees off the level is still a span of X');
+                assert.equal(drawn.axis, 'x', 'a wobble of 22 px off the level is still a span of X');
                 assert.equal(drawn.box || drawn.vertical, false);
                 assert.ok(Math.abs(drawn.top - area.top) <= 1 && Math.abs(drawn.height - area.height) <= 1, 'drawn the height of the plot');
                 assert.ok(Math.abs(drawn.width - 130) <= 1, 'and as wide as the drag');
@@ -442,6 +443,52 @@ try {
                 const after = await ranges();
                 near(after.xaxis, want.xaxis, 'X is the rectangle’s width');
                 near(after.yaxis, want.yaxis, 'Y is its height');
+            }
+            // A rectangle of any shape. Tall and narrow (11° off the vertical,
+            // which an angle read as a span of Y): both axes, to what was drawn.
+            {
+                await fitAll();
+                const from = at(0.3, 0.15);
+                const to = { x: from.x + 44, y: from.y + 230 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'xy', 'a tall narrow drag is a rectangle');
+                assert.equal(drawn.box, true);
+                assert.ok(Math.abs(drawn.width - 44) <= 1 && Math.abs(drawn.height - 230) <= 1, 'as narrow and as tall as it was dragged');
+                await shot(page, 'window-zoom-tall');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X is its narrow width');
+                near(after.yaxis, want.yaxis, 'Y is its height');
+            }
+            // Wide and flat (13° off the level, which an angle read as a span of X).
+            {
+                await fitAll();
+                const from = at(0.1, 0.4);
+                const to = { x: from.x + 190, y: from.y + 44 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'xy', 'a wide flat drag is a rectangle');
+                assert.ok(Math.abs(drawn.width - 190) <= 1 && Math.abs(drawn.height - 44) <= 1, 'as wide and as flat as it was dragged');
+                await release();
+                const after = await ranges();
+                near(after.xaxis, want.xaxis, 'X is its width');
+                near(after.yaxis, want.yaxis, 'Y is its small height');
+            }
+            // Nearly vertical, with a finger's wobble: a span of Y, and X untouched.
+            {
+                await fitAll();
+                const before = await ranges();
+                const from = at(0.5, 0.2);
+                const to = { x: from.x - 24, y: from.y + 210 };
+                const want = await expected(from, to);
+                const [drawn] = await drawWindow(from, [to]);
+                assert.equal(drawn.axis, 'y', 'a wobble of 24 px off the vertical is still a span of Y');
+                assert.equal(drawn.vertical, true);
+                await release();
+                const after = await ranges();
+                near(after.yaxis, want.yaxis, 'Y is the band drawn');
+                assert.deepEqual(after.xaxis, before.xaxis, 'and X is left as it was');
             }
             // A drag that starts across and ends up or down is a span of Y.
             {
@@ -633,6 +680,18 @@ try {
             (name) => !window.app.plotManager.plots.get(window.app._compactActivePanelId())?.[name],
             flag,
         );
+    }
+
+    // ── The order of the Plot sheet: the signals first, the plots and Clear last ──
+    {
+        const order = await page.evaluate(() => [...document.querySelectorAll('.compact-page-plot > *')].map(child =>
+            child.querySelector(':scope > .compact-section-title')?.textContent
+            || (child.classList.contains('compact-clear-plot-row') ? 'Clear' : child.className)));
+        assert.equal(order[0], 'Signals on this plot', `the signals open the sheet (${order.join(' | ')})`);
+        assert.equal(order[1], 'Plot type', 'then the plot type');
+        assert.equal(order[order.length - 1], 'Clear', 'Clear this plot is the last button');
+        assert.equal(order[order.length - 2], 'Plots', 'after the other plots');
+        assert.ok(order.indexOf('Statistics and export') < order.indexOf('Plots'), 'what is read off the plot before the other plots');
     }
 
     // ── Σ and Export: the panel toolbar's last two buttons, in this sheet ───
@@ -1101,14 +1160,33 @@ try {
     assert.equal(await page.locator('.compact-cursor-chip').isVisible(), false, 'a new analysis closes the cursors, and their reading');
     await page.locator('.compact-sheet-close').click();
 
-    // ── Plots: one at a time, chosen from the Plot sheet ────────────────────
+    // ── Plots: one at a time, chosen from the app bar's menu ────────────────
+    // "Plot 1 of 1 ▾" drops down the list of plots, over the plot: no sheet.
     await page.locator('.compact-plot-selector').click();
-    await page.waitForFunction(() => window.app._compact.sheet === 'plot');
-    await page.locator('.compact-page-plot .compact-secondary-btn', { hasText: 'New plot' }).click();
+    await page.waitForSelector('.compact-plot-menu');
+    assert.equal(await page.evaluate(() => window.app._compact.sheet), null, 'the app bar drops down its menu, not a sheet');
+    assert.equal(await page.locator('.compact-plot-selector').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('.compact-plot-menu .compact-plot-item').count(), 1, 'the menu lists the plots');
+    await page.locator('.compact-plot-menu .compact-new-plot-btn').click();
+    assert.equal(await page.locator('.compact-plot-menu').count(), 0, 'a choice closes the menu');
     s = await state();
     assert.equal(s.panels, 2, 'a new plot was added');
     assert.equal(s.appBar, 'Plot 2 of 2', 'and it is the one on screen');
     assert.equal(await page.locator('#plots-area .layout-panel:visible').count(), 1, 'one plot is shown at a time');
+    await page.locator('.compact-plot-selector').click();
+    assert.equal(await page.locator('.compact-plot-menu .compact-plot-item').count(), 2, 'the menu lists both plots');
+    assert.equal(await page.locator('.compact-plot-menu .compact-plot-item.is-active .compact-plot-number').innerText(), '2');
+    await page.locator('.compact-plot-menu .compact-plot-item').first().click();
+    assert.equal((await state()).appBar, 'Plot 1 of 2', 'a tap on a plot in the menu puts it on screen');
+    await page.locator('.compact-plot-selector').click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.compact-plot-menu').count(), 0, 'Escape closes the menu');
+    await page.locator('.compact-plot-selector').click();
+    await page.locator('.compact-plot-menu .compact-plot-item').nth(1).click();
+    assert.equal((await state()).appBar, 'Plot 2 of 2');
+    // The Plot sheet holds the same list, at its foot.
+    await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+    await page.waitForFunction(() => window.app._compact.sheet === 'plot');
     // Data offers both plots as targets; choosing one there makes it the plot on screen.
     await page.locator('.compact-page-plot .compact-primary-btn', { hasText: 'Choose signals' }).click();
     await page.waitForFunction(() => window.app._compact.sheet === 'data');
@@ -1243,7 +1321,8 @@ try {
     await page.locator('.compact-sheet-close').click();
 
     // ── 2D (x–y): a tap is an X, then a Y ───────────────────────────────────
-    await page.locator('.compact-plot-selector').click();
+    await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+    await page.waitForFunction(() => window.app._compact.sheet === 'plot');
     assert.equal(await page.locator('.compact-sheet-close').getAttribute('aria-label'), 'Hide', 'a sheet is hidden, not closed');
     await page.locator('.compact-plot-types [data-plot-type="phase2d"]').click();
     // The time series on it would be lost: asked first.
@@ -1273,6 +1352,50 @@ try {
     await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
     assert.equal(await page.locator('.compact-page-plot .compact-trace-name', { hasText: 'voltage / current' }).count(), 1, 'the Plot sheet lists the pair');
     await shot(page, '2d-plot-sheet');
+
+    // A slow double tap, then a drag, zooms the 2D plot to a window, as on a
+    // time series: a rectangle dragged across zooms x and y.
+    {
+        await page.locator('.compact-sheet-close').click();
+        await page.waitForFunction(() => window.app._compact.sheet === null);
+        await page.waitForTimeout(500);
+        const ranges = () => page.evaluate(() => {
+            const { xaxis, yaxis } = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div._fullLayout;
+            return { x: xaxis.range.map(Number), y: yaxis.range.map(Number) };
+        });
+        const area = await page.evaluate(() => {
+            const div = window.app.plotManager.plots.get(window.app._compactActivePanelId()).div;
+            const r = div.getBoundingClientRect();
+            const { xaxis, yaxis } = div._fullLayout;
+            return { left: r.left + xaxis._offset, width: xaxis._length, top: r.top + yaxis._offset, height: yaxis._length };
+        });
+        const before = await ranges();
+        const cdp2d = await context.newCDPSession(page);
+        const touch = (type, x, y) => cdp2d.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        const x0 = area.left + area.width * 0.3;
+        const y0 = area.top + area.height * 0.3;
+        await touch('touchStart', x0, y0); await page.waitForTimeout(60); await touch('touchEnd');
+        await page.waitForTimeout(420);
+        await touch('touchStart', x0, y0); await page.waitForTimeout(60); await touch('touchEnd');
+        await page.waitForSelector('.touch-window-zoom-hint');
+        await touch('touchStart', x0, y0);
+        for (let i = 1; i <= 8; i++) { await touch('touchMove', x0 + i * 15, y0 + i * 15); await page.waitForTimeout(16); }
+        assert.equal(await page.locator('.touch-window-zoom-band').count(), 1, '2D: the drag draws the window');
+        await touch('touchEnd');
+        await page.waitForFunction(() => !document.querySelector('.touch-window-zoom-band'));
+        await page.waitForTimeout(300);
+        const after = await ranges();
+        const span = (r) => Math.abs(r[1] - r[0]);
+        assert.ok(span(after.x) < span(before.x) * 0.7, `2D: x zoomed into the window (${after.x} from ${before.x})`);
+        assert.ok(span(after.y) < span(before.y) * 0.7, `2D: and y too (${after.y} from ${before.y})`);
+        await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const id = window.app._compactActivePanelId();
+            pm._autoScalePlot(id, pm.plots.get(id));
+        });
+        await page.locator('.compact-nav-btn[data-sheet="plot"]').click();
+        await page.waitForFunction(() => window.app._compact.sheet === 'plot');
+    }
 
     // ── Correlation: the analysis made of those pairs ───────────────────────
     const corrPairs = () => page.evaluate(() => {
@@ -1474,13 +1597,14 @@ try {
         await page.waitForFunction(() => document.querySelector('.compact-fullscreen-entry')?.textContent.trim() === 'Full screen');
     }
     assert.equal(await page.locator('.compact-sheet .compact-menu-btn', { hasText: 'Lorenz Attractor' }).isVisible(), true, 'the examples stay listed after a tap elsewhere in the sheet');
-    for (const title of ['Project', 'Tools', 'Help and feedback']) {
+    for (const title of ['Project', 'Tools', 'AI', 'Help and feedback']) {
         assert.equal(await page.locator('.compact-page-more .compact-section-title', { hasText: title }).count(), 1, `the menu has its ${title} group`);
     }
     assert.match(await page.locator('.compact-menu-btn', { hasText: 'Save view' }).innerText(), /visual configuration/,
         'each item says what it does, as a tooltip would on the desktop');
     assert.equal(
-        await page.locator('.compact-sheet .compact-menu-btn', { hasText: /desktop|standalone/i }).count(),
+        // "Claude Desktop" is named by the connection of an AI app, which is no download.
+        await page.locator('.compact-sheet .compact-menu-btn', { hasText: /download desktop|online version|standalone/i }).count(),
         0,
         'a phone is not offered a desktop application',
     );
@@ -2044,9 +2168,9 @@ try {
         await tabletPage.waitForFunction(() => document.getElementById('fullscreen-btn').getAttribute('aria-pressed') === 'true');
         await fsButton.tap();
         await tabletPage.waitForFunction(() => !document.fullscreenElement);
-        // The window a slow double tap draws belongs to the phone layout. In
-        // the desktop layout a finger is left what it had: the same taps arm
-        // nothing, and the drag after them zooms nothing.
+        // The window a slow double tap draws is a finger's box zoom in the
+        // desktop layout too: a touch screen on a computer has no other. The
+        // same taps arm it, and a diagonal drag zooms X and Y together.
         {
             await tabletPage.setInputFiles('#file-input', [makeCsv()]);
             await tabletPage.waitForFunction(() => window.app.plotManager.files.size === 1, null, { timeout: 60000 });
@@ -2067,21 +2191,43 @@ try {
                 return { x: layout.xaxis.range.map(Number), y: layout.yaxis.range.map(Number) };
             });
             const before = await view();
+            // The one-time "Using this on a touch screen" dialog names the gesture,
+            // and is closed before the plot is touched.
+            const hintDialog = tabletPage.locator('.modal-overlay.show');
+            if (await hintDialog.count()) {
+                assert.match(await hintDialog.innerText(), /touch again and drag: a window/, 'the touch screen dialog names the window');
+                await hintDialog.locator('button').last().tap();
+                await tabletPage.waitForFunction(() => !document.querySelector('.modal-overlay.show'));
+            }
             const tcdp = await tablet.newCDPSession(tabletPage);
             const touch = (type, x, y) => tcdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
             await touch('touchStart', spot.x, spot.y); await tabletPage.waitForTimeout(60); await touch('touchEnd');
             await tabletPage.waitForTimeout(420);
             await touch('touchStart', spot.x, spot.y); await tabletPage.waitForTimeout(60); await touch('touchEnd');
             await tabletPage.waitForTimeout(200);
-            assert.equal(await tabletPage.locator('.touch-window-zoom-hint').count(), 0, 'no window is offered in the desktop layout');
+            assert.equal(await tabletPage.locator('.touch-window-zoom-hint').count(), 1, 'the desktop layout offers the window too');
             await touch('touchStart', spot.x, spot.y);
             for (let i = 1; i <= 8; i++) { await touch('touchMove', spot.x + i * 12, spot.y + i * 10); await tabletPage.waitForTimeout(16); }
-            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 0, 'and none is drawn');
+            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 1, 'and draws it under the finger');
+            await touch('touchEnd');
+            await tabletPage.waitForFunction((b) => {
+                const layout = document.querySelector('.layout-panel .js-plotly-plot')._fullLayout;
+                return (layout.xaxis.range[1] - layout.xaxis.range[0]) < 0.5 * (b.x[1] - b.x[0]);
+            }, before, { timeout: 5000 });
+            const after = await view();
+            assert.ok((after.x[1] - after.x[0]) < 0.5 * (before.x[1] - before.x[0]), 'a diagonal drag zooms X');
+            assert.ok((after.y[1] - after.y[0]) < 0.5 * (before.y[1] - before.y[0]), 'and Y');
+            assert.equal(await tabletPage.locator('.touch-window-zoom-hint, .touch-window-zoom-band').count(), 0, 'the hint and the window are gone');
+            // A single finger still pans; it does not draw a window without the taps.
+            await tabletPage.waitForTimeout(700);
+            const panned = await view();
+            await touch('touchStart', spot.x, spot.y);
+            for (let i = 1; i <= 6; i++) { await touch('touchMove', spot.x + i * 10, spot.y); await tabletPage.waitForTimeout(30); }
+            assert.equal(await tabletPage.locator('.touch-window-zoom-band').count(), 0, 'one finger alone draws no window');
             await touch('touchEnd');
             await tabletPage.waitForTimeout(300);
-            const after = await view();
-            assert.ok(Math.abs((after.x[1] - after.x[0]) - (before.x[1] - before.x[0])) < 1e-9, 'X is not zoomed');
-            assert.ok(Math.abs((after.y[1] - after.y[0]) - (before.y[1] - before.y[0])) < 1e-9, 'nor Y');
+            const moved = await view();
+            assert.ok(Math.abs((moved.x[1] - moved.x[0]) - (panned.x[1] - panned.x[0])) < 1e-6 * Math.abs(panned.x[1] - panned.x[0]), 'and keeps the span: a pan');
             await tcdp.detach();
         }
         await tablet.close();

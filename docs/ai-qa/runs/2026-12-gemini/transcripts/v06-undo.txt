@@ -1,0 +1,164 @@
+# v06-undo  files=['damped.csv'] lazy=False
+# setup: [{"name":"damped","lazy":false}]
+chat ready
+
+
+## TURN 1 (14s, retries 0) USER: graficá x_m
+[ai-chat-msg ai-chat-meta] 25,580 tokens in · 64 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "b3526b38",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "damped.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 4000,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 19.995
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "x_m",
+              "unit": ""
+            },
+            {
+              "name": "v_mps",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_up2r83s",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,875 tokens in (22,319 from the cache) · 99 out
+[TOOL] ⚙ add_signal · done · 100 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "x_m"
+    }
+  ],
+  "plot": "p_up2r83s"
+}
+What went back to the assistant (100 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_up2r83s",
+    "added": [
+      {
+        "file": "f1",
+        "name": "x_m"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "x_m"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Grafiqué la señal x_m del archivo damped.csv en el gráfico.
+[ai-chat-msg ai-chat-meta] 26,048 tokens in (22,312 from the cache) · 41 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-088-v06-undo-t1.png
+
+## TURN 2 (6s, retries 0) USER: zoom de 3 a 5 segundos
+[ai-chat-msg ai-chat-meta] 25,973 tokens in (22,311 from the cache) · 177 out
+[TOOL] ⚙ set_x_range · done · 382 ms
+What the assistant sent
+{
+  "range": {
+    "start": 3,
+    "end": 5
+  },
+  "plot": "p_up2r83s"
+}
+What went back to the assistant (382 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_up2r83s",
+    "x_range": {
+      "start": 3,
+      "end": 5,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Hice el zoom en el gráfico de 3 a 5 segundos.
+[ai-chat-msg ai-chat-meta] 26,198 tokens in · 29 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-089-v06-undo-t2.png
+
+## TURN 3 (3s, retries 0) USER: deshacé eso, volvé a como estaba
+[ai-chat-msg ai-chat-meta] 26,083 tokens in · 107 out
+[TOOL] ⚙ undo_view · done · 387 ms
+What the assistant sent
+{
+  "plot": "p_up2r83s"
+}
+What went back to the assistant (387 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_up2r83s",
+    "undone": true,
+    "x_range": {
+      "start": 0,
+      "end": 19.995,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Deshice el zoom y volví a la vista completa del archivo.
+[ai-chat-msg ai-chat-meta] 26,246 tokens in (22,293 from the cache) · 15 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-090-v06-undo-t3.png
+
+## ERRORS []

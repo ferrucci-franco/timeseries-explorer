@@ -30,6 +30,8 @@ import {
 import {
     NAN_STRIP_HEIGHT_PX,
     NAN_STRIP_LEVEL_ALPHA,
+    NAN_STRIP_MAX_GUIDES,
+    NAN_STRIP_MIN_MARK_PX,
     gapIntervalsInRange,
     isNonDecreasing,
     nanBreakIntervals,
@@ -40,6 +42,7 @@ import { lazyGapsFromBuckets } from '../../data/missing-buckets-sql.js';
 import { TIME_UNITS, formatTimeValue, pickTimeUnit } from '../../utils/time-unit-format.js';
 import { ANALYSIS_ART, analysisDescKey } from '../analysis-gallery.js';
 import { PLOT_TYPES, PLOT_TYPE_ART, plotTypeDescKey, plotTypeOf } from '../plot-type-gallery.js';
+import { placePointerLabel } from '../../ui/pointer-label.js';
 
 // Above this many gaps (or NaN runs) in view, the per-item intervals are not
 // materialized at all: they would be coalesced into a wall anyway, and a wrong
@@ -415,11 +418,22 @@ export function installPlotMarksMethods(TargetClass) {
         const offset = this._nanStripOffsetPx(plot);
         const shapes = [];
         const hover = [];
+        const guides = [];
         for (const region of regions) {
             if (region.t1 < view.lo || region.t0 > view.hi) continue;
             const alpha = NAN_STRIP_LEVEL_ALPHA[region.level] || NAN_STRIP_LEVEL_ALPHA[1];
-            const x0 = this._plotlyTimeValue(region.fileId, region.t0, region.timeVar);
-            const x1 = this._plotlyTimeValue(region.fileId, region.t1, region.timeVar);
+            // A mark narrower than NAN_STRIP_MIN_MARK_PX is widened about its
+            // centre: a lone NaN must be seen at the scale of the whole file.
+            let t0 = region.t0;
+            let t1 = region.t1;
+            const minSpan = view.width > 0 ? (NAN_STRIP_MIN_MARK_PX * (view.hi - view.lo)) / view.width : 0;
+            if (minSpan > 0 && t1 - t0 < minSpan) {
+                const centre = (t0 + t1) / 2;
+                t0 = centre - minSpan / 2;
+                t1 = centre + minSpan / 2;
+            }
+            const x0 = this._plotlyTimeValue(region.fileId, t0, region.timeVar);
+            const x1 = this._plotlyTimeValue(region.fileId, t1, region.timeVar);
             shapes.push({
                 type: 'rect', xref: 'x', yref: 'paper',
                 ysizemode: 'pixel', yanchor: 1,
@@ -430,6 +444,18 @@ export function installPlotMarksMethods(TargetClass) {
                 layer: 'above',
             });
             hover.push({ t0: region.t0, t1: region.t1, x0, x1, text: this._nanStripHoverText(region, names) });
+            guides.push(this._plotlyTimeValue(region.fileId, (region.t0 + region.t1) / 2, region.timeVar));
+        }
+        // A few marks: a dotted guide under each, behind the curves, so a lone
+        // NaN in a long record is found at a glance.
+        if (guides.length && guides.length <= NAN_STRIP_MAX_GUIDES) {
+            shapes.unshift(...guides.map(x => ({
+                type: 'line', xref: 'x', yref: 'paper',
+                x0: x, x1: x, y0: 0, y1: 1,
+                line: { color: this._nanStripColor(0.45), width: 1, dash: 'dot' },
+                layer: 'below',
+                nanGuide: true,
+            })));
         }
         return { shapes, hover, offset };
     };
@@ -467,9 +493,7 @@ export function installPlotMarksMethods(TargetClass) {
             }
             label.innerHTML = hit.text;
             label.style.borderColor = this._nanStripColor(1);
-            label.style.left = `${event.clientX + 12}px`;
-            label.style.top = `${event.clientY + 12}px`;
-            label.style.display = 'block';
+            placePointerLabel(label, event, { within: div });
         });
     };
 
@@ -1254,35 +1278,55 @@ export function installPlotMarksMethods(TargetClass) {
         return this._analysisModes(plot).some(item => item.id === mode) ? mode : '';
     };
 
-    proto._analysisMenuModel = function(panelId, plot) {
-        const mode = plot?.mode;
+    // Turn on the analysis `id` of the plot's family, as the Analysis menu
+    // does ('timeseries' or 'phase2d' is None). The analysis that is on stays
+    // on, as it is: only None turns it off. The AI commands call it too.
+    proto._pickAnalysis = function(panelId, id) {
+        const plot = this.plots.get(panelId);
+        if (!plot) return;
+        const mode = plot.mode;
         const active = this._activeAnalysisId(plot);
         if (mode === 'phase2d' || mode === 'correlation') {
             // None goes back to the plain 2D plot; the pairs are kept across
-            // the whole family. Picking the analysis that is on changes
-            // nothing: it stays on, as it is.
-            const backTo2d = () => {
+            // the whole family.
+            if (id === 'phase2d') {
                 if (mode === 'correlation') this._requestModeChange(panelId, 'phase2d');
                 else if (active === 'phase2d-fit') this._togglePhase2dFit(panelId);
-            };
-            const pick = (id) => {
-                this._closeMarksMenu();
-                if (id === 'phase2d') return backTo2d();
-                if (id === active) return;
-                const state = this._ensurePhase2dState(plot);
-                if (id === 'correlation') {
-                    // The fit workspace belongs to the 2D plot: closed on the way out.
-                    state.fitEnabled = false;
-                    this._requestModeChange(panelId, 'correlation');
-                } else if (mode === 'correlation') {
-                    // Leave Correlation with the flag set, so the 2D plot is
-                    // built with its fit workspace already open.
-                    state.fitEnabled = true;
-                    this._requestModeChange(panelId, 'phase2d');
-                } else {
-                    this._togglePhase2dFit(panelId);
-                }
-            };
+                return;
+            }
+            if (id === active) return;
+            const state = this._ensurePhase2dState(plot);
+            if (id === 'correlation') {
+                // The fit workspace belongs to the 2D plot: closed on the way out.
+                state.fitEnabled = false;
+                this._requestModeChange(panelId, 'correlation');
+            } else if (mode === 'correlation') {
+                // Leave Correlation with the flag set, so the 2D plot is
+                // built with its fit workspace already open.
+                state.fitEnabled = true;
+                this._requestModeChange(panelId, 'phase2d');
+            } else {
+                this._togglePhase2dFit(panelId);
+            }
+            return;
+        }
+        if (id === 'timeseries') {
+            if (mode !== 'timeseries') this._requestModeChange(panelId, 'timeseries');
+            return;
+        }
+        // The analysis that is on stays on, as it is: None turns it off.
+        if (id === mode) return;
+        this._toggleTimeseriesAnalysisMode(panelId, id);
+    };
+
+    proto._analysisMenuModel = function(panelId, plot) {
+        const mode = plot?.mode;
+        const active = this._activeAnalysisId(plot);
+        const pick = (id) => {
+            this._closeMarksMenu();
+            this._pickAnalysis(panelId, id);
+        };
+        if (mode === 'phase2d' || mode === 'correlation') {
             return [
                 { key: 'phase2d', label: 'compactAnalysisNone2d', title: 'analysisItemNoneTitle2d', checked: !active, run: () => pick('phase2d') },
                 { divider: true },
@@ -1291,16 +1335,6 @@ export function installPlotMarksMethods(TargetClass) {
                 )),
             ];
         }
-        const pick = (id) => {
-            this._closeMarksMenu();
-            if (id === 'timeseries') {
-                if (mode !== 'timeseries') this._requestModeChange(panelId, 'timeseries');
-                return;
-            }
-            // The analysis that is on stays on, as it is: None turns it off.
-            if (id === mode) return;
-            this._toggleTimeseriesAnalysisMode(panelId, id);
-        };
         return [
             { key: 'timeseries', label: 'analysisItemNone', title: 'analysisItemNoneTitle', checked: mode === 'timeseries', run: () => pick('timeseries') },
             { divider: true },
@@ -1614,22 +1648,31 @@ export function installPlotMarksMethods(TargetClass) {
     const inputUnits = TIME_UNITS.filter(unit => unit.factor >= 1e-6);
 
     proto._gapSummaryText = function(fileId, step) {
+        const counts = this._gapCounts(fileId, step);
+        if (!counts) return '';
+        if (counts.pending) return i18n.t('gapsPanelResultPending');
+        return i18n.t('gapsPanelResult')
+            .replace('{gaps}', String(counts.gaps))
+            .replace('{missing}', String(Math.round(counts.missing)));
+    };
+
+    // The gaps a file has with its settings: { gaps, missing }, { pending }
+    // while a lazy file is being counted, or null (no step, or a count that
+    // failed).
+    proto._gapCounts = function(fileId, step) {
         const data = this.files.get(fileId)?.data;
-        if (!Number.isFinite(step.dt)) return '';
-        const text = (gaps, missing) => i18n.t('gapsPanelResult')
-            .replace('{gaps}', String(gaps))
-            .replace('{missing}', String(Math.round(missing)));
+        if (!Number.isFinite(step.dt)) return null;
         if (!data?._duckdb?.viewMode) {
             const times = this._getTransformedTimeData(fileId);
             const key = `${step.dt}\u0000${step.factor}`;
             const gaps = memo(this, `gaps:${key}`, times, () => detectGapIndices(times, step.dt, step.factor));
-            return text(gaps.count, gaps.totalMissing);
+            return { gaps: gaps.count, missing: gaps.totalMissing };
         }
         const entry = this.files.get(fileId);
         const key = `${step.dt}\u0000${step.factor}`;
         const summary = entry._gapSummary;
-        if (summary?.key === key && summary.status === 'ready') return text(summary.gaps, summary.missing);
-        if (summary?.key === key && summary.status === 'error') return '';
+        if (summary?.key === key && summary.status === 'ready') return { gaps: summary.gaps, missing: summary.missing };
+        if (summary?.key === key && summary.status === 'error') return null;
         if (summary?.key !== key && data._duckdb.source?.getGapSummary) {
             const next = { key, status: 'pending' };
             entry._gapSummary = next;
@@ -1645,7 +1688,7 @@ export function installPlotMarksMethods(TargetClass) {
                 }
             });
         }
-        return i18n.t('gapsPanelResultPending');
+        return { pending: true };
     };
 
     proto._renderGapsPanel = function(panelId) {
@@ -1695,9 +1738,185 @@ export function installPlotMarksMethods(TargetClass) {
             seen.add(t.fileId);
             files.push(t.fileId);
         }
-        for (const fileId of files) panel.appendChild(this._gapsPanelFileBlock(fileId, files.length > 1));
+        if (files.length <= 1) {
+            for (const fileId of files) panel.appendChild(this._gapsPanelFileBlock(fileId, false));
+        } else {
+            // Several files: a block that sets them all, then one line per
+            // file, which opens on that file's own settings — one at a time.
+            // Ten files of the same logger made a column of ten identical
+            // forms, taller than the plot.
+            panel.appendChild(this._gapsPanelAllBlock(files));
+            const list = document.createElement('div');
+            list.className = 'gaps-panel-files';
+            const open = files.includes(plot._gapsPanelOpenFile) ? plot._gapsPanelOpenFile : null;
+            for (const fileId of files) {
+                list.appendChild(this._gapsPanelFileLine(panelId, plot, fileId, fileId === open));
+                if (fileId === open) list.appendChild(this._gapsPanelFileBlock(fileId, false));
+            }
+            panel.appendChild(list);
+        }
+        panel.classList.toggle('gaps-panel-many', files.length > 1);
         // Once filled: the clamp needs the panel's final size.
         this._applyGapsPanelPosition(panelId, panel);
+    };
+
+    // One file's line: its name, its Δt and what it found; a click opens (or
+    // closes) its own settings under it.
+    proto._gapsPanelFileLine = function(panelId, plot, fileId, open) {
+        const line = document.createElement('button');
+        line.type = 'button';
+        line.className = `gaps-panel-file-line${open ? ' open' : ''}`;
+        line.dataset.fileId = String(fileId);
+        line.setAttribute('aria-expanded', String(open));
+        const name = this.files.get(fileId)?.name || String(fileId);
+        line.title = name;
+        const chevron = document.createElement('span');
+        chevron.className = 'gaps-panel-chevron';
+        chevron.textContent = '▸';
+        const label = document.createElement('span');
+        label.className = 'gaps-panel-file-line-name';
+        label.textContent = name;
+        const meta = document.createElement('span');
+        meta.className = 'gaps-panel-file-line-meta';
+        const step = this._resolvedGapStep(fileId);
+        const counts = step.monotonic ? this._gapCounts(fileId, step) : null;
+        const parts = [];
+        if (Number.isFinite(step.dt)) parts.push(`${this._formatGapStep(fileId, step.dt)}${step.manual ? '' : ` ${i18n.t('gapsPanelAuto').toLowerCase()}`}`);
+        if (!step.monotonic) parts.push('—');
+        else if (counts?.pending) parts.push('…');
+        else if (counts) parts.push(i18n.t('gapsPanelFileGaps').replace('{gaps}', String(counts.gaps)));
+        meta.textContent = parts.join(' · ');
+        line.classList.toggle('has-gaps', !!counts?.gaps);
+        line.append(chevron, label, meta);
+        line.addEventListener('click', () => {
+            plot._gapsPanelOpenFile = open ? null : fileId;
+            this._renderGapsPanel(panelId);
+        });
+        return line;
+    };
+
+    // The settings of every file of the plot at once. Δt is offered when the
+    // files measure time the same way (all in time, or all in rows); the
+    // threshold and Auto always.
+    proto._gapsPanelAllBlock = function(files) {
+        const block = document.createElement('div');
+        block.className = 'gaps-panel-all';
+        const title = document.createElement('div');
+        title.className = 'gaps-panel-file-name';
+        title.textContent = i18n.t('gapsPanelAllFiles').replace('{n}', String(files.length));
+        block.appendChild(title);
+        const scales = files.map(fileId => ({ fileId, ...this._gapAxisScale(fileId), step: this._resolvedGapStep(fileId) }));
+        const unitless = scales.every(f => f.unitless);
+        const sameKind = unitless || scales.every(f => !f.unitless);
+        const steps = scales.map(f => (Number.isFinite(f.step.dt) ? f.step.dt * (f.unitless ? 1 : f.secondsPerUnit) : NaN));
+        const commonStep = steps.every(v => Number.isFinite(v) && Math.abs(v - steps[0]) <= 1e-9 * Math.abs(steps[0])) ? steps[0] : NaN;
+        const factors = scales.map(f => f.step.factor);
+        const commonFactor = factors.every(v => v === factors[0]) ? factors[0] : NaN;
+        const allAuto = scales.every(f => !f.step.manual);
+
+        const row = document.createElement('div');
+        row.className = 'gaps-panel-row';
+        if (sameKind) {
+            const label = document.createElement('label');
+            label.className = 'gaps-panel-label';
+            label.textContent = i18n.t('gapsPanelStep');
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.className = 'gaps-panel-step gaps-panel-all-step';
+            input.min = '0';
+            input.step = 'any';
+            const unit = unitless || !Number.isFinite(commonStep)
+                ? { factor: 1, suffix: unitless ? '' : 's' }
+                : pickTimeUnit([commonStep]);
+            if (Number.isFinite(commonStep)) input.value = String(Number((commonStep / unit.factor).toPrecision(6)));
+            else input.placeholder = i18n.t('gapsPanelVaries');
+            input.dataset.committed = input.value;
+            label.appendChild(input);
+            row.appendChild(label);
+            let select = null;
+            if (unitless) {
+                const suffix = document.createElement('span');
+                suffix.className = 'gaps-panel-unit';
+                suffix.textContent = i18n.t('gapsPanelRows');
+                row.appendChild(suffix);
+            } else {
+                select = document.createElement('select');
+                select.className = 'gaps-panel-unit';
+                select.setAttribute('aria-label', i18n.t('gapsPanelUnit'));
+                for (const u of inputUnits) {
+                    const option = document.createElement('option');
+                    option.value = String(u.factor);
+                    option.textContent = u.suffix;
+                    if (u.factor === unit.factor) option.selected = true;
+                    select.appendChild(option);
+                }
+                row.appendChild(select);
+            }
+            const commit = () => {
+                input.dataset.editing = '';
+                const value = Number(input.value);
+                if (!(value > 0) || input.dataset.committed === input.value) return;
+                input.dataset.committed = input.value;
+                const inSeconds = unitless ? value : value * (select ? Number(select.value) : 1);
+                for (const f of scales) this._setGapSettings(f.fileId, { dt: f.unitless ? inSeconds : inSeconds / f.secondsPerUnit });
+            };
+            input.addEventListener('input', () => { input.dataset.editing = '1'; });
+            input.addEventListener('change', commit);
+            input.addEventListener('keydown', (event) => { if (event.key === 'Enter') commit(); });
+        }
+        const auto = document.createElement('button');
+        auto.type = 'button';
+        auto.className = 'gaps-panel-auto gaps-panel-all-auto';
+        auto.textContent = i18n.t('gapsPanelAuto');
+        auto.title = i18n.t('gapsPanelAutoAllTitle');
+        auto.classList.toggle('active', allAuto);
+        auto.setAttribute('aria-pressed', String(allAuto));
+        auto.addEventListener('click', () => { for (const f of scales) this._setGapSettings(f.fileId, { dt: null }); });
+        row.appendChild(auto);
+        block.appendChild(row);
+
+        const thresholdRow = document.createElement('div');
+        thresholdRow.className = 'gaps-panel-row';
+        const thresholdLabel = document.createElement('label');
+        thresholdLabel.className = 'gaps-panel-label';
+        thresholdLabel.textContent = i18n.t('gapsPanelThreshold');
+        const factorInput = document.createElement('input');
+        factorInput.type = 'number';
+        factorInput.className = 'gaps-panel-factor gaps-panel-all-factor';
+        factorInput.min = '1.01';
+        factorInput.step = '0.1';
+        if (Number.isFinite(commonFactor)) factorInput.value = String(commonFactor);
+        else factorInput.placeholder = i18n.t('gapsPanelVaries');
+        factorInput.dataset.committed = factorInput.value;
+        thresholdLabel.appendChild(factorInput);
+        const times = document.createElement('span');
+        times.className = 'gaps-panel-unit';
+        times.textContent = '× Δt';
+        thresholdRow.append(thresholdLabel, times);
+        const commitFactor = () => {
+            factorInput.dataset.editing = '';
+            const value = Number(factorInput.value);
+            if (!(value > 1) || factorInput.dataset.committed === factorInput.value) return;
+            factorInput.dataset.committed = factorInput.value;
+            for (const f of scales) this._setGapSettings(f.fileId, { factor: value });
+        };
+        factorInput.addEventListener('input', () => { factorInput.dataset.editing = '1'; });
+        factorInput.addEventListener('change', commitFactor);
+        factorInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') commitFactor(); });
+        block.appendChild(thresholdRow);
+
+        // What the files found, all together.
+        const totals = scales.map(f => (f.step.monotonic ? this._gapCounts(f.fileId, f.step) : null));
+        const result = document.createElement('div');
+        result.className = 'gaps-panel-result';
+        if (totals.some(c => c?.pending)) result.textContent = i18n.t('gapsPanelResultPending');
+        else {
+            const gaps = totals.reduce((n, c) => n + (c?.gaps || 0), 0);
+            const missing = totals.reduce((n, c) => n + (c?.missing || 0), 0);
+            result.textContent = i18n.t('gapsPanelResult').replace('{gaps}', String(gaps)).replace('{missing}', String(Math.round(missing)));
+        }
+        block.appendChild(result);
+        return block;
     };
 
     proto._gapsPanelFileBlock = function(fileId, showName) {

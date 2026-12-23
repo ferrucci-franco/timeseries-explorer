@@ -18,6 +18,7 @@
 import i18n from '../../i18n/index.js';
 import { repeatedTimestampRuns } from '../../utils/repeated-timestamps.js';
 import { REPEATED_MARK_MIN_RUN, repeatedMarkColumns, repeatedMarksForView } from '../../utils/repeated-marks.js';
+import { placePointerLabel } from '../../ui/pointer-label.js';
 
 export function installPlotRepeatedMethods(TargetClass) {
     const proto = TargetClass.prototype;
@@ -280,9 +281,7 @@ export function installPlotRepeatedMethods(TargetClass) {
             }
             label.innerHTML = best.text;
             label.style.borderColor = best.color;
-            label.style.left = `${event.clientX + 12}px`;
-            label.style.top = `${event.clientY + 12}px`;
-            label.style.display = 'block';
+            placePointerLabel(label, event, { within: div });
         });
     };
 

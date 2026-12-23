@@ -98,7 +98,14 @@ try {
     const wheelZoomIn = async () => {
         const c = await centre();
         await page.mouse.move(c.x, c.y);
-        for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -60);
+        // One event, as a wheel turned hard once: steps a frame apart were two
+        // zooms, not one, where a 3D frame took more than the 180 ms that end
+        // a wheel gesture (src/ui/plot-3d-gestures.js), as on a slow runner.
+        await page.evaluate(({ x, y }) => {
+            document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', {
+                deltaY: -300, clientX: x, clientY: y, bubbles: true, cancelable: true,
+            }));
+        }, c);
         await page.waitForTimeout(500);
     };
     const orbit = async () => {

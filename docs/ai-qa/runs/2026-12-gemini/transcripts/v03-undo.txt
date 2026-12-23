@@ -1,0 +1,150 @@
+# v03-undo  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: graficá todas las señales
+[ai-chat-msg ai-chat-meta] 25,409 tokens in · 141 out
+[TOOL] ⚙ get_state · done · 3 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "d444a155",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "oven.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 1200,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 599.5
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "T_oven",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_a18kwv3",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_ar
+[ai-chat-msg ai-chat-meta] 26,261 tokens in (22,322 from the cache) · 104 out
+[TOOL] ⚙ add_signal · done · 91 ms
+What the assistant sent
+{
+  "plot": "p_a18kwv3",
+  "signals": [
+    {
+      "name": "T_oven",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (91 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_a18kwv3",
+    "added": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado la señal T_oven del archivo oven.csv en el gráfico.
+[ai-chat-msg ai-chat-meta] 26,439 tokens in (24,343 from the cache) · 41 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-064-v03-undo-t1.png
+
+## TURN 2 (2s, retries 0) USER: uy no, deshacé eso
+[ai-chat-msg ai-chat-meta] 26,280 tokens in (22,314 from the cache) · 148 out
+[TOOL] ⚙ remove_signal · done · 13 ms
+What the assistant sent
+{
+  "plot": "p_a18kwv3",
+  "signal": {
+    "name": "T_oven",
+    "file": "f1"
+  }
+}
+What went back to the assistant (13 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_a18kwv3",
+    "removed": {
+      "file": "f1",
+      "name": "T_oven"
+    },
+    "signals": []
+  }
+}
+[ai-chat-msg ai-chat-assistant] He eliminado la señal T_oven del gráfico.
+[ai-chat-msg ai-chat-meta] 26,478 tokens in (24,335 from the cache) · 12 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-065-v03-undo-t2.png
+
+## ERRORS []

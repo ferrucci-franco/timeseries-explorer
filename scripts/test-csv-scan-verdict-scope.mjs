@@ -181,6 +181,7 @@ const known = [
     { text: "csvProfile: entry.data?.metadata?.csvProfile || null,", why: 'opens the dialog on a spreadsheet sheet' },
     { text: "const currentProfile = plotEntry?.data?.metadata?.csvProfile || null;", why: 'opens the dialog on a text file' },
     { text: "if (data?.metadata && csvProfile) data.metadata.csvProfile = csvProfile;", why: 'writes it after a load' },
+    { text: "if (!entry || !counts || metadata?.csvProfile?.profileSource === 'user') return;", why: 'asks whether the user chose the profile (the skipped-rows notice)' },
 ];
 for (const read of storedReads) {
     assert.ok(known.some(entry => entry.text === read.text),

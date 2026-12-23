@@ -10,8 +10,12 @@
     --analysis-font: 0.82rem;
     --analysis-font-title: 0.9rem;
     --analysis-font-formula: 1rem;
-    --primary-color: #2196F3;
-    --primary-hover: #1976D2;
+    /* White text on these reaches 4.6:1 and 5.8:1 (WCAG AA asks 4.5:1);
+       #2196F3 gave 3.1:1 on the phone's Select file and Choose signals
+       buttons (Codex re-audit B2). Text in the primary uses --primary-text,
+       set by each theme. */
+    --primary-color: #1976D2;
+    --primary-hover: #1565C0;
     --success-color: #4CAF50;
     --danger-color: #f44336;
     --warning-color: #ff9800;
@@ -19,6 +23,9 @@
 }
 
 .theme-light {
+    /* The primary as a text colour: one shade darker than the buttons, to
+       stay above 4.5:1 on the grey panels too (5.3:1 on #f5f5f5). */
+    --primary-text: #1565C0;
     --bg-primary: #ffffff;
     --bg-secondary: #f5f5f5;
     --bg-tertiary: #e0e0e0;
@@ -57,6 +64,10 @@
 }
 
 .theme-dark {
+    /* The primary as a text colour, on the dark backgrounds: #1976D2 gives
+       3.6:1 on #1e1e1e, this lighter blue 7.5:1 (and 4.9:1 on #3d3d3d).
+       Filled buttons keep --primary-color under their white text. */
+    --primary-text: #64B5F6;
     --bg-primary: #1e1e1e;
     --bg-secondary: #2d2d2d;
     --bg-tertiary: #3d3d3d;
@@ -114,6 +125,16 @@ html {
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
+/* The bars that scroll sideways (a plot's, the Python panel's) name
+   `scrollbar-width: thin` themselves, and Chromium then draws them with the
+   browser's own bar, which the ::-webkit-scrollbar rules below do not reach.
+   The colours of <html> do not reach it either — the theme's variables are
+   set on <body>, so up there they resolve to nothing — and the bar came out
+   light on the dark theme. They are named again here, where they resolve. */
+html :is(.layout-panel-toolbar, .python-toolbar) {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
 *::-webkit-scrollbar {
     width: 11px;
     height: 11px;
@@ -145,6 +166,17 @@ html {
 /* Where a horizontal and a vertical bar meet. */
 *::-webkit-scrollbar-corner {
     background: transparent;
+}
+
+/* A floating help popover is capped to the room left below its top (its own
+   positioner, or fitPopoverToViewport in src/ui/popover-fit.js), so what does
+   not fit scrolls INSIDE it — with the bar above — instead of running off the
+   bottom of the window. A scroll that reaches its end stays in the popover
+   rather than moving the page behind it. */
+.derived-help-popover,
+.popover-fits-viewport {
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 /* A swipe is a gesture this app wants, not a page navigation.
@@ -319,7 +351,7 @@ textarea,
     padding: 0;
     border: 0;
     background: none;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font: inherit;
     font-weight: 700;
     text-decoration: underline;
@@ -705,7 +737,7 @@ body[data-omv-runtime="full-desktop"] .runtime-badge {
 .workspace-tab-add:hover,
 .workspace-tabs-overflow:hover,
 .workspace-tabs-overflow[aria-expanded="true"] {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border-color: var(--primary-color);
 }
 
@@ -807,7 +839,7 @@ body[data-omv-runtime="full-desktop"] .runtime-badge {
 .icon-btn[aria-pressed="true"]:not(:disabled) {
     border-color: var(--primary-color);
     background-color: color-mix(in srgb, var(--primary-color) 24%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
@@ -1076,7 +1108,7 @@ body.theme-dark .app-fullscreen-pill {
     line-height: 1;
     letter-spacing: 0.04em;
     font-weight: 700;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     background-color: color-mix(in srgb, var(--bg-primary) 88%, transparent);
     padding: 0.08rem 0.16rem;
     border-radius: 999px;
@@ -1267,7 +1299,7 @@ body.theme-dark .app-fullscreen-pill {
 
 .live-update-menu-action.active {
     background-color: color-mix(in srgb, var(--primary-color) 14%, var(--bg-primary));
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-weight: 700;
 }
 
@@ -1283,7 +1315,7 @@ body.theme-dark .app-fullscreen-pill {
 
 .live-update-slider-selected {
     min-height: 1.2rem;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     font-size: 0.82rem;
     font-weight: 800;
 }
@@ -1706,7 +1738,7 @@ body.theme-dark .app-fullscreen-pill {
 }
 
 .extra-version-badge {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border-color: color-mix(in srgb, var(--primary-color) 30%, var(--border-color));
     font-weight: 600;
 }
@@ -1738,7 +1770,7 @@ body.theme-dark .app-fullscreen-pill {
 
 .extra-zoom-btn:hover:not(:disabled) {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
 }
 
 .extra-zoom-btn:disabled {
@@ -1751,7 +1783,7 @@ body.theme-dark .app-fullscreen-pill {
     min-width: 3.1rem;
     font-variant-numeric: tabular-nums;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border-color: color-mix(in srgb, var(--primary-color) 30%, var(--border-color));
 }
 
@@ -1821,7 +1853,7 @@ body.theme-dark .app-fullscreen-pill {
 
 .edge-toggle:hover,
 .edge-toggle:focus-visible {
-    color: var(--primary-color);
+    color: var(--primary-text, var(--primary-color));
     border-color: var(--primary-color);
     background: color-mix(in srgb, var(--primary-color) 16%, var(--bg-primary));
 }
@@ -1852,8 +1884,11 @@ body.theme-dark .app-fullscreen-pill {
     z-index: 1310;
 }
 
-/* A menu open from the top bar drops over the pill, not under it. */
-.top-bar:has(.example-menu:not([hidden])) + .edge-toggle-rail-top {
+/* A menu open from the top bar drops over the pill, not under it — when it
+   reaches the pill (ui-methods.js, _syncTopBarPillUnderMenu). Lowered for any
+   open menu, the pill was half hidden by the bar while the menu was far off
+   on the right. */
+.edge-toggle-rail-top.is-under-menu {
     z-index: 1290;
 }
 

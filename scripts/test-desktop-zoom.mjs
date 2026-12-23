@@ -167,7 +167,7 @@ check(() => {
 });
 
 check(() => {
-    const menu = from(uiMethods, 'proto._renderExtraMenu', 9000);
+    const menu = from(uiMethods, 'proto._renderExtraMenu', 14000);
     const items = menu.slice(menu.indexOf('const items = ['));
     assert.match(items.slice(0, 400), /zoomRow = this\._createZoomRow\(\)[\s\S]{0,80}items\.push\(zoomRow\)/,
         'the row is added to the menu, next to the other display settings');

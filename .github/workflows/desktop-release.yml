@@ -98,6 +98,9 @@ jobs:
       # The desktop app must open Parquet with no network: the build fails
       # rather than ship without DuckDB's Parquet module.
       OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+      # The same for Python: the app cancels every request that is not to
+      # itself, so Pyodide and its packages are inside it or nowhere.
+      OMV_REQUIRE_PYODIDE: '1'
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@v4
@@ -187,7 +190,7 @@ jobs:
           release_args=(
             release create "$GITHUB_REF_NAME"
             --verify-tag
-            --title "Time Series Explorer $GITHUB_REF_NAME"
+            --title "Unditas $GITHUB_REF_NAME"
             --notes-file "$notes_path"
           )
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then release_args+=(--prerelease); fi
@@ -253,3 +256,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" manual-dist/*.pdf --repo "$GITHUB_REPOSITORY"
 
+  # The release archived on Zenodo, a DOI for this version under the record's
+  # concept DOI (zenodo.yml). Not for a prerelease. Without the ZENODO_TOKEN
+  # secret it does nothing.
+  zenodo:
+    name: Archive on Zenodo
+    needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/zenodo.yml
+    with:
+      tag: ${{ github.ref_name }}
+      target: zenodo
+    secrets: inherit

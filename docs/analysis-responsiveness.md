@@ -95,10 +95,10 @@ time series as a baseline.
 | Heatmap | week × day → day × hour | |
 | Temporal profile | period: day → week | |
 | Integral | trapezoidal → rectangular; on the calendar file, group by: none → day | |
-| Curve fit | model: linear → quadratic | quadratic → exponential |
+| Curve fit | model: linear → quadratic | quadratic → exponential; linear → damped sine |
 | Trend | value band on | exponential on |
 | Correlation (pairs) | — (one method) | |
-| 2D curve fit | model: linear → quadratic | quadratic → exponential |
+| 2D curve fit | model: linear → quadratic | quadratic → exponential; linear → damped sine |
 
 **What a row says.**
 
@@ -1450,7 +1450,12 @@ Checked by:
   sets up the state a cut leaves behind, lets the measured pass widen it, and
   asserts the block lands on **Full** with its bounds locked. A file big enough
   to be cut for real (over 8 M rows) has no place in that check, so the state
-  is set up rather than provoked.
+  is set up rather than provoked. One Fourier panel is cut for real there, over
+  8.4 M samples built in the page: set to **Full** by the user, it is still on
+  Full after its data is replaced and after the analysis is left and entered
+  again — a range the user set (`rangeByUser`) is never cut back to the
+  preview by a later build of the panel (`docs/architecture.md`,
+  `analysis-range-methods.js`).
 - `scripts/test-analysis-measured-range.mjs`: the widening calls the refresh,
   and a pass too slow to widen does not touch the block.
 - `scripts/test-analysis-range.mjs`: an analysis missing from the refresh fails
@@ -1490,7 +1495,8 @@ Measured (10 M rows, lazy, the tool picked; three runs before, two runs after):
 
 ### #389: The CI check
 
-Landed: `npm run e2e:analysis-responsive` ("Running it", "The check"). On the
+Landed: `npm run e2e:analysis-responsive` ("Running it", "The check"; since
+2026-12-21 two scripts, `-lazy` and `-eager`). On the
 tree that closes #381, #382 and #383 it passes: 84 actions over the ten
 entries of the two menus, none over 250 ms of computation.
 
@@ -1528,11 +1534,16 @@ Run like that it is a measurement: it asserts nothing.
 ### The check
 
 ```
-npm run e2e:analysis-responsive
+npm run e2e:analysis-responsive-lazy
+npm run e2e:analysis-responsive-eager
 ```
 
-The same harness with `--check`, in the `e2e` chain (CI's browser job). It
-measures the 1.2 M-row files, in memory and in memory-saving mode, through
+The same harness with `--check`, in the `e2e` chain (CI's browser jobs): one
+script per mode, `--modes=lazy` and `--modes=eager`, so that CI runs the two
+halves in different jobs (about 3.5 and 3 minutes there, where the whole took
+7 and held up every run). `npm run bench:analysis-responsiveness -- --check`
+runs both in one. It measures the 1.2 M-row files, in memory and in
+memory-saving mode, through
 every analysis of the two menus — open, type the range, change each
 parameter, drag a slider while a recompute is in flight — and fails when:
 

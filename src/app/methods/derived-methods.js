@@ -7,6 +7,7 @@ import { formulaToSql, FormulaNotTranslatable } from '../../expr/sql.js';
 import { quoteIdent, rowIndexWindow, timeAxisDeltaWindows } from '../../data/lazy-tool-sql.js';
 import { newNoiseSeed } from '../../expr/noise.js';
 import { HIDDEN_TIME_OPERAND, hasHiddenTimeOperand, keepHiddenOperands, normalizeFunctionName, parse as parseExpression, tokenize as tokenizeExpression } from '../../expr/parse.js';
+import { formulaError, formulaErrorText } from '../../expr/errors.js';
 
 // The derived signals the time-axis inspector can materialize (see the
 // "Time-axis derived variables" section below), in dialog order.
@@ -163,7 +164,7 @@ proto.createDerivedVariable = function() {
             this._setDerivedMessage(i18n.t('derivedLazyOverviewOnly').replace('{name}', emphasize(name)), 'warn');
         }
     } catch (err) {
-        this._setDerivedMessage(err?.message || String(err), 'error');
+        this._setDerivedMessage(formulaErrorText(err, i18n), 'error');
     }
 };
 
@@ -252,7 +253,7 @@ proto._scrollToDerivedSection = function() {
 // generated code, so it is part of the compile cache key.
 function classifyOperand(variables, name) {
     const variable = variables[name];
-    if (!variable) throw new Error(`Unknown variable "${name}".`);
+    if (!variable) throw formulaError('UnknownVariable', { name }, `Unknown variable "${name}".`);
     return (variable.kind === 'parameter' || variable.data.length === 1) ? 'scalar' : 'series';
 }
 
@@ -328,7 +329,9 @@ proto._derivedFormulaSql = function(formula, data, out = null, options = {}) {
             if (!variable) return null;
             if (variable.kind === 'parameter') return { scalar: Number(variable.data?.[0]) };
             if (variable.independentIndex) return null;
-            if (variable.dataType === 'string' || variable.dataType === 'boolean') return null;
+            // A 0/1 signal is numbers in the engine too: its column or
+            // expression reads as DOUBLE (castDouble below). Text has no SQL value.
+            if (variable.dataType === 'string') return null;
             if (name === timeName || variable.kind === 'abscissa') {
                 // A generated axis is the row number: a window, carried along.
                 return source.timeSqlWithWindows?.(data) || null;
@@ -656,7 +659,8 @@ proto._reapplyDerivedVariable = function(fileId, data, name, entry) {
 // and whatever was built on it — formulas reading it, Data Tools outputs
 // sourced from it — since none of those can be recomputed without it.
 proto._removeDerivedVariable = async function(name, options = {}) {
-    const fileId = this.activeFileId;
+    // `fileId`: a command's file (delete_variable), asked and answered there.
+    const fileId = options.fileId ?? this.activeFileId;
     const data = fileId ? this.plotManager.files.get(fileId)?.data : null;
     if (!fileId || !data) return false;
     const dependents = this._variableDependents(fileId, data, name);

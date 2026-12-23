@@ -1,0 +1,109 @@
+# r07-it-units  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (9s, retries 0) USER: metti delle unità carine agli assi
+[ai-chat-msg ai-chat-meta] 25.303 token in ingresso · 113 in uscita
+[TOOL] ⚙ get_state · fatto · 5 ms
+Che cosa ha inviato l’assistente
+{
+  "detail": "full"
+}
+Che cosa è stato restituito all’assistente (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "d73eb5eb",
+    "app": {
+      "edition": "web",
+      "language": "it"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_b9dqyfk",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+ 
+[ai-chat-msg ai-chat-meta] 26.122 token in ingresso (22.321 dalla cache) · 152 in uscita
+[TOOL] ⚙ set_variable · fatto · 12 ms
+Che cosa ha inviato l’assistente
+{
+  "unit": "cm",
+  "signal": {
+    "name": "level_cm",
+    "file": "f1"
+  }
+}
+Che cosa è stato restituito all’assistente (12 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "level_cm",
+    "unit": "cm",
+    "inverted": false,
+    "note": "\"cm\" now shows on every axis, legend and card of level_cm. Unless the user gave it or the data states it, tell them it is your guess and that unit \"\" puts back the file's own."
+  }
+}
+[ai-chat-msg ai-chat-assistant] Ho impostato l'unità di misura "cm" per la variabile level_cm. Ora verrà visualizzata correttamente su tutti gli assi, le leggende e le schede.
+[ai-chat-msg ai-chat-meta] 26.366 token in ingresso (22.314 dalla cache) · 59 in uscita
+[UI] {'tabs': ['Scheda 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-033-r07-it-units-t1.png
+
+## ERRORS []

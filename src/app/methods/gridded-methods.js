@@ -17,12 +17,21 @@ import { readLocal, removeLocal, writeLocal } from '../demo-mode.js';
 import { extractZipEntry, isNetcdfEntryName, listZipEntries } from '../../gridded/zip-reader.js';
 import { NETCDF_READABLE_KINDS, sniffNetcdfContainer } from '../../parsers/netcdf-sniff.js';
 import { formatUnitPowers } from '../../utils/unit-superscripts.js';
+
+// A series taken from a map carries its unit the way every variable does: in
+// brackets in its description, where the legend, the panel and get_state read
+// it (_extractUnit). Without it a 2 m temperature came out with no unit (#590).
+function describedWithUnit(description, units) {
+    const text = description || '';
+    if (!units || /\[[^\]]+\]/.test(text)) return text;
+    return `${text} [${units}]`;
+}
 import { claimTouchGestures } from '../../ui/plot-touch-gestures.js';
 import { coastlineTrace, coastlineWindow, insideCoastlineWindow } from '../../gridded/coastlines.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { batchIndices, strideIndex, strideOptions } from '../../gridded/time-stride.js';
 
-const GRIDDED_EXTENSIONS = new Set(['.nc', '.nc4', '.netcdf', '.cdf', '.zip', ...GRIB_EXTENSIONS]);
+const GRIDDED_EXTENSIONS = new Set(['.nc', '.nc4', '.netcdf', '.cdf', '.h5', '.hdf5', '.he5', '.zip', ...GRIB_EXTENSIONS]);
 // What the gridded reader opens: netCDF (3, 4, CDF-5) and GRIB.
 const GRIDDED_READABLE_KINDS = new Set([...NETCDF_READABLE_KINDS, 'cdf5', 'grib']);
 // Above this many cells a map is drawn decimated to the screen; zooming in
@@ -1790,6 +1799,48 @@ export function installGriddedMethods(TargetClass) {
         this._showGriddedView(fileId);
     };
 
+    // The map on screen has the tab to itself: opened on a tab of its own, or
+    // on one with no plots under it (a view saved with its map open). Never on
+    // a phone, where the tabs are not on screen.
+    proto._griddedMapHoldsTab = function() {
+        const fileId = this._griddedState().visibleFileId;
+        const tabs = this.tabs;
+        const item = tabs?.items?.[tabs.activeIndex];
+        return !!fileId && !!item && !!this._tabsEnabled?.() && !!this.addTabAtEnd
+            && !document.documentElement.classList.contains('compact')
+            && (item.mapTabFor === fileId || !this.plotManager.hasAnyTraces?.());
+    };
+
+    /**
+     * Another file is the one to work on, opened or picked in the list. The
+     * map keeps its tab: the app goes to the tab of plots seen last — or to a
+     * new one, when every tab is a map's — which blinks so the change is seen.
+     * A map over a tab's plots (a phone, an old view) comes down instead.
+     */
+    proto._griddedLeaveMap = async function() {
+        const state = this._griddedState();
+        if (!state.visibleFileId) return;
+        if (!this._griddedMapHoldsTab()) {
+            this._hideGriddedView();
+            return;
+        }
+        const tabs = this._ensureTabsState();
+        const isMapTab = (item, index) => index === tabs.activeIndex || state.views.has(item.mapTabFor)
+            || (state.views.has(item.mapFileId) && !this._tabHasContent(index));
+        const plots = tabs.items
+            .map((item, index) => ({ index, seen: item.lastShown || 0, map: isMapTab(item, index) }))
+            .filter(tab => !tab.map)
+            .sort((a, b) => b.seen - a.seen)[0];
+        if (plots) await this.switchTab(plots.index);
+        else await this.addTabAtEnd();
+        this.flashTab(tabs.activeIndex);
+        // The charts of a tab brought back are being sized (once by the tab,
+        // once by the map coming down): what is drawn next must not find them
+        // half way, so settled is when they have their size.
+        await new Promise(resolve => setTimeout(resolve, 40));
+        await this.plotManager.resizeAll?.();
+    };
+
     // The map's own tab, with nothing under the map: closing the map closes it.
     proto._griddedClosesTab = function() {
         const tabs = this.tabs;
@@ -3122,6 +3173,22 @@ export function installGriddedMethods(TargetClass) {
         if (div?._fullLayout && div._fullLayout._activeShapeIndex !== undefined) delete div._fullLayout._activeShapeIndex;
     };
 
+    /**
+     * Frame a box of the map ({ north, south, west, east }), or the whole map
+     * (null), as a zoom with the mouse and a double click do: the axes are
+     * moved and the map's own handler keeps the ranges shown and redraws
+     * what it needs. For an assistant (src/ai/commands.js).
+     */
+    proto._griddedZoomTo = async function(view, box) {
+        const div = this._griddedEl('map');
+        if (!box || !div?._fullLayout) {
+            view.zoom = box ? { x: [box.west, box.east], y: [box.south, box.north] } : null;
+            return this._griddedDrawMap(view);
+        }
+        await Plotly.relayout(div, { 'xaxis.range': [box.west, box.east], 'yaxis.range': [box.south, box.north] });
+        return null;
+    };
+
     proto._griddedShownRanges = function(div) {
         const layout = div._fullLayout;
         return { x: [...layout.xaxis.range], y: [...layout.yaxis.range] };
@@ -3870,6 +3937,27 @@ export function installGriddedMethods(TargetClass) {
         return parts.length ? ` @ ${parts.join(', ')}` : '';
     };
 
+    /**
+     * The name a formula reads an extracted series by: its place's tag and
+     * its variable, then its level or other selection, then what an area
+     * series is (P1_v10, R2_t_850_hPa_mean). The tree shows the same place
+     * and variable, so `P1_v10 - P2_v10` reads as what it is. Letters, digits
+     * and _ only — no backticks needed — and free in the file: a name already
+     * there gets _2, _3… (Saved maps keep the names they were saved with,
+     * the `grid:x1`… of older sessions included.)
+     */
+    proto._griddedSeriesName = function(data, group, variable, suffix = '', role = 'value') {
+        const clean = text => String(text || '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+        const parts = [clean(group.tag) || 'X', clean(variable.name) || 'var'];
+        const level = clean(String(suffix || '').replace(/^ @ /, ''));
+        if (level) parts.push(level);
+        if (role && role !== 'value') parts.push(clean(role));
+        const base = parts.join('_');
+        let name = base;
+        for (let copy = 2; data.variables[name]; copy++) name = `${base}_${copy}`;
+        return name;
+    };
+
     /** The level axis of a variable, when it has more than one level. */
     proto._griddedLevelAxis = function(view, variable) {
         const index = variable ? variable.roles.indexOf('z') : -1;
@@ -4125,7 +4213,7 @@ export function installGriddedMethods(TargetClass) {
             };
             for (const item of set.items) {
                 view.extractionCount += 1;
-                const name = `grid:x${view.extractionCount}`;
+                const name = this._griddedSeriesName(data, group, variable, suffix, item.role);
                 const roleText = item.role === 'value' ? '' : i18n.t(item.role === 'mean' ? 'griddedMean' : item.role === 'min' ? 'griddedMin' : 'griddedMax');
                 // In the plots' legends the curve stands alone, so it says
                 // where it is from; in its folder, only what it is.
@@ -4139,7 +4227,7 @@ export function installGriddedMethods(TargetClass) {
                     name,
                     displayName,
                     data: values,
-                    description: item.description,
+                    description: describedWithUnit(item.description, variable.units),
                     units: variable.units || '',
                     kind: 'variable',
                     dataType: this.parser?._detectDataType ? this.parser._detectDataType(values, name) : 'numeric',
@@ -4406,8 +4494,8 @@ export function installGriddedMethods(TargetClass) {
     };
 
     /**
-     * Put a saved map back: its places and their series (the same `grid:x…`
-     * names, in the same folders of the tree, so the panels that plotted them
+     * Put a saved map back: its places and their series (the same names —
+     * P1_v10…, or the `grid:x…` of an older session — in the same folders of the tree, so the panels that plotted them
      * find them again) and what the map was showing. Called while a session is
      * applied, before the panels are rebuilt.
      */
@@ -4505,7 +4593,7 @@ export function installGriddedMethods(TargetClass) {
                         name: item.name,
                         displayName: item.displayName || item.name,
                         data: values,
-                        description: item.description || '',
+                        description: describedWithUnit(item.description, item.units),
                         units: item.units || '',
                         kind: 'variable',
                         dataType: this.parser?._detectDataType ? this.parser._detectDataType(values, item.name) : 'numeric',
@@ -4881,13 +4969,13 @@ export function installGriddedMethods(TargetClass) {
         const names = this._griddedCheckedSeries(view).map(item => item.variable.name);
         if (!names.length) return;
         if (!document.documentElement.classList.contains('compact') && this._tabsEnabled?.() && this.addTabAtEnd) {
-            this._griddedPlotInNewTab(view, names);
-            return;
+            return this._griddedPlotInNewTab(view, names);
         }
         this._griddedState().returnFileId = view.fileId;
         this._hideGriddedView();
         const manager = this.plotManager;
-        const own = trace => trace.fileId === view.fileId && String(trace.varName).startsWith('grid:x');
+        const extracted = new Set((view.groups || []).flatMap(group => group.sets.flatMap(set => set.names)));
+        const own = trace => trace.fileId === view.fileId && extracted.has(trace.varName);
         const panelId = [view.plotPanelId, ...manager.plots.keys()]
             .find(id => id !== undefined && manager.plots.get(id)?.mode === 'timeseries'
                 && manager.plots.get(id).traces.some(own));
@@ -4895,7 +4983,8 @@ export function installGriddedMethods(TargetClass) {
         // first may split the layout, and a split re-renders every panel,
         // which must not overlap another trace being added.
         const settle = () => new Promise(resolve => setTimeout(() => requestAnimationFrame(() => resolve()), 120));
-        (async () => {
+        // Returned: an assistant waits for the curves (src/ai/commands.js).
+        return (async () => {
             await settle();
             if (panelId !== undefined) {
                 view.plotPanelId = panelId;
@@ -4949,45 +5038,60 @@ export function installGriddedMethods(TargetClass) {
     // The same dialog as every plot panel's download button: CSV for the
     // numbers, PNG or SVG for the figure, with quality and theme.
 
-    proto._griddedExportMap = async function(view) {
+    // `choice`: what the dialog would answer ({ format, fileName, scale,
+    // theme }), given by an assistant (src/ai/commands.js) that asked the
+    // user already; the dialog is then not shown.
+    proto._griddedExportBaseName = function(view, what) {
+        const file = safeFileStem(this.files.get(view.fileId)?.name);
+        return what === 'series' ? `${file}_series` : `${file}_${safeFileStem(this._griddedMapTitle(view))}`;
+    };
+
+    proto._griddedExportMap = async function(view, choice = null) {
         const div = this._griddedEl('map');
-        if (!view.map || !div?._fullLayout) return;
-        const { default: PlotExportDialog } = await import('../../ui/plot-export-dialog.js');
-        const stem = `${safeFileStem(this.files.get(view.fileId)?.name)}_${safeFileStem(this._griddedMapTitle(view))}`;
-        const result = await PlotExportDialog.open({
+        if (!view.map || !div?._fullLayout) return false;
+        const stem = this._griddedExportBaseName(view, 'map');
+        const { default: PlotExportDialog } = choice ? { default: null } : await import('../../ui/plot-export-dialog.js');
+        const result = choice || await PlotExportDialog.open({
             contextLabel: this._griddedMapTitle(view),
             charts: [{ id: 'map', label: i18n.t('griddedExportMapChart'), width: div.clientWidth, height: div.clientHeight }],
             defaultChartId: 'map',
             defaultBaseName: () => stem,
         });
-        if (!result) return;
+        if (!result) return false;
         if (result.format === 'csv') {
             this._griddedExportMapCsv(view, result.fileName);
-            return;
+            return true;
         }
-        await this._griddedExportImage(div, result, theme => this._griddedDrawMap(view, { ...theme, exporting: true }), () => this._griddedDrawMap(view),
+        return this._griddedExportImage(div, result, theme => this._griddedDrawMap(view, { ...theme, exporting: true }), () => this._griddedDrawMap(view),
             { redraw: !!document.getElementById('gridded-view')?.classList.contains('is-side-controls') });
     };
 
-    proto._griddedExportSeries = async function(view) {
-        if (!(view.groups || []).length) return;
+    /** Whether the series' preview is drawn, so it can be saved as a picture. */
+    proto._griddedSeriesChartDrawn = function() {
         const chart = this._griddedEl('preview-chart');
-        const { default: PlotExportDialog } = await import('../../ui/plot-export-dialog.js');
-        const drawn = !this._griddedEl('preview').hidden && chart?._fullLayout;
-        const stem = `${safeFileStem(this.files.get(view.fileId)?.name)}_series`;
-        const result = await PlotExportDialog.open({
+        return !!(!this._griddedEl('preview')?.hidden && chart?._fullLayout);
+    };
+
+    proto._griddedExportSeries = async function(view, choice = null) {
+        if (!(view.groups || []).length) return false;
+        const chart = this._griddedEl('preview-chart');
+        const drawn = this._griddedSeriesChartDrawn();
+        const stem = this._griddedExportBaseName(view, 'series');
+        if (choice && choice.format !== 'csv' && !drawn) return false;
+        const { default: PlotExportDialog } = choice ? { default: null } : await import('../../ui/plot-export-dialog.js');
+        const result = choice || await PlotExportDialog.open({
             contextLabel: i18n.t('griddedResultsHeading'),
             charts: drawn ? [{ id: 'series', label: i18n.t('griddedPreviewTitle'), width: chart.clientWidth, height: chart.clientHeight }] : [],
             defaultChartId: 'series',
             defaultBaseName: () => stem,
         });
-        if (!result) return;
+        if (!result) return false;
         if (result.format === 'csv') {
             this._griddedExportSeriesCsv(view, result.fileName);
-            return;
+            return true;
         }
         const redraw = () => this._griddedDrawPreview(view);
-        await this._griddedExportImage(chart, result, ({ theme, transparent }) => {
+        return this._griddedExportImage(chart, result, ({ theme, transparent }) => {
             const realTheme = this.theme;
             this.theme = theme;
             try { this._griddedDrawPreview(view); } finally { this.theme = realTheme; }
@@ -5016,11 +5120,13 @@ export function installGriddedMethods(TargetClass) {
             });
             const blob = await (await fetch(dataUrl)).blob();
             downloadBlob(blob, fileName);
+            return true;
         } catch (error) {
             Modal.alert(i18n.t('exportFailedTitle'), i18n.t('exportFailedBody'), {
                 details: error?.message || String(error),
                 detailsLabel: i18n.t('exportFailedDetails'),
             });
+            return false;
         } finally {
             if (changed) await restore();
         }

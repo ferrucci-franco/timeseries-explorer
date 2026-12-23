@@ -275,11 +275,15 @@ for (const [mode, extraKey, chartId] of [
         [{ mode: 'phase3d' }, ''],
         [{ mode: 'heatmap' }, 'heatmapExportPending'],
         [{ mode: 'temporal-profile' }, 'exportCsvUnavailableProfile'],
+        [{ mode: 'histogram', columns: [] }, 'exportCsvUnavailableHistogram'],
+        [{ mode: 'histogram', columns: [[0]] }, ''],
         [{ mode: 'correlation', correlation: { dirty: true } }, 'exportCsvUnavailableStale'],
         [{ mode: 'correlation', correlation: { dirty: false } }, ''],
     ];
     for (const [plot, expected] of cases) {
-        assert.equal(new Harness(plot)._csvExportBlockedReason(plot), expected,
+        const manager = new Harness(plot);
+        manager._histogramExportTable = shown => ({ columns: shown.columns });
+        assert.equal(manager._csvExportBlockedReason(plot), expected,
             `${plot.mode} reports the right CSV availability`);
     }
     const stale = { mode: 'phase2d', phase2d: { fitEnabled: true } };

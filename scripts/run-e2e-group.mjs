@@ -1,12 +1,12 @@
 // Run the browser checks: all of them, or one of the groups CI runs in parallel.
 //
 //   npm run e2e                 every check, one after the other (as before)
-//   npm run e2e:group -- 2      the checks of group 2 (what "Browser checks (2/3)" runs)
+//   npm run e2e:group -- 2      the checks of group 2 (what "Browser checks (2/8)" runs)
 //   npm run e2e:group -- all --keep-going --timings=times.json
 //                               every check even after a failure, and how long
 //                               each took: what the groups are balanced with
 //
-// The lists are in scripts/e2e-groups.mjs. A check stops the run when it
+// The groups are dealt out in scripts/e2e-groups.mjs. A check stops the run when it
 // fails, like the `&&` chain this replaces, unless --keep-going is given.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';

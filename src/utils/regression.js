@@ -14,11 +14,17 @@
 // over their arrays, and a lazy file streams its rows through the very same
 // passes, so it gets the same numbers whatever its size.
 
-import { createPairwiseMoments } from './correlation.js';
+import { createPairwiseMoments, momentsInRange, correlationFromMoments } from './correlation.js';
 import { EXP_FAMILY_MODELS, expFamilyFitSteps, predictExpFamily } from './exp-fit.js';
+import { DAMPED_SINE_MODEL, dampedSineFitSteps, predictDampedSine, dampedSineCurvePoints } from './damped-sine-fit.js';
 import { runPassesOnArrays } from './fit-passes.js';
 
 export { EXP_FAMILY_MODELS, expFamilyFit, expFamilyFitSteps, expFamilyMinN } from './exp-fit.js';
+export { DAMPED_SINE_MODEL, dampedSineFit, dampedSineFitSteps } from './damped-sine-fit.js';
+
+// The models no SQL aggregate holds (they are not linear in their
+// coefficients): a lazy file streams its rows through their passes instead.
+export const ROW_FIT_MODELS = new Set([...EXP_FAMILY_MODELS, DAMPED_SINE_MODEL]);
 
 export const FIT_CURVE_POINTS = 200;
 
@@ -80,6 +86,11 @@ export function linearFromMoments(m) {
     if (n < LINEAR_MIN_N) {
         return { ...base, status: 'undefined', warning: 'insufficient-n' };
     }
+    if (!momentsInRange(m2x, m2y, cMoment, m)) {
+        // Values beyond about 1e±150: their squares leave the double range,
+        // and any r or R² from them would be invented (0, 1 or NaN).
+        return { ...base, sst: NaN, status: 'undefined', warning: 'out-of-range' };
+    }
     if (!(m2x > 0)) {
         // X constant → slope undefined; a vertical relation is not an OLS Y|X fit.
         return { ...base, status: 'undefined', warning: 'x-constant' };
@@ -87,15 +98,25 @@ export function linearFromMoments(m) {
 
     const b1 = cMoment / m2x;
     const b0 = meanY - b1 * meanX;
-    // SSE = SST − explained; algebraically Σ(y−ŷ)² = m2y − cMoment²/m2x.
-    const sseRaw = m2y - (cMoment * cMoment) / m2x;
+    // b0 + b1·x subtracts two large terms when X sits far from zero (a
+    // timestamp in seconds): the line is drawn through its centroid instead,
+    // ŷ = ȳ + b1·(x − x̄), where x − x̄ is small and exact (predict).
+    // About the moments' origin when they carry it: x̄ itself is the origin
+    // plus a mean rounded to the base's spacing, which shifted the line by up
+    // to half a step of X times the slope.
+    const about = Number.isFinite(m.originX) && Number.isFinite(m.meanXAbout) && Number.isFinite(m.meanYAbout);
+    const xAnchor = about ? m.originX : meanX;
+    const yAnchor = about ? m.originY + (m.meanYAbout - b1 * m.meanXAbout) : meanY;
+    // SSE = SST − explained; algebraically Σ(y−ŷ)² = m2y − cMoment²/m2x,
+    // written cMoment·b1 so that no moment is squared: cMoment² overflowed
+    // for values past about 1e77 and R² came out 1 (Codex audit M2).
+    const sseRaw = m2y - cMoment * b1;
     const { sse, sst, r2, rmse } = regressionMetrics(sseRaw, m2y, n);
 
     let r = NaN;
     let warning = null;
     if (m2y > 0) {
-        r = cMoment / Math.sqrt(m2x * m2y);
-        if (r > 1) r = 1; else if (r < -1) r = -1;
+        r = correlationFromMoments(m2x, m2y, cMoment);
     } else {
         // Y constant: horizontal line is a valid fit but r/R² are N/A.
         warning = 'y-constant';
@@ -105,6 +126,8 @@ export function linearFromMoments(m) {
         ...base,
         b0,
         b1,
+        xAnchor,
+        yAnchor,
         r,
         r2: m2y > 0 ? r2 : NaN,
         rmse,
@@ -333,13 +356,18 @@ export function powerFromMoments(m) {
 // centered coordinate (matching how it was solved) for numerical stability.
 export function predict(fit, x) {
     if (!fit) return NaN;
-    if (fit.model === 'linear') return fit.b0 + fit.b1 * x;
+    if (fit.model === 'linear') {
+        return Number.isFinite(fit.xAnchor) && Number.isFinite(fit.yAnchor)
+            ? fit.yAnchor + fit.b1 * (x - fit.xAnchor)
+            : fit.b0 + fit.b1 * x;
+    }
     if (fit.model === 'quadratic') {
         const u = (x - fit.centerX) / fit.scaleX;
         return fit.A * u * u + fit.B * u + fit.C;
     }
     if (fit.model === 'power') return x > 0 ? fit.a * x ** fit.b : NaN;
     if (EXP_FAMILY_MODELS.has(fit.model)) return predictExpFamily(fit, x);
+    if (fit.model === DAMPED_SINE_MODEL) return predictDampedSine(fit, x);
     return NaN;
 }
 
@@ -355,8 +383,9 @@ export function buildFitCurve(fit, count = FIT_CURVE_POINTS, options = {}) {
     if (!fit || fit.status !== 'ok' || !Number.isFinite(fit.minX) || !Number.isFinite(fit.maxX)) {
         return { x: [], y: [] };
     }
-    const n = Math.max(2, Math.floor(count));
     const { minX, maxX } = fit;
+    // An oscillation gets some 40 points a period, however many periods.
+    const n = Math.max(2, Math.floor(count), fit.model === DAMPED_SINE_MODEL ? dampedSineCurvePoints(fit, minX, maxX) : 0);
     if (minX === maxX) {
         return { x: [minX], y: [predict(fit, minX)] };
     }
@@ -386,6 +415,7 @@ export function fitSteps(model, { keepRows = false } = {}) {
     if (model === 'quadratic') return quadraticFitSteps();
     if (model === 'power') return powerFitSteps();
     if (EXP_FAMILY_MODELS.has(model)) return expFamilyFitSteps(model, { keepRows });
+    if (model === DAMPED_SINE_MODEL) return dampedSineFitSteps({ keepRows });
     return null;
 }
 

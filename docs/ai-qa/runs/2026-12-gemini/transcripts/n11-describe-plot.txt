@@ -1,0 +1,200 @@
+# n11-describe-plot  files=['weather.csv'] lazy=False
+# setup: [{"name":"weather","lazy":false}]
+chat ready
+
+
+## TURN 1 (13s, retries 0) USER: graficá temp_C y humidity_pct
+[ai-chat-msg ai-chat-meta] 25,513 tokens in · 70 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "433ff4e3",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "weather.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8604,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-03-01T00:00:00.000Z",
+          "end": "2025-04-29T23:50:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "humidity_pct",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_g1uw6u9",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,858 tokens in (22,319 from the cache) · 218 out
+[TOOL] ⚙ add_signal · done · 186 ms
+What the assistant sent
+{
+  "plot": "p_g1uw6u9",
+  "signals": [
+    {
+      "name": "temp_C",
+      "file": "f1"
+    },
+    {
+      "file": "f1",
+      "name": "humidity_pct"
+    }
+  ]
+}
+What went back to the assistant (186 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_g1uw6u9",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "humidity_pct"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      },
+      {
+        "file": "f1",
+        "name": "humidity_pct"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He agregado temp_C y humidity_pct a la gráfica.
+[ai-chat-msg ai-chat-meta] 26,180 tokens in (22,313 from the cache) · 30 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-075-n11-describe-plot-t1.png
+
+## TURN 2 (4s, retries 0) USER: describime lo que se ve en la pantalla
+[ai-chat-msg ai-chat-meta] 25,993 tokens in (22,311 from the cache) · 138 out
+[TOOL] ⚙ get_state · done · 3 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (3 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "3a04014b",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "weather.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8604,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-03-01T00:00:00.000Z",
+          "end": "2025-04-29T23:50:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "humidity_pct",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_g1uw6u9",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [
+          {
+            "file": "f1",
+            "name": "temp_C",
+            "color": "#2196F3",
+            "line": "linear"
+          },
+          {
+            "file": "f1",
+            "name": "humidity_pct",
+            "color": "#FF5722",
+            "line": "linear"
+          }
+        ],
+        "x_range": {
+          "start": "2025-03-01T00:00:00.000Z",
+          "end": "2025-04-29T23:50:00.000Z",
+          "zo
+[ai-chat-msg ai-chat-assistant] La pantalla muestra una gráfica de series temporales con dos señales superpuestas: temp_C (en color azul) y humidity_pct (en color naranja).Ambas comparten el mismo eje y, por lo que puedes ver cómo evolucionan simultáneamente en el tiempo. El rango temporal abarca desde el 1 de marzo de 2025 hasta el 29 de abril de 2025.
+[ai-chat-msg ai-chat-meta] 27,024 tokens in (24,340 from the cache) · 188 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-076-n11-describe-plot-t2.png
+
+## ERRORS []

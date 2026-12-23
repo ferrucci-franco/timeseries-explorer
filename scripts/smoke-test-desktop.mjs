@@ -7,7 +7,7 @@ let page = null;
 while (Date.now() < deadline) {
   try {
     const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then(response => response.json());
-    page = pages.find(item => item.type === 'page' && /Time Series Explorer/i.test(item.title || '')) || null;
+    page = pages.find(item => item.type === 'page' && /Unditas/i.test(item.title || '')) || null;
     if (page?.webSocketDebuggerUrl) break;
   } catch (_) {
     // The packaged process may still be extracting or starting.
@@ -62,7 +62,7 @@ const result = await new Promise((resolve, reject) => {
   });
 });
 
-assert.equal(result.title, 'Time Series Explorer');
+assert.equal(result.title, 'Unditas');
 assert.match(result.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(result.desktopBridge, true, 'preload Desktop bridge is available');
 assert.match(result.runtimeBadge, /Full Desktop/i);

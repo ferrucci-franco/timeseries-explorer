@@ -1,0 +1,90 @@
+[
+ {
+  "id": "b22-deriv-1",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "calculá la derivada de v_V y decime su valor máximo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-deriv-2",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "calculá la derivada de v_V y decime su valor máximo"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-heatmap-1",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "mapa de calor de la humedad por día y hora: ¿a qué hora es más húmedo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-heatmap-2",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "mapa de calor de la humedad por día y hora: ¿a qué hora es más húmedo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-fr-fit-1",
+  "files": [
+   "oven.csv"
+  ],
+  "applang": "fr",
+  "turns": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-fr-fit-2",
+  "files": [
+   "oven.csv"
+  ],
+  "applang": "fr",
+  "turns": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-runs90-1",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b22-runs90-2",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

@@ -1,0 +1,150 @@
+# v07-zoom  files=['oven.csv'] lazy=False
+# setup: [{"name":"oven","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: graficá la temperatura
+[ai-chat-msg ai-chat-meta] 25,408 tokens in (22,324 from the cache) · 101 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "e43c7541",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "oven.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 1200,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 599.5
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "T_oven",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_dd2ew1i",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_ar
+[ai-chat-msg ai-chat-meta] 26,218 tokens in (22,321 from the cache) · 95 out
+[TOOL] ⚙ add_signal · done · 94 ms
+What the assistant sent
+{
+  "plot": "p_dd2ew1i",
+  "signals": [
+    {
+      "name": "T_oven",
+      "file": "f1"
+    }
+  ]
+}
+What went back to the assistant (94 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_dd2ew1i",
+    "added": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "T_oven"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] Aquí tienes la gráfica de la temperatura (T_oven) del archivo oven.csv.
+[ai-chat-msg ai-chat-meta] 26,386 tokens in (24,343 from the cache) · 42 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-071-v07-zoom-t1.png
+
+## TURN 2 (2s, retries 0) USER: hacé zoom entre 100 y 200 segundos
+[ai-chat-msg ai-chat-meta] 26,281 tokens in (22,314 from the cache) · 143 out
+[TOOL] ⚙ set_x_range · done · 386 ms
+What the assistant sent
+{
+  "plot": "p_dd2ew1i",
+  "range": {
+    "end": 200,
+    "start": 100
+  }
+}
+What went back to the assistant (386 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_dd2ew1i",
+    "x_range": {
+      "start": 100,
+      "end": 200,
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He ajustado el rango del eje horizontal (x) para mostrar el intervalo entre 100 y 200 segundos.
+[ai-chat-msg ai-chat-meta] 26,475 tokens in (24,335 from the cache) · 41 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-072-v07-zoom-t2.png
+
+## ERRORS []

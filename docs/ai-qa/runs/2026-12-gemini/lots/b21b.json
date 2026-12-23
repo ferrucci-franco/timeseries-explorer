@@ -1,0 +1,14 @@
+[
+ {
+  "id": "b21-runs-overlay-fixed",
+  "files": [
+   "run1.csv",
+   "run2.csv",
+   "run3.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

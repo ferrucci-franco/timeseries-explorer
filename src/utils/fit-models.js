@@ -13,6 +13,7 @@ export const FIT_MODEL_OPTIONS = [
     { id: 'exponential-offset', key: 'fitModelExponentialOffset' },
     { id: 'first-order', key: 'fitModelFirstOrder' },
     { id: 'first-order-offset', key: 'fitModelFirstOrderOffset' },
+    { id: 'damped-sine', key: 'fitModelDampedSine' },
 ];
 
 export const FIT_MODELS = new Set(FIT_MODEL_OPTIONS.map(option => option.id));
@@ -26,6 +27,7 @@ export const FIT_MODEL_SHORT_KEYS = {
     'exponential-offset': 'fitModelExponential',
     'first-order': 'fitModelFirstOrder',
     'first-order-offset': 'fitModelFirstOrder',
+    'damped-sine': 'fitModelDampedSineShort',
 };
 
 // Five significant digits, switching to exponent form where a fixed one would
@@ -41,7 +43,8 @@ export function formatFitCoefficient(v) {
  * independent variable `x` (the 2D fit) or `t′` (the time-series fit, whose
  * time is shifted to the start of its range). Returns
  * { generic: 'y = a·x + b', coeffs: [['a', '2.5'], …] } or null.
- * A decaying exponential also lists its time constant τ = −1/rate.
+ * A decaying exponential also lists its time constant τ = −1/rate; a damped
+ * sine its frequency f = ω/2π, its period T = 2π/ω and τ = 1/δ.
  */
 export function fitEquationParts(fit, variable = 'x', format = formatFitCoefficient) {
     if (!fit || fit.status !== 'ok') return null;
@@ -63,6 +66,14 @@ export function fitEquationParts(fit, variable = 'x', format = formatFitCoeffici
             return { generic: `y = K·(1 − e^(α·${v}))`, coeffs: [['K', g(fit.K)], ['α', g(fit.alpha)], ...tau] };
         case 'first-order-offset':
             return { generic: `y = y₀ + K·(1 − e^(α·${v}))`, coeffs: [['y₀', g(fit.y0)], ['K', g(fit.K)], ['α', g(fit.alpha)], ...tau] };
+        case 'damped-sine':
+            return {
+                generic: `y = A·e^(−δ·${v})·sin(ω·${v} − φ) + B`,
+                coeffs: [
+                    ['A', g(fit.A)], ['δ', g(fit.delta)], ['ω', g(fit.omega)], ['φ', g(fit.phi)], ['B', g(fit.B)],
+                    ['f', g(fit.frequency)], ['T', g(fit.period)], ...tau,
+                ],
+            };
         default:
             return null;
     }
@@ -84,7 +95,14 @@ export const FIT_CSV_COEFFICIENTS = [
     ['first_order_K', ['first-order', 'first-order-offset'], 'K'],
     ['first_order_alpha', ['first-order', 'first-order-offset'], 'alpha'],
     ['first_order_y0', ['first-order-offset'], 'y0'],
-    ['time_constant', ['exponential', 'exponential-offset', 'first-order', 'first-order-offset'], 'timeConstant'],
+    ['damped_sine_A', 'damped-sine', 'A'],
+    ['damped_sine_delta', 'damped-sine', 'delta'],
+    ['damped_sine_omega', 'damped-sine', 'omega'],
+    ['damped_sine_phi', 'damped-sine', 'phi'],
+    ['damped_sine_B', 'damped-sine', 'B'],
+    ['damped_sine_frequency', 'damped-sine', 'frequency'],
+    ['damped_sine_period', 'damped-sine', 'period'],
+    ['time_constant', ['exponential', 'exponential-offset', 'first-order', 'first-order-offset', 'damped-sine'], 'timeConstant'],
 ];
 
 export function fitCsvCoefficient(model, models) {

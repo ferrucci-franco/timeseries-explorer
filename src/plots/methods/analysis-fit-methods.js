@@ -146,4 +146,40 @@ export function installPlotAnalysisFitMethods(TargetClass) {
             if (axis === 'y') button.hidden = !plan.floatFitY;
         }
     };
+
+    // ── The split between the two panes, as a drag of the splitter sets it ──
+    //
+    // Each analysis' splitter writes the share of the first pane into its
+    // state, the CSS variable its container lays the panes out by, and
+    // resizes the charts; the drag computes the share from the pointer. This
+    // is the same write, for a share given as a number (the AI layer's
+    // set_analysis_view). Answers the share set, clamped as the drag clamps
+    // it, or null for a plot with no such split.
+    const SPLITS = {
+        fft: ['_ensureFftState', 'fftContainer', '--fft-split', 0.8, ['div', 'fftDiv']],
+        histogram: ['_ensureHistogramState', 'histogramContainer', '--hist-split', 0.8, ['div', 'histogramDiv']],
+        heatmap: ['_ensureCalendarHeatmapState', 'heatmapContainer', '--heatmap-split', 0.8, ['div', 'heatmapDiv']],
+        'temporal-profile': ['_ensureTemporalProfileState', 'temporalProfileContainer', '--hist-split', 0.8, ['div', 'temporalProfileDiv']],
+        integral: ['_ensureIntegralState', 'integralContainer', '--hist-split', 0.8, ['div', 'integralDiv', 'integralPieDiv']],
+        'curve-fit': ['_ensureCurveFitState', 'curveFitContainer', '--fft-split', 0.85, ['div', 'curveFitResidualDiv']],
+        trend: ['_ensureTrendState', 'trendContainer', '--fft-split', 0.85, ['div']],
+        correlation: ['_ensureCorrelationState', 'correlationContainer', '--fft-split', 0.8, ['div', 'correlationDiv']],
+        phase2d: ['_ensurePhase2dState', 'phase2dFitContainer', '--fft-split', 0.8, ['phase2dFitTimeDiv', 'div']],
+    };
+
+    proto._setAnalysisSplit = function (panelId, fraction) {
+        const plot = this.plots.get(panelId);
+        const spec = plot && SPLITS[plot.mode];
+        if (!spec || !Number.isFinite(fraction)) return null;
+        const [ensure, containerKey, cssVar, max, divs] = spec;
+        const container = plot[containerKey];
+        if (!container) return null;
+        const state = this[ensure](plot);
+        state.split = Math.max(0.2, Math.min(max, fraction));
+        container.style.setProperty(cssVar, `${Math.round(state.split * 1000) / 10}%`);
+        for (const key of divs) {
+            if (plot[key]) Plotly.Plots.resize(plot[key]);
+        }
+        return state.split;
+    };
 }

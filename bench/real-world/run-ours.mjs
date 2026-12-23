@@ -1,4 +1,4 @@
-// Time Series Explorer's CSV reader on every file of test-files/csv-real-world:
+// Unditas's CSV reader on every file of test-files/csv-real-world:
 // what it detects (encoding, delimiter, quoting, number format, header row,
 // first data row, time axis) and what a full read produces. One JSON line per
 // file, scored by score.py against the hand-checked labels in labels.jsonl.

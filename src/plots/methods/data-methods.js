@@ -718,6 +718,84 @@ proto._lazyTimeExtent = function(fileId) {
     return transformed.time.length ? transformed.time : null;
 };
 
+// The same ends over every row of the file, also with a crop: a crop leaves
+// the file's first and last rows out, and _lazyTimeExtent then has nothing to
+// say. The first and last time inside the crop are read from the file and
+// transformed as its rows are. An empty array when no row is inside the crop.
+proto._lazyTimeExtentExact = async function(fileId, { signal = null } = {}) {
+    const data = this.files.get(fileId)?.data;
+    if (!data?._duckdb) return null;
+    const range = this._phaseSourceTimeRange(fileId);
+    if (!range) return this._lazyTimeExtent(fileId);
+    const ends = await data._duckdb.source.timeExtentOver?.(data, range, { signal });
+    if (!ends) return this._lazyTimeExtent(fileId);
+    if (!ends.every(Number.isFinite)) return [];
+    const transformed = this._transformFetchedPhaseTrajectory(fileId, Float64Array.from(ends), Float64Array.from([0, 0]), new Map(), []);
+    return transformed.time.length ? transformed.time : [];
+};
+
+// A lazy file with a time column of its own, shown against its row number
+// ("Row index"), is read in row mode (DuckDbSource.enterRowAxis): its queries
+// name rows, as for a file with no time column, so every row is where an
+// in-memory file puts it, however irregular its time. A file not in row mode
+// would place its rows by their time, in proportion — right only when the
+// time steps evenly.
+proto._wantsLazyRowAxis = function(fileId) {
+    const data = this.files.get(fileId)?.data;
+    const meta = data?._duckdb;
+    if (!meta?.source?.enterRowAxis) return false;
+    if (meta.generatedTime && !meta.rowAxis) return false;
+    return this._isGeneratedIndexTime(fileId, this._getTimeVar(fileId));
+};
+
+// Enter or leave row mode to match the file's axis. Leaving is immediate (the
+// caller redraws next); entering reads the overview again, then redraws the
+// panels that show the file. Returns the promise of an entry, else null.
+proto._syncLazyRowAxis = function(fileId, { viewFor = null } = {}) {
+    const entry = this.files.get(fileId);
+    const data = entry?.data;
+    const meta = data?._duckdb;
+    if (!meta?.source?.enterRowAxis) return null;
+    const want = this._wantsLazyRowAxis(fileId);
+    if (!want) {
+        if (meta.source.leaveRowAxis(data)) entry._transformCache = null;
+        return null;
+    }
+    if (meta.rowAxis) return null;
+    if (meta._rowAxisEntering) return meta._rowAxisEntering;
+    const entering = meta.source.enterRowAxis(data)
+        .then(async (changed) => {
+            if (!changed || this.files.get(fileId)?.data !== data) return false;
+            if (!this._wantsLazyRowAxis(fileId)) {
+                if (meta.source.leaveRowAxis(data)) entry._transformCache = null;
+                return false;
+            }
+            entry._transformCache = null;
+            entry.dataEpoch = (entry.dataEpoch || 0) + 1;
+            const epoch = entry.dataEpoch;
+            const panels = [...(this.plots || [])].filter(([, plot]) => (plot.traces || []).some(t => t.fileId === fileId)
+                || (plot.phaseTraces || []).some(t => t.fileId === fileId)
+                || plot.stateSlots?.fileId === fileId);
+            const views = await Promise.all(panels.map(async ([panelId, plot]) => {
+                const captured = this._capturePlotView(plot);
+                return viewFor ? viewFor(panelId, captured) : captured;
+            }));
+            if (this.files.get(fileId)?.data !== data || entry.dataEpoch !== epoch || !meta.rowAxis) return true;
+            panels.forEach(([panelId, plot], i) => {
+                this._dropLazyCursorRows?.(plot);
+                this._rebuildPanel(panelId, { restoreView: views[i] });
+            });
+            return true;
+        })
+        .catch((err) => {
+            console.warn('[duckdb] could not read the file by row number:', err?.message || err);
+            return false;
+        })
+        .finally(() => { if (meta._rowAxisEntering === entering) meta._rowAxisEntering = null; });
+    meta._rowAxisEntering = entering;
+    return entering;
+};
+
 // Whether a lazy file's rows must be counted before its axis can be placed: a
 // CSV opened as a view is not counted when it loads (one more scan of the
 // file), and an axis generated from the row number needs the count to put the
@@ -785,7 +863,7 @@ proto._displayTimeForFetchedSourceTime = function(fileId, rawTime, fallbackIndex
     const transform = this._fileTransform(fileId);
     let displayTime;
     if (this._isGeneratedIndexTime(fileId, t)) {
-        const rowIndex = t?.timeKind === 'datetime'
+        const rowIndex = t?.timeKind === 'datetime' && !this.files.get(fileId)?.data?._duckdb?.generatedTime
             ? this._approxRowIndexFromSourceTime(fileId, rawTime, fallbackIndex)
             : rawTime;
         displayTime = this._generatedIndexDisplayTime(fileId, rowIndex, t);
@@ -936,7 +1014,10 @@ proto._highResolutionCalendarAxisConfig = function(fileId, timeVar = null, range
         type: 'linear',
         tickmode: 'array',
         tickvals,
-        ticktext: tickvals.map(value => this._formatGeneratedCalendarDateTime(fileId, value, timeVar)),
+        // The clock over the date, as on every date axis: on one line the
+        // label is too long to lie level (utils/date-axis-fit.js).
+        ticktext: tickvals.map(value => this._formatGeneratedCalendarDateTime(fileId, value, timeVar)
+            .replace(/^(\S+) (.+?)( UTC)$/, '$2<br>$1$3')),
     };
 };
 
@@ -1075,8 +1156,11 @@ proto._timeAxisTitle = function(fileId, fallback = 'Time') {
 };
 
 proto._timeAxisTitleForVar = function(fileId, timeVar = null, fallback = 'Time', effectiveDisplay = null) {
-    const name = timeVar?.name || fallback;
+    const name = timeVar?.displayName || timeVar?.name || fallback;
     if (timeVar?.timeSourceStrategy === 'index-column') return name;
+    // An axis of its own that names no unit (a frequency handed over from
+    // Python) is not seconds: its name alone, not "f [s]".
+    if (fileId && this._hasIndependentAxis(fileId) && !this._extractUnit(timeVar?.description || '')) return name;
     // A mixed panel resolves duration + seconds ⇒ seconds (consensus). When the
     // shared axis is downgraded to seconds the title must drop the primary's
     // duration (hh:mm:ss) caption so title, ticks and hover stay in agreement.
@@ -1426,9 +1510,12 @@ proto._getTransformIndexData = function(fileId) {
             // irregular/downsampled, so map source time → approximate row; a numeric
             // axis shown as an index uses the loop counter (its raw value is
             // seconds, not a row, so it must NOT be fed to the index formatter).
-            const generatedRow = generatedFromDetectedTime && timeVar?.timeKind === 'datetime'
-                ? this._approxRowIndexFromSourceTime(fileId, rawTime, i)
-                : storedRowIsTime ? Number(rawTime) : i;
+            // A lazy file in row mode (enterRowAxis) holds the row as its time,
+            // as one with no time column does: that comes first.
+            const generatedRow = storedRowIsTime ? Number(rawTime)
+                : generatedFromDetectedTime && timeVar?.timeKind === 'datetime'
+                    ? this._approxRowIndexFromSourceTime(fileId, rawTime, i)
+                    : i;
             const displayTime = generatedIndex
                 ? (generatedStepMode === 'index'
                     ? generatedRow
@@ -2947,6 +3034,13 @@ proto._autoLimitAnalysisRange = function(plot, state, mode = plot?.mode, options
     // expands the selector, recomputes must honor that explicit range even when
     // the estimate is slow.
     if (options.initial !== true) return false;
+    // The same holds for every later BUILD of the panel, which also comes here
+    // as "initial": the data read again, a Python dataset refreshed, a
+    // transform, the mode left and entered again. The range the user set
+    // (`rangeByUser`, noted by every range gesture and by Reset) is theirs: a
+    // rebuild that cut it back to the preview undid a choice — Full, picked
+    // because the whole signal was wanted — with nobody touching the controls.
+    if (state.rangeByUser === true) return false;
     // Re-entering a mode whose range is STILL the automatic preview rebuilds
     // the pane with a fresh full-width view, which draws that range a few
     // pixels across again and puts both its edges back inside one grab

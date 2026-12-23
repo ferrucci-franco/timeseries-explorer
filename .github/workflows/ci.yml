@@ -5,12 +5,13 @@ name: CI
 # A breaking commit surfaced weeks later, at release time, with many commits to
 # bisect. The suite is offline and fixture-based, so it runs here as-is.
 #
-# Side by side: the test suite and the build in one job, the browser checks
-# in three more (see the `e2e` job). In one job they ran one after the other,
-# about 10 and 15 minutes, and a green tree ran past the job's 30 minutes once
-# the suite had grown; a browser check that failed on the runner alone (a 15 s
-# wait on a mock server) also meant running the whole suite again. Apart they
-# finish in the time of the longest one, and each is re-run on its own.
+# Side by side: the test suite in two jobs, the second of which also builds,
+# and the browser checks in twelve more (see the `e2e` job). In one job they
+# ran one after the other, about 10 and 15 minutes, and a green tree ran past
+# the job's 30 minutes once the suite had grown; a browser check that failed on
+# the runner alone (a 15 s wait on a mock server) also meant running the whole
+# suite again. Apart they finish in the time of the longest one, and each is
+# re-run on its own.
 on:
   pull_request:
   push:
@@ -27,7 +28,20 @@ concurrency:
 
 jobs:
   test:
-    name: Tests and build
+    # The suite in TEST_SHARD_COUNT jobs (scripts/release-suite.mjs deals the
+    # scripts out on their measured seconds; scripts/test-release-runner.mjs
+    # fails when this matrix does not run every shard). In one job it took
+    # 5-7 minutes on 2026-12-21, and 8 with the build: longer than a group of
+    # browser checks. Split, each shard takes about 3.5.
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            label: Tests (1/2)
+          - shard: 2
+            label: Tests (2/2) and build
     # Pinned to the image the browser job uses, so the two jobs test the same
     # Node and system libraries (see the note on that job).
     runs-on: ubuntu-24.04
@@ -48,34 +62,39 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run release test suite
-        run: npm run test:release
+      - name: Run release test suite, shard ${{ matrix.shard }}
+        run: npm run test:release -- --shard=${{ matrix.shard }}/2
 
       # The web bundle is what main deploys, so a build failure has to be caught
-      # here rather than by the Pages workflow after the merge.
+      # here rather than by the Pages workflow after the merge. Once, in the
+      # second shard.
       - name: Build web bundle
+        if: matrix.shard == 2
         env:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+          OMV_REQUIRE_PYODIDE: '1'
         run: npm run build
 
   e2e:
-    # Three jobs side by side, one per group of scripts/e2e-groups.mjs. As one
-    # job the chain took 53 of its 55 minutes on 2026-11-29 (PR #452): the
-    # next check added would have failed by the clock, and a job cut off by
-    # the clock reports nothing about the checks it did not reach. The groups
-    # are balanced on measured durations (about 15 minutes each on one
-    # machine, some 18 on a runner; the numbers are in that file), and
-    # `npm run test:e2e-groups`, in the release suite, fails for a check that
-    # is in no group. `npm run e2e` still runs them all locally.
+    # Twelve jobs side by side, one per group of scripts/e2e-groups.mjs. As
+    # one job the chain took 53 of its 55 minutes on 2026-11-29 (PR #452), and
+    # was split in three; those took 21, 19 and 29 minutes on 2026-12-20, and
+    # eight groups dealt out on measured seconds (#551) 8-11 minutes, held up
+    # by the responsiveness check alone at 7. That check is now two, and the
+    # groups twelve: about 6 minutes each, plus one to set the job up (the
+    # numbers are in that file). `npm run test:e2e-groups`, in the release
+    # suite, fails for a check that is in no group and for a matrix that does
+    # not run every group. `npm run e2e` still runs them all locally.
     #
-    # The check names are now "Browser checks (1/3)", "(2/3)" and "(3/3)": a
-    # branch protection rule that required "Browser checks" has to name these.
-    name: Browser checks (${{ matrix.group }}/3)
+    # The check names are "Browser checks (1/12)" to "(12/12)", and "Tests
+    # (1/2)" and "Tests (2/2) and build". The branch protection rule of main
+    # does not name them but the two jobs at the end of this file.
+    name: Browser checks (${{ matrix.group }}/12)
     strategy:
       # One group failing says nothing about the others: let them finish.
       fail-fast: false
       matrix:
-        group: [1, 2, 3]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     # Pinned, not `ubuntu-latest`: the hosted image rolled to Ubuntu 26.04 and
     # `playwright install --with-deps` refuses an OS its pinned version does not
     # know ("Playwright does not support chromium on ubuntu26.04-x64"), which
@@ -84,14 +103,11 @@ jobs:
     # under the end-to-end checks; the runner the suite has been passing on is
     # the smaller change. Lift the pin when Playwright supports 26.04.
     runs-on: ubuntu-24.04
-    # The chain took 29 of its 30 minutes on 2026-11-15 (PR #377), before the
-    # audio-window, WAV-export and legend-style checks joined it. A job cut off
-    # by the clock reports nothing about the checks it did not reach. The
-    # analysis responsiveness check (#389) added about seven minutes to the
-    # 27 the chain took on 2026-11-25, and the limit went to 55 minutes. Split
-    # in three on 2026-11-29, a group takes under 20 minutes: 30 leaves room
-    # for checks to come, and a group that outgrows it is rebalanced.
-    timeout-minutes: 30
+    # The limit is there to stop a hung job, not to fail a slow runner: on
+    # PR #546 a runner about 1.4 times slower than usual ran each check 35-50 %
+    # longer. A group takes about 6 minutes; 20 leaves room for that and for
+    # checks to come. A group that outgrows it means more groups.
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -122,9 +138,50 @@ jobs:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
         run: npm run fetch:duckdb-extensions
 
+      # Python too: the checks serve public/ as it is, and
+      # scripts/e2e-python-engine.mjs runs Pyodide from there with every other
+      # host unreachable.
+      - name: Fetch Pyodide and its packages
+        env:
+          OMV_REQUIRE_PYODIDE: '1'
+        run: npm run fetch:pyodide
+
       # Each group prints how long every check took, slowest first: the
-      # numbers to rebalance scripts/e2e-groups.mjs with.
+      # seconds scripts/e2e-groups.mjs deals the checks out with.
       - name: Run browser end-to-end checks, group ${{ matrix.group }}
         env:
           OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+          OMV_REQUIRE_PYODIDE: '1'
         run: npm run e2e:group -- ${{ matrix.group }}
+
+  # The two checks the branch protection rule of main requires, by these names:
+  # each passes only when every job it stands for did, however many there are.
+  # `always()` matters: without it a failure before them would skip them, and
+  # GitHub takes a skipped required check as passed.
+  tests-passed:
+    name: Tests and build
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "Tests and build: $RESULT"
+          test "$RESULT" = success
+
+  e2e-passed:
+    name: Browser checks
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every group passed
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "Browser checks: $RESULT"
+          test "$RESULT" = success

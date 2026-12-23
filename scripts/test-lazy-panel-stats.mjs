@@ -40,9 +40,10 @@ const managerSource = readFileSync(new URL('../src/plots/plot-manager.js', impor
     assert.match(dialog, /this\._isLazyStatsEntry\(entry\)/, 'Σ asks which variables live in a lazy file');
     assert.match(dialog, /await this\._readLazyPanelStats\(lazy\)/, 'and reads those from the file');
     assert.match(dialog, /statsLazyOverviewOnly/, 'and names the ones it cannot read, rather than summing the overview');
-    const reader = managerSource.slice(managerSource.indexOf('async _readLazyPanelStats(entries) {'));
+    const reader = managerSource.slice(managerSource.indexOf('async _readLazyPanelStats(entries, '));
     assert.match(reader, /this\._lazyPanelStats\(entries, \{\s*signal: controller\.signal/, 'the read carries the Cancel');
     assert.match(reader, /onBusyOverlay\?\.\(\{ title: i18n\.t\('statsLazyComputing'\), token \}\)/, 'and the rows are counted on screen');
+    assert.match(reader, /signal\?\.addEventListener\('abort', \(\) => controller\.abort\(\)/, 'a command\'s own signal (describe_signal) stops it too');
 }
 
 // The kernel fed in pieces is the kernel fed whole.
@@ -56,6 +57,15 @@ const managerSource = readFileSync(new URL('../src/plots/plot-manager.js', impor
         for (const key of Object.keys(whole)) assert.ok(Object.is(pieces[key], whole[key]), `chunks of ${size}: ${key}`);
     }
     assert.equal(createSeriesStatsAccumulator().result(), null, 'nothing fed, nothing to describe');
+}
+
+// The standard deviation holds its digits where rms² − mean² would cancel:
+// a spread of 1 around 1e9.
+{
+    const values = Float64Array.from({ length: 10000 }, (_, i) => 1e9 + (i % 2 ? 1 : -1));
+    const stats = seriesStats(values);
+    assert.ok(Math.abs(stats.std - 1) < 1e-9, `std ${stats.std}`);
+    assert.ok(Number.isNaN(seriesStats([NaN, NaN]).std), 'no finite sample, no std');
 }
 
 // PlotManager imports Plotly, so the few of its methods the data methods call
@@ -151,7 +161,8 @@ function harness(files, transform = {}, inverted = []) {
 }
 
 // What _showPanelStats computes in memory, and over the file.
-const inMemory = (h, entries) => entries.map(({ fileId, varName }) => seriesStats(h._getTransformedVariableData(fileId, varName)));
+// With each value's x, as describe_signal reads it: where the max and min first occur.
+const inMemory = (h, entries) => entries.map(({ fileId, varName }) => seriesStats(h._getTransformedVariableData(fileId, varName), h._getTransformedTimeDataForVariable(fileId, varName)));
 async function overFile(h, entries, options = {}) {
     for (const entry of entries) assert.equal(h._isLazyStatsEntry(entry), true, `${entry.varName} lives in a lazy file`);
     const got = await h._lazyPanelStats(entries, options);
@@ -161,9 +172,11 @@ function assertSameStats(got, want, label) {
     assert.equal(got.length, want.length, `${label}: rows`);
     got.forEach((stats, i) => {
         assert.ok(stats && want[i], `${label}: row ${i} has statistics`);
-        for (const key of ['min', 'max', 'mean', 'rms', 'missing', 'total']) {
+        for (const key of ['min', 'max', 'mean', 'rms', 'std', 'first', 'last', 'minAt', 'maxAt', 'missing', 'total']) {
             assert.ok(Object.is(stats[key], want[i][key]), `${label}: row ${i} ${key} is ${stats[key]}, in memory ${want[i][key]}`);
         }
+        // Where the extremes are is a place on the axis whenever there are extremes.
+        if (Number.isFinite(want[i].max)) assert.ok(Number.isFinite(stats.maxAt) && Number.isFinite(stats.minAt), `${label}: row ${i} says where its max and min are`);
     });
 }
 

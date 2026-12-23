@@ -1,0 +1,319 @@
+# b18-tab-move  files=['building.csv'] lazy=False
+# setup: [{"name":"building","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: graficá load_kW y temp_C
+[ai-chat-msg ai-chat-meta] 25,523 tokens in (22,325 from the cache) · 99 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "d966d16d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "building.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "timestamp",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2025-01-01T00:00:00.000Z",
+          "end": "2025-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "temp_C",
+              "unit": ""
+            },
+            {
+              "name": "load_kW",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_4x41in4",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,898 tokens in (22,319 from the cache) · 200 out
+[TOOL] ⚙ add_signal · done · 238 ms
+What the assistant sent
+{
+  "plot": {
+    "index": 1
+  },
+  "signals": [
+    {
+      "file": "f1",
+      "name": "load_kW"
+    },
+    {
+      "file": "f1",
+      "name": "temp_C"
+    }
+  ]
+}
+What went back to the assistant (238 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_4x41in4",
+    "added": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      },
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado load_kW y temp_C en el gráfico activo.
+[ai-chat-msg ai-chat-meta] 26,202 tokens in (22,313 from the cache) · 56 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 2}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-008-b18-tab-move-t1.png
+
+## TURN 2 (39s, retries 0) USER: pasá temp_C a una pestaña nueva llamada Temperatura y volvé a la primera
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Close a plot?Assistant (Google (Gemini)) wants to close plot 2, which is empty.Don’t allowClose it
+[ai-chat-msg ai-chat-meta] 26,006 tokens in (22,311 from the cache) · 124 out
+[TOOL] ⚙ create_plot · done · 116 ms
+What the assistant sent
+{
+  "plot": {
+    "index": 1
+  },
+  "direction": "right"
+}
+What went back to the assistant (116 ms)
+{
+  "ok": true,
+  "result": {
+    "created": [
+      "p_pzy7xgu"
+    ],
+    "next_to": "p_4x41in4",
+    "direction": "right",
+    "plots": [
+      "p_4x41in4",
+      "p_pzy7xgu"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,203 tokens in (22,304 from the cache) · 495 out
+[TOOL] ⚙ set_tab · done · 25 ms
+What the assistant sent
+{
+  "action": "add"
+}
+What went back to the assistant (25 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "Tab 1",
+        "current": false
+      },
+      {
+        "tab": 2,
+        "name": "Tab 2",
+        "current": true
+      }
+    ],
+    "plots": [
+      "p_mskdlu4"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,761 tokens in (24,328 from the cache) · 46 out
+[TOOL] ⚙ set_tab · done · 17 ms
+What the assistant sent
+{
+  "action": "rename",
+  "tab": 2,
+  "name": "Temperatura"
+}
+What went back to the assistant (17 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "Tab 1",
+        "current": false
+      },
+      {
+        "tab": 2,
+        "name": "Temperatura",
+        "current": true
+      }
+    ],
+    "plots": [
+      "p_mskdlu4"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,868 tokens in (24,320 from the cache) · 61 out
+[TOOL] ⚙ add_signal · done · 60 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "temp_C"
+    }
+  ],
+  "plot": "p_mskdlu4"
+}
+What went back to the assistant (60 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_mskdlu4",
+    "added": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "temp_C"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,001 tokens in (24,313 from the cache) · 57 out
+[TOOL] ⚙ set_tab · done · 15 ms
+What the assistant sent
+{
+  "tab": 1,
+  "action": "switch"
+}
+What went back to the assistant (15 ms)
+{
+  "ok": true,
+  "result": {
+    "tabs": [
+      {
+        "tab": 1,
+        "name": "Tab 1",
+        "current": true
+      },
+      {
+        "tab": 2,
+        "name": "Temperatura",
+        "current": false
+      }
+    ],
+    "plots": [
+      "p_4x41in4",
+      "p_pzy7xgu"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,131 tokens in (24,305 from the cache) · 144 out
+[TOOL] ⚙ remove_signal · done · 14 ms
+What the assistant sent
+{
+  "plot": "p_4x41in4",
+  "signal": {
+    "name": "temp_C",
+    "file": "f1"
+  }
+}
+What went back to the assistant (14 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_4x41in4",
+    "removed": {
+      "file": "f1",
+      "name": "temp_C"
+    },
+    "signals": [
+      {
+        "file": "f1",
+        "name": "load_kW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,340 tokens in (24,298 from the cache) · 45 out
+[TOOL] ⚙ remove_plot · done · 789 ms
+What the assistant sent
+{
+  "plot": "p_pzy7xgu"
+}
+What went back to the assistant (789 ms)
+{
+  "ok": true,
+  "result": {
+    "removed": "p_pzy7xgu",
+    "plots": [
+      "p_4x41in4"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He movido temp_C a la nueva pestaña "Temperatura" y he regresado a la primera pestaña, que ahora solo muestra load_kW.
+[ai-chat-msg ai-chat-meta] 27,426 tokens in (24,290 from the cache) · 58 out
+[UI] {'tabs': ['Tab 1×', 'Temperatura×'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-009-b18-tab-move-t2.png
+
+## ERRORS [
+ "console: Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+]

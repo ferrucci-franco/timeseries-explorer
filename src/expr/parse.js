@@ -5,6 +5,7 @@
 // behave identically. Only the evaluator changed (see compile.js); the front
 // end was never the problem.
 
+import { formulaError } from './errors.js';
 import { DERIVED_CONSTANTS, DERIVED_FUNCTIONS, DERIVED_FUNCTION_ALIASES } from '../app/constants.js';
 
 // `t`: the seconds since the start of a dataset the app generated — the same
@@ -39,6 +40,8 @@ function nextNonSpaceChar(text, start) {
     return text[i] || '';
 }
 
+const COMPARE_INSTEAD = ' For a comparison, use step(a - b): 1 where a reaches b, 0 below.';
+
 export function tokenize(formula, variables) {
     const tokens = [];
     let i = 0;
@@ -48,16 +51,16 @@ export function tokenize(formula, variables) {
         if ('+-*/^(),[]'.includes(ch)) { tokens.push({ type: ch, value: ch }); i++; continue; }
         if (ch === '`') {
             const end = formula.indexOf('`', i + 1);
-            if (end < 0) throw new Error('Missing closing backtick.');
+            if (end < 0) throw formulaError('MissingBacktick', {}, 'Missing closing backtick.');
             const name = formula.slice(i + 1, end);
-            if (!variables[name]) throw new Error(`Unknown variable "${name}".`);
+            if (!variables[name]) throw formulaError('UnknownVariable', { name }, `Unknown variable "${name}".`);
             tokens.push({ type: 'name', value: name, start: i, end: end + 1, quoted: true });
             i = end + 1;
             continue;
         }
         if (/\d|\./.test(ch)) {
             const match = formula.slice(i).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
-            if (!match) throw new Error(`Unexpected "." at position ${i + 1}.`);
+            if (!match) throw formulaError('UnexpectedAt', { ch: '.', pos: i + 1 }, `Unexpected "." at position ${i + 1}.`);
             tokens.push({ type: 'number', value: Number(match[0]) });
             i += match[0].length;
             continue;
@@ -100,13 +103,16 @@ export function tokenize(formula, variables) {
                     i = j;
                     continue;
                 }
-                throw new Error(`Unknown variable "${name}".`);
+                throw formulaError('UnknownVariable', { name }, `Unknown variable "${name}".`);
             }
             tokens.push({ type: 'name', value: name, start: i, end: j, quoted: false });
             i = j;
             continue;
         }
-        throw new Error(`Unexpected "${ch}" at position ${i + 1}.`);
+        // What another language would write here, and how this one says it.
+        const instead = { '%': ' For a remainder, use mod(x, y).', '<': COMPARE_INSTEAD, '>': COMPARE_INSTEAD, '=': COMPARE_INSTEAD, '!': COMPARE_INSTEAD }[ch] || '';
+        const hint = { '%': 'Remainder', '<': 'Compare', '>': 'Compare', '=': 'Compare', '!': 'Compare' }[ch];
+        throw formulaError('UnexpectedAt', { ch, pos: i + 1, ...(hint ? { hint } : {}) }, `Unexpected "${ch}" at position ${i + 1}.${instead}`);
     }
     return tokens;
 }
@@ -117,24 +123,24 @@ export function parse(tokens) {
     const take = (type) => (peek()?.type === type ? tokens[pos++] : null);
     const parsePrimary = () => {
         const token = peek();
-        if (!token) throw new Error('Unexpected end of formula.');
+        if (!token) throw formulaError('UnexpectedEnd', {}, 'Unexpected end of formula.');
         if (take('number')) return { type: 'number', value: token.value };
         if (take('name')) return { type: 'name', value: token.value };
         if (take('func')) {
             const name = token.value;
-            if (!take('(')) throw new Error(`Missing opening parenthesis after "${name}".`);
+            if (!take('(')) throw formulaError('MissingOpenParen', { name }, `Missing opening parenthesis after "${name}".`);
             const args = [];
             if (!take(')')) {
                 do {
                     args.push(parseAddSub());
                 } while (take(','));
-                if (!take(')')) throw new Error(`Missing closing parenthesis for "${name}".`);
+                if (!take(')')) throw formulaError('MissingCloseParenFor', { name }, `Missing closing parenthesis for "${name}".`);
             }
             return { type: 'func', name, args };
         }
         if (take('(')) {
             const expr = parseAddSub();
-            if (!take(')')) throw new Error('Missing closing parenthesis.');
+            if (!take(')')) throw formulaError('MissingCloseParen', {}, 'Missing closing parenthesis.');
             return expr;
         }
         // `[a, b, c]` — an operand list, not a value. Only min() and max() take
@@ -146,11 +152,11 @@ export function parse(tokens) {
                 do {
                     items.push(parseAddSub());
                 } while (take(','));
-                if (!take(']')) throw new Error('Missing closing bracket "]".');
+                if (!take(']')) throw formulaError('MissingCloseBracket', {}, 'Missing closing bracket "]".');
             }
             return { type: 'list', items };
         }
-        throw new Error(`Unexpected "${token.value}".`);
+        throw formulaError('Unexpected', { token: token.value }, `Unexpected "${token.value}".`);
     };
     const parsePower = () => {
         let node = parsePrimary();
@@ -181,6 +187,6 @@ export function parse(tokens) {
         return node;
     };
     const ast = parseAddSub();
-    if (pos < tokens.length) throw new Error(`Unexpected "${tokens[pos].value}".`);
+    if (pos < tokens.length) throw formulaError('Unexpected', { token: tokens[pos].value }, `Unexpected "${tokens[pos].value}".`);
     return ast;
 }

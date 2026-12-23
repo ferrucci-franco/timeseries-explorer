@@ -26,6 +26,9 @@ const base = read('src/styles/base.css');
 // ── One skin, for both engines ────────────────────────────────────
 has(base, /^html \{\n(?:.*\n)*?\s+scrollbar-width: thin;/m, 'Firefox: the whole app is dressed from html');
 has(base, /scrollbar-color: var\(--scrollbar-thumb\) var\(--scrollbar-track\);/, 'with the app\'s colours');
+// A bar that names `scrollbar-width` itself gets the browser's own bar in
+// Chromium: its colours are said in base.css too, not in its own stylesheet.
+has(base, /^html :is\(\.layout-panel-toolbar, \.python-toolbar\) \{\n\s+scrollbar-color: var\(--scrollbar-thumb\) var\(--scrollbar-track\);/m, 'the bars that scroll sideways take the app\'s colours');
 has(base, /^\*::-webkit-scrollbar \{/m, 'Chromium: the bar');
 has(base, /^\*::-webkit-scrollbar-track \{/m, 'its track');
 has(base, /^\*::-webkit-scrollbar-thumb \{/m, 'its thumb');

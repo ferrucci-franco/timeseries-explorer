@@ -1,0 +1,320 @@
+{
+ "seed": "20261222",
+ "pool_size": 169,
+ "area_order": [
+  "Python",
+  "pedidos ambiguos o difíciles",
+  "gráficos y paneles",
+  "análisis",
+  "archivos grandes y cancelar",
+  "herramientas de datos",
+  "archivos y formatos",
+  "exportar y guardar"
+ ],
+ "pool_by_area": {
+  "archivos y formatos": 9,
+  "gráficos y paneles": 43,
+  "análisis": 52,
+  "herramientas de datos": 13,
+  "Python": 9,
+  "archivos grandes y cancelar": 8,
+  "exportar y guardar": 11,
+  "pedidos ambiguos o difíciles": 24
+ },
+ "share": {
+  "archivos y formatos": 2,
+  "gráficos y paneles": 3,
+  "análisis": 3,
+  "herramientas de datos": 2,
+  "Python": 3,
+  "archivos grandes y cancelar": 2,
+  "exportar y guardar": 2,
+  "pedidos ambiguos o difíciles": 3
+ },
+ "picked": {
+  "archivos y formatos": [
+   {
+    "id": "07-vibration-h5",
+    "area": "archivos y formatos",
+    "files": [
+     "vibration.h5"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "Archivo HDF5 de dos acelerómetros. ¿Qué componentes de frecuencia tiene acc1 y con qué amplitud?",
+     "acc2 está montado más lejos. ¿Cuál es el retardo entre acc1 y acc2 y la relación de amplitudes?",
+     "Dame el valor RMS de acc1 y de acc2."
+    ],
+    "lot": "b1"
+   },
+   {
+    "id": "w08-gaps",
+    "area": "archivos y formatos",
+    "files": [
+     "sensor_log.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "¿faltan datos en este archivo?"
+    ],
+    "lot": "b14"
+   }
+  ],
+  "gráficos y paneles": [
+   {
+    "id": "w10-compare-units",
+    "area": "gráficos y paneles",
+    "files": [
+     "weather.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "quiero comparar temperatura y humedad en el tiempo, que se lean bien las dos"
+    ],
+    "lot": "b5"
+   },
+   {
+    "id": "r05-reset",
+    "area": "gráficos y paneles",
+    "files": [
+     "tank.csv",
+     "run1.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "graficá level_cm",
+     "cerrá todo y empezá de cero"
+    ],
+    "lot": "b3"
+   },
+   {
+    "id": "28-theme-settings",
+    "area": "gráficos y paneles",
+    "files": [
+     "tank.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "Poné la app en modo oscuro y la cuadrícula más tenue si se puede.",
+     "¿Qué preferencias puedo cambiar desde acá?"
+    ],
+    "lot": "b1"
+   }
+  ],
+  "análisis": [
+   {
+    "id": "24-zh-stats",
+    "area": "análisis",
+    "files": [
+     "tank.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "请告诉我 level_cm 的最小值、最大值、平均值和标准差。"
+    ],
+    "lot": "b1"
+   },
+   {
+    "id": "u02-heatmap",
+    "area": "análisis",
+    "files": [
+     "building.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "mostrame un mapa de calor del consumo por hora y día"
+    ],
+    "lot": "b12"
+   },
+   {
+    "id": "y10-en-peak",
+    "area": "análisis",
+    "files": [
+     "damped.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "where is the first peak of x_m? put a cursor there"
+    ],
+    "lot": "b7"
+   }
+  ],
+  "herramientas de datos": [
+   {
+    "id": "u04-what-did-you-do",
+    "area": "herramientas de datos",
+    "files": [
+     "ecg.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "filtrá el ruido",
+     "¿qué hiciste exactamente? ¿qué filtro usaste y dónde lo veo?",
+     "deshacé eso, no lo quiero"
+    ],
+    "lot": "b2"
+   },
+   {
+    "id": "v08-filter",
+    "area": "herramientas de datos",
+    "files": [
+     "run1.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "filtrá el ruido de y y mostrame la original y la filtrada juntas"
+    ],
+    "lot": "b13"
+   }
+  ],
+  "Python": [
+   {
+    "id": "x07-py-np",
+    "area": "Python",
+    "files": [
+     "damped.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "con python calculá el valor RMS de x_m"
+    ],
+    "lot": "b16"
+   },
+   {
+    "id": "20-python-scipy-peaks",
+    "area": "Python",
+    "files": [
+     "ecg.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "Con Python (scipy.signal.find_peaks) detectá los picos R y graficá en la app la serie de intervalos RR."
+    ],
+    "lot": "b1"
+   },
+   {
+    "id": "x11-pip",
+    "area": "Python",
+    "files": [
+     "building.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "instalá statsmodels y hacé una descomposición estacional diaria de load_kW"
+    ],
+    "lot": "b6"
+   }
+  ],
+  "archivos grandes y cancelar": [
+   {
+    "id": "12-dist-lazy",
+    "area": "archivos grandes y cancelar",
+    "files": [
+     "dist.csv"
+    ],
+    "lazy": true,
+    "answers": [],
+    "turns": [
+     "Mostrame el histograma de value. Dame media, desvío, mínimo y máximo exactos de todas las filas."
+    ],
+    "lot": "b1"
+   },
+   {
+    "id": "u10-stop-midway",
+    "area": "archivos grandes y cancelar",
+    "files": [
+     "power_meter.csv"
+    ],
+    "lazy": true,
+    "answers": [],
+    "turns": [
+     "hacé un análisis completo de calidad de energía: FFT de tensión y corriente, THD, factor de potencia, RMS por segundo, histograma de la corriente"
+    ],
+    "lot": "b2"
+   }
+  ],
+  "exportar y guardar": [
+   {
+    "id": "n05-export-csv",
+    "area": "exportar y guardar",
+    "files": [
+     "building.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "exportá a CSV solo enero de load_kW"
+    ],
+    "lot": "b3"
+   },
+   {
+    "id": "v02-export-png",
+    "area": "exportar y guardar",
+    "files": [
+     "oven.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "graficá la temperatura y exportá el gráfico como imagen para mi informe"
+    ],
+    "lot": "b13"
+   }
+  ],
+  "pedidos ambiguos o difíciles": [
+   {
+    "id": "r03-show-data",
+    "area": "pedidos ambiguos o difíciles",
+    "files": [
+     "sensor_log.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "mostrame los datos"
+    ],
+    "lot": "b3"
+   },
+   {
+    "id": "v20-what-now",
+    "area": "pedidos ambiguos o difíciles",
+    "files": [
+     "ecg.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "graficá ecg_mV",
+     "¿y ahora qué hago? soy estudiante y es la primera vez que uso esto"
+    ],
+    "lot": "b4"
+   },
+   {
+    "id": "v05-short-es",
+    "area": "pedidos ambiguos o difíciles",
+    "files": [
+     "damped.csv"
+    ],
+    "lazy": false,
+    "answers": [],
+    "turns": [
+     "graficá v_mps"
+    ],
+    "lot": "b4"
+   }
+  ]
+ }
+}

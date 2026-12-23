@@ -1,4 +1,5 @@
 import i18n from '../i18n/index.js';
+import { bindToolbarScroll } from './toolbar-scroll.js';
 
 /**
  * LayoutManager — recursive binary split layout engine
@@ -182,6 +183,79 @@ export default class LayoutManager {
         }
         this.root = this._makePanel();
         this.render();
+    }
+
+    /** The splits that hold a panel, nearest first, with the side it is on. */
+    _ancestorSplits(panelId) {
+        const chain = [];
+        const walk = (node) => {
+            if (node.type === 'panel') return node.id === panelId;
+            for (const side of [0, 1]) {
+                if (walk(node.children[side])) {
+                    chain.push({ split: node, side });
+                    return true;
+                }
+            }
+            return false;
+        };
+        walk(this.root);
+        return chain;
+    }
+
+    /**
+     * Gives a panel, with whatever shares its side of the split, `fraction`
+     * of the width (direction 'v') or the height ('h') of the nearest split
+     * of that direction that holds it: what dragging that split's handle
+     * does, within the same 0.1–0.9. Returns the split's new ratio, or null
+     * when no split of that direction holds the panel (it spans that way
+     * already). In the scrollable plot area a height is given in pixels
+     * instead (setPanelScrollHeight).
+     */
+    setPanelShare(panelId, direction, fraction) {
+        const hit = this._ancestorSplits(panelId).find(entry => entry.split.direction === direction);
+        if (!hit) return null;
+        const share = Math.max(0.1, Math.min(0.9, Number(fraction)));
+        hit.split.ratio = hit.side === 0 ? share : 1 - share;
+        this._applyScrollableLayout();
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+        return hit.split.ratio;
+    }
+
+    /**
+     * A panel's height in the scrollable plot area, in pixels (at least
+     * MIN_SCROLL_PANEL_HEIGHT), as dragging its lower edge sets it. Returns
+     * the height it got, or null outside that mode.
+     */
+    setPanelScrollHeight(panelId, height) {
+        if (!this.scrollablePlotArea) return null;
+        const found = this._findNode(this.root, null, panelId);
+        if (!found) return null;
+        this._ensureScrollablePanelHeights(this.root);
+        this._setNodeHeightFromBottom(found.node, Math.max(LayoutManager.MIN_SCROLL_PANEL_HEIGHT, Number(height)));
+        this._applyScrollableLayout();
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+        return this._scrollableNodeHeight(found.node);
+    }
+
+    /**
+     * The layout as plain data: each split with its direction, the share of
+     * its first side and the panels on each side, in reading order.
+     */
+    describeSplits() {
+        const splits = [];
+        const walk = (node) => {
+            if (node.type === 'panel') return;
+            splits.push({
+                direction: node.direction,
+                ratio: node.ratio,
+                first: this._collectPanelIds(node.children[0]),
+                second: this._collectPanelIds(node.children[1]),
+            });
+            walk(node.children[0]);
+            walk(node.children[1]);
+        };
+        walk(this.root);
+        return splits;
     }
 
     /** Collect all panel ids in the tree. */
@@ -449,45 +523,7 @@ export default class LayoutManager {
     }
 
     _bindToolbarScroll(toolbar) {
-        if (toolbar._scrollBound) return;
-        toolbar._scrollBound = true;
-
-        const updateScrollHints = () => {
-            const max = Math.max(0, toolbar.scrollWidth - toolbar.clientWidth);
-            toolbar.classList.toggle('can-scroll-left', toolbar.scrollLeft > 1);
-            toolbar.classList.toggle('can-scroll-right', toolbar.scrollLeft < max - 1);
-            toolbar.classList.toggle('is-scrollable', max > 1);
-        };
-
-        toolbar.addEventListener('wheel', (e) => {
-            const max = Math.max(0, toolbar.scrollWidth - toolbar.clientWidth);
-            if (max <= 1) return;
-
-            const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-            if (!delta) return;
-
-            const before = toolbar.scrollLeft;
-            toolbar.scrollLeft = Math.max(0, Math.min(max, before + delta));
-            if (toolbar.scrollLeft !== before) {
-                e.preventDefault();
-                e.stopPropagation();
-                updateScrollHints();
-            }
-        }, { passive: false });
-
-        toolbar.addEventListener('scroll', updateScrollHints, { passive: true });
-
-        if (typeof ResizeObserver !== 'undefined') {
-            const ro = new ResizeObserver(updateScrollHints);
-            ro.observe(toolbar);
-            toolbar._scrollResizeObserver = ro;
-        }
-
-        const mo = new MutationObserver(() => requestAnimationFrame(updateScrollHints));
-        mo.observe(toolbar, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
-        toolbar._scrollMutationObserver = mo;
-
-        requestAnimationFrame(updateScrollHints);
+        bindToolbarScroll(toolbar);
     }
 
     // ─── Resize ────────────────────────────────────────────────────

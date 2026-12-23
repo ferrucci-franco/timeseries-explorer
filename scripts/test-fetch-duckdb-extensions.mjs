@@ -188,7 +188,7 @@ try {
 
 await check('wiring', () => {
     const pkg = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
-    assert.match(pkg.scripts['build:web'], /^node scripts\/fetch-duckdb-extensions\.mjs && vite build$/, 'every web build fetches first');
+    assert.match(pkg.scripts['build:web'], /^node scripts\/fetch-duckdb-extensions\.mjs && (?:.+ && )?vite build$/, 'every web build fetches first');
     for (const [name, command] of Object.entries(pkg.scripts)) {
         if (/^desktop:(pack|dist)/.test(name) && /electron-builder/.test(command)) {
             assert.match(command, /npm run build:web/, `${name} builds the web app, and so fetches`);

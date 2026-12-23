@@ -64,7 +64,9 @@ on the union of their time points, with gaps where a run has no sample.
 ## netCDF support
 
 The `.nc`, `.nc4`, `.netcdf` and `.cdf` loader reads netCDF3 (Classic,
-64-bit offset and CDF-5) and netCDF4/HDF5. What a file is gets decided from its
+64-bit offset and CDF-5) and netCDF4/HDF5. A plain HDF5 file (`.h5`, `.hdf5`,
+`.he5`, as h5py or a data logger writes it) opens with the same reader, each
+group a folder of series on its time vector. What a file is gets decided from its
 bytes, not its name: a ZIP or a saved error page named `.nc` is reported as
 what it is, with what to do about it.
 
@@ -94,7 +96,9 @@ the two ends (typed by hand), the palette, and the fits (whole period, exact
 period, current step, visible area; optional percentile clipping and centring
 on zero), with the one in use marked in blue. On a desktop the map opens in a
 tab of its own ("Map 1", or the empty tab on screen), so the plots of the other
-tabs stay as they were; its variable and level open the side panel, and the
+tabs stay as they were, and the map keeps that tab: opening or picking another
+file while it is on screen goes to the tab of plots used last (a new one when
+there is none), which blinks; its variable and level open the side panel, and the
 colour range, the download and Close map end the map's title line (on the
 map's own tab, Close closes the tab, and the file's Map button blinks to show
 where the map comes back from). The map opens in **Navigate** (a thin cross

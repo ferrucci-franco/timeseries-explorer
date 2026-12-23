@@ -1,0 +1,13 @@
+skip x13-startover-no
+skip x14-fr
+skip x15-axis-names
+skip y01-peak-cursor
+skip y02-howto-hr
+skip y03-when-max
+skip y04-where-peak-current
+skip y05-lazy-max
+skip y06-beat-interval
+done y07-docked-python
+done y08-howto-filter-docked
+done y09-min-temp-when
+done y10-en-peak

@@ -1,0 +1,26 @@
+# b18-desktop-open  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: abrí el archivo C:\datos\ensayo2.csv que está en mi disco
+[ai-chat-msg ai-chat-meta] 25,531 tokens in · 117 out
+[TOOL] ⚙ open_file · failed: not_available_web · 2 ms
+What the assistant sent
+{
+  "path": "C:\\datos\\ensayo2.csv"
+}
+What went back to the assistant (2 ms)
+{
+  "ok": false,
+  "error": {
+    "code": "not_available_web",
+    "message": "Opening a file by its path needs the desktop app: in the browser the user opens it."
+  }
+}
+[ai-chat-msg ai-chat-assistant] Para abrir archivos desde tu computadora en la versión web de Unditas, por favor utiliza el botón Abrir (icono de carpeta) en la interfaz de la aplicación. Esto te permitirá seleccionar el archivo C:\datos\ensayo2.csv directamente desde tu explorador de archivos.
+[ai-chat-msg ai-chat-meta] 25,698 tokens in (22,317 from the cache) · 104 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-012-b18-desktop-open-t1.png
+
+## ERRORS []
