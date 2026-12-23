@@ -953,6 +953,12 @@ test('text caps and fingerprints', () => {
     assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
 });
 
+test('correlation: says it draws r, not the scatter, and where the scatter is (#584)', () => {
+    const text = SCHEMA_DEFS.CorrelationParams.description;
+    assert.match(text, /not the scatter/);
+    assert.match(text, /the 2D plot with no analysis is the scatter/);
+});
+
 if (failures) {
     console.error(`\n${failures} test(s) failed`);
     process.exit(1);
