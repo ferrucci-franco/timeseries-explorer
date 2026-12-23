@@ -344,7 +344,7 @@ Definiciones comunes:
 | `set_cursors` | Prende/apaga cursores, los ubica, elige trazas, salta (máx, mín, cruce por cero, muestra), secante; devuelve la lectura, y tras un salto `jumped` dice cuál cursor se movió (el modelo leía el otro) | idem | no | results | `_setCursorsFor`, `_jumpCursorTo`, `showSecant` |
 | **Exportar** |||||
 | `export` | PNG/SVG/CSV/WAV de un plot a un archivo en disco | — | **siempre** (escribe en disco) | structure | `_runExport` con `delivery` a archivo |
-| `save_view` | Guarda la vista (JSON), el proyecto (ZIP) o una copia en CSV de un archivo hecho en la app | — | **siempre** | structure | `saveViewSession`, `saveProjectSession`, `saveInMemoryFile` |
+| `save_view` | Guarda la vista (JSON), el proyecto (ZIP) o una copia en CSV de un archivo hecho en la app; con un archivo en modo ahorro de memoria, el proyecto se rechaza antes de preguntar (`not_available_in_mode`, ofrece la vista), en lugar de esperar el diálogo propio de la app | — | **siempre** | structure | `saveViewSession`, `saveProjectSession`, `saveInMemoryFile` |
 | **Python** |||||
 | `run_python` | Carga señales (`load`, como el botón Signals…) y ejecuta código: en la consola para explorar, o como script en una pestaña propia del asistente (`script`) | — | 1.ª vez en la conexión; reemplazar una pestaña del asistente que el usuario editó | python | `_pythonLoadFile`; `_pythonRunCode` en la consola; `_pythonOpenTab` + `_pythonRunTab` para el script |
 | `python_panel` | Los botones y las pestañas del panel: listar, mostrar, nueva, cerrar (la app pregunta si hay cambios sin guardar), leer, escribir una pestaña (pregunta siempre; Ctrl+Z lo deshace), Run, Stop, Restart y borrar variables (preguntan), limpiar la consola, refrescar los plots de Python, recargar y correr, guardar (.py), tamaño del texto | — | escribir una pestaña, Restart, borrar variables; la 1.ª vez en la conexión para leer, escribir o correr | python | `_pythonTabs`, `_pythonActivateTab`, `_pythonOpenTab`, `_pythonCloseTab`, `_pythonReplaceTabText`, `_pythonRunTab`, `_pythonStop`, `_pythonRestart`, `_pythonClearConsole`, `_pythonClearVariables`, `_pythonRefreshPlots`, `_pythonReloadAndRun`, `_pythonSaveScript`, `_pythonStepTextSize` |
@@ -403,8 +403,8 @@ Sólo `inputSchema`; el `$defs` es el de 6.1.
 | `histogram` | por señal: bins (cantidad, ancho, límites), los 5 bins más altos, media, mediana, moda del bin |
 | `heatmap` | modo, agregación, filas×columnas, mín/máx del color, la celda máxima y la mínima |
 | `temporal-profile` | período, resolución, el perfil como a lo sumo 24/31/12 valores (ya es un resumen por construcción) |
-| `integral` | por señal y grupo: el valor de la integral con su unidad, a lo sumo 60 grupos |
-| `curve-fit` | por ajuste: modelo, parámetros con su error, R², RMSE, rango |
+| `integral` | por señal y grupo: el valor de la integral con su unidad, a lo sumo 60 grupos; si la unidad es «·h», una nota de que sobre segundos es × 3600 (W·h × 3600 = J: el modelo leía «[?]·h» como joules) |
+| `curve-fit` | por ajuste: modelo, parámetros (sin incertidumbre: la app no la calcula), R², RMSE, rango; un ajuste exponencial con R² < 0,98 trae una nota para decírsela al usuario: sin offset (`first-order`, `exponential`) nombra el modelo con offset (empieza en 0 al inicio del rango); con offset, que una respuesta al escalón se ajusta desde el escalón |
 | `trend` | por segmento: media, pendientes, banda, curva exponencial si la hay |
 | `correlation` | por par: r de Pearson, N, recta de regresión |
 | `phase2d-fit` | por par: modelo, parámetros, R² |

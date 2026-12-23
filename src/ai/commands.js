@@ -17,7 +17,7 @@ import { validate, describeErrors } from './validate.js';
 import Modal from '../ui/modal.js';
 import { variableNameProblem } from '../app/methods/derived-methods.js';
 import {
-    axisValueIn, axisValueOut, capText, correlationSummary, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
+    axisValueIn, axisValueOut, capText, correlationSummary, curveFitSummary, fftSpectrumSummary, heatmapSummary, histogramSummary, integralSummary,
     tableSummary, temporalProfileSummary,
 } from './result-summary.js';
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
@@ -1178,7 +1178,7 @@ export function createCommandRunner(app, appHooks) {
         if (plot.mode === 'integral') {
             return integralSummary(pm()._integralExportTable(plot));
         }
-        if (plot.mode === 'curve-fit') return tableSummary(pm()._curveFitSummaryCsv(plot), 'fits');
+        if (plot.mode === 'curve-fit') return curveFitSummary(pm()._curveFitSummaryCsv(plot));
         if (plot.mode === 'trend') return tableSummary(pm()._trendSummaryCsv(plot), 'segments');
         if (plot.mode === 'correlation') return correlationSummary(plot._correlationResults || []);
         if (plot.mode === 'phase2d' && plot.phase2d?.fitEnabled) return tableSummary(pm()._phase2dFitSummaryCsv(plot), 'fits');
@@ -3828,6 +3828,16 @@ export function createCommandRunner(app, appHooks) {
         if (args.kind === 'file') return saveMadeFile(args, { signal, client });
         if (args.file) fail('invalid_arguments', '"file" goes with kind "file".');
         if (!app.files?.size) fail('no_file_open', 'No file is open: there is no workspace to save.');
+        if (args.kind === 'project') {
+            // A project copies every file into its .zip, and one in memory-saving
+            // mode is not copied: the app's own dialog then offers a view, and the
+            // call waited on that dialog, unexplained, for as long as nobody
+            // answered it. Said here, before the user is asked anything.
+            const lazy = app._projectLazyFileNames?.() || [];
+            if (lazy.length) {
+                fail('not_available_in_mode', `${lazy.join(', ')} ${lazy.length === 1 ? 'is' : 'are'} in memory-saving mode: a project would copy ${lazy.length === 1 ? 'it' : 'them'} whole into the .zip, so the app does not save one. Nothing was saved. A view (save_view kind "view", which asks the user again) keeps the whole workspace without the data; kept next to the file${lazy.length === 1 ? '' : 's'}, it brings everything back.`);
+            }
+        }
         const ext = args.kind === 'project' ? 'zip' : 'json';
         const fileName = withExtension(args.file_name ? args.file_name.replace(/\.(json|zip)$/i, '') : app._defaultSessionFileName(args.kind, ext).replace(new RegExp(`\\.${ext}$`), ''), ext);
         const yes = await hooks.confirm({

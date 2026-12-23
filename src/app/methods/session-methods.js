@@ -27,18 +27,22 @@ proto.saveViewSession = async function({ fileName = '' } = {}) {
     return name;
 };
 
+/** The files a complete project cannot copy: those in memory-saving mode, by name. */
+proto._projectLazyFileNames = function() {
+    const names = [];
+    for (const [fileId, entry] of this.files) {
+        if (this.plotManager.files.get(fileId)?.data?._duckdb) names.push(this._fileDisplayName(entry));
+    }
+    return names;
+};
+
 proto.saveProjectSession = async function({ fileName = '' } = {}) {
     if (!this.files.size) {
         await Modal.alert(i18n.t('sessionNoFilesTitle'), i18n.t('sessionNoFilesBody'), { icon: 'ZIP' });
         return false;
     }
 
-    const lazyFiles = [];
-    for (const [fileId, entry] of this.files) {
-        if (this.plotManager.files.get(fileId)?.data?._duckdb) {
-            lazyFiles.push(this._fileDisplayName(entry));
-        }
-    }
+    const lazyFiles = this._projectLazyFileNames();
     if (lazyFiles.length) {
         // A complete project copies every source file into the archive. A file
         // in memory-saving mode is one that does not fit in memory, so its copy

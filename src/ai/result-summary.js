@@ -215,7 +215,33 @@ export function integralSummary(table, { limit = 60 } = {}) {
         }
         return item;
     });
-    return { rows: out, ...(rows.length > limit ? { rows_left_out: rows.length - limit } : {}) };
+    const perHour = out.some(item => /·h$/.test(String(item.integral_unit || '')));
+    return {
+        rows: out,
+        ...(rows.length > limit ? { rows_left_out: rows.length - limit } : {}),
+        // "[?]·h" was read as joules: an integral over hours of watts is W·h, and
+        // over seconds (× 3600) it is W·s, joules.
+        ...(perHour ? { note: 'integral_unit ·h: the integral over hours (value × hours, as kW·h). Over seconds it is × 3600 (W·h × 3600 = J); integralUnit "second" shows it so.' } : {}),
+    };
+}
+
+const NO_OFFSET_MODELS = { 'first-order': 'first-order-offset', exponential: 'exponential-offset' };
+const WITH_OFFSET_MODELS = new Set(Object.values(NO_OFFSET_MODELS));
+export function curveFitSummary(table) {
+    const summary = tableSummary(table, 'fits');
+    for (const fit of summary.fits) {
+        const r2 = Number(fit.r_squared);
+        if (!Number.isFinite(r2) || r2 >= 0.98) continue;
+        const withOffset = NO_OFFSET_MODELS[fit.model];
+        // Said to the user, not only read: the model reported τ = 51.9 s (true
+        // 85 s) with this note in its result and said nothing of it.
+        if (withOffset) {
+            fit.note = `r_squared ${r2}: a poor fit, so its time constant is not to be trusted: tell the user so. ${fit.model} starts at 0 at the start of its range (t′ = 0); a signal that starts at another value there fits ${withOffset}.`;
+        } else if (WITH_OFFSET_MODELS.has(fit.model)) {
+            fit.note = `r_squared ${r2}: a poor fit, so its time constant is not to be trusted: tell the user so. A step response fits from the step on: its range starts at the step, not before it.`;
+        }
+    }
+    return summary;
 }
 
 /**
