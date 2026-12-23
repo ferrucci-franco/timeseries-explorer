@@ -400,7 +400,7 @@ Sólo `inputSchema`; el `$defs` es el de 6.1.
 | Análisis | Resultado |
 |---|---|
 | `fft` | por señal: los 10 picos (frecuencia o período, amplitud), resolución en frecuencia, ventana, N |
-| `histogram` | por señal: bins (cantidad, ancho, límites), los 5 bins más altos, media, mediana, moda del bin |
+| `histogram` | por señal: bins (cantidad, ancho, límites), muestras finitas y fuera de rango, los 5 bins más altos (la media, el máximo y el desvío estándar los da `describe_signal` con `stats`) |
 | `heatmap` | modo, agregación, filas×columnas, mín/máx del color, la celda máxima y la mínima, y la fila (hora del día o día de la semana) de media más alta y más baja: «¿a qué hora es máximo?» se responde con ella, no con una celda |
 | `temporal-profile` | período, resolución, el perfil como a lo sumo 24/31/12 valores (ya es un resumen por construcción) |
 | `integral` | por señal y grupo: el valor de la integral con su unidad, a lo sumo 60 grupos; si la unidad es «·h», una nota de que sobre segundos es × 3600 (W·h × 3600 = J: el modelo leía «[?]·h» como joules) |

@@ -15,6 +15,7 @@
 //   - the refusals say why: a name taken, a band filter without its upper
 //     cut-off, design and coefficients at once, an unstable filter;
 //   - "plot" also draws the new signal;
+//   - describe_signal stats: the standard deviation is the population one (÷n) (#580);
 //   - resample on a calendar axis by calendar period: monthly means, one
 //     value per month labelled at its start; a point method and an axis
 //     that is not a calendar are refused by name;
@@ -107,6 +108,13 @@ async function scenario(mode) {
         out[key] = answer.result.stats;
         return answer.result.stats;
     };
+    // The standard deviation, and which one (#580): over every row, ÷n. For a
+    // signal of 0s and 1s with mean p that is exactly √(p(1 − p)); ÷(n − 1)
+    // would be larger by √(n/(n − 1)).
+    const sq = await stats('square');
+    assert.ok(sq.mean > 0.3 && sq.mean < 0.7, `${mode} square: ${JSON.stringify(sq)}`);
+    close(sq.std, Math.sqrt(sq.mean * (1 - sq.mean)), `${mode} std of square, ÷n`, 1e-9);
+
     const run = async (args) => {
         const answer = await call('run_data_tool', args);
         assert.ok(answer.ok, `${mode} ${args.tool}: ${JSON.stringify(answer)}`);
