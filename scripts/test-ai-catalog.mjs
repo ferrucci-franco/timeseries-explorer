@@ -833,9 +833,14 @@ test('heatmap summary: the shape and the cells at both ends, where they are', ()
     assert.equal(signal.cells_with_data, 5);
     assert.deepEqual(signal.max, { value: 9.12346, column: '2024-01-02', row: '01:00' });
     assert.deepEqual(signal.min, { value: 0.5, column: '2024-01-03', row: '01:00' });
+    // The typical row, not one cell: row 01:00 has the highest mean ((3 + 9.12 + 0.5) / 3).
+    assert.deepEqual(signal.row_mean_max, { row: '01:00', mean: 4.20782, columns: 3 });
+    assert.deepEqual(signal.row_mean_min, { row: '00:00', mean: 1.5, columns: 2 });
+    assert.match(signal.row_mean_note, /When is it highest/);
     const week = heatmapSummary({ calendarMode: 'week-day' }, [{ name: 'q', x: [t0], z: [[4], [5], [1], [2], [3], [6], [0]] }]);
     assert.equal(week.signals[0].max.row, 'Saturday');
     assert.equal(week.signals[0].min.row, 'Sunday');
+    assert.equal(week.signals[0].row_mean_max.row, 'Saturday');
 });
 
 test('temporal profile summary: every bin when few, the ends when many', () => {
@@ -887,7 +892,7 @@ test('curve fit summary: a poor exponential fit says why (no offset, or a range 
     assert.equal(fits[1].note, undefined, 'a good fit has no note');
     assert.match(fits[2].note, /exponential-offset/);
     assert.match(fits[3].note, /range starts at the step/, 'a model with offset that fits badly: the range');
-    assert.match(fits[0].note, /tell the user/);
+    assert.match(fits[0].note, /fit that one and report its result/);
     assert.deepEqual(curveFitSummary(null), { fits: [] });
 });
 

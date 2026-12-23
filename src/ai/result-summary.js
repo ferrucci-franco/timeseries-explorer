@@ -106,6 +106,24 @@ const clockOf = (minutes) => {
  * @param {{ fileId?: string, varName?: string, name?: string, x: number[], z: (number|null)[][] }[]} grids
  *   `x` the columns' start (ms since 1970, UTC), `z` the drawn values by row.
  */
+/** Each row's mean over its columns (a time of day, or a weekday): the highest and the lowest. */
+function rowMeans(z, label) {
+    const means = [];
+    z.forEach((row, r) => {
+        const values = (row || []).filter(Number.isFinite);
+        if (values.length) means.push({ r, mean: values.reduce((a, b) => a + b, 0) / values.length, n: values.length });
+    });
+    if (means.length < 2) return {};
+    const high = means.reduce((a, b) => (b.mean > a.mean ? b : a));
+    const low = means.reduce((a, b) => (b.mean < a.mean ? b : a));
+    const out = ({ r, mean, n }) => ({ row: label(r), mean: round(mean), columns: n });
+    return {
+        row_mean_max: out(high),
+        row_mean_min: out(low),
+        row_mean_note: 'The mean of each row over its columns: the typical time of day (or weekday) with the highest and the lowest value. "When is it highest?" is answered with this, max and min being one cell each.',
+    };
+}
+
 export function heatmapSummary(settings, grids) {
     const weekDay = settings?.calendarMode === 'week-day';
     const rowStepMinutes = (Number(settings?.rowStepMs) || 3600000) / 60000;
@@ -137,6 +155,10 @@ export function heatmapSummary(settings, grids) {
                 last_column: isoOf(x[x.length - 1])?.slice(0, 10) ?? null,
                 max: max ? { value: round(max.value), ...where(x, max.r, max.c) } : null,
                 min: min ? { value: round(min.value), ...where(x, min.r, min.c) } : null,
+                // "At what hour is it highest?" asks for a typical row, not one cell:
+                // the model answered with the single highest cell (01:00 of one day)
+                // where the hour that is highest on average was 02:00.
+                ...rowMeans(z, (r) => where(x, r, 0).row),
             };
         }),
     };
@@ -236,7 +258,7 @@ export function curveFitSummary(table) {
         // Said to the user, not only read: the model reported τ = 51.9 s (true
         // 85 s) with this note in its result and said nothing of it.
         if (withOffset) {
-            fit.note = `r_squared ${r2}: a poor fit, so its time constant is not to be trusted: tell the user so. ${fit.model} starts at 0 at the start of its range (t′ = 0); a signal that starts at another value there fits ${withOffset}.`;
+            fit.note = `r_squared ${r2}: a poor fit, so its time constant is not to be trusted. ${fit.model} starts at 0 at the start of its range (t′ = 0); a signal that starts at another value there fits ${withOffset}, the same kind of model with an offset: fit that one and report its result, saying why.`;
         } else if (WITH_OFFSET_MODELS.has(fit.model)) {
             fit.note = `r_squared ${r2}: a poor fit, so its time constant is not to be trusted: tell the user so. A step response fits from the step on: its range starts at the step, not before it.`;
         }

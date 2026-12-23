@@ -401,10 +401,10 @@ Sólo `inputSchema`; el `$defs` es el de 6.1.
 |---|---|
 | `fft` | por señal: los 10 picos (frecuencia o período, amplitud), resolución en frecuencia, ventana, N |
 | `histogram` | por señal: bins (cantidad, ancho, límites), los 5 bins más altos, media, mediana, moda del bin |
-| `heatmap` | modo, agregación, filas×columnas, mín/máx del color, la celda máxima y la mínima |
+| `heatmap` | modo, agregación, filas×columnas, mín/máx del color, la celda máxima y la mínima, y la fila (hora del día o día de la semana) de media más alta y más baja: «¿a qué hora es máximo?» se responde con ella, no con una celda |
 | `temporal-profile` | período, resolución, el perfil como a lo sumo 24/31/12 valores (ya es un resumen por construcción) |
 | `integral` | por señal y grupo: el valor de la integral con su unidad, a lo sumo 60 grupos; si la unidad es «·h», una nota de que sobre segundos es × 3600 (W·h × 3600 = J: el modelo leía «[?]·h» como joules) |
-| `curve-fit` | por ajuste: modelo, parámetros (sin incertidumbre: la app no la calcula), R², RMSE, rango; un ajuste exponencial con R² < 0,98 trae una nota para decírsela al usuario: sin offset (`first-order`, `exponential`) nombra el modelo con offset (empieza en 0 al inicio del rango); con offset, que una respuesta al escalón se ajusta desde el escalón |
+| `curve-fit` | por ajuste: modelo, parámetros (sin incertidumbre: la app no la calcula), R², RMSE, rango; un ajuste exponencial con R² < 0,98 trae una nota para decírsela al usuario: sin offset (`first-order`, `exponential`) nombra el modelo con offset (empieza en 0 al inicio del rango) y pide ajustarlo e informar ese resultado, que sigue siendo de primer orden; con offset, que una respuesta al escalón se ajusta desde el escalón |
 | `trend` | por segmento: media, pendientes, banda, curva exponencial si la hay |
 | `correlation` | por par: r de Pearson, N, recta de regresión |
 | `phase2d-fit` | por par: modelo, parámetros, R² |
