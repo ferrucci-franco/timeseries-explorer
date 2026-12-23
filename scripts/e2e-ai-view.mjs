@@ -11,7 +11,8 @@
 //   - export asks the user first (No: nothing is written), then hands the
 //     file to the download: a PNG of the plot, its CSV with every row (a lazy
 //     file's too, not the overview), under the name asked;
-//   - save_view asks, then writes the view (JSON) or, in memory, the project
+//   - save_view asks, then writes the view (JSON) or, in memory, the project;
+//     on a lazy file a project is refused at once (not_available_in_mode)
 //     (ZIP);
 //   - open_file opens an example with no question (a project example: asked in
 //     the assistant's dialog, not the app's), and refuses a path in the
@@ -312,6 +313,15 @@ async function scenario(mode) {
         assert.ok(got.answer.ok && got.answer.result.saved, JSON.stringify(got.answer));
         assert.match(got.name, /\.zip$/);
         assert.deepEqual([...got.bytes.subarray(0, 2)], [0x50, 0x4b], 'a ZIP');
+    } else {
+        // A project cannot copy a file in memory-saving mode: said at once, with
+        // the view as the way, and no dialog left open for nobody (the call
+        // waited 25 minutes on the app's own "save a view instead" dialog).
+        answer = await call('save_view', { kind: 'project' });
+        assert.equal(answer.error?.code, 'not_available_in_mode', JSON.stringify(answer));
+        assert.match(answer.error.message, /ai-view\.csv is in memory-saving mode/);
+        assert.match(answer.error.message, /kind "view"/);
+        assert.equal(await page.locator('.modal-overlay, .modal-dialog').count(), 0, 'no dialog opened');
     }
 
     if (mode === 'memory') await activityLog(page, call, plot);

@@ -44,7 +44,7 @@ import { validate, describeErrors } from '../src/ai/validate.js';
 import { AI_CLIENTS, AI_SERVER_NAME, clientSnippet } from '../src/ai/clients.js';
 import translations from '../src/i18n/translations.js';
 import {
-    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, correlationSummary, axisValueIn, axisValueOut, capText, fingerprint,
+    spectrumPeaks, fftSpectrumSummary, histogramSummary, heatmapSummary, temporalProfileSummary, integralSummary, tableSummary, curveFitSummary, correlationSummary, axisValueIn, axisValueOut, capText, fingerprint,
 } from '../src/ai/result-summary.js';
 import { normalizeFftWindow, normalizeFftScale, normalizeZeroPaddingFactor } from '../src/utils/fft.js';
 import { normalizeFftXAxisMode, FFT_X_AXIS_MODES } from '../src/utils/fft-period-axis.js';
@@ -866,6 +866,28 @@ test('integral summary: the export\'s rows, picked and bounded', () => {
     assert.equal(summary.rows.length, 60);
     assert.equal(summary.rows_left_out, 10);
     assert.deepEqual(summary.rows[1], { signal: 's1', integral: 0.333333, integral_unit: 'kW·h', method: 'trapezoidal', samples: 10 });
+});
+
+test('integral summary: a total over hours says how it reads over seconds (W·h is not J)', () => {
+    const headers = ['signal', 'integral', 'integral_unit'];
+    const perHour = integralSummary({ headers, rows: [['p_W', 126.762, '[?]·h']] });
+    assert.match(perHour.note, /× 3600/);
+    assert.match(perHour.note, /integralUnit "second"/);
+    assert.equal(integralSummary({ headers, rows: [['p_W', 456343, '[?]·s']] }).note, undefined);
+});
+
+test('curve fit summary: a model without offset that fits badly names the one with offset', () => {
+    const fits = curveFitSummary({
+        headers: ['fit', 'model', 'r_squared', 'time_constant'],
+        columns: [['F1', 'F2', 'F3', 'F4'], ['first-order', 'first-order', 'exponential', 'first-order-offset'],
+            [0.894294, 0.999, 0.5, 0.6], [51.9344, 85.1, '', 85]],
+    }).fits;
+    assert.match(fits[0].note, /first-order-offset/);
+    assert.match(fits[0].note, /0\.894294/);
+    assert.equal(fits[1].note, undefined, 'a good fit has no note');
+    assert.match(fits[2].note, /exponential-offset/);
+    assert.equal(fits[3].note, undefined, 'a model with offset has no note');
+    assert.deepEqual(curveFitSummary(null), { fits: [] });
 });
 
 test('table summary: an export\'s columns as rows, numbers as numbers', () => {

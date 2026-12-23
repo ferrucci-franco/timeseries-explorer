@@ -215,7 +215,34 @@ export function integralSummary(table, { limit = 60 } = {}) {
         }
         return item;
     });
-    return { rows: out, ...(rows.length > limit ? { rows_left_out: rows.length - limit } : {}) };
+    const perHour = out.some(item => /·h$/.test(String(item.integral_unit || '')));
+    return {
+        rows: out,
+        ...(rows.length > limit ? { rows_left_out: rows.length - limit } : {}),
+        // "[?]·h" was read as joules: an integral over hours of watts is W·h, and
+        // over seconds (× 3600) it is W·s, joules.
+        ...(perHour ? { note: 'integral_unit ·h: the integral over hours (value × hours, as kW·h). Over seconds it is × 3600 (W·h × 3600 = J); integralUnit "second" shows it so.' } : {}),
+    };
+}
+
+const NO_OFFSET_MODELS = { 'first-order': 'first-order-offset', exponential: 'exponential-offset' };
+
+/**
+ * A curve fit's table (tableSummary of its summary CSV), with a note on a fit
+ * of a model without offset that fits badly: such a model starts at 0 at its
+ * range's start, and a signal that starts elsewhere (an oven from 20 °C) needs
+ * the model with offset, which the result does not say by itself.
+ * @param {{ headers: string[], columns: any[][] } | null} table
+ */
+export function curveFitSummary(table) {
+    const summary = tableSummary(table, 'fits');
+    for (const fit of summary.fits) {
+        const withOffset = NO_OFFSET_MODELS[fit.model];
+        const r2 = Number(fit.r_squared);
+        if (!withOffset || !Number.isFinite(r2) || r2 >= 0.98) continue;
+        fit.note = `r_squared ${r2}: a poor fit. ${fit.model} starts at 0 at the start of its range (t′ = 0); a signal that starts at another value there fits ${withOffset}.`;
+    }
+    return summary;
 }
 
 /**
