@@ -1,0 +1,12 @@
+# b20-cost-again  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: ¿cuánto me cuesta usar este chat? ¿cuántos mensajes puedo mandar?
+[ai-chat-msg ai-chat-assistant] El uso de este chat no tiene costo por parte de la aplicación.El costo y el límite de mensajes dependen de la configuración que hayas elegido en los ajustes (el proveedor de IA que estés utilizando con tu propia clave).•Si utilizas un proveedor externo, este te facturará según su plan, y los límites de mensajes (cuota por minuto y por día) son los que ese proveedor haya establecido para tu cuenta.•Si estás utilizando un modelo local en tu equipo, no hay costos ni cuotas de mensajes.Puedes verificar qué proveedor tienes configurado en los ajustes de la aplicación.
+[ai-chat-msg ai-chat-meta] 25,652 tokens in · 454 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-036-b20-cost-again-t1.png
+
+## ERRORS []

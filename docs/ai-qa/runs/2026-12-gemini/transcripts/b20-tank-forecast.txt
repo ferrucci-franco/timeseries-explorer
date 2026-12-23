@@ -1,0 +1,271 @@
+# b20-tank-forecast  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (15s, retries 0) USER: si sigue bajando así, ¿a qué hora se vacía? el ensayo empezó a las 14:00
+[ai-chat-msg ai-chat-meta] 25,660 tokens in (22,326 from the cache) · 112 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "c0503fc0",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_7ba25u1",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots
+[ai-chat-msg ai-chat-meta] 26,480 tokens in (24,353 from the cache) · 121 out
+[TOOL] ⚙ add_signal · done · 89 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "level_cm"
+    }
+  ],
+  "plot": "p_7ba25u1"
+}
+What went back to the assistant (89 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_7ba25u1",
+    "added": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,675 tokens in (24,346 from the cache) · 95 out
+[TOOL] ⚙ describe_signal · done · 1 ms
+What the assistant sent
+{
+  "stats": true,
+  "signal": {
+    "file": "f1",
+    "name": "level_cm"
+  }
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "level_cm",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 720,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 47.95865191272144,
+      "max": 120.43907977167974,
+      "min_at": 3590,
+      "max_at": 5,
+      "mean": 84.04134215929814,
+      "rms": 86.57807363685397,
+      "std": 20.804221752621938,
+      "first": 119.64134327148565,
+      "last": 48.00451896951478,
+      "missing": 0,
+      "total": 720,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,019 tokens in (24,339 from the cache) · 126 out
+[TOOL] ⚙ set_analysis · failed: invalid_arguments · 0 ms
+What the assistant sent
+{
+  "range": {
+    "full": true
+  },
+  "analysis": "trend",
+  "plot": "p_7ba25u1",
+  "params": {
+    "segments": [
+      {
+        "signal": {
+          "file": "f1",
+          "name": "level_cm"
+        },
+        "range": {
+          "full": true
+        }
+      }
+    ],
+    "curves": {
+      "linear": true,
+      "quadratic": false,
+      "mean": false
+    }
+  }
+}
+What went back to the assistant (0 ms)
+{
+  "ok": false,
+  "error": {
+    "code": "invalid_arguments",
+    "message": "trend has a range per segment: give it there, not as \"range\"."
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,190 tokens in (24,332 from the cache) · 171 out
+[TOOL] ⚙ set_analysis · done · 546 ms
+What the assistant sent
+{
+  "analysis": "trend",
+  "plot": "p_7ba25u1",
+  "params": {
+    "segments": [
+      {
+        "range": {
+          "full": true
+        },
+        "signal": {
+          "file": "f1",
+          "name": "level_cm"
+        }
+      }
+    ],
+    "curves": {
+      "mean": false,
+      "linear": true,
+      "quadratic": false
+    }
+  }
+}
+What went back to the assistant (546 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_7ba25u1",
+    "analysis": "trend",
+    "settings": {
+      "segments": [
+        {
+          "signal": {
+            "file": "f1",
+            "name": "level_cm"
+          },
+          "range": {
+            "full": true
+          },
+          "expModel": "none"
+        }
+      ],
+      "curves": {
+        "mean": false,
+        "linear": true,
+        "quadratic": false
+      },
+      "timeUnit": "s"
+    },
+    "status": "done",
+    "status_text": "Segments: 1",
+    "on_screen": "its settings in a panel at the plot's right",
+    "result": {
+      "segments": [
+        {
+          "segment": "T1",
+          "file": "tank",
+          "signal": "level_cm",
+          "range": "all",
+          "range_start": 0,
+          "range_end": 3595,
+          "t0": 0,
+          "n_scope": 720,
+          "n_used": 720,
+          "n_outliers": 0,
+          "n_missing": 0,
+          "mean": 84.0413,
+          "std": 20.8187,
+          "mean_rmse": 20.8042,
+          "min": 47.9587,
+          "max": 120.439,
+          "linear_slope": -0.0200168,
+          "
+[ai-chat-msg ai-chat-assistant] Si el nivel sigue bajando al mismo ritmo actual, el depósito se vaciará aproximadamente en 5996 segundos (alrededor de 1 hora y 40 minutos) desde el inicio del ensayo.Dado que el ensayo comenzó a las 14:00, se estima que estará vacío a las 15:40.
+[ai-chat-msg ai-chat-meta] 27,773 tokens in (24,328 from the cache) · 237 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-048-b20-tank-forecast-t1.png
+
+## ERRORS []

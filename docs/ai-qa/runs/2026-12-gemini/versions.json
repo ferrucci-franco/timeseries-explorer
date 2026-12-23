@@ -54,5 +54,21 @@
  "950fe89+wip": {
   "from_utc": "2026-12-22T11:43",
   "desc": "main 950fe89 (tras #617) con cambios sin commitear que entraron en #618 (2c34aee)"
+ },
+ "2ffacfc": {
+  "from_utc": "2026-12-23T08:11",
+  "desc": "main 2ffacfc (tras #621)"
+ },
+ "2ffacfc+wip": {
+  "from_utc": "2026-12-23T08:30",
+  "desc": "main 2ffacfc con cambios sin commitear que entraron en #622 (ab062b6)"
+ },
+ "ab062b6": {
+  "from_utc": "2026-12-23T09:10",
+  "desc": "rama de #622, ab062b6"
+ },
+ "c613e86": {
+  "from_utc": "2026-12-23T09:33",
+  "desc": "rama de #622, c613e86 (= main b01f8c2 tras el merge)"
  }
 }

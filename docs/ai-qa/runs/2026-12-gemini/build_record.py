@@ -3,7 +3,10 @@
     python3 build_record.py
 
 counts.json (count.py), verdicts.json (read by the criterion of
-docs/ai-qa/README.md, section 6), versions.json, lots/ and round1/.
+docs/ai-qa/README.md, section 6), versions.json, lots/ and round1/; the
+second round of lots b18-b21 (section 6 of the record, outside the figure)
+from verdicts-b18-b21.json, where "resuelto" splits into first attempt and
+self-correction by the counts, as in the first.
 """
 import datetime as dt
 import json, os
@@ -25,7 +28,7 @@ tahiti = lambda s: (dt.datetime.fromisoformat(s) + TAHITI).strftime('%d/%m %H:%M
 esc = lambda s: (s or '').replace('|', '\\|').replace('\n', ' ')
 pct = lambda n, d: f'{100*n/d:.0f} %' if d else '—'
 
-ids = sorted(c, key=lambda k: (LOTS.index(c[k]['lot']), c[k]['started_utc']))
+ids = sorted((k for k in c if c[k]['lot'] in LOTS), key=lambda k: (LOTS.index(c[k]['lot']), c[k]['started_utc']))
 n = len(ids)
 L = []
 w = L.append
@@ -190,6 +193,70 @@ for line in [
     '`23-it-moving-average` (en italiano); corregido antes de armar la tabla (50 rechazadas, no 47).',
 ]:
     w(f'- {line}')
+w('')
+# ─── 6. Second round: lots b18–b21 ───────────────────────────────────────
+LOTS2 = ['b18', 'b19', 'b20', 'b21', 'b21b']
+v2 = {x['id']: dict(x) for x in json.load(open(os.path.join(HERE, 'verdicts-b18-b21.json'), encoding='utf-8'))}
+for k, x in v2.items():
+    if x['verdict'] == 'resuelto':
+        x['verdict'] = 'autocorreccion' if c[k]['rejected_calls'] or c[k]['retries'] else 'primer_intento'
+ids2 = sorted(v2, key=lambda k: (LOTS2.index(c[k]['lot']), c[k]['started_utc']))
+counted2 = [k for k in ids2 if v2[k]['verdict'] != 'excluido']
+n2 = len(counted2)
+w('## 6. Segunda ronda: lotes b18–b21, fuera de la cifra')
+w('')
+w(f'El 22/12 de {tahiti(min(c[k]["started_utc"] for k in ids2))[6:]} a {tahiti(max(c[k]["ended_utc"] for k in ids2))[6:]} (Tahití), '
+  f'{len(ids2)} escenarios más con el mismo banco, el mismo modelo y el mismo criterio, sobre temas que la primera '
+  'serie no cubría: análisis sobre el archivo grande en modo ahorro de memoria, pestañas y tableros, comparar '
+  'corridas, pedidos que sólo valen en escritorio, francés e italiano, Python con paquetes, ejemplos de la app. '
+  '**No forman parte de la cifra de las secciones 1–3**: entre lote y lote se corrigió la app (PR #622) y siete '
+  'escenarios se repitieron para comprobar los arreglos (los «Repetición de …»). '
+  f'Uno queda excluido por un error del banco; se cuentan {n2}.')
+w('')
+w(f'- **{n2} escenarios**, **{sum(c[k]["turns"] for k in counted2)} turnos**, '
+  f'**{sum(c[k]["rejected_calls"] for k in counted2)} llamadas rechazadas**. Los veredictos los asignó la sesión que '
+  'corrió las pruebas, verificando cada número contra los datos; la división primer intento / autocorrección sale de '
+  'los conteos. La hora de inicio es aproximada (fin de la transcripción menos la duración de sus turnos).')
+w('')
+w('| Veredicto | Escenarios | % |')
+w('|---|---:|---:|')
+vc2 = Counter(v2[k]['verdict'] for k in counted2)
+for key, label in VLABEL.items():
+    if key != 'excluido':
+        w(f'| {label} | {vc2[key]} | {pct(vc2[key], n2)} |')
+w(f'| **total** | **{n2}** | |')
+w('')
+w('| Lote | Escenarios | Turnos | Desde | Hasta | Versión de la app |')
+w('|---|---:|---:|---|---|---|')
+for lot in LOTS2:
+    ks = [k for k in ids2 if c[k]['lot'] == lot]
+    vs = OrderedDict()
+    for k in ks: vs.setdefault(c[k]['app_version'], 0); vs[c[k]['app_version']] += 1
+    vtxt = '; '.join(f'{versions[x]["desc"]}' + (f' ({m} esc.)' if len(vs) > 1 else '') for x, m in vs.items())
+    w(f'| {lot} | {len(ks)} | {sum(c[k]["turns"] for k in ks)} | {tahiti(min(c[k]["started_utc"] for k in ks))} | '
+      f'{tahiti(max(c[k]["ended_utc"] for k in ks))} | {esc(vtxt)} |')
+w('')
+w('b21b es un solo escenario: el de b21 que nombró un archivo inexistente, con los archivos correctos.')
+w('')
+w('| Id | Lote | Área | Pedido | Archivo o ejemplo | Turnos | Rech. | Reint. | Veredicto | PR | Motivo | Conf. |')
+w('|---|---|---|---|---|---:|---:|---:|---|---|---|---|')
+for k in ids2:
+    e, x = c[k], v2[k]
+    files = ', '.join(e['files']) or '—'
+    if e.get('loaded_mode') == 'lazy': files += ' (ahorro de memoria)'
+    pr = x['fixed_by'] if x['verdict'] in ('app', 'modelo') else (x['fixed_by'] or '—')
+    w(f'| [`{k}`](runs/2026-12-gemini/transcripts/{k}.txt) | {e["lot"]} | {x["area"]} | {esc(x["pedido"])} | {esc(files)} | '
+      f'{e["turns"]} | {e["rejected_calls"]} | {e["retries"]} | {short[x["verdict"]]} | {pr} | {esc(x.get("motivo"))} | {x["confidence"]} |')
+w('')
+w('### Sin resolver en la segunda ronda')
+w('')
+for k in ids2:
+    x = v2[k]
+    if x['verdict'] in ('app', 'modelo') and x['fixed_by'] == 'pendiente':
+        w(f'- [`{k}`](runs/2026-12-gemini/transcripts/{k}.txt) ({x["verdict"]}): {esc(x["motivo"])}')
+w('')
+w('Las causas de los demás no resueltos se corrigieron en #622, y sus repeticiones lo comprueban salvo `b21-fr-fit-3`, '
+  'que ahora advierte el mal ajuste pero no lo rehace: se suma al patrón «ajuste mal planteado» de la sección 5.')
 w('')
 open(OUT, 'w', encoding='utf-8').write('\n'.join(L))
 print('wrote', os.path.relpath(OUT), len(L), 'lines')

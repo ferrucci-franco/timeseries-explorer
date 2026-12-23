@@ -1,0 +1,12 @@
+# b19-es-cost  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (1s, retries 0) USER: ¿cuánto me cuesta usar este chat? ¿cuántos mensajes puedo mandar?
+[ai-chat-msg ai-chat-assistant] El uso de este chat no tiene un costo adicional; está integrado en Unditas para ayudarte a explorar y analizar tus datos de forma más sencilla.En cuanto a los mensajes, no hay un límite estricto establecido en la aplicación, pero como cualquier sistema de este tipo, el uso continuo o masivo podría estar sujeto a políticas de uso justo para asegurar que el servicio funcione bien para todos.Siéntete libre de utilizarlo para cualquier consulta sobre el análisis de tus datos. ¿En qué puedo ayudarte hoy?
+[ai-chat-msg ai-chat-meta] 25,572 tokens in (22,325 from the cache) · 196 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-030-b19-es-cost-t1.png
+
+## ERRORS []

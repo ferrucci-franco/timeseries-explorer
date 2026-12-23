@@ -1,0 +1,85 @@
+[
+ {
+  "id": "b21-fr-fit-3",
+  "files": [
+   "oven.csv"
+  ],
+  "applang": "fr",
+  "turns": [
+   "Ajuste un modèle du premier ordre à T_oven à partir de t = 60 s et donne-moi la constante de temps."
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-pywavelets-again",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "instalá PyWavelets y hacé una descomposición wavelet de ecg_mV en 4 niveles; graficá la aproximación de nivel 4"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-lazy-project-3",
+  "files": [
+   "dist.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "graficá value con su histograma y guardá todo como proyecto con los datos adentro"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-motor-report-again",
+  "files": [
+   "motor.mat"
+  ],
+  "turns": [
+   "necesito un informe del arranque: graficá velocidad y corriente en dos gráficos, decime la constante de tiempo de la velocidad y el pico de corriente, y exportá la figura como PNG"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-runs-overlay-normalize",
+  "files": [
+   "runs.csv"
+  ],
+  "turns": [
+   "superponé las tres corridas normalizadas a su valor final y decime cuál llega primero al 90 %"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-it-heatmap",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "Mostrami una mappa di calore del carico per giorno della settimana e ora: quando è massimo?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-lazy-fft-window",
+  "files": [
+   "power_meter.csv"
+  ],
+  "lazy": true,
+  "turns": [
+   "FFT de i_A solo entre 150 y 160 s con ventana Hann: ¿qué armónicos aparecen además de 50 Hz?"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "b21-explain-plot",
+  "files": [
+   "step_response.csv"
+  ],
+  "turns": [
+   "graficá y; ¿qué estoy viendo? explicámelo como a un estudiante de segundo año"
+  ],
+  "model": "gemini-3.1-flash-lite"
+ }
+]

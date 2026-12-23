@@ -1,0 +1,127 @@
+# b20-set-unit  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","lazy":false}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: level_cm está en centímetros: ponele esa unidad y graficalo
+[ai-chat-msg ai-chat-meta] 25,650 tokens in (22,326 from the cache) · 124 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "b7f5c439",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_xrw4g0w",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 25,990 tokens in (22,320 from the cache) · 160 out
+[TOOL] ⚙ set_variable · done · 11 ms
+What the assistant sent
+{
+  "unit": "cm",
+  "signal": {
+    "name": "level_cm",
+    "file": "f1"
+  }
+}
+What went back to the assistant (11 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "level_cm",
+    "unit": "cm",
+    "inverted": false,
+    "note": "\"cm\" now shows on every axis, legend and card of level_cm. Unless the user gave it or the data states it, tell them it is your guess and that unit \"\" puts back the file's own."
+  }
+}
+[TOOL] ⚙ add_signal · done · 97 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "level_cm",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_xrw4g0w"
+}
+What went back to the assistant (97 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_xrw4g0w",
+    "added": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "level_cm"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He cambiado la unidad de level_cm a cm y ahora aparece graficado en el gráfico superior.
+[ai-chat-msg ai-chat-meta] 26,314 tokens in (22,307 from the cache) · 52 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-045-b20-set-unit-t1.png
+
+## ERRORS []

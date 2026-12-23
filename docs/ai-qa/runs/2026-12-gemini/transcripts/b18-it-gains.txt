@@ -1,0 +1,283 @@
+# b18-it-gains  files=['run1.csv', 'run2.csv', 'run3.csv'] lazy=False
+# setup: [{"name":"run1","lazy":false},{"name":"run2","lazy":false},{"name":"run3","lazy":false}]
+chat ready
+
+
+## TURN 1 (7s, retries 0) USER: Sovrapponi le tre prove e dimmi il guadagno statico di ciascuna
+[ai-chat-msg ai-chat-meta] 25.530 token in ingresso (22.325 dalla cache) · 132 in uscita
+[TOOL] ⚙ get_state · fatto · 5 ms
+Che cosa ha inviato l’assistente
+{
+  "detail": "full"
+}
+Che cosa è stato restituito all’assistente (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "e2d0adf8",
+    "app": {
+      "edition": "web",
+      "language": "it"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "run1.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f2",
+        "name": "run2.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "y",
+              "unit": ""
+            }
+          ]
+        }
+      },
+      {
+        "id": "f3",
+        "name": "run3.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 500,
+        "rows_exact": true,
+        "time": {
+          "name": "t",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 4.99
+  
+[ai-chat-msg ai-chat-meta] 26.551 token in ingresso (24.354 dalla cache) · 193 in uscita
+[TOOL] ⚙ list_variables · fatto · 0 ms
+Che cosa ha inviato l’assistente
+{
+  "file": "f1"
+}
+Che cosa è stato restituito all’assistente (0 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "total": 1,
+    "matched": 1,
+    "offset": 0,
+    "variables": [
+      {
+        "name": "y",
+        "unit": ""
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26.794 token in ingresso (24.347 dalla cache) · 278 in uscita
+[TOOL] ⚙ add_signal · fatto · 195 ms
+Che cosa ha inviato l’assistente
+{
+  "signals": [
+    {
+      "file": "f1",
+      "name": "y"
+    },
+    {
+      "name": "y",
+      "file": "f2"
+    },
+    {
+      "name": "y",
+      "file": "f3"
+    }
+  ],
+  "plot": "p_381fjjy"
+}
+Che cosa è stato restituito all’assistente (195 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_381fjjy",
+    "added": [
+      {
+        "file": "f1",
+        "name": "y"
+      },
+      {
+        "file": "f2",
+        "name": "y"
+      },
+      {
+        "file": "f3",
+        "name": "y"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "y"
+      },
+      {
+        "file": "f2",
+        "name": "y"
+      },
+      {
+        "file": "f3",
+        "name": "y"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27.194 token in ingresso (24.341 dalla cache) · 78 in uscita
+[TOOL] ⚙ describe_signal · fatto · 1 ms
+Che cosa ha inviato l’assistente
+{
+  "signal": {
+    "name": "y",
+    "file": "f1"
+  },
+  "stats": true
+}
+Che cosa è stato restituito all’assistente (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "y",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 500,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.013892415840459074,
+      "max": 1.035267641638011,
+      "min_at": 0,
+      "max_at": 3.54,
+      "mean": 0.8998355375327942,
+      "rms": 0.9222913618412895,
+      "std": 0.2022804032033965,
+      "first": -0.013892415840459074,
+      "last": 1.0093381441368874,
+      "missing": 0,
+      "total": 500,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 27.528 token in ingresso (24.335 dalla cache) · 95 in uscita
+[TOOL] ⚙ describe_signal · fatto · 1 ms
+Che cosa ha inviato l’assistente
+{
+  "signal": {
+    "name": "y",
+    "file": "f2"
+  },
+  "stats": true
+}
+Che cosa è stato restituito all’assistente (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f2",
+    "name": "y",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 500,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.010642820437348955,
+      "max": 2.0236449121797087,
+      "min_at": 0,
+      "max_at": 4.12,
+      "mean": 1.7979934802969413,
+      "rms": 1.8428448404786002,
+      "std": 0.40409967939641733,
+      "first": -0.010642820437348955,
+      "last": 2.001556075193331,
+      "missing": 0,
+      "total": 500,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 27.874 token in ingresso (24.329 dalla cache) · 49 in uscita
+[TOOL] ⚙ describe_signal · fatto · 0 ms
+Che cosa ha inviato l’assistente
+{
+  "signal": {
+    "file": "f3",
+    "name": "y"
+  },
+  "stats": true
+}
+Che cosa è stato restituito all’assistente (0 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f3",
+    "name": "y",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 500,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": -0.004169451724370614,
+      "max": 3.032016288890894,
+      "min_at": 0,
+      "max_at": 3.94,
+      "mean": 2.69700399251722,
+      "rms": 2.7641679654645412,
+      "std": 0.6056352083940897,
+      "first": -0.004169451724370614,
+      "last": 3.013279481297976,
+      "missing": 0,
+      "total": 500,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] Ho sovrapposto le tre prove sul grafico. Analizzando il valore finale (a regime) di ciascuna, i risultati sono i seguenti:•run1.csv: il valore finale è circa 1.01•run2.csv: il valore finale è circa 2.00•run3.csv: il valore finale è circa 3.01Assumendo che l'ingresso sia unitario, questi valori rappresentano il guadagno statico di ciascun sistema.
+[ai-chat-msg ai-chat-meta] 28.178 token in ingresso (24.323 dalla cache) · 359 in uscita
+[UI] {'tabs': ['Scheda 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-017-b18-it-gains-t1.png
+
+## ERRORS []

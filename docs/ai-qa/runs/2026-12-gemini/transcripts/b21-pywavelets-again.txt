@@ -1,0 +1,208 @@
+# b21-pywavelets-again  files=['ecg.csv'] lazy=False
+# setup: [{"name":"ecg","lazy":false}]
+chat ready
+
+
+## TURN 1 (18s, retries 0) USER: instalá PyWavelets y hacé una descomposición wavelet de ecg_mV en 4 niveles; graficá la aproximación de nivel 4
+  DIALOG YES: 🤖Asked by an AI assistant: Assistant (Google (Gemini))Let the assistant run Python?Assistant (Google (Gemini)) wants to run Python code in this app’s Python panel, for as long as it stays connected.
+You will see each piece of code and its output in the panel. What the code prints goes back to Assis
+[ai-chat-msg ai-chat-meta] 25,736 tokens in (22,326 from the cache) · 136 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "3d2b7d65",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "ecg.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 15000,
+        "rows_exact": true,
+        "time": {
+          "name": "t_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 59.996
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "ecg_mV",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_r8ofzoz",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,093 tokens in (22,320 from the cache) · 604 out
+[TOOL] ⚙ run_python · done · 4724 ms
+What the assistant sent
+{
+  "load": {
+    "file": "f1",
+    "signals": [
+      "ecg_mV"
+    ],
+    "form": "numpy"
+  },
+  "code": "import micropip\nawait micropip.install(\"PyWavelets\")\nimport pywt\nimport numpy as np\n\n# Load the signal\necg = sig[\"ecg_mV\"]\ntime = t\n\n# Wavelet decomposition\ncoeffs = pywt.wavedec(ecg, 'db1', level=4)\n# coeffs[0] is approximation (cA4), coeffs[1:] are details (cD4, cD3, cD2, cD1)\ncA4 = coeffs[0]\n\n# To plot, we need a time axis for cA4. \n# Level 4 approximation is downsampled. \n# Length of cA4 is len(ecg) / 2^4 roughly.\n# We can just create a new time axis or use the index.\ncA4_time = np.linspace(time[0], time[-1], len(cA4))\n"
+}
+What went back to the assistant (4724 ms)
+{
+  "ok": true,
+  "result": {
+    "loaded": {
+      "file": "f1",
+      "form": "numpy",
+      "signals": [
+        "ecg_mV"
+      ],
+      "rows": 15000,
+      "variables": {
+        "sig": "dict: signal name → read-only numpy array",
+        "t": "numpy array of the time in seconds",
+        "fs": "sample rate in Hz, or None"
+      },
+      "fs": 250
+    },
+    "ok": false,
+    "stdout": "numpy already loaded from default channel\nLoading pywavelets\nLoaded pywavelets\n",
+    "stderr": "",
+    "error": {
+      "type": "ValueError",
+      "message": "Traceback (most recent call last):\n  File \"<assistant>\", line 11, in <module>\n    coeffs = pywt.wavedec(ecg, 'db1', level=4)\n  File \"/lib/python3.14/site-packages/pywt/_multilevel.py\", line 103, in wavedec\
+[ai-chat-msg ai-chat-meta] 27,316 tokens in (24,351 from the cache) · 247 out
+[TOOL] ⚙ run_python · done · 57 ms
+What the assistant sent
+{
+  "code": "import pywt\nimport numpy as np\n\n# Load the signal and create a copy\necg = np.array(sig[\"ecg_mV\"])\ntime = t\n\n# Wavelet decomposition\ncoeffs = pywt.wavedec(ecg, 'db1', level=4)\n# coeffs[0] is approximation (cA4)\ncA4 = coeffs[0]\n\n# Generate a time axis for the approximation\n# Since it is downsampled by factor 2^4 = 16, we can just map it to the original range.\ncA4_time = np.linspace(time[0], time[-1], len(cA4))\n",
+  "load": {
+    "file": "f1",
+    "signals": [
+      "ecg_mV"
+    ],
+    "form": "numpy"
+  }
+}
+What went back to the assistant (57 ms)
+{
+  "ok": true,
+  "result": {
+    "loaded": {
+      "file": "f1",
+      "form": "numpy",
+      "signals": [
+        "ecg_mV"
+      ],
+      "rows": 15000,
+      "variables": {
+        "sig": "dict: signal name → read-only numpy array",
+        "t": "numpy array of the time in seconds",
+        "fs": "sample rate in Hz, or None"
+      },
+      "fs": 250
+    },
+    "ok": true,
+    "stdout": "",
+    "stderr": "",
+    "value": null,
+    "variables": [
+      {
+        "name": "cA4",
+        "type": "ndarray",
+        "size": "938"
+      },
+      {
+        "name": "cA4_time",
+        "type": "ndarray",
+        "size": "938"
+      },
+      {
+        "name": "coeffs",
+        "type": "list",
+        "size": "5"
+      },
+      {
+        "name": "ecg",
+        "type": "ndarray",
+        "size": "15000"
+      },
+      {
+        "name": "fs",
+        "type": "float"
+      },
+      {
+        "nam
+[ai-chat-msg ai-chat-meta] 27,839 tokens in (24,346 from the cache) · 135 out
+[TOOL] ⚙ plot_python_variable · done · 107 ms
+What the assistant sent
+{
+  "plot": "p_r8ofzoz",
+  "name": "cA4",
+  "x": "cA4_time"
+}
+What went back to the assistant (107 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_r8ofzoz",
+    "created_plot": false,
+    "signal": {
+      "file": "f2",
+      "name": "cA4"
+    },
+    "dataset": "Python · cA4_time",
+    "points": 938,
+    "x": {
+      "kind": "other",
+      "name": "cA4_time",
+      "start": 0,
+      "end": 59.996
+    },
+    "in_plot": true,
+    "y": {
+      "min": -1.65819142382,
+      "max": 2.59145173222
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] He instalado PyWavelets, realizado la descomposición wavelet de nivel 4 utilizando la familia db1 (Daubechies) sobre la señal ecg_mV y graficado la aproximación resultante (cA4) en el gráfico existente.
+[ai-chat-msg ai-chat-meta] 28,114 tokens in (24,340 from the cache) · 69 out
+[UI] {'tabs': ['Tab 1', 'script.py●×'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-050-b21-pywavelets-again-t1.png
+
+## ERRORS []

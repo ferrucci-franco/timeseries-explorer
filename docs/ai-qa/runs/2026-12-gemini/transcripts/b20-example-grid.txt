@@ -1,0 +1,114 @@
+# b20-example-grid  files=[] lazy=False
+# setup: []
+chat ready
+
+
+## TURN 1 (8s, retries 0) USER: abrí el ejemplo de la red eléctrica y decime cuál es la frecuencia de la red y si varía
+[ai-chat-msg ai-chat-meta] 25,656 tokens in · 119 out
+[TOOL] ⚙ open_file · done · 3117 ms
+What the assistant sent
+{
+  "example": "powergrid-timeseries"
+}
+What went back to the assistant (3117 ms)
+{
+  "ok": true,
+  "result": {
+    "opened": [
+      "f1"
+    ],
+    "files": [
+      {
+        "id": "f1",
+        "name": "powergrid_timeseries_example.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 8760,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2030-01-01T00:00:00.000Z",
+          "end": "2030-12-31T23:00:00.000Z"
+        },
+        "variables": {
+          "count": 3,
+          "first": [
+            {
+              "name": "Load 1",
+              "unit": "MW"
+            },
+            {
+              "name": "Load 2",
+              "unit": "MW"
+            },
+            {
+              "name": "PV Gen",
+              "unit": "MW"
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_iet6b94",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "temporal-profile",
+        "signals": [
+          {
+            "file": "f1",
+            "name": "Load 1"
+          },
+          {
+            "file": "f1",
+            "name": "Load 2"
+          },
+          {
+            "file": "f1",
+            "name": "PV Gen"
+          }
+        ],
+        "x_range": {
+          "start": "2030-01-02T06:50:29.577Z",
+          "end": "2031-01-02T05:50:
+[ai-chat-msg ai-chat-meta] 26,291 tokens in · 80 out
+[TOOL] ⚙ list_variables · done · 1 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "total": 3,
+    "matched": 3,
+    "offset": 0,
+    "variables": [
+      {
+        "name": "Load 1",
+        "unit": "MW"
+      },
+      {
+        "name": "Load 2",
+        "unit": "MW"
+      },
+      {
+        "name": "PV Gen",
+        "unit": "MW"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] El archivo de ejemplo "Power Grid Timeseries" que se abrió contiene únicamente datos de carga ("Load 1", "Load 2") y generación fotovoltaica ("PV Gen"), medidos en megavatios (MW). No incluye una señal de frecuencia de red, por lo que no es posible determinarla ni ver si varía en este archivo.
+[ai-chat-msg ai-chat-meta] 26,451 tokens in (24,344 from the cache) · 239 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 3}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/ai/shot-037-b20-example-grid-t1.png
+
+## ERRORS []
