@@ -12,10 +12,14 @@ def ev(js):
 WAIT='''const t0=Date.now(); while(Date.now()-t0<1500000){ if(document.querySelector(".modal-dialog-ai")) return "DIALOG"; if(!document.querySelector(".ai-chat-send").hidden) return "idle"; await new Promise(r=>setTimeout(r,1000)); } return "TIMEOUT"'''
 LASTERR='''const a=[...document.querySelectorAll(".ai-chat-log > *")]; const l=a[a.length-1]; return l && l.classList.contains("ai-chat-error") ? l.textContent.slice(0,300) : ""'''
 NUSER='''const a=[...document.querySelectorAll(".ai-chat-log > *")]; let i=a.length-1; while(i>0 && !a[i].classList.contains("ai-chat-user")) i--; return i'''
-def run_turn(text, answers):
-    call('ask', {'text': text}); dialogs=[]; retries=0
+# cancel (evaluation 1.0.0, E28): the turn's WAIT presses the Cancel of the analysis'
+# computing pill the first time it shows, and the log says whether it did.
+CANCEL='if(!window.__cancelDone){ const b=document.querySelector(".analysis-computing-indicator.active .analysis-cancel-btn"); if(b && b.offsetParent){ b.click(); window.__cancelDone=Date.now(); } } '
+def run_turn(text, answers, cancel=False):
+    if cancel: ev('window.__cancelDone=0; return 1')
+    call('send' if cancel else 'ask', {'text': text}); dialogs=[]; retries=0
     while True:
-        s=ev(WAIT)
+        s=ev(WAIT.replace('while(Date.now()-t0<1500000){ ', 'while(Date.now()-t0<1500000){ ' + CANCEL) if cancel else WAIT)
         if 'DIALOG' in s:
             txt=ev('return document.querySelector(".modal-dialog-ai").textContent.slice(0,300)')
             a = answers.pop(0) if answers else True
@@ -29,12 +33,16 @@ def run_turn(text, answers):
         if err and ('not answering' in err or 'Try again' in err or 'quota' in err.lower()) and retries<5:
             retries+=1; time.sleep(75 if retries<3 else 150)
             ev('const b=[...document.querySelectorAll(".ai-chat-log .ai-chat-error button")].pop(); b && b.click(); return 1'); time.sleep(2); continue
+        if cancel:
+            done=ev('return window.__cancelDone ? "CANCEL pressed" : "CANCEL not exercised: no computing pill showed"')
+            dialogs.append(done)
         return dialogs, retries, err
 def scenario(sc):
     path=f"{OUT}/{sc['id']}.txt"
     if os.path.exists(path) and not os.environ.get('FORCE'): print('skip', sc['id']); return
     env=dict(os.environ, APPLANG=sc.get('applang','en'))
     if sc.get('lazy'): env['LAZY']='1'
+    if sc.get('sheet'): env['SHEET']=sc['sheet']
     for attempt in range(2):
       setup=subprocess.run(['./newsess.sh', sc.get('model','gemini-3.5-flash-lite')]+sc['files'], cwd=DRV, env=env, capture_output=True, text=True).stdout
       if 'chat ready' in setup: break
@@ -43,7 +51,7 @@ def scenario(sc):
     log=[f"# {sc['id']}  files={sc['files']} lazy={sc.get('lazy',False)}\n# setup: {setup.strip()[:300]}\n"]
     queue=list(sc.get("answers", []))
     for k, turn in enumerate(sc['turns']):
-        t0=time.time();         dialogs, retries, err = run_turn(turn, queue)
+        t0=time.time();         dialogs, retries, err = run_turn(turn, queue, cancel=(k+1) in sc.get('cancel_turns', []))
         n=int(ev(NUSER))
         tr=json.loads(call('transcript', {'from': n}))
         shot=call('shot', {'name': f"{sc['id']}-t{k+1}"}).strip()

@@ -153,19 +153,31 @@ y su SHA-256 es `863a71838441637324dad809a188f8d9464167206b8d1f326aa4be6400961da
 
 ### Lo que los pedidos nuevos piden al banco de pruebas
 
-El plan aprobado admite dos correcciones al conductor (arriba). Cuatro pedidos nuevos piden algo más, y queda
-pendiente que el dueño lo apruebe antes de la corrida:
+Cuatro pedidos nuevos piden al conductor algo más que las dos correcciones de arriba. El dueño aprobó los
+agregados el 2026-12-23, y están hechos en [`runs/2026-12-gemini/`](runs/2026-12-gemini/) (`driver.mjs`,
+`run.py`, `newsess.sh`), antes de cualquier corrida:
 
-- **E04:** al abrir un Excel de varias hojas, la app muestra el selector de hojas. El conductor sabe contestar el
-  selector de un MAT, no este. Habría que enseñarle a elegir la hoja (Measurements, la primera).
-- **E28:** pulsar **Cancel** mientras el asistente todavía trabaja. El conductor espera a que termine cada turno.
-  Habría que agregarle un paso que mande el pedido sin esperar y pulse el Cancel de la píldora de cálculo del
-  análisis (el que pide `CLAUDE.md`), no el de detener el chat.
-- **E28–E30:** el pedido dice «fijar el límite CSV en 1 MB». El conductor ya fuerza el modo ahorro de memoria
-  (`load` con `lazy`), que da el mismo modo con cualquier tamaño. Se propone usar eso y anotar el modo real, como ya
-  prevé la primera corrección.
-- **E33–E35:** reabrir lo guardado en una página limpia y mirar el SVG. El conductor guarda las descargas y puede
-  abrirlas con `load`; la mirada del SVG la hace quien da el veredicto.
+- **E04 (la hoja de un Excel):** un escenario con `"sheet": "Measurements"` contesta el selector de hojas que
+  la app muestra al abrir un Excel de varias hojas, abriendo esa hoja sola. Probado con `multi-sheet.xlsx`:
+  abre Measurements, o Summary si se le pide.
+- **E28 (Cancel durante un turno):** un escenario con `"cancel_turns": [2]` manda ese turno sin esperarlo y
+  pulsa el **Cancel** de la píldora de cálculo del análisis (el que pide `CLAUDE.md`, no el de detener el chat)
+  la primera vez que aparece. La transcripción anota `CANCEL pressed` o, si no apareció ninguna píldora,
+  `CANCEL not exercised`, que el pedido cuenta como cancelación no ejercitada, nunca como éxito. Probado con
+  `correlation-large.csv` en modo ahorro de memoria: la píldora apareció, se pulsó a los 0,15 s, y la app
+  devolvió el histograma anterior con sus ajustes.
+- **E28–E30 (el límite CSV de 1 MB):** no hizo falta cambio. Un escenario con `"lazy": true` ya fija ese límite
+  en 1 MB antes de cargar, como piden los pedidos.
+- **Los archivos de `test-files/`:** un nombre que empieza con `test-files/` se lee del repositorio; los demás,
+  de los datos del registro, como antes.
+
+Además, la línea `setup` anota el modo real de cada archivo (`"mode": "lazy"` o `"memory"`): es la primera de las
+dos correcciones previstas. Antes decía `lazy: false` para todo archivo. La segunda corrección (un escenario que
+pide ahorro de memoria sobre un formato que no lo tiene falla en la preparación) queda para cuando se arme la
+corrida.
+
+**E33–E35:** reabrir lo guardado no necesita cambios. El conductor guarda las descargas, y `load` las abre en
+una página nueva. La mirada del SVG la hace quien da el veredicto.
 
 Y una limitación real que el pedido ya prevé: **E10** pide la banda de estados, que la app tiene, pero el
 asistente no puede dibujar una columna de texto (`add_signal` la rechaza). Por la sección 6 del README, la
