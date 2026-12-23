@@ -98,14 +98,6 @@ const clockOf = (minutes) => {
     return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 };
 
-/**
- * A calendar heatmap, summarized: per signal, the grid's shape, the range of
- * its colors and the cells at both ends — where (the column's first day, the
- * row's weekday or clock time) and what.
- * @param {{ calendarMode: string, aggregation: string, rowStepMs?: number }} settings
- * @param {{ fileId?: string, varName?: string, name?: string, x: number[], z: (number|null)[][] }[]} grids
- *   `x` the columns' start (ms since 1970, UTC), `z` the drawn values by row.
- */
 /** Each row's mean over its columns (a time of day, or a weekday): the highest and the lowest. */
 function rowMeans(z, label) {
     const means = [];
@@ -124,6 +116,14 @@ function rowMeans(z, label) {
     };
 }
 
+/**
+ * A calendar heatmap, summarized: per signal, the grid's shape, the range of
+ * its colors and the cells at both ends — where (the column's first day, the
+ * row's weekday or clock time) and what.
+ * @param {{ calendarMode: string, aggregation: string, rowStepMs?: number }} settings
+ * @param {{ fileId?: string, varName?: string, name?: string, x: number[], z: (number|null)[][] }[]} grids
+ *   `x` the columns' start (ms since 1970, UTC), `z` the drawn values by row.
+ */
 export function heatmapSummary(settings, grids) {
     const weekDay = settings?.calendarMode === 'week-day';
     const rowStepMinutes = (Number(settings?.rowStepMs) || 3600000) / 60000;

@@ -89,6 +89,10 @@ async function openApp(mode) {
 async function activityLog(page, call, plot) {
     // A picture of a plot goes out at the widest level only.
     await page.evaluate(() => localStorage.setItem('omv-ai-privacy', 'python'));
+    // A pane the plot has not: named, with where a scatter is drawn (#584).
+    let missing = await call('capture_plot', { plot, chart: 'scatter' });
+    assert.equal(missing.error?.code, 'chart_not_found', JSON.stringify(missing));
+    assert.match(missing.error.message, /A scatter is a 2D plot with no analysis/);
     const shot = await call('capture_plot', { plot });
     assert.ok(shot.ok, JSON.stringify(shot));
     const status = { enabled: true, running: true, port: 8977, token: 't', url: 'http://127.0.0.1:8977/mcp' };
