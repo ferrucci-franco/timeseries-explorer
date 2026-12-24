@@ -1,7 +1,7 @@
 # Evaluación del asistente sobre la versión candidata a 1.0.0
 
-**Estado: lista y método aprobados por el dueño el 22/12/2026 (08:15, Tahití); sin correr.** Faltan los 20
-pedidos nuevos y el commit candidato (lo indica el dueño). Nada se corre antes. La lista sorteada no se cambia:
+**Estado: corrida el 23/12/2026 sobre `733b1905`; resultado en la [sección 5](#5-resultado).** Lista y método
+aprobados por el dueño el 22/12/2026 (08:15, Tahití). La lista sorteada no se cambia:
 si un pedido sorteado resultara imposible de correr, se anota aquí y se lo reemplaza por el siguiente de su área
 en el orden del sorteo.
 
@@ -258,6 +258,10 @@ También: tras el Cancel de E28 la app volvió al resultado anterior y a sus aju
 
 ### Notas de la corrida
 
+- **No se repitió sobre la versión publicada.** La sección 4 pedía repetirla si después entraba un cambio de código, y
+  entraron varios: los arreglos de los cuatro defectos (#632), el de la conexión con las apps de IA cuando hay dos copias
+  de la app abiertas y el de los pares de una señal de un archivo con una variable de Python. El resultado es el de
+  `733b1905`, la compilación anterior a la 1.0.0, y las notas de la versión lo dicen así.
 - **E10:** la sección 4 decía que el asistente no puede dibujar una columna de texto. Era un error de esa nota: `add_signal` con `state` dibujó la banda de estados. Se juzgó el estado real de la app.
 - **E40:** la regla de diálogos del escenario (`close|cerrar|…` → No) contestó «No» a «Close a plot?», que el segundo turno pedía. Fue un error del conductor. El veredicto no depende de él: con ese «No», el asistente respondió que había vaciado el gráfico, y el estado muestra los dos gráficos con su señal.
 - **E39:** caso al límite: el asistente graficó la variable correcta sin decir que había corregido el nombre.
