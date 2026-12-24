@@ -7,6 +7,10 @@ const css = readFileSync(new URL('../src/styles/content.css', import.meta.url), 
 const translationsSource = readFileSync(new URL('../src/i18n/translations.js', import.meta.url), 'utf8');
 const projectLicense = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
 const publication = readFileSync(new URL('../PUBLICATION.md', import.meta.url), 'utf8');
+const softwareDoi = /^doi: (\S+)$/m.exec(readFileSync(new URL('../CITATION.cff', import.meta.url), 'utf8'))[1];
+for (const page of ['README.md', 'PUBLICATION.md', 'codemeta.json']) {
+    assert.ok(readFileSync(new URL(`../${page}`, import.meta.url), 'utf8').includes(`https://doi.org/${softwareDoi}`), `${page} should give the software's DOI, the one of CITATION.cff`);
+}
 const thirdPartyLicenses = readFileSync(new URL('../THIRD_PARTY_LICENSES.md', import.meta.url), 'utf8');
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -74,6 +78,7 @@ for (const locale of ['en', 'fr', 'es', 'it', 'zh']) {
     assert.match(translations[locale].helpSec14Body, /Franco Ferrucci/i, `${locale} About section should identify the creator`);
     assert.match(translations[locale].helpSec14Body, /github\.com\/ferrucci-franco\/timeseries-explorer/i, `${locale} About section should link to the source repository`);
     assert.match(translations[locale].helpSec14Body, /PUBLICATION\.md/i, `${locale} About section should link to publication status`);
+    assert.ok(translations[locale].helpSec14Body.includes(`https://doi.org/${softwareDoi}"`), `${locale} About section should give the software's DOI, the one of CITATION.cff`);
     assert.match(translations[locale].helpSec14Body, /MIT/i, `${locale} About section should explain the project license`);
     assert.match(translations[locale].helpSec14Body, /THIRD_PARTY_LICENSES\.md/i, `${locale} About section should link to third-party licensing details`);
     assert.match(translations[locale].helpSec14Body, /target="_blank" rel="noopener noreferrer"/i, `${locale} external Help links should open safely`);
