@@ -388,8 +388,11 @@ const DEFS = {
     },
     Range: {
         description: 'The part of the signal an analysis reads: {"full": true}, or {"start", "end"} on the x axis. '
-            + 'A whole day, month or year ends where the next one starts (July: 2025-07-01T00:00 to 2025-08-01T00:00): '
-            + 'an end at its last sample leaves that sample\'s interval out (an hour of an hourly energy).',
+            + 'Both ends are in: a sample exactly at start or end is read. '
+            + 'For an integral over a whole day, month or year, end where the next one starts (July: 2025-07-01T00:00 to 2025-08-01T00:00), '
+            + 'or the last sample\'s interval is left out (an hour of an hourly energy). '
+            + 'To count, export or summarize that period\'s samples alone, end at its last sample (2025-07-31T23:00 for hourly data): '
+            + 'an end at 2025-08-01T00:00 also takes the sample of August 1 at 00:00.',
         oneOf: [
             {
                 type: 'object', additionalProperties: false, required: ['full'],

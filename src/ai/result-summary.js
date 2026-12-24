@@ -2,7 +2,11 @@
 // the app has already computed, never the curves themselves. Pure functions of
 // plain data, so the tests check them in Node.
 
-const round = (value, digits = 6) => (Number.isFinite(value) ? Number(value.toPrecision(digits)) : null);
+// Six significant digits for a measured value; a whole number (a count of
+// rows or pairs, an index) stays exact: 2 819 882 pairs is not 2 819 880
+// (evaluation 1.0.0, E30; issue #631).
+const round = (value, digits = 6) => (!Number.isFinite(value) ? null
+    : Number.isInteger(value) ? value : Number(value.toPrecision(digits)));
 
 /**
  * The strongest peaks of an amplitude spectrum: local maxima (the zero

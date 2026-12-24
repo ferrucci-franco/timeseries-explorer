@@ -705,3 +705,35 @@ console.log('CSV robust parsing tests passed.');
     assert.equal(read.metadata.numTimesteps, 30);
     console.log('Unreadable readings in narrow tables tests passed.');
 }
+
+// Evaluation 1.0.0: the two test files that opened on the wrong time axis.
+{
+    // #628: PVGIS writes its hours as yyyyMMdd:HHmm, under comment lines and
+    // with a units row of its own.
+    const pvgis = await parser.parse(readFileSync(new URL('../test-files/csv/14_pvgis_style_with_comments.csv', import.meta.url)));
+    assert.equal(pvgis.metadata.timeKind, 'datetime', 'a PVGIS file has a calendar axis');
+    assert.equal(pvgis.metadata.timeName, 'time', 'its time column is the axis, not a row index');
+    const hours = pvgis.variables.time.data;
+    assert.equal(new Date(hours[0]).toISOString(), '2025-01-01T00:00:00.000Z');
+    assert.equal(hours[1] - hours[0], 3600000, 'one hour a row');
+    // Read with the dialog's Custom pattern, which the SQL reader of a file
+    // in memory-saving mode reads too (csvCustomFormatSql).
+    const source = detectCsvTimeAxis(['time', 'G(i)'], [['20250101:0000', '0'], ['20250101:0100', '0'], ['20251231:2300', '1']]);
+    assert.equal(source.strategy, 'custom-format');
+    assert.equal(source.format.pattern, 'yyyyMMdd:HHmm');
+    assert.equal(customDatetimePatternInfo(source.format.pattern).format, '%Y%m%d:%H%M');
+    assert.equal(new Date(parseCsvTimeValue(source, ['20251231:2300', '1'], 2)).toISOString(), '2025-12-31T23:00:00.000Z');
+    assert.equal(detectCsvTimeAxis(['time', 'y'], [['20251301:0000', '1'], ['20251332:2500', '2'], ['x', '3']]).kind, 'index',
+        'a month 13 is no date');
+
+    // #629: the time is the epoch column, not T_K (a lone "t" is a time only
+    // as the whole name or with its unit).
+    const unix = await parser.parse(readFileSync(new URL('../test-files/csv/15_unix_timestamp_seconds.csv', import.meta.url)));
+    assert.equal(unix.metadata.timeKind, 'numeric');
+    assert.equal(unix.metadata.timeName, '# unix_epoch_seconds', 'the axis is the epoch column, not T_K');
+    assert.equal(unix.variables[unix.metadata.timeName].data[0], 1735689600);
+    const kindOf = header => detectCsvTimeAxis([header, 'y'], [['0', '1'], ['1', '2'], ['2', '3']]).kind;
+    for (const header of ['t', 't [s]', 't_ms', 'time', 'unix_epoch_seconds']) assert.equal(kindOf(header), 'numeric', header);
+    for (const header of ['T_K', 'T_amb', 't1']) assert.equal(kindOf(header), 'index', header);
+    console.log('PVGIS and Unix-seconds time axis tests passed.');
+}

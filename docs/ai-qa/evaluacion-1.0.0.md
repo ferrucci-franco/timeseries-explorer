@@ -247,12 +247,12 @@ Sobre **E10** esta sección decía que el asistente no puede dibujar una columna
 
 ### Defectos de la app encontrados
 
-Comprobados uno por uno contra la build evaluada. Ninguno se arregló durante la evaluación; cada uno pasa a un issue.
+Comprobados uno por uno contra la build evaluada. Ninguno se arregló durante la evaluación. Cada uno tiene su issue y se arregló después de la corrida, así que una nueva evaluación los mide sobre otro commit.
 
-1. **Fechas `YYYYMMDD:HHMM` (estilo PVGIS) no se reconocen** (E05): `14_pvgis_style_with_comments.csv` abre con el índice como eje y `time` como texto, y ningún comando elige otra columna de tiempo.
-2. **Una fila de encabezado que empieza con `#` se toma como comentario** (E15): `15_unix_timestamp_seconds.csv` pierde el nombre de su primera columna y la app usa `T_K` como tiempo. El asistente lo esquivó; el escenario se resolvió.
-3. **El extremo final de un rango entra en el histograma y en la exportación CSV** (E28, E31), aunque la descripción de `Range` dice que un día o un mes termina donde empieza el siguiente y deja fuera esa muestra: «solo enero» exporta 745 filas (la última, el 1 de febrero a las 00:00) y «el primer día» toma 145 observaciones en vez de 144.
-4. **La correlación en modo ahorro de memoria cuenta 2 pares de menos** (E30): sobre `correlation-large.csv` da `n_pair` 2 819 880 con `n_excluded` 180 118 y `n_scope` 3 000 000; el archivo tiene 2 819 882 pares válidos.
+1. **Fechas `YYYYMMDD:HHMM` (estilo PVGIS) no se reconocen** (E05): `14_pvgis_style_with_comments.csv` abre con el índice como eje y `time` como texto, y ningún comando elige otra columna de tiempo. Issue #628.
+2. **`15_unix_timestamp_seconds.csv` abre con `T_K` como tiempo** (E15). El asistente lo esquivó; el escenario se resolvió. Issue #629. Al arreglarlo se vio que la causa no era el `#` del encabezado, que la app conserva en el nombre, sino que la «t» de `T_K` se leía como «tiempo», y que «epoch» no se reconocía como nombre de una columna de tiempo.
+3. **El extremo final de un rango entra en el histograma y en la exportación CSV** (E28, E31), aunque la descripción de `Range` dice que un día o un mes termina donde empieza el siguiente y deja fuera esa muestra: «solo enero» exporta 745 filas (la última, el 1 de febrero a las 00:00) y «el primer día» toma 145 observaciones en vez de 144. Issue #630: la app lee los dos extremos, en análisis y exportación como en la interfaz; lo que estaba mal era la descripción, que ahora lo dice y explica cómo tomar un mes solo.
+4. **La correlación en modo ahorro de memoria cuenta 2 pares de menos** (E30): sobre `correlation-large.csv` da `n_pair` 2 819 880 con `n_excluded` 180 118 y `n_scope` 3 000 000; el archivo tiene 2 819 882 pares válidos. Issue #631: DuckDB contaba bien; el resumen que recibe el asistente redondeaba los conteos a seis cifras.
 
 También: tras el Cancel de E28 la app volvió al resultado anterior y a sus ajustes, como debe, pero el asistente relanzó el cálculo en el mismo turno sin decir que el usuario lo había cancelado.
 

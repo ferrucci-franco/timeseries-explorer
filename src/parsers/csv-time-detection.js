@@ -52,7 +52,11 @@ const TIME_HEADER_KEYWORDS = [
     { kw: 'day',        weight: 0.55, kind: 'date' },
     { kw: 'jour',       weight: 0.55, kind: 'date' },
     { kw: 'dia',        weight: 0.55, kind: 'date', exact: true },
-    { kw: 't',          weight: 0.45, kind: 'time', exact: true },
+    // A lone "t" is the whole name ("t", "t [s]"), never the first token of
+    // another: "T_K" is a temperature (#629). See scoreHeader.
+    { kw: 't',          weight: 0.45, kind: 'time', exact: true, whole: true },
+    // "unix_epoch_seconds", "epoch": a count of seconds since 1970 (#629).
+    { kw: 'epoch',      weight: 0.85, kind: 'time' },
 ];
 
 // Headers that look time-ish but are really counters/indexes.
@@ -62,8 +66,14 @@ const NEGATIVE_HEADER_SUBSTRINGS = [
 ];
 const NEGATIVE_HEADER_EXACT = ['n', 'no', 'num', 'id', 'n°'];
 
+// What may follow a lone "t" for it to stay a time: its unit ("t [s]", "t_ms").
+const UNIT_TOKENS = new Set(['s', 'sec', 'secs', 'second', 'seconds', 'ms', 'us', 'ns', 'min', 'mins', 'minutes', 'h', 'hr', 'hrs', 'hours', 'd', 'days']);
+
 // Excel serial reasonable bounds: serial 1 = 1900-01-01, 80000 ≈ year 2119.
 const EXCEL_SERIAL_MIN = 1;
+
+// The pattern a PVGIS time column is read with (yyyyMMdd:HHmm, #628).
+const COMPACT_DATETIME_PATTERN = 'yyyyMMdd:HHmm';
 const EXCEL_SERIAL_MAX = 80000;
 
 // Excel epoch is 1899-12-30 in UTC (offset accounts for the 1900 leap bug).
@@ -627,8 +637,9 @@ function scoreHeader(norm) {
         NEGATIVE_HEADER_SUBSTRINGS.some(s => norm.includes(s));
 
     let best = { score: 0, kind: null, matched: null };
-    for (const { kw, weight, kind, exact } of TIME_HEADER_KEYWORDS) {
-        const match = exact ? (norm === kw || tokens.includes(kw)) : norm.includes(kw);
+    for (const { kw, weight, kind, exact, whole } of TIME_HEADER_KEYWORDS) {
+        const match = whole ? (norm === kw || (tokens[0] === kw && UNIT_TOKENS.has(tokens.slice(1).join(' '))))
+            : exact ? (norm === kw || tokens.includes(kw)) : norm.includes(kw);
         if (match && weight > best.score) best = { score: weight, kind, matched: kw };
     }
 
@@ -845,6 +856,7 @@ function profileColumnContent(sample, colIdx, delimiter) {
         tzMode: null,          // 'utc' | 'offset' | 'naive'
         fractionComma: 0,      // 10:05:22,123 — European loggers
         weekdayPrefix: 0,      // "Mon, 15 Jan 2024"
+        compactDateTime: 0,    // 20250101:1200, as PVGIS writes its hourly series (#628)
     };
 
     // A comma-delimited file with quoted decimal commas ("0,050", MoTeC):
@@ -951,6 +963,16 @@ function profileColumnContent(sample, colIdx, delimiter) {
             continue;
         }
 
+        // yyyyMMdd:HHmm, the time column of a PVGIS hourly export.
+        const compact = cell.match(/^(\d{4})(\d{2})(\d{2}):(\d{2})(\d{2})$/);
+        if (compact) {
+            if (isValidDate(+compact[1], +compact[2], +compact[3]) && +compact[4] < 24 && +compact[5] < 60) {
+                profile.compactDateTime++;
+                profile.hasTimePart++;
+            }
+            continue;
+        }
+
         const mn = matchMonthNameDate(cell);
         if (mn) {
             profile.monthNameDate++;
@@ -994,6 +1016,21 @@ function evaluateSingleColumn(col, preferred) {
         : 0;
     const decimalYear = profileDecimalYear(content.numericValues);
     const matlabDatenum = profileMatlabDatenum(content.numericValues);
+
+    // ---- Datetime: yyyyMMdd:HHmm (PVGIS) -------------------------------
+    // Read as the dialog's Custom pattern, so the file in memory and the
+    // file in memory-saving mode (csvCustomFormatSql) read it alike (#628).
+    if (content.compactDateTime / content.nonEmpty >= 0.8) {
+        out.push({
+            mode: 'single',
+            kind: 'datetime',
+            sourceIndexes: [col.index],
+            score: clamp01(0.5 * headerScore.score + 0.7),
+            format: { pattern: COMPACT_DATETIME_PATTERN, hasTime: true, timezone: 'floating', excelSerial: false },
+            descTag: 'custom-format',
+            col,
+        });
+    }
 
     // ---- Datetime: ISO ----------------------------------------------------
     if (fIso >= 0.8) {
@@ -1367,6 +1404,13 @@ function buildResult(best, headers, delimiter, warnings) {
         const h = parseHeader(headers[idx]?.raw, idx);
         name = h.name;
         description = h.description || `Numeric time from column "${name}"`;
+    } else if (best.descTag === 'custom-format') {
+        const idx = best.sourceIndexes[0];
+        const pattern = best.format.pattern;
+        parse = (row) => parseCustomFormatMs(row?.[idx], pattern);
+        const h = parseHeader(headers[idx]?.raw, idx);
+        name = h.name;
+        description = '[datetime]';
     } else if (best.descTag === 'iso-datetime') {
         const idx = best.sourceIndexes[0];
         parse = (row) => parseIsoMs(row?.[idx]);
