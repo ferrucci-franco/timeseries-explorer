@@ -108,6 +108,11 @@ assert.match(workflow, /runner: ubuntu-24\.04/);
 assert.match(workflow, /OMV_RELEASE_PLATFORM/);
 assert.match(workflow, /OMV_CHECKSUMS_FILE/);
 assert.match(workflow, /release create/);
+assert.match(
+  workflow,
+  /\n  zenodo:\n(?:    .*\n)*?    needs: \[publish, publish-manual\]\n    if: .*!cancelled\(\) && needs\.publish\.result == 'success'/,
+  'Zenodo waits for the manual it archives, and runs without it if it failed'
+);
 assert.match(workflow, /gh \"\$\{release_args\[@\]\}\" \"\$\{assets\[@\]\}\"/);
 assert.doesNotMatch(workflow, /electron-builder[^\n]*--publish/i, 'Only the explicit gh release step should publish');
 assert.match(releaseNotes, /Windows 10\/11 x64/);
