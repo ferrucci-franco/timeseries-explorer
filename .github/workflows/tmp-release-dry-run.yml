@@ -1,0 +1,30 @@
+name: TEMP release dry run
+
+# Temporary: a Windows installer to try, nothing published. Deleted before the merge.
+on:
+  push:
+    branches: [claude/blissful-cerf-v3qce1]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      OMV_REQUIRE_DUCKDB_EXTENSIONS: '1'
+      OMV_REQUIRE_PYODIDE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm.cmd ci
+      - run: npm.cmd run desktop:dist:windows:x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unditas-1.0.0-prueba-2-windows
+          retention-days: 3
+          path: desktop-dist/*setup*.exe
+          if-no-files-found: error
