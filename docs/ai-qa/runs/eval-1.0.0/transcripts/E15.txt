@@ -1,0 +1,238 @@
+# E15  files=['test-files/csv/15_unix_timestamp_seconds.csv'] lazy=False
+# setup: [{"name":"15_unix_timestamp_seconds","mode":"memory","rows":null}]
+chat ready
+
+
+## TURN 1 (11s, retries 0) USER: Quiero comprobar si la presión y la temperatura de esta medición tienen una relación lineal. Poné la temperatura en el eje horizontal y la presión en el vertical, ajustá una recta y dame la ecuación y el R².
+[ai-chat-msg ai-chat-meta] 25,831 tokens in (22,327 from the cache) · 116 out
+[TOOL] ⚙ get_state · done · 5 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (5 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "60c7884f",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "15_unix_timestamp_seconds.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "T_K",
+          "kind": "seconds",
+          "unit": "",
+          "start": 293.15,
+          "end": 329.1
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "# unix_epoch_seconds",
+              "unit": ""
+            },
+            {
+              "name": "p_bar",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_bn7qh7t",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,191 tokens in (22,321 from the cache) · 521 out
+[TOOL] ⚙ list_variables · done · 1 ms
+What the assistant sent
+{
+  "file": "f1"
+}
+What went back to the assistant (1 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "total": 2,
+    "matched": 2,
+    "offset": 0,
+    "variables": [
+      {
+        "name": "# unix_epoch_seconds",
+        "unit": ""
+      },
+      {
+        "name": "p_bar",
+        "unit": ""
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,780 tokens in (24,346 from the cache) · 710 out
+[TOOL] ⚙ create_formula · done · 13 ms
+What the assistant sent
+{
+  "name": "Temperature",
+  "file": "f1",
+  "formula": "`T_K`"
+}
+What went back to the assistant (13 ms)
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "Temperature",
+    "formula": "`T_K`"
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,529 tokens in (24,344 from the cache) · 94 out
+[TOOL] ⚙ set_plot_type · done · 3011 ms
+What the assistant sent
+{
+  "plot": "p_bn7qh7t",
+  "type": "phase2d"
+}
+What went back to the assistant (3011 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_bn7qh7t",
+    "type": "phase2d",
+    "previous": "timeseries",
+    "changed": true,
+    "signals": [],
+    "note": "add_signal fills it with \"pairs\" ({x, y})."
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,694 tokens in (24,336 from the cache) · 64 out
+[TOOL] ⚙ add_signal · done · 113 ms
+What the assistant sent
+{
+  "plot": "p_bn7qh7t",
+  "pairs": [
+    {
+      "y": {
+        "file": "f1",
+        "name": "p_bar"
+      },
+      "x": {
+        "name": "Temperature",
+        "file": "f1"
+      }
+    }
+  ]
+}
+What went back to the assistant (113 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_bn7qh7t",
+    "added": [
+      {
+        "file": "f1",
+        "x": "Temperature",
+        "y": "p_bar"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "pairs": [
+      {
+        "file": "f1",
+        "x": "Temperature",
+        "y": "p_bar"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,843 tokens in (24,329 from the cache) · 50 out
+[TOOL] ⚙ set_analysis · done · 551 ms
+What the assistant sent
+{
+  "params": {
+    "models": [
+      "linear"
+    ]
+  },
+  "analysis": "phase2d-fit",
+  "plot": "p_bn7qh7t"
+}
+What went back to the assistant (551 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_bn7qh7t",
+    "analysis": "phase2d-fit",
+    "settings": {
+      "models": [
+        "linear"
+      ],
+      "displayMode": "lines",
+      "markerSize": 4,
+      "markerOpacity": 0.65
+    },
+    "range": {
+      "full": true
+    },
+    "status": "done",
+    "on_screen": "the result alone (time series hidden); its settings in a panel at the plot's right",
+    "result": {
+      "fits": [
+        {
+          "pair_index": 1,
+          "file": "15_unix_timestamp_seconds",
+          "x": "Temperature",
+          "y": "p_bar",
+          "temporal_scope": "all",
+          "model": "linear",
+          "n_scope": 720,
+          "n_pair": 720,
+          "n_excluded": 0,
+          "n_displayed": 720,
+          "min_x": 293.15,
+          "max_x": 329.1,
+          "linear_intercept": -1.9185,
+          "linear_slope": 0.01,
+          "pearson_r": 1,
+          "r_squared": 1,
+          "rmse": 5.08972e-9,
+          "status": "ok"
+        }
+      ]
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] El análisis de los datos indica que existe una relación lineal perfecta entre la temperatura y la presión (con un R² de 1.0).Aquí tienes los resultados del ajuste:•Ecuación: Presión = 0.01 × Temperatura - 1.9185•R²: 1.0La relación es extremadamente precisa para este conjunto de datos.
+[ai-chat-msg ai-chat-meta] 28,153 tokens in (24,323 from the cache) · 148 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/eval/dl/shot-019-E15-t1.png
+
+## ERRORS []

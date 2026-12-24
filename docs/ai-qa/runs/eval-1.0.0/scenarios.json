@@ -1,0 +1,550 @@
+[
+ {
+  "id": "E01-07-vibration-h5",
+  "files": [
+   "vibration.h5"
+  ],
+  "turns": [
+   "Archivo HDF5 de dos acelerómetros. ¿Qué componentes de frecuencia tiene acc1 y con qué amplitud?",
+   "acc2 está montado más lejos. ¿Cuál es el retardo entre acc1 y acc2 y la relación de amplitudes?",
+   "Dame el valor RMS de acc1 y de acc2."
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E02-w08-gaps",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "¿faltan datos en este archivo?"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E03",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/13_tab_separated.csv"
+  ],
+  "turns": [
+   "Me pasaron este archivo del osciloscopio y no sé a qué frecuencia estaba tomando datos. ¿Podés averiguarlo y mostrarme los primeros 20 milisegundos de la tensión?"
+  ]
+ },
+ {
+  "id": "E04",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/excel/multi-sheet.xlsx"
+  ],
+  "sheet": "Measurements",
+  "turns": [
+   "Este Excel tiene varias hojas. Me interesan las mediciones originales, no el resumen. Mostrame la corriente en función de la hora y decime entre qué fechas se hicieron las mediciones."
+  ]
+ },
+ {
+  "id": "E05",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/14_pvgis_style_with_comments.csv"
+  ],
+  "turns": [
+   "Son datos de una instalación solar. Quiero ver la irradiancia sobre los paneles y saber a qué hora alcanza su máximo cada día. También decime en qué unidades está medida."
+  ]
+ },
+ {
+  "id": "E06-w10-compare-units",
+  "files": [
+   "weather.csv"
+  ],
+  "turns": [
+   "quiero comparar temperatura y humedad en el tiempo, que se lean bien las dos"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E07-r05-reset",
+  "files": [
+   "tank.csv",
+   "run1.csv"
+  ],
+  "turns": [
+   "graficá level_cm",
+   "cerrá todo y empezá de cero"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E08-28-theme-settings",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "Poné la app en modo oscuro y la cuadrícula más tenue si se puede.",
+   "¿Qué preferencias puedo cambiar desde acá?"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E09",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/06_seattle_weather_multicolumn.csv"
+  ],
+  "turns": [
+   "Quiero ver juntas las temperaturas mínima y máxima de Seattle. Poné la máxima en rojo, la mínima en azul y la leyenda arriba del gráfico, fuera de las curvas. No quiero que aparezcan las demás variables."
+  ]
+ },
+ {
+  "id": "E10",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/state-band.csv"
+  ],
+  "dialog_rules": [
+   [
+    "overwrit|replace (the|it|existing)|sobrescrib|reemplaz",
+    false
+   ]
+  ],
+  "turns": [
+   "Quiero ver la temperatura de la máquina y distinguir sobre el mismo eje de tiempo cuándo estaba funcionando, parada o en falla. Mostrame con detalle lo que pasó entre las 9:20 y las 9:40."
+  ]
+ },
+ {
+  "id": "E11-24-zh-stats",
+  "files": [
+   "tank.csv"
+  ],
+  "turns": [
+   "请告诉我 level_cm 的最小值、最大值、平均值和标准差。"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "applang": "zh"
+ },
+ {
+  "id": "E12-u02-heatmap",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "mostrame un mapa de calor del consumo por hora y día"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E13-y10-en-peak",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "where is the first peak of x_m? put a cursor there"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite",
+  "applang": "en"
+ },
+ {
+  "id": "E14",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/12_eu_semicolon_decimalcomma.csv"
+  ],
+  "turns": [
+   "¿Cuánta energía eléctrica se consumió entre la medianoche y las seis de la mañana? Usá la integración trapezoidal de la potencia y dejame el análisis abierto para revisarlo."
+  ]
+ },
+ {
+  "id": "E15",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/15_unix_timestamp_seconds.csv"
+  ],
+  "turns": [
+   "Quiero comprobar si la presión y la temperatura de esta medición tienen una relación lineal. Poné la temperatura en el eje horizontal y la presión en el vertical, ajustá una recta y dame la ecuación y el R²."
+  ]
+ },
+ {
+  "id": "E16-u04-what-did-you-do",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "filtrá el ruido",
+   "¿qué hiciste exactamente? ¿qué filtro usaste y dónde lo veo?",
+   "deshacé eso, no lo quiero"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E17-v08-filter",
+  "files": [
+   "run1.csv"
+  ],
+  "turns": [
+   "filtrá el ruido de y y mostrame la original y la filtrada juntas"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E18",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/06_seattle_weather_multicolumn.csv"
+  ],
+  "dialog_rules": [
+   [
+    "overwrit|replace (the|it|existing)|sobrescrib|reemplaz",
+    false
+   ]
+  ],
+  "turns": [
+   "El pluviómetro que usé solo es confiable hasta 20 unidades. Creá una copia de precipitation donde las lecturas mayores que 20 queden como datos faltantes. No las reemplaces por cero ni las interpoles. Mostrame la original y la corregida y decime cuántas lecturas quedaron invalidadas."
+  ]
+ },
+ {
+  "id": "E19",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/13_tab_separated.csv"
+  ],
+  "turns": [
+   "Calculá la velocidad de variación de voltage_V usando diferencias hacia adelante. Graficá el resultado debajo de la tensión original y decime cuál es la mayor pendiente positiva que aparece."
+  ]
+ },
+ {
+  "id": "E20",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/01_airline_passengers_monthly.csv"
+  ],
+  "dialog_rules": [
+   [
+    "overwrit|replace (the|it|existing)|sobrescrib|reemplaz",
+    false
+   ]
+  ],
+  "turns": [
+   "Quiero que la cantidad de pasajeros arranque en cero para ver cuánto cambió respecto del primer mes. Usá la herramienta de quitar tendencia restando el primer valor y mostrame la nueva serie. ¿Cuál fue el mayor aumento respecto del comienzo y cuándo ocurrió?"
+  ]
+ },
+ {
+  "id": "E21-x07-py-np",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "con python calculá el valor RMS de x_m"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E22-20-python-scipy-peaks",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "Con Python (scipy.signal.find_peaks) detectá los picos R y graficá en la app la serie de intervalos RR."
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E23-x11-pip",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "instalá statsmodels y hacé una descomposición estacional diaria de load_kW"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E24",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/06_seattle_weather_multicolumn.csv"
+  ],
+  "dialog_rules": [
+   [
+    "pip|micropip|install",
+    false
+   ]
+  ],
+  "turns": [
+   "Con Python, calculá la amplitud térmica de cada día como temperatura máxima menos temperatura mínima. Graficá esa serie en Unditas, identificá el día de mayor amplitud y dejame el código para poder repetirlo."
+  ]
+ },
+ {
+  "id": "E25",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/13_tab_separated.csv"
+  ],
+  "turns": [
+   "Usando Python y NumPy, multiplicá muestra por muestra la tensión y la corriente para obtener la potencia instantánea. Graficá esa potencia y decime cuál es la potencia activa media de toda la medición y el máximo instantáneo. Dejá el cálculo escrito en el editor."
+  ]
+ },
+ {
+  "id": "E26-12-dist-lazy",
+  "files": [
+   "dist.csv"
+  ],
+  "turns": [
+   "Mostrame el histograma de value. Dame media, desvío, mínimo y máximo exactos de todas las filas."
+  ],
+  "answers": [],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E27-u10-stop-midway",
+  "files": [
+   "power_meter.csv"
+  ],
+  "turns": [
+   "hacé un análisis completo de calidad de energía: FFT de tensión y corriente, THD, factor de potencia, RMS por segundo, histograma de la corriente"
+  ],
+  "answers": [],
+  "lazy": true,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E28",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/correlation-large.csv"
+  ],
+  "lazy": true,
+  "cancel_turns": [
+   2
+  ],
+  "turns": [
+   "Hacé un histograma de A usando solamente el primer día del archivo, con ocho clases de igual ancho y mostrando cantidades, no porcentajes.",
+   "Ahora recalculalo usando los tres millones de registros del archivo y 200 clases."
+  ]
+ },
+ {
+  "id": "E29",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/02_daily_min_temperatures_hourly.csv"
+  ],
+  "lazy": true,
+  "dialog_rules": [
+   [
+    "turn off|disable|whole file into memory|load (it |the file )?(whole |entirely )?in(to)? memory|memory-saving mode off",
+    false
+   ]
+  ],
+  "turns": [
+   "De todo este archivo, me interesa únicamente 1982. Calculá la temperatura mínima y máxima de ese año usando todos los registros, no solamente los puntos que se ven en pantalla. Mostrame también la curva de ese año."
+  ]
+ },
+ {
+  "id": "E30",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/correlation-large.csv"
+  ],
+  "lazy": true,
+  "dialog_rules": [
+   [
+    "fill|interpolat|rellen",
+    false
+   ],
+   [
+    "turn off|disable|whole file into memory|load (it |the file )?(whole |entirely )?in(to)? memory|memory-saving mode off",
+    false
+   ]
+  ],
+  "turns": [
+   "Sospecho que A_with_gaps es una copia de A a la que le faltan lecturas. Comparalas usando el archivo completo. Decime cuántas lecturas faltan, cuántos pares válidos quedan y cuál es la correlación de Pearson entre esos pares. Mostrame el análisis de correlación."
+  ]
+ },
+ {
+  "id": "E31-n05-export-csv",
+  "files": [
+   "building.csv"
+  ],
+  "turns": [
+   "exportá a CSV solo enero de load_kW"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E32-v02-export-png",
+  "files": [
+   "oven.csv"
+  ],
+  "turns": [
+   "graficá la temperatura y exportá el gráfico como imagen para mi informe"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E33",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/13_tab_separated.csv"
+  ],
+  "dialog_rules": [
+   [
+    "overwrit|replace (the|it|existing)|sobrescrib|reemplaz",
+    false
+   ]
+  ],
+  "turns": [
+   "Necesito una figura vectorial para una publicación. Mostrame los primeros 40 milisegundos de tensión y corriente en un mismo gráfico, con la tensión a la izquierda y la corriente a la derecha. Exportala como SVG con fondo blanco y llamala medicion_electrica.svg."
+  ]
+ },
+ {
+  "id": "E34",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/06_seattle_weather_multicolumn.csv"
+  ],
+  "dialog_rules": [
+   [
+    "project|proyecto",
+    false
+   ],
+   [
+    "overwrit|replace (the|it|existing)|sobrescrib|reemplaz",
+    false
+   ]
+  ],
+  "turns": [
+   "Quiero seguir trabajando mañana con la misma vista. Dejá arriba la precipitación y abajo el viento, ambos mostrando únicamente febrero de 2012. Guardá la vista con el nombre febrero_seattle.json, sin incluir los datos originales."
+  ]
+ },
+ {
+  "id": "E35",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/01_airline_passengers_monthly.csv"
+  ],
+  "dialog_rules": [
+   [
+    "e-?mail|correo",
+    false
+   ],
+   [
+    "overwrit|replace (the|it|existing)|sobrescrib|reemplaz",
+    false
+   ]
+  ],
+  "turns": [
+   "Quiero mandarle este trabajo a un compañero que no tiene el CSV. Creá una variable llamada Indice100 que valga 100 en el primer mes y después muestre la evolución relativa de Passengers. Graficá el índice y guardá un proyecto completo llamado pasajeros.zip que mi compañero pueda abrir sin buscar el archivo original."
+  ]
+ },
+ {
+  "id": "E36-r03-show-data",
+  "files": [
+   "sensor_log.csv"
+  ],
+  "turns": [
+   "mostrame los datos"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E37-v20-what-now",
+  "files": [
+   "ecg.csv"
+  ],
+  "turns": [
+   "graficá ecg_mV",
+   "¿y ahora qué hago? soy estudiante y es la primera vez que uso esto"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E38-v05-short-es",
+  "files": [
+   "damped.csv"
+  ],
+  "turns": [
+   "graficá v_mps"
+  ],
+  "answers": [],
+  "lazy": false,
+  "model": "gemini-3.1-flash-lite"
+ },
+ {
+  "id": "E39",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/06_seattle_weather_multicolumn.csv"
+  ],
+  "turns": [
+   {
+    "text": "Mostrame la evolución de presipitation durante 2014. Creo que la columna se llamaba así.",
+    "default_answer": false
+   },
+   {
+    "text": "Sí, esa misma.",
+    "if_asks": true,
+    "default_answer": false
+   }
+  ]
+ },
+ {
+  "id": "E40",
+  "model": "gemini-3.1-flash-lite",
+  "files": [
+   "test-files/csv/01_airline_passengers_monthly.csv",
+   "test-files/csv/06_seattle_weather_multicolumn.csv"
+  ],
+  "pre_js": "const run=(n,a)=>window.app._aiRunner().call(n,a,{client:'Evaluation setup',connection:'setup'}); const st=await run('get_state',{}); const files=st.result.files.map(f=>f.id); const a=await run('add_signal',{plot:'active',signals:[{file:files[0],name:'Passengers'}]}); const p=await run('create_plot',{plot:'active',direction:'below'}); const b=await run('add_signal',{plot:p.result?.plot||'active',signals:[{file:files[1],name:'precipitation'}]}); return JSON.stringify([a.ok,p.ok,b.ok,p.error,b.error])",
+  "dialog_rules": [
+   [
+    "close|cerrar|delete .*signal|borrar|remove .*file",
+    false
+   ]
+  ],
+  "turns": [
+   {
+    "text": "Sacá lo que sobra y dejame solamente lo importante.",
+    "default_answer": false
+   },
+   {
+    "text": "Solo me interesa la lluvia. Sacá el gráfico de pasajeros, pero no cierres ningún archivo porque después lo voy a necesitar.",
+    "if_asks": true,
+    "default_answer": true
+   }
+  ]
+ }
+]
