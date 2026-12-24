@@ -3,7 +3,7 @@
 // with a stand-in for the page, and is driven by the official MCP client over
 // HTTP and, through the bridge, over stdio. docs/ai-control-design.md, 12.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +27,7 @@ const server = createAiMcpServer({
     preferredPort: 18977,
     getToken: () => token,
     endpointFile,
+    endpointCheckMs: 50,
     version: '9.9.9',
     loadCatalog: () => import(catalogUrl),
     dispatch: async (call) => {
@@ -227,7 +228,32 @@ await test('bridge: initialize, tools/list and tools/call over stdio', async () 
     }
 });
 
+await test('two copies of the app: when the other one closes, this one is reachable again', async () => {
+    const waitFor = async (check, what) => {
+        for (let i = 0; i < 100; i++) {
+            if (check()) return;
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        assert.fail(what);
+    };
+    const pid = () => { try { return JSON.parse(fs.readFileSync(endpointFile, 'utf8')).pid; } catch (_) { return 0; } };
+    // The other copy, still open: its file is left alone.
+    fs.writeFileSync(endpointFile, JSON.stringify({ url: 'http://127.0.0.1:1/mcp', token, pid: process.ppid }));
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal(pid(), process.ppid);
+    // It closed and took the file with it.
+    fs.rmSync(endpointFile);
+    await waitFor(() => pid() === process.pid, 'the file was not written again');
+    assert.equal(JSON.parse(fs.readFileSync(endpointFile, 'utf8')).url, url);
+    // It was killed and left the file behind.
+    const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    fs.writeFileSync(endpointFile, JSON.stringify({ url: 'http://127.0.0.1:1/mcp', token, pid: ended }));
+    await waitFor(() => pid() === process.pid, 'the file of an ended copy stayed');
+});
+
 await server.stop();
+// The check must not bring it back.
+await new Promise(resolve => setTimeout(resolve, 150));
 
 await test('stopping removes the endpoint file', async () => {
     assert.equal(fs.existsSync(endpointFile), false);

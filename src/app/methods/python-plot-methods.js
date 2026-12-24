@@ -93,7 +93,9 @@ function sameValues(a, b) {
     return true;
 }
 
-const sameSource = (a, b) => a.name === b.name && (a.column ?? null) === (b.column ?? null);
+// A column of a dataset comes from Python ({ name, column }) or, to be paired
+// with one that does, from an open file ({ name, fileId }).
+const sameSource = (a, b) => a.name === b.name && (a.column ?? null) === (b.column ?? null) && (a.fileId ?? null) === (b.fileId ?? null);
 
 function abortError() {
     const error = new Error('Aborted');
@@ -314,7 +316,7 @@ export function installPythonPlotMethods(ViewerApp) {
                 variables[column.name] = {
                     name: column.name,
                     data: column.values,
-                    description: '',
+                    description: column.description || '',
                     kind: 'variable',
                     dataType: 'real',
                     isConstant: this.parser._isConstantValues(column.values),
@@ -349,8 +351,180 @@ export function installPythonPlotMethods(ViewerApp) {
          * @returns {Promise<{ info: object, axis: Float64Array, values: (Float64Array|null)[] } | { failed: string }>}
          */
         async _pythonFetch(spec, sources) {
-            if (spec.axis.kind === 'file') return this._pythonFetchOverFile(spec, sources);
-            return this._pythonAsk(spec, spec.axis, sources);
+            const ask = spec.axis.kind === 'file'
+                ? wanted => this._pythonFetchOverFile(spec, wanted)
+                : wanted => this._pythonAsk(spec, spec.axis, wanted);
+            const own = sources.filter(source => !source.fileId);
+            const fetched = await ask(own);
+            if (fetched.failed || own.length === sources.length) return fetched;
+            // The columns that are signals of a file, read again from it.
+            const loadedFrom = this._pythonLoadedFrom(fetched.info);
+            const items = [];
+            const values = [];
+            const signatures = [];
+            let next = 0;
+            for (const source of sources) {
+                if (!source.fileId) {
+                    items.push(fetched.info.items[next]);
+                    values.push(fetched.values[next++]);
+                    signatures.push(null);
+                    continue;
+                }
+                let read;
+                try {
+                    read = await this._pythonFileColumns(source.fileId, [source.name], fetched.axis.length);
+                } catch (err) {
+                    const file = this._pythonFileLabel(source.fileId);
+                    return { failed: err?.name === 'AbortError' ? fill('pythonPlotFileCancelled', { file }) : fill('pythonPlotFileFailed', { file, detail: String(err?.message || err) }) };
+                }
+                const matches = read && this._pythonRowsMatch({ axis: spec.axis, loadedFrom, time: fetched.axis }, source.fileId, read);
+                items.push(matches ? { ok: true } : { ok: false, code: read ? 'length' : 'missing', length: read?.rows });
+                values.push(matches ? read.values[0] : null);
+                signatures.push(matches ? read.signature : null);
+            }
+            return { ...fetched, info: { ...fetched.info, items }, values, signatures };
+        },
+
+        /** The file whose signals Python was given, when the axis is their time. */
+        _pythonLoadedFrom(info) {
+            return (info.loaded && this._pythonLoaded?.[info.loaded]?.fileId) || null;
+        },
+
+        _pythonFileLabel(fileId) {
+            const entry = this.files.get(fileId);
+            return entry ? (this._fileDisplayName?.(entry) || entry.name || String(fileId)) : String(fileId);
+        },
+
+        // ─── A pair of a file's signal and a Python variable ──────────────
+
+        /**
+         * Whether row i of a dataset is row i of a file: its axis is the time
+         * of that file, or the row numbers, or the very same times.
+         */
+        _pythonRowsMatch({ axis, loadedFrom, time, stale = false }, fileId, read) {
+            if (read.rows !== time.length || !read.time) return false;
+            if (axis.kind === 'rows') return true;
+            if (!stale && (loadedFrom === fileId || (axis.kind === 'file' && axis.fileId === fileId))) return true;
+            return sameValues(time, read.time);
+        },
+
+        /**
+         * Signals of an open file as they are seen: every row, read from the
+         * file itself when it is in memory-saving mode. Stop cancels a long
+         * read. Past `maxRows` nothing is kept.
+         * @returns {Promise<{ time: Float64Array|null, values: Float64Array[], rows: number, signature: object } | null>}
+         *   null: the file is closed, or a name is not a signal of numbers over its time
+         */
+        async _pythonFileColumns(fileId, names, maxRows) {
+            const manager = this.plotManager;
+            const seen = this.files.get(fileId)?.python ? null : manager._seenColumnsInfo(fileId);
+            if (!seen || !names.every(name => seen.variables.some(variable => variable.name === name && !variable.reason))) return null;
+            const signature = { fileId, names, ...this._pythonSourceSignature(fileId, names) };
+            const time = new Float64Array(maxRows);
+            const values = names.map(() => new Float64Array(maxRows));
+            let rows = 0;
+            await this._pythonReading(fileId, seen.rowsExact ? seen.rows : 0, async (signal, onRows) => {
+                for await (const chunk of manager._seenColumns(fileId, names, { signal, chunkRows: TIME_CHUNK_ROWS })) {
+                    if (rows + chunk.time.length <= maxRows) {
+                        time.set(chunk.time, rows);
+                        names.forEach((name, position) => values[position].set(chunk.values.get(name), rows));
+                    }
+                    rows += chunk.time.length;
+                    onRows(rows);
+                    if (rows > maxRows) break;
+                }
+                if (signal.aborted) throw abortError();
+            });
+            return { time: rows === maxRows ? time : null, values, rows, signature };
+        },
+
+        /** A read of a file the panel's state counts the rows of, and its Stop cancels. */
+        async _pythonReading(fileId, total, read) {
+            const panel = this._pythonPanel;
+            const controller = new AbortController();
+            const load = { controller, rows: 0, total, fileName: this._pythonFileLabel(fileId), reading: true };
+            if (panel) {
+                panel.load = load;
+                this._pythonSyncState();
+            }
+            try {
+                return await read(controller.signal, rows => {
+                    load.rows = rows;
+                    this._pythonSyncState();
+                });
+            } finally {
+                if (panel?.load === load) panel.load = null;
+                this._pythonSyncState();
+            }
+        },
+
+        /**
+         * The signals of a pair, one side of a file and the other of a Python
+         * dataset (the plot manager's hook): the file's are copied into the
+         * dataset when their rows are the same, and the pair is drawn there,
+         * like any other. They follow the file as the dataset's axis does:
+         * marked out of date when it changes, read again by Refresh.
+         * @param {{ names: string[], fileId: string, other: { name: string, fileId: string } }} pair
+         * @returns {Promise<{ names: string[], name: string, fileId: string } | null>} null: they cannot be paired
+         */
+        async _pythonJoinPair({ names, fileId, other }) {
+            const startedInPython = this._pythonIsDataset(fileId);
+            if (startedInPython === this._pythonIsDataset(other.fileId)) return null;
+            const datasetId = startedInPython ? fileId : other.fileId;
+            const sourceId = startedInPython ? other.fileId : fileId;
+            const wanted = startedInPython ? [other.name] : names;
+            const held = () => this.plotManager.files.get(datasetId)?.data;
+            const axisOf = data => data.variables[data.metadata.timeName].data;
+            if (!held()) return null;
+            let read;
+            try {
+                read = await this._pythonFileColumns(sourceId, wanted, axisOf(held()).length);
+            } catch (err) {
+                if (err?.name !== 'AbortError') console.error('[python] pair:', err);
+                return null;
+            }
+            // As they are now: either may have changed during a long read.
+            const entry = this.files.get(datasetId);
+            const data = held();
+            if (!read || !entry?.python || !data) return null;
+            const recipe = entry.python;
+            if (!this._pythonRowsMatch({ axis: recipe.axis, loadedFrom: recipe.loadedFrom, time: axisOf(data), stale: recipe.stale }, sourceId, read)) return null;
+            const variables = [...recipe.variables];
+            const columns = Object.values(data.variables)
+                .filter(variable => variable.source === 'python' && variable.kind !== 'abscissa')
+                .map(variable => ({ name: variable.name, values: variable.data, description: variable.description }));
+            if ((columns.length + wanted.length + 1) * read.rows > this._pythonPlotLimit()) return null;
+            const taken = new Set(Object.keys(data.variables));
+            const placed = wanted.map((name, position) => {
+                const source = { name, column: null, fileId: sourceId };
+                const at = variables.findIndex(variable => sameSource(variable.source, source));
+                let own = at >= 0 ? variables[at].name : name;
+                if (at < 0) for (let n = 2; taken.has(own); n++) own = `${name} (${n})`;
+                taken.add(own);
+                const variable = { name: own, source, signature: read.signature };
+                const column = { name: own, values: read.values[position], description: this._pythonFileUnit(source) };
+                if (at >= 0) {
+                    variables[at] = variable;
+                    columns[columns.findIndex(entry => entry.name === own)] = column;
+                } else {
+                    variables.push(variable);
+                    columns.push(column);
+                }
+                return own;
+            });
+            const { metadata } = data;
+            const unit = /^\[(.*)\]$/.exec(data.variables[metadata.timeName].description || '')?.[1] || '';
+            const cls = { kind: metadata.python.axisClass, name: metadata.timeName, unit };
+            entry.python = { ...recipe, variables };
+            this._pythonReplaceData(datasetId, this._pythonBuildData(cls, axisOf(data), columns, recipe.label));
+            return startedInPython
+                ? { names, name: placed[0], fileId: datasetId }
+                : { names: placed, name: other.name, fileId: datasetId };
+        },
+
+        /** The description (with the unit) of a file's signal copied into a dataset. */
+        _pythonFileUnit(source) {
+            return this.plotManager.files.get(source.fileId)?.data?.variables?.[source.name]?.description || '';
         },
 
         /** The most numbers a drag brings; a test lowers it to see what is said past it. */
@@ -421,7 +595,6 @@ export function installPythonPlotMethods(ViewerApp) {
          * out and says so, as over any other axis.
          */
         async _pythonFetchOverFile(spec, sources) {
-            const panel = this._pythonPanel;
             const { fileId } = spec.axis;
             const entry = this.files.get(fileId);
             const seen = entry && !entry.python ? this.plotManager._seenColumnsInfo(fileId) : null;
@@ -432,27 +605,8 @@ export function installPythonPlotMethods(ViewerApp) {
             // What the file shows now: a later change of it marks the dataset
             // out of date.
             const signature = this._pythonTimeSignature(fileId);
-            const read = async () => {
-                const controller = new AbortController();
-                const load = { controller, rows: 0, total: seen.rowsExact ? seen.rows : 0, fileName, reading: true };
-                if (panel) {
-                    panel.load = load;
-                    this._pythonSyncState();
-                }
-                try {
-                    return await this._pythonFileTime(fileId, {
-                        signal: controller.signal,
-                        maxRows: Math.floor(limit / perRow),
-                        onRows: rows => {
-                            load.rows = rows;
-                            this._pythonSyncState();
-                        },
-                    });
-                } finally {
-                    if (panel?.load === load) panel.load = null;
-                    this._pythonSyncState();
-                }
-            };
+            const read = () => this._pythonReading(fileId, seen.rowsExact ? seen.rows : 0, (signal, onRows) => (
+                this._pythonFileTime(fileId, { signal, onRows, maxRows: Math.floor(limit / perRow) })));
             const tooLarge = rows => ({ failed: fill('pythonPlotTooLarge', { rows: i18n.formatNumber(rows), limit: i18n.formatNumber(limit) }) });
             let timeRead = null;
             let fetched = null;
@@ -622,8 +776,9 @@ export function installPythonPlotMethods(ViewerApp) {
             const variables = [];
             wanted.forEach((variable, position) => {
                 if (values[position]) {
-                    columns.push({ name: variable.name, values: values[position] });
-                    variables.push(variable);
+                    const signature = fetched.signatures?.[position];
+                    columns.push({ name: variable.name, values: values[position], description: variable.source.fileId ? this._pythonFileUnit(variable.source) : '' });
+                    variables.push(signature ? { ...variable, signature } : variable);
                 } else {
                     this._pythonAppend('info', `${this._pythonItemFailure(variable.source, info.items[position], info.rows)} ${i18n.t('pythonPlotLeftOut')}\n`);
                 }
@@ -633,6 +788,7 @@ export function installPythonPlotMethods(ViewerApp) {
             const record = {
                 key,
                 axis: spec.axis,
+                loadedFrom: this._pythonLoadedFrom(info),
                 seconds: !!spec.seconds,
                 variables,
                 stale,
@@ -643,20 +799,8 @@ export function installPythonPlotMethods(ViewerApp) {
             const existing = fileId ? this.files.get(fileId) : null;
             if (existing) {
                 const data = this._pythonBuildData(cls, axis, columns, existing.python.label);
-                const before = this.plotManager.files.get(fileId)?.data;
                 existing.python = { ...record, label: existing.python.label };
-                if (this._pythonSameData(before, data)) {
-                    this._renderFilesList?.();
-                    return fileId;
-                }
-                // The formulas written on the dataset, and what the Data Tools
-                // made of it, are computed again on the new values.
-                this._reapplyDerivedVariables?.(fileId, data);
-                this._reapplyDataToolVariables?.(fileId, data);
-                existing.savedCopyName = '';
-                this.plotManager.updateFileData(fileId, data);
-                if (this.activeFileId === fileId) this.renderVariablesTree(data.tree);
-                this._renderFilesList?.();
+                this._pythonReplaceData(fileId, data);
                 return fileId;
             }
             const label = this._pythonAxisLabel(cls);
@@ -695,6 +839,20 @@ export function installPythonPlotMethods(ViewerApp) {
             }
             this._updateActionButtons?.();
             return id;
+        },
+
+        /** A dataset's new values, unless they are the ones it held. */
+        _pythonReplaceData(fileId, data) {
+            if (!this._pythonSameData(this.plotManager.files.get(fileId)?.data, data)) {
+                // The formulas written on the dataset, and what the Data Tools
+                // made of it, are computed again on the new values.
+                this._reapplyDerivedVariables?.(fileId, data);
+                this._reapplyDataToolVariables?.(fileId, data);
+                this.files.get(fileId).savedCopyName = '';
+                this.plotManager.updateFileData(fileId, data);
+                if (this.activeFileId === fileId) this.renderVariablesTree(data.tree);
+            }
+            this._renderFilesList?.();
         },
 
         /** Whether a dataset rebuilt from Python holds exactly what it held. */
@@ -740,12 +898,14 @@ export function installPythonPlotMethods(ViewerApp) {
                     const spec = { axis: recipe.axis, seconds: recipe.seconds };
                     const fetched = await this._pythonFetch(spec, recipe.variables.map(variable => variable.source));
                     if (!this.files.has(fileId)) continue;
-                    const none = !fetched.failed && (!fetched.info.rows || !fetched.values.some(Boolean));
+                    const none = !fetched.failed && (!fetched.info.rows
+                        || !fetched.values.some((values, position) => values && !recipe.variables[position].source.fileId));
                     if (fetched.failed || none) {
                         outcome.kept++;
-                        const first = recipe.variables[0].source;
+                        const at = recipe.variables.findIndex(variable => !variable.source.fileId);
+                        const first = recipe.variables[at].source;
                         const why = fetched.failed || (fetched.info.rows
-                            ? this._pythonItemFailure(first, fetched.info.items[0], fetched.info.rows)
+                            ? this._pythonItemFailure(first, fetched.info.items[at], fetched.info.rows)
                             : fill('pythonPlotEmpty', { name: pythonVariableExpression(first) }));
                         this._pythonAppend('info', `${fill('pythonRefreshKept', { dataset: entry.name, why })}\n`);
                         continue;
@@ -782,16 +942,16 @@ export function installPythonPlotMethods(ViewerApp) {
 
         /** Whether a file the signals were loaded from is no longer what Python was given. */
         _pythonSourcesChanged() {
-            for (const record of Object.values(this._pythonLoaded || {})) {
-                if (!record?.signature) continue;
-                const now = this._pythonSourceSignature(record.fileId, record.names);
-                const then = record.signature;
-                // A file that was closed changed nothing in what was loaded.
-                if (!now) continue;
-                if (now.data !== then.data || now.transform !== then.transform || now.inverted !== then.inverted) return true;
-                if (now.arrays.some((array, position) => array !== then.arrays[position])) return true;
-            }
-            return false;
+            return Object.values(this._pythonLoaded || {})
+                .some(record => record?.signature && this._pythonSourceChanged(record.fileId, record.names, record.signature));
+        },
+
+        _pythonSourceChanged(fileId, names, then) {
+            const now = this._pythonSourceSignature(fileId, names);
+            // A file that was closed changed nothing in what was read of it.
+            if (!now) return false;
+            return now.data !== then.data || now.transform !== then.transform || now.inverted !== then.inverted
+                || now.arrays.some((array, position) => array !== then.arrays[position]);
         },
 
         /**
@@ -815,6 +975,8 @@ export function installPythonPlotMethods(ViewerApp) {
 
         /** Whether the file whose time is a dataset's axis is no longer what was read. */
         _pythonAxisFileChanged(recipe) {
+            // A signal of a file copied beside the Python variables, too.
+            if (recipe?.variables?.some(({ signature }) => signature && this._pythonSourceChanged(signature.fileId, signature.names, signature))) return true;
             const then = recipe?.axis?.kind === 'file' ? recipe.signature : null;
             if (!then) return false;
             const now = this._pythonTimeSignature(recipe.axis.fileId);

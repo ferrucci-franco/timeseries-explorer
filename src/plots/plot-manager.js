@@ -143,6 +143,9 @@ class PlotManager {
         this.onTimeAxisVariableDrop = null;
         // A Python variable dropped on a panel: (panelId, panelEl, { name, column }, { axis }).
         this.onPythonVariableDrop = null;
+        // The signals of a pair come from two files ({ names, fileId, other: { name, fileId } }):
+        // resolves to the pair in one file ({ names, name, fileId }), or null.
+        this.onPairAcrossFiles = null;
         // Optional app hook for work that blocks long enough to need saying so.
         // Given { title, hint, token }, returns { progress(text), close() }.
         // When absent the work still runs; it just runs silently.
@@ -1379,6 +1382,25 @@ class PlotManager {
             resolved = varNames.filter(name => data?.variables?.[name]?.kind !== 'abscissa');
         }
         if (!resolved.length) return;
+        // A pair is drawn from one file, row by row. The next signal of one
+        // already started comes from another file: both in one file, or said.
+        const started = resolved.length === 1 ? this._startedPair(this.plots.get(panelId)) : null;
+        const from = fileId || this.activeFileId;
+        if (started && started.fileId !== from) {
+            const other = { name: resolved[0], fileId: from };
+            const joined = await this.onPairAcrossFiles?.({ names: started.names, fileId: started.fileId, other });
+            const now = this._startedPair(this.plots.get(panelId));
+            // Given up, or another signal dropped, while it was being read.
+            if (!now || now.fileId !== started.fileId || now.names.join('\n') !== started.names.join('\n')) return;
+            if (!joined) {
+                this._alertPairAcrossFiles(started, other);
+                return;
+            }
+            now.move(joined.names, joined.fileId);
+            const live = document.querySelector(`.layout-panel[data-id="${panelId}"]`) || panelEl;
+            this.withActiveFile(joined.fileId, () => this.addTrace(panelId, joined.name, live, { axis: options.axis }));
+            return;
+        }
         const add = () => {
             if (resolved.length > 1) {
                 this._addDroppedVariables(panelId, resolved, panelEl, { axis: options.axis });
@@ -1388,6 +1410,37 @@ class PlotManager {
         };
         if (fileId) this.withActiveFile(fileId, add);
         else add();
+    }
+
+    /**
+     * The pair (or the state variables) a panel is still being given.
+     * @returns {{ names: string[], fileId: string, move: (names: string[], fileId: string) => void } | null}
+     */
+    _startedPair(plot) {
+        if (!plot) return null;
+        if (plot.mode === 'state-anim') {
+            const slots = plot.stateSlots;
+            if (!slots?.x?.length || !slots.fileId || slots.x.length >= (plot.stateAnimDim || 2)) return null;
+            return { names: [...slots.x], fileId: slots.fileId, move: (names, fileId) => { slots.x = [...names]; slots.fileId = fileId; } };
+        }
+        if (!['phase2d', 'phase2dt', 'phase3d', 'correlation'].includes(plot.mode)) return null;
+        const pending = plot.phasePending;
+        if (!pending?.x || !pending.fileId) return null;
+        return {
+            names: [pending.x, pending.y].filter(Boolean),
+            fileId: pending.fileId,
+            move: (names, fileId) => { [pending.x, pending.y = null] = names; pending.fileId = fileId; },
+        };
+    }
+
+    /** Why the signal did not complete the pair; the one before it still waits. */
+    _alertPairAcrossFiles(started, other) {
+        const nameOf = fileId => this.files.get(fileId)?.name || '';
+        const values = {
+            first: started.names.join(', '), firstFile: nameOf(started.fileId),
+            second: other.name, secondFile: nameOf(other.fileId),
+        };
+        Modal.alert(i18n.t('pairFilesTitle'), i18n.t('pairFilesBody').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''));
     }
 
     _timeseriesDropAxis(panelId, panelEl, event = null) {
@@ -1972,6 +2025,14 @@ class PlotManager {
     _addPhaseVar(panelId, varName, panelEl, plot) {
         const pp   = plot.phasePending;
         const mode = plot.mode;
+
+        // _handleVariableDrop brings a pair into one file; whoever adds a
+        // signal without it must not make one that is looked up in the wrong file.
+        const started = this._startedPair(plot);
+        if (started && started.fileId !== this.activeFileId) {
+            this._alertPairAcrossFiles(started, { name: varName, fileId: this.activeFileId });
+            return;
+        }
 
         // Fill the next empty slot in the pending trace
         if (!pp.x)                         { pp.x = varName; pp.fileId = this.activeFileId; }

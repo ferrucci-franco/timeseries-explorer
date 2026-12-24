@@ -1,7 +1,7 @@
 {
   "name": "timeseries-explorer",
   "private": true,
-  "version": "0.8.0",
+  "version": "1.0.0",
   "description": "Browser and desktop application to explore time series locally: MATLAB .mat (OpenModelica, Dymola), CSV, Excel, Parquet, netCDF and GRIB (climate grids on a map), pandas pickle, Micro-Cap and audio files.",
   "author": "Franco Ferrucci",
   "license": "MIT",

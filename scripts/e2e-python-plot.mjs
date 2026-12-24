@@ -32,6 +32,11 @@
 //     was cropped or closed says so and the dataset stays as it was. A
 //     calendar file gives a calendar axis. The same file in memory and in
 //     memory-saving mode gives the same axis, bit for bit, whole and cropped.
+// 10. A pair (2D, correlation, 3D, state animation) of a file's signal and a
+//     Python variable, in either order: both in the Python dataset, every row,
+//     in memory and in memory-saving mode alike; out of date when the file's
+//     signal changes, and Refresh reads it again. Signals of two files whose
+//     rows are not the same say so, and the first still waits.
 //
 // Without public/pyodide/ nothing runs. OMV_REQUIRE_PYODIDE=1 (CI) makes
 // that a failure.
@@ -566,7 +571,7 @@ try {
         assert.equal((await datasets(page))[NAME].stale, false);
         await page.evaluate(id => window.app._updateFileTransform(id, { timeShift: 5 }), motorId);
         assert.equal(await page.locator('.python-stale').isVisible(), true);
-        assert.match(await page.locator('.python-stale-text').innerText(), /^A file whose time is the X axis of Python variables has changed since\./);
+        assert.match(await page.locator('.python-stale-text').innerText(), /^A file these Python plots use, for their X axis or for a signal, has changed since\./);
         assert.equal(await page.locator('.python-stale-reload').innerText(), 'Refresh plots', 'nothing to load again or to run');
         assert.deepEqual(await rowBadge(page, over.id), { text: 'out of date', warning: true, hidden: false });
         assert.equal((await datasets(page))[NAME].first, 0, 'nothing is read again by itself');
@@ -742,6 +747,121 @@ try {
         }
         assert.ok(results.lazy.rows > 80000 && results.lazy.rows < 90000, `the crop leaves ${results.lazy.rows} rows`);
         assert.deepEqual(results.lazy, results.memory, 'the same axis in both modes, bit for bit: whole, and cropped and shifted');
+    }
+
+    // ─── 10. A signal of a file paired with a Python variable ─────────────
+    {
+        const payload = long();
+        const results = {};
+        const setMode = (page, mode) => page.evaluate(async wanted => {
+            const pm = window.app.plotManager;
+            const id = document.querySelector('.layout-panel').dataset.id;
+            const plot = pm.plots.get(id);
+            if (plot) Object.assign(plot, { traces: [], phaseTraces: [], phasePending: { x: null, y: null, z: null, fileId: null } });
+            await pm.setModeAsync(id, wanted);
+        }, mode);
+        const dropSignal = (page, name) => page.evaluate(wanted => {
+            const data = new DataTransfer();
+            data.setData('application/x-openmodelica-variables', JSON.stringify({ type: 'variables', names: [wanted] }));
+            document.querySelector('.layout-panel').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+        }, name);
+        const state = page => page.evaluate(() => {
+            const plot = window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id);
+            return {
+                pairs: plot.phaseTraces.map(({ x, y, z, fileId }) => ({ x, y, z, fileId })),
+                pending: { x: plot.phasePending.x, fileId: plot.phasePending.fileId },
+                slots: { x: plot.stateSlots?.x, fileId: plot.stateSlots?.fileId },
+            };
+        });
+        const pairs = async (page, count) => {
+            await page.waitForFunction(n => window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id).phaseTraces.length === n, count, { timeout: 60000 });
+            await idle(page);
+            return (await state(page)).pairs;
+        };
+        /** Every row of the pair: y = x² + 1, and a digest of x. */
+        const check = (page, pair) => page.evaluate(({ x, y, fileId }) => {
+            const { variables } = window.app.plotManager.files.get(fileId).data;
+            const [a, b] = [variables[x].data, variables[y].data];
+            let wrong = 0;
+            let sum = 0;
+            for (let i = 0; i < a.length; i++) {
+                if (b[i] !== a[i] * a[i] + 1) wrong++;
+                sum = (sum * 31 + a[i]) % 1000003;
+            }
+            return { rows: a.length, wrong, sum };
+        }, pair);
+        for (const mode of ['memory', 'lazy']) {
+            const { context, page, errors } = await openApp();
+            await page.evaluate(mb => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: mb }), mode === 'lazy' ? 1 : 4000);
+            const id = await addFile(page, payload);
+            assert.equal(await page.evaluate(fileId => !!window.app.plotManager.files.get(fileId).data._duckdb, id), mode === 'lazy');
+            await openPanel(page);
+            assert.equal((await page.evaluate(fileId => window.app._pythonLoadFile(fileId, ['v'], 'numpy'), id)).ok, true);
+            await idle(page);
+            await run(page, 'w = sig["v"]**2 + 1\n');
+
+            // X of the file, Y of Python.
+            await setMode(page, 'phase2d');
+            await dropSignal(page, 'v');
+            await page.waitForFunction(() => window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id).phasePending.x === 'v');
+            await dragOver(page, 'w', 't');
+            const [pair] = await pairs(page, 1);
+            const python = Object.values(await datasets(page))[0];
+            assert.deepEqual(pair, { x: 'v', y: 'w', z: null, fileId: python.id }, `${mode}: the pair is in the Python dataset`);
+            const first = await check(page, pair);
+            assert.deepEqual([first.rows, first.wrong], [LONG_ROWS, 0], `${mode}: every row, each with its own`);
+            assert.ok(await page.evaluate(() => {
+                const plot = window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id);
+                return plot.div.data[0].x.length > 10 && plot.div.data[0].y.length > 10;
+            }), 'and it is drawn');
+
+            // X of Python, Y of the file; the column is there already.
+            await setMode(page, 'correlation');
+            await dragOver(page, 'w', 't');
+            await page.waitForFunction(() => window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id).phasePending.x === 'w');
+            await dropSignal(page, 'v');
+            assert.deepEqual(await pairs(page, 1), [{ x: 'w', y: 'v', z: null, fileId: python.id }]);
+            assert.deepEqual(Object.values(await datasets(page))[0].variables.sort(), ['v', 'w'], 'one copy of the signal');
+
+            // The state variables of an animation, the same.
+            await setMode(page, 'state-anim');
+            await dropSignal(page, 'v');
+            await dragOver(page, 'w', 't');
+            assert.deepEqual((await state(page)).slots, { x: ['v', 'w'], fileId: python.id });
+
+            // The signal changes in its file: said, and Refresh reads it again.
+            await page.evaluate(fileId => window.app._updateFileTransform(fileId, { gain: 2 }), id);
+            assert.equal(Object.values(await datasets(page))[0].stale, true);
+            assert.equal((await page.evaluate(fileId => window.app._pythonLoadFile(fileId, ['v'], 'numpy'), id)).ok, true);
+            await run(page, 'w = sig["v"]**2 + 1\n');
+            await page.click('.python-vars-refresh');
+            await page.waitForFunction(fileId => window.app.plotManager.files.get(fileId).data.variables.v.data[1] === 2, python.id, { timeout: 60000 });
+            await idle(page);
+            const again = await check(page, pair);
+            assert.deepEqual([again.rows, again.wrong], [LONG_ROWS, 0], `${mode}: both read again`);
+            assert.equal(Object.values(await datasets(page))[0].stale, false);
+            results[mode] = { first, again };
+
+            // Another file, of other rows: said, and the X still waits.
+            const motorId = await addFile(page, motor());
+            await page.evaluate(fileId => window.app.setActiveFile(fileId), motorId);
+            await setMode(page, 'phase2d');
+            await dropSignal(page, 'a');
+            await page.waitForFunction(() => window.app.plotManager.plots.get(document.querySelector('.layout-panel').dataset.id).phasePending.x === 'a');
+            await page.evaluate(fileId => window.app.setActiveFile(fileId), id);
+            for (const drop of [() => dropSignal(page, 'v'), () => dragOver(page, 'w', 't')]) {
+                await drop();
+                await page.getByText('The two signals come from different files').waitFor();
+                await page.keyboard.press('Escape');
+                await page.getByText('The two signals come from different files').waitFor({ state: 'detached' });
+                await idle(page);
+                const now = await state(page);
+                assert.deepEqual([now.pairs, now.pending], [[], { x: 'a', fileId: motorId }]);
+            }
+            assert.deepEqual(errors, [], `no page error (${mode})`);
+            await context.close();
+        }
+        assert.deepEqual(results.lazy, results.memory, 'the same values in both modes');
     }
 
     console.log('e2e python-plot: ok');
