@@ -22,10 +22,10 @@
 //                     and `status` are written to it.
 //
 // The metadata come from CITATION.cff (title, authors, ORCID, affiliation,
-// abstract, licence, keywords, repository); the version and the date from the
-// tag and today. Running it twice for the same version does nothing the
-// second time: a published version with that number is reported, not
-// duplicated.
+// abstract, licence, keywords, repository) and its release date (today, for a
+// version that is not the file's); the version from the tag. Running it twice
+// for the same version does nothing the second time: a published version with
+// that number is reported, not duplicated.
 
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -82,6 +82,12 @@ export function readCitation(text) {
 
 const ZENODO_LICENSES = { MIT: 'mit', 'Apache-2.0': 'apache-2.0', 'GPL-3.0': 'gpl-3.0', 'BSD-3-Clause': 'bsd-3-clause' };
 
+/** The day a version was released: CITATION.cff's own, today for another version. */
+export function releaseDate(citation, version, today = new Date()) {
+    if (citation.version === version && /^\d{4}-\d{2}-\d{2}$/.test(citation['date-released'] || '')) return citation['date-released'];
+    return today.toISOString().slice(0, 10);
+}
+
 /** The deposition metadata of one version. */
 export function zenodoMetadata(citation, { version, date, tag }) {
     const repo = citation['repository-code'];
@@ -119,13 +125,18 @@ export function zenodoMetadata(citation, { version, date, tag }) {
 }
 
 // ── Zenodo ────────────────────────────────────────────────────────────────
+// Zenodo's traffic filter answers 403, before it looks at the token, to a client
+// that only says "node" — what Node's fetch sends by itself.
+const USER_AGENT = 'zenodo-publish-script/1.0';
 const LIST_PAGE_SIZE = 100;
 const LIST_MAX_PAGES = 20;
+/** An answer that is not JSON — an HTML page of the filter — as one line. */
+const plainText = body => String(body || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 export function zenodoClient({ baseUrl, token, fetchImpl = globalThis.fetch }) {
     const api = String(baseUrl || 'https://zenodo.org').replace(/\/+$/, '');
     const request = async (method, url, { json, body, headers = {} } = {}) => {
         const target = /^https?:/.test(url) ? url : `${api}${url}`;
-        const init = { method, headers: { Authorization: `Bearer ${token}`, ...headers } };
+        const init = { method, headers: { Authorization: `Bearer ${token}`, 'User-Agent': USER_AGENT, ...headers } };
         if (json !== undefined) {
             init.body = JSON.stringify(json);
             init.headers['Content-Type'] = 'application/json';
@@ -143,7 +154,7 @@ export function zenodoClient({ baseUrl, token, fetchImpl = globalThis.fetch }) {
             const fields = Array.isArray(data?.errors)
                 ? data.errors.map(e => `${e.field || '?'}: ${[].concat(e.messages || e.message || []).join(' ')}`).join('; ')
                 : '';
-            const message = typeof data === 'object' && data ? (data.message || JSON.stringify(data)) : String(data || '');
+            const message = typeof data === 'object' && data ? (data.message || JSON.stringify(data)) : plainText(data);
             const detail = fields ? `${message} (${fields})` : message;
             throw new Error(`Zenodo ${method} ${target.replace(api, '')} → ${response.status}: ${detail}`.slice(0, 600));
         }
@@ -244,7 +255,7 @@ async function main(argv) {
     const citation = readCitation(readFileSync(new URL('../CITATION.cff', import.meta.url), 'utf8'));
     const metadata = zenodoMetadata(citation, {
         version: tag.slice(1),
-        date: new Date().toISOString().slice(0, 10),
+        date: releaseDate(citation, tag.slice(1)),
         tag,
     });
     const files = paths.map((path) => {

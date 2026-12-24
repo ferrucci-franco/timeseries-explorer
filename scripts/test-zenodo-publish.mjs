@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { publishVersion, readCitation, zenodoClient, zenodoMetadata } from './zenodo-publish.mjs';
+import { releaseDate, publishVersion, readCitation, zenodoClient, zenodoMetadata } from './zenodo-publish.mjs';
 
 let checks = 0;
 const check = (condition, message) => { assert.ok(condition, message); checks++; };
@@ -140,6 +140,13 @@ const meta = version => zenodoMetadata(citation, { version, date: '2026-12-01', 
     await client.publish(7);
     check(seen[0].url === 'https://sandbox.zenodo.org/api/deposit/depositions' && seen[0].init.method === 'POST', 'a deposition is created on the instance asked for');
     check(seen.every(call => call.init.headers.Authorization === 'Bearer T'), 'every call carries the token');
+    check(seen.every(call => /^[\w-]+\/\d/.test(call.init.headers['User-Agent'] || '') && !/^node\b/i.test(call.init.headers['User-Agent'])), 'every call names its client: Zenodo\'s filter refuses a bare "node"');
+    const filtered = zenodoClient({ token: 'T', fetchImpl: async () => new Response('\n <html><head><title>403 Forbidden</title></head>\n <body><p>Restricted due to unusual traffic.</p></body></html>', { status: 403 }) });
+    let page = '';
+    try { await filtered.list(); } catch (err) { page = err.message; }
+    check(page.endsWith('→ 403: 403 Forbidden Restricted due to unusual traffic.'), 'a page of the filter is told in one line');
+    check(releaseDate({ version: '1.0.0', 'date-released': '2026-12-24' }, '1.0.0', new Date('2026-12-26T00:00:00Z')) === '2026-12-24', 'archived days later, the date is the release\'s');
+    check(releaseDate({ version: '1.1.0', 'date-released': '2027-02-01' }, '1.0.0', new Date('2026-12-26T00:00:00Z')) === '2026-12-26', 'another version: today');
     check(seen[1].url === 'https://zenodo.org/api/files/abc/a%20b.zip' && seen[1].init.method === 'PUT' && seen[1].init.headers['Content-Type'] === 'application/octet-stream', 'a file goes to the bucket, by name');
     check(JSON.parse(seen[2].init.body).metadata.title === 'x', 'the metadata as JSON');
     check(seen[3].url.endsWith('/api/deposit/depositions/7/actions/publish'), 'then the publish action');
