@@ -98,6 +98,7 @@ class OpenModelicaViewer {
         this.layoutManager.onPanelUnmount = (id)     => this.plotManager.onPanelUnmount(id);
         this.layoutManager.onPanelDetach  = (id)     => this.plotManager.onPanelDetach(id);
         this.plotManager.onTimeAxisVariableDrop = (timeVarName) => this._handleTimeAxisDrop(timeVarName);
+        this.plotManager.onPairAcrossFiles = request => this._pythonJoinPair(request);
         this.plotManager.onPythonVariableDrop = (panelId, panelEl, source, options) => this._pythonPlotVariable(panelId, panelEl, source, options);
         // An analysis that hands a result back as a signal (Curve Fit) does it as
         // a formula variable, which the app owns.

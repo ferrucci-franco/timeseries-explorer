@@ -47,7 +47,7 @@ const SECONDS = [
     ['e2e:ai-commands', 80],
     ['e2e:compact-derived', 75],
     ['e2e:fit-visible-traces', 69],
-    ['e2e:python-plot', 66],
+    ['e2e:python-plot', 130],
     ['e2e:python-editor', 65],
     ['e2e:range-cursor', 59],
     ['e2e:lazy-mat', 54],

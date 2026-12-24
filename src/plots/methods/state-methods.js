@@ -10,6 +10,11 @@ export function installPlotStateMethods(TargetClass) {
     const PlotManager = TargetClass;
 proto._addStateAnimVar = function(panelId, varName, panelEl, plot) {
     const slots = plot.stateSlots;
+    const started = this._startedPair(plot);
+    if (started && started.fileId !== this.activeFileId) {
+        this._alertPairAcrossFiles(started, { name: varName, fileId: this.activeFileId });
+        return;
+    }
     if (!slots.fileId) slots.fileId = this.activeFileId;
     const d = this.files.get(slots.fileId)?.data;
     if (!d) return;
