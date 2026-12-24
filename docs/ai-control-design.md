@@ -1245,6 +1245,9 @@ comandos propuestos (9). La 2 (`open_file`) queda para la etapa 2.
   `mcp.json` lleva el `pid` de quien lo escribió: el puente habla con la
   instancia que activó los asistentes la última vez, y una instancia que se
   apaga borra `mcp.json` sólo si es suyo.
+  La que sigue abierta vuelve a escribir el suyo
+  (lo revisa cada 2 s): si no, su panel decía "Encendido" y cada llamada
+  respondía "no endpoint file" (visto el 24 de diciembre de 2026).
 - **El token** vive en `userData/ai-mcp-token` (sólo el usuario lo lee) y se
   copia a `userData/mcp.json` mientras el servidor corre; `mcp.json` se borra
   al apagarlo.

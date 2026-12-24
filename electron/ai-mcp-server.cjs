@@ -70,12 +70,23 @@ function toolResult(answer) {
   };
 }
 
+function processIsAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0); // asks only: signal 0 is never delivered
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
 /**
  * @param {object} options
  * @param {() => Promise<object>} options.loadCatalog the ESM catalog module
  * @param {(call: { name: string, args: object, client: string, connection: string, signal: AbortSignal }) => Promise<object>} options.dispatch
  * @param {() => string} options.getToken
  * @param {string} [options.endpointFile] where the stdio bridge finds the server
+ * @param {number} [options.endpointCheckMs] how often that file is checked
  * @param {string} [options.version] the app's version, for serverInfo
  * @param {(status: object) => void} [options.onStatus]
  * @param {number} [options.preferredPort]
@@ -87,6 +98,7 @@ function createAiMcpServer(options) {
   let server = null;
   let port = 0;
   let handler = null;
+  let endpointTimer = null;
   let lastClient = '';
   const connections = new Map(); // connection -> { client, since, lastSeen, calls }
   const inflight = new Map(); // connection + request id -> AbortController
@@ -247,6 +259,19 @@ function createAiMcpServer(options) {
     try { fs.rmSync(options.endpointFile, { force: true }); } catch (_) { /* gone */ }
   }
 
+  // Copies of the app share one endpoint file: the last one started writes it,
+  // and takes it away when it closes. The copy still open then puts its own
+  // back, or the user would read "On" while every call says the app is not
+  // reachable. The same for a file left by a copy that ended without closing.
+  function keepEndpointFile() {
+    if (!server || !options.endpointFile) return;
+    try {
+      const { pid } = JSON.parse(fs.readFileSync(options.endpointFile, 'utf8'));
+      if (pid === process.pid || processIsAlive(pid)) return;
+    } catch (_) { /* gone, or not readable as ours: write it again */ }
+    try { writeEndpointFile(); } catch (error) { console.error('[ai-mcp] endpoint file:', error); }
+  }
+
   async function start() {
     if (server) return status();
     handler = handler || await buildHandler();
@@ -275,6 +300,9 @@ function createAiMcpServer(options) {
       port = server.address().port;
     }
     writeEndpointFile();
+    clearInterval(endpointTimer);
+    endpointTimer = setInterval(keepEndpointFile, options.endpointCheckMs || 2000);
+    endpointTimer.unref?.();
     notify();
     return status();
   }
@@ -282,6 +310,7 @@ function createAiMcpServer(options) {
   async function stop() {
     if (!server) return status();
     const closing = server;
+    clearInterval(endpointTimer);
     server = null;
     port = 0;
     connections.clear();
