@@ -909,6 +909,13 @@ test('table summary: an export\'s columns as rows, numbers as numbers', () => {
     assert.deepEqual(tableSummary(null, 'fits'), { fits: [] });
 });
 
+test('Range: says both ends are read, and how to take one month alone (#630)', () => {
+    const text = toolList().find(tool => tool.name === 'set_analysis').inputSchema.$defs.Range.description;
+    assert.match(text, /Both ends are in/);
+    assert.match(text, /end at its last sample/);
+    assert.match(text, /also takes the sample of August 1/);
+});
+
 test('correlationSummary: r of each pair, the counts and moments; a pair with no r says why', () => {
     const summary = correlationSummary([
         { pair: { fileId: 'f1', x: 'u', y: 'T' }, status: 'ok', r: 0.98765432, r2: 0.97546, nPair: 100, nExcluded: 2, nScope: 102, meanX: 1, stdX: 0.5, meanY: 2, stdY: 0.25 },
@@ -923,6 +930,12 @@ test('correlationSummary: r of each pair, the counts and moments; a pair with no
     assert.ok(!('r' in summary.pairs[1]));
     assert.equal(summary.pairs[1].std_y, 0);
     assert.equal(correlationSummary(Array.from({ length: 30 }, () => ({ status: 'ok', r: 1 }))).left_out, 6);
+    // A count is exact, however many digits (issue #631: 2 819 882 pairs were
+    // reported as 2 819 880); a measured value keeps six significant digits.
+    const big = correlationSummary([{ status: 'ok', r: 1, r2: 1, nPair: 2819882, nExcluded: 180118, nScope: 3000000, meanX: 0.000116183088510399 }]).pairs[0];
+    assert.equal(big.n_pair, 2819882);
+    assert.equal(big.n_pair + big.n_excluded, big.n_scope);
+    assert.equal(big.mean_x, 0.000116183);
 });
 
 test('axis values: ISO dates on a calendar axis, numbers otherwise', () => {

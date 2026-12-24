@@ -1190,6 +1190,8 @@ export function installPlotCorrelationMethods(TargetClass) {
             return;
         }
         const fmt = (v) => Number.isFinite(v) ? Number(v).toPrecision(6) : '—';
+        // A count of pairs is shown whole (#631): 2819882, not 2.81988e+6.
+        const count = (v) => Number.isFinite(v) ? i18n.formatNumber(v) : '—';
         // Each cell names its column (data-label), so the phone layout can draw
         // a card per pair rather than ten columns it cannot fit.
         const pairsLabel = this._escapeHTML(i18n.t('correlationPairsTitle'));
@@ -1203,8 +1205,8 @@ export function installPlotCorrelationMethods(TargetClass) {
                 <td data-label="${pairsLabel}">${this._escapeHTML(label)}</td>
                 <td data-label="r">${ok ? fmt(r.r) : 'N/A'}</td>
                 <td data-label="r²">${ok ? fmt(r.r2) : 'N/A'}</td>
-                <td data-label="N">${fmt(r?.n ?? r?.nPair)}</td>
-                <td data-label="${excludedLabel}">${fmt(r?.nExcluded)}</td>
+                <td data-label="N">${count(r?.n ?? r?.nPair)}</td>
+                <td data-label="${excludedLabel}">${count(r?.nExcluded)}</td>
                 <td data-label="μx">${fmt(r?.meanX)}</td>
                 <td data-label="σx">${fmt(r?.stdX)}</td>
                 <td data-label="μy">${fmt(r?.meanY)}</td>

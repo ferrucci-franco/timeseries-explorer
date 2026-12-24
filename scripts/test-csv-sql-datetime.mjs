@@ -83,4 +83,12 @@ assert.equal(at(iso, '2024-02-29T12:00:00+05:30'), '2024-02-29T06:30:00.000Z');
 const month = csvDatetimeSql({ strategy: 'month-name-date', kind: 'datetime' }, ['c0']);
 assert.equal(at(month, '05-Jan-2013 14:32:13.526'), '2013-01-05T14:32:13.526Z', 'the fraction keeps its dot');
 assert.equal(at(month, '10-Fev-2024 07:05:08'), '2024-02-10T07:05:08.000Z', 'Portuguese abbreviations');
+// PVGIS hours (#628): the pattern the reader detects, read by SQL to the
+// same instant as the JS reader.
+const pvgis = { ok: true, strategy: 'custom-format', kind: 'datetime', mode: 'single', sourceIndexes: [0], format: { pattern: 'yyyyMMdd:HHmm' } };
+const pvgisSql = csvDatetimeSql(pvgis, ['c0']);
+for (const cell of ['20250101:0000', '20251231:2300', '20240229:1210']) {
+    assert.equal(at(pvgisSql, cell), new Date(parseCsvTimeValue(pvgis, [cell], 0)).toISOString(), cell);
+}
+assert.equal(at(pvgisSql, '20251231:2300'), '2025-12-31T23:00:00.000Z');
 console.log(`CSV SQL datetime tests passed (${checked} cells equal to the JS reader).`);
