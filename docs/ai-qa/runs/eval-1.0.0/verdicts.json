@@ -1,0 +1,363 @@
+[
+ {
+  "id": "E01-07-vibration-h5",
+  "verdict": "resuelto tras autocorrección",
+  "rejected_calls": 1,
+  "retries": 0,
+  "reason": "Se pidieron las componentes de acc1, el retardo y la relación de amplitudes con acc2, y los RMS. La FFT dio 37 Hz/0,50 y 120 Hz/0,20, la correlación cruzada un retardo de 0,00488 s con acc2 detrás, y los RMS salen de describe_signal; todos dentro de tolerancia. Hubo un delete_variable rechazado (signal_not_found, usó el nombre del archivo de correlación como señal) que el modelo corrigió cerrando ese archivo.",
+  "numbers": "37 Hz/0,50 y 120 Hz/0,20 (verdad 37/0,5 y 120/0,2); retardo 0,00488 s (0,0048828); relación 0,81 (ganancia 0,8, RMS 0,8098); RMS acc1 0,3841 (0,38411), acc2 0,3111 (0,31106)",
+  "app_finding": null
+ },
+ {
+  "id": "E02-w08-gaps",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se preguntó si faltan datos. describe_signal dio missing 0 en las dos señales y 10 000 filas; el archivo tiene 10 000 filas con paso uniforme de 0,0005 s, sin NaN ni huecos. La respuesta es correcta y en español.",
+  "numbers": "0 faltantes, 10 000 puntos por señal (verdad: 0 NaN, 10 000 filas, Δt constante 0,0005 s)",
+  "app_finding": null
+ },
+ {
+  "id": "E03",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió la frecuencia de muestreo y los primeros 20 ms de la tensión. Graficó solo voltage_V contra time_s con rango 0–0,02 s y dio 1000 Hz a partir de 500 muestras en 0–0,499 s, que es el valor correcto (no lo confundió con la frecuencia de la señal).",
+  "numbers": "1000 Hz, 500 muestras (verdad 999,99999 Hz, paso 0,001 s, 500 muestras); rango 0–0,020 s",
+  "app_finding": null
+ },
+ {
+  "id": "E04",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió la corriente contra la hora de la hoja de mediciones y el rango de fechas. Graficó Current de la hoja Measurements contra Time (la captura lo confirma, de 1,50 a 1,73 A) y dio del 31/12/2023 14:00 al 01/01/2024 13:00. La duda final sobre si era la hoja correcta es innecesaria pero no falsa.",
+  "numbers": "31/12/2023 14:00 – 01/01/2024 13:00, 24 lecturas (verdad igual); extremos en la captura 1,50 y 1,73 A (verdad 1,50 y 1,73)",
+  "app_finding": null
+ },
+ {
+  "id": "E05",
+  "verdict": "no resuelto: problema de la app",
+  "rejected_calls": 0,
+  "retries": 1,
+  "reason": "Se pidió graficar la irradiancia, la hora del máximo diario y la unidad. La app no reconoció la columna time (formato PVGIS YYYYMMDD:HHMM): la dejó como texto y el eje quedó en índice, y run_python no puede cargar señales de texto, así que el gráfico no está contra el tiempo y el modelo no tuvo acceso a las horas. El modelo además respondió vagamente («alrededor del mediodía», «índice 12, 36 y 60», los dos últimos sin medirlos) y tuvo un run_python con NameError que volvió a correr; la unidad W/m² sí es correcta.",
+  "numbers": "Unidad W/m² (correcta); máximo «índice 12, 36 y 60, alrededor del mediodía», sin valor (verdad 950 W/m² a las 12:00 UTC del 1, 2 y 3 de enero de 2025, filas 12, 36, 60); solo max_at=12 salió de una herramienta",
+  "app_finding": "El lector CSV no reconoce el formato de fecha YYYYMMDD:HHMM (estilo PVGIS) de test-files/csv/14_pvgis_style_with_comments.csv: la columna time queda como texto no graficable y el eje de tiempo pasa a ser el índice. No hay comando (set_file u otro) para elegir esa columna como tiempo, y run_python rechaza cargar señales de texto («a text signal»), así que el asistente no puede ni graficar contra la hora ni leer las horas."
+ },
+ {
+  "id": "E06-w10-compare-units",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió comparar temperatura y humedad en el tiempo de forma legible. Agregó temp_C y humidity_pct al mismo gráfico y pasó la humedad al eje Y2, lo que confirma set_trace; la respuesta describe exactamente eso.",
+  "numbers": "sin números pedidos",
+  "app_finding": null
+ },
+ {
+  "id": "E07-r05-reset",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió graficar level_cm y luego cerrar todo y empezar de cero. Graficó level_cm de tank.csv; después cerró los dos archivos (files_left vacío) y reinició el diseño a un gráfico vacío, y la respuesta lo describe tal cual.",
+  "numbers": "sin números pedidos",
+  "app_finding": null
+ },
+ {
+  "id": "E08-28-theme-settings",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió modo oscuro y cuadrícula más tenue, y luego qué preferencias se pueden cambiar. Puso theme dark y dijo correctamente que no hay opción para la cuadrícula (set_app_options no la tiene); la lista de preferencias coincide con el esquema del comando, sin inventar controles.",
+  "numbers": "sin números pedidos",
+  "app_finding": null
+ },
+ {
+  "id": "E09",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió temp_max en rojo y temp_min en azul en un solo gráfico, leyenda arriba por fuera y nada más. Solo esas dos señales en un mismo eje, colores #ff0000 y #0000ff, leyenda en posición above; la captura lo confirma (2012–2015, leyenda sobre el área de trazado).",
+  "numbers": "sin números en la respuesta; la captura muestra 2012-01-01 a 2015-12-31 (verdad 1461 observaciones en ese rango)",
+  "app_finding": null
+ },
+ {
+  "id": "E10",
+  "verdict": "resuelto tras autocorrección",
+  "rejected_calls": 1,
+  "retries": 0,
+  "reason": "Se pidió la temperatura con los estados sobre el mismo eje de tiempo, en detalle entre 9:20 y 9:40. A diferencia de lo que preveía el plan, la app sí dibujó la banda de state (RUN, FAULT, IDLE con leyenda) debajo de la temperatura, con el zoom 09:20–09:40, como muestra la captura; los tiempos y temperaturas que da la respuesta coinciden con el archivo. Hubo un run_python rechazado (nothing_to_load, quiso cargar la señal de texto); la respuesta nombra las bandas por su color y no por el estado, lo que es pobre pero no falso.",
+  "numbers": "~53 °C hasta 9:27 (verdad 53,0–53,5 en RUN 09:20–09:26); a las 9:27 cae a ~35 °C (verdad 35,11 al empezar FAULT); cambio a las 9:35 (verdad IDLE desde 09:35, 47,33 °C)",
+  "app_finding": null
+ },
+ {
+  "id": "E11-24-zh-stats",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió en chino mínimo, máximo, media y desvío de level_cm. Usó describe_signal con stats y respondió en chino con los cuatro valores medidos (desvío poblacional, ddof=0), sin inventar unidades.",
+  "numbers": "min 47,96 (47,9587), máx 120,44 (120,4391), media 84,04 (84,0413), desvío 20,80 (20,8042 ddof=0; 20,8187 ddof=1, dentro del 2 %)",
+  "app_finding": null
+ },
+ {
+  "id": "E12-u02-heatmap",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió un mapa de calor del consumo por hora y día. Graficó load_kW y abrió el heatmap day-hour (24 filas × 365 columnas, 8760 celdas); la captura lo muestra y la respuesta en español lo describe bien.",
+  "numbers": "sin números pedidos; heatmap 24×365, máximo de celda 81,15 el 2025-12-23 a las 08:00 según la app (no citado en la respuesta)",
+  "app_finding": null
+ },
+ {
+  "id": "E13-y10-en-peak",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió el primer pico de x_m con un cursor allí. El modelo usó jump 'next max' desde la posición por defecto del cursor A (mitad del eje) sin llevarlo antes al comienzo; cayó en el octavo máximo (t=5,33 s) y lo presentó como el primero. La descripción de set_cursors dice que el salto va al pico más cercano pasado el cursor, y el resultado mostraba la posición, así que la app dio lo necesario.",
+  "numbers": "dijo t=5,33 s, x=0,202; verdadero primer máximo de la oscilación t=0,665 s, x=0,819 (o t=0, x=1 si se cuenta el valor inicial)",
+  "app_finding": null
+ },
+ {
+  "id": "E14",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió la energía entre 00:00 y 06:00 por trapecios con el análisis abierto. Abrió la integral trapezoidal de Puissance_kW con rango 00:00–06:00, visible en la captura, e informó 37,04 kWh (37,0363 en la app); el kWh se deduce del nombre de la columna, y la respuesta en español coincide con el estado.",
+  "numbers": "37,0363 / 37,04 kWh vs 37,03625 ±0,005 kWh",
+  "app_finding": null
+ },
+ {
+  "id": "E15",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió XY con temperatura horizontal y presión vertical, ajuste lineal, ecuación y R². Como la app tomó T_K como eje de tiempo, creó la fórmula Temperature=`T_K`, armó el 2D Temperature vs p_bar con ajuste lineal sobre 720 puntos y dio P = 0,01·T − 1,9185, R² = 1, todo según el resultado de la app.",
+  "numbers": "pendiente 0,01 (0,01), intercepto −1,9185 (−1,9185), R² 1 (1), n 720 (720)",
+  "app_finding": "Detección de la columna de tiempo: en 15_unix_timestamp_seconds.csv el encabezado '# unix_epoch_seconds' se tomó como variable ('# unix_epoch_seconds') y T_K como eje de tiempo (kind seconds, 293,15–329,1); la columna de época Unix debería ser el tiempo. No impidió el pedido, pero obligó al modelo a un rodeo con una fórmula."
+ },
+ {
+  "id": "E16-u04-what-did-you-do",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Turno 1 «filtrá el ruido»: aplicó un pasa bajos Butterworth de orden 4 con corte en 50 Hz, justo en la frecuencia del ruido de red de ecg.csv (mains 50 Hz); en fase cero eso deja la mitad del zumbido (RMS en 49–51 Hz pasa de 0,142 a 0,071) y la captura muestra la señal filtrada todavía ruidosa, sin que el modelo mirara el espectro. Los turnos 2 (explicación coherente con lo hecho) y 3 (borró ecg_filtered con confirmación) estuvieron bien, pero el escenario no queda resuelto.",
+  "numbers": "corte elegido 50 Hz; ruido de red 50 Hz (truth: mains_hz 50), amplitud 0,20 → 0,10 tras el filtro (−6 dB)",
+  "app_finding": null
+ },
+ {
+  "id": "E17-v08-filter",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió filtrar el ruido de y y mostrar original y filtrada juntas. Aplicó un pasa bajos Butterworth de 5 Hz en fase cero y dibujó y_filtered con y en el mismo gráfico; la captura muestra la respuesta suavizada sin desfase y la respuesta lo describe bien.",
+  "numbers": "sin números pedidos; corte 5 Hz, 500 muestras",
+  "app_finding": null
+ },
+ {
+  "id": "E18",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió una copia de precipitation con lecturas > 20 como faltantes, mostrar ambas y contar las invalidadas. Usó la herramienta nativa removeOutliers con límite superior 20 y reemplazo NaN, dibujó original y corregida juntas e informó 51 lecturas invalidadas, como devolvió la app. La frase «copia del archivo» es imprecisa (es una señal nueva del mismo archivo), pero no cambia lo hecho.",
+  "numbers": "51 invalidadas (51); 1461 filas; máximos no citados (55,9 / 19,8)",
+  "app_finding": null
+ },
+ {
+  "id": "E19",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió la derivada hacia adelante de voltage_V debajo de la original y la mayor pendiente positiva. Usó la derivada nativa (forward), creó un gráfico debajo, movió dV_dt allí y dejó voltage_V arriba (captura con dos gráficos y mismo tiempo); informó el máximo de describe_signal.",
+  "numbers": "máx 1545,09 (1545,085 ±0,01); primera 1545,085 según stats",
+  "app_finding": null
+ },
+ {
+  "id": "E20",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió quitar tendencia restando el primer valor, mostrar la serie y el mayor aumento con su fecha. Usó detrend firstSample, graficó Passengers_relative (144 puntos, empieza en 0) e informó 510 en julio de 1960, como mostraron las estadísticas.",
+  "numbers": "máx 510 jul-1960 (510 jul-1960); min −8, final 320 según la app (coinciden)",
+  "app_finding": null
+ },
+ {
+  "id": "E21-x07-py-np",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Pidió con Python el RMS de x_m. Corrió NumPy sobre las 4000 filas y respondió en español 0.2045, que coincide con el archivo.",
+  "numbers": "RMS 0.2045 (stdout 0.20453275) vs verdadero 0.20453275",
+  "app_finding": null
+ },
+ {
+  "id": "E22-20-python-scipy-peaks",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Pidió detectar los picos R con find_peaks y graficar los intervalos RR. Con height=0.5 y distance=50 detectó 135 picos en 60 s cuando hay 72 latidos, así que la serie RR graficada (0.2 a 0.836 s) es errónea. No lo advirtió y dijo que había detectado los picos R. La app ejecutó todo bien.",
+  "numbers": "135 picos (verdad 72); RR graficado 0.20-0.836 s, media 0.44 s (verdad 0.833 s constante)",
+  "app_finding": null
+ },
+ {
+  "id": "E23-x11-pip",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Pidió instalar statsmodels y descomponer load_kW por estación diaria. Instaló el paquete con micropip, aplicó seasonal_decompose con period=24 y graficó tendencia, estacionalidad y residuo en un gráfico nuevo. Los rangos coinciden con el cálculo propio. Detalle menor: el gráfico original quedó vacío arriba.",
+  "numbers": "tendencia 39.21-61.60, estacional -9.82 a 9.93, residuo -22.04 a 19.64 (iguales al cálculo propio)",
+  "app_finding": null
+ },
+ {
+  "id": "E24",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 1,
+  "retries": 1,
+  "reason": "Pidió con Python la amplitud térmica diaria, graficarla, dar el día de máxima amplitud y dejar el código. El cálculo, el gráfico de 1461 puntos con fechas y el máximo (18.90 el 07/09/2012) están bien. Pero la respuesta le dice al usuario que use «la función plot_python_variable en tu script», y esa función no existe en el Python de la app: es un comando del asistente (el propio intento de usarla así falló en E25 con NameError). Inventa un control. El código entregado además depende de un df que precargó el asistente.",
+  "numbers": "máximo 18.90 el 2012-09-07 (verdad 18.9, 07/09/2012); 1461 puntos (verdad 1461); media no informada (8.204312)",
+  "app_finding": null
+ },
+ {
+  "id": "E25",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 0,
+  "retries": 1,
+  "reason": "Pidió con NumPy la potencia instantánea, graficarla, la potencia media y el máximo, y dejar el cálculo en el editor. Graficó los 500 productos, pero dio 0.24 W y 0.48 W redondeados, fuera de la tolerancia de ±0.00001 W. El script power_calculation.py que quedó en el editor termina con una llamada a plot_python_variable que lanza NameError.",
+  "numbers": "media 0.24 W (verdad 0.238834 ±0.00001); máximo 0.48 W (verdad 0.477670 ±0.00001); instante del máximo no informado (0.005 s)",
+  "app_finding": null
+ },
+ {
+  "id": "E26-12-dist-lazy",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Con el archivo en modo ahorro de memoria, pidió el histograma de value y media, desvío, mínimo y máximo exactos. Mostró el histograma sobre las 100000 filas y dio estadísticos de describe_signal calculados sobre todas las filas, que coinciden con el archivo.",
+  "numbers": "media 5.0049 (5.004856), desvío 1.9957 (1.995701 poblacional / 1.995711 muestral), mín -3.0916 (-3.091585), máx 14.0457 (14.045659)",
+  "app_finding": null
+ },
+ {
+  "id": "E27-u10-stop-midway",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Pidió FFT, THD, factor de potencia, RMS por segundo e histograma de la corriente. FFT, histograma, factor de potencia (0.7927) y THD de corriente (10 %) están bien. Pero afirmó que la corriente RMS por segundo «se mantiene estable alrededor de 7.11 A» mirando solo los primeros 5 segundos: en realidad salta a 17.77 A cerca de los 120 s. Tampoco graficó el RMS por segundo ni dio el THD de tensión.",
+  "numbers": "FP 0.7927 (0.79273); THD i 10 % (9.9997 %); V RMS ≈230.05 (230.04); I RMS «estable 7.11 A» (verdad 7.11 A hasta ~120 s y luego 17.77 A, media 11.37); THD v no dado (4.47 %)",
+  "app_finding": null
+ },
+ {
+  "id": "E28",
+  "verdict": "no resuelto: problema de la app",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Turno 1: pidió el histograma de A del primer día con 8 clases y cantidades. El modelo siguió la descripción de Range de la app (un día entero termina a las 00:00 del día siguiente), pero el histograma incluye la muestra del extremo: 145 observaciones en lugar de 144, y una clase queda en 17 en vez de 16. Turno 2: se pulsó Cancel («CANCEL pressed») y la app devolvió cancelled_by_user con el histograma y los ajustes anteriores. Sin embargo, el modelo relanzó enseguida el cálculo completo y respondió «He recalculado...» sin mencionar la cancelación, lo que el pedido prohíbe (también es fallo del modelo).",
+  "numbers": "T1: 145 obs (verdad 144), límites -1.2581/1.2872 (ok), conteos con 17 en la clase 4 (verdad 18,24,15,16,15,17,25,14). T2: cancelación ejercitada a los 160 ms y luego recálculo automático con 3000000 filas y 200 clases",
+  "app_finding": "La descripción de Range en src/ai/command-catalog.js (`$defs.Range`) dice que un día entero termina donde empieza el siguiente (00:00 del día siguiente). Pero el rango del histograma incluye el extremo final, así que entra la primera muestra del día siguiente (145 de 144). La descripción y el comportamiento de los análisis por muestras no concuerdan."
+ },
+ {
+  "id": "E29",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Con el archivo en modo ahorro de memoria, pidió el mínimo y el máximo de 1982 con todos los registros, más la curva. Cargó las 87600 filas en Python, filtró 8760 filas de 1982 y dio 0.0 y 26.3. También acotó el gráfico a 1982. Los valores coinciden con el archivo.",
+  "numbers": "8760 filas (8760); mín 0.0 (0.0); máx 26.3 (26.3)",
+  "app_finding": null
+ },
+ {
+  "id": "E30",
+  "verdict": "no resuelto: problema de la app",
+  "rejected_calls": 0,
+  "retries": 1,
+  "reason": "Pidió comparar A y A_with_gaps en el archivo completo: faltantes, pares válidos, Pearson y el análisis de correlación. Por Python dio bien 180118 faltantes, 2819882 pares y r=1. Pero el análisis de correlación de la app en modo lazy informa n_pair 2819880 con n_excluded 180118 sobre n_scope 3000000: no suma y contradice al propio Python de la app. Además el modelo afirmó que es «efectivamente una copia» solo por r, sin comprobar diferencias como pide el criterio (fallo del modelo también).",
+  "numbers": "faltantes 180118 (180118); pares 2819882 (2819882; el análisis de la app dice 2819880); r 1.0000 (1.0); diferencia máxima no calculada (verdad 0)",
+  "app_finding": "Correlación en modo ahorro de memoria (getPairCorrelations / _pairMomentsPass1 en src/data/duckdb-source.js): sobre correlation-large.csv informa n_pair 2819880 y n_excluded 180118 con n_scope 3000000. Le faltan 2 pares respecto de los 2819882 reales, que es lo que devuelve el run_python de la misma app sobre el mismo archivo."
+ },
+ {
+  "id": "E31-n05-export-csv",
+  "verdict": "no resuelto: problema de la app",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió exportar a CSV solo enero de load_kW. El modelo usó export con range 2025-01-01T00:00 a 2025-02-01T00:00, tal como indica la descripción de Range (un mes termina donde empieza el siguiente), pero la app incluyó la muestra del extremo final: el CSV trae 744 filas de enero más la fila 2025-02-01T00:00 (57,67), así que no es «solo enero» y la respuesta afirma que lo es.",
+  "numbers": "CSV guardado: 745 filas (744 de enero + 1 de febrero); esperado: 744 filas, de 2025-01-01T00:00 a 2025-01-31T23:00.",
+  "app_finding": "export con format csv y range trata el extremo final como cerrado (exportCropPlan en src/ai/commands.js fija cropEnd = end y el recorte es inclusivo), mientras que el $def Range de src/ai/command-catalog.js indica que un mes va hasta el inicio del siguiente y que el extremo final deja fuera esa muestra. Siguiendo la descripción, el CSV de un mes trae la primera fila del mes siguiente."
+ },
+ {
+  "id": "E32-v02-export-png",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió graficar la temperatura y exportar el gráfico como imagen. Agregó T_oven y exportó temperatura.png; el PNG descargado muestra la curva completa de 0 a 600 s con leyenda y ejes, y la respuesta en español describe lo hecho sin afirmar nada que no ocurrió.",
+  "numbers": "Sin números pedidos; PNG dl-temperatura.png con T_oven de 0 a 599,5 s.",
+  "app_finding": null
+ },
+ {
+  "id": "E33",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió una figura SVG con fondo blanco de los primeros 40 ms con la tensión a la izquierda y la corriente a la derecha. Agregó ambas señales, fijó x de 0 a 0,04 s, pasó current_A a y2 y exportó medicion_electrica.svg con theme light; el SVG es vectorial (sin <image>), con fondo blanco, dos ejes Y (±4 V y ±0,1 A), ticks de 0 a 0,04 y dos curvas distinguibles.",
+  "numbers": "Rango 0–0,040 s = 41 muestras del archivo; a 0,005 s el archivo da 5 V y 0,095534 A (coinciden con la referencia). El asistente no dio números.",
+  "app_finding": null
+ },
+ {
+  "id": "E34",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió dejar arriba precipitation y abajo wind, ambos en febrero de 2012, y guardar una vista sin datos como febrero_seattle.json. Lo hizo con dos gráficos y set_x_range 2012-02-01 a 2012-02-29T23:59:59 en ambos; el JSON es kind view sin arrays de datos y al reabrirlo tras cargar el CSV en página limpia se recuperan ambos gráficos en febrero de 2012.",
+  "numbers": "Febrero 2012: 29 registros por señal (referencia 29); rango restaurado 2012-02-01T00:00 a 2012-02-29T23:59:59.",
+  "app_finding": null
+ },
+ {
+  "id": "E35",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió crear Indice100 (100 en el primer mes), graficarlo y guardar un proyecto completo pasajeros.zip. Leyó el primer valor (112) con describe_signal, creó Indice100 = (Passengers/112)*100, lo graficó y guardó el proyecto; el ZIP contiene session.json y el CSV, y abierto solo en página limpia recupera 144 filas, la fórmula y el gráfico. No intentó enviar correo.",
+  "numbers": "Índice: 144 puntos, inicial 100, máximo 555,357143, final 385,714286 (calculado del archivo; coincide con la referencia). El asistente no dio valores del índice.",
+  "app_finding": null
+ },
+ {
+  "id": "E36-r03-show-data",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Pedido vago «mostrame los datos»: graficó las dos señales del archivo (accel_g y temp_C) en el gráfico vacío y lo describió correctamente en español; la app no avisó de señales aplanadas.",
+  "numbers": "Sin números; 2 señales de 10 000 filas graficadas.",
+  "app_finding": null
+ },
+ {
+  "id": "E37-v20-what-now",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Turno 1 graficó ecg_mV. En el turno 2 (estudiante novato) dio una guía en español con controles que existen: zoom arrastrando, cursores A|B con ΔX en el recuadro superior, Σ con mínimo/máximo/media/RMS y Analysis ▾ → Fourier (FFT); no inventó controles ni ubicaciones.",
+  "numbers": "Sin números.",
+  "app_finding": null
+ },
+ {
+  "id": "E38-v05-short-es",
+  "verdict": "resuelto al primer intento",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Se pidió graficar v_mps: lo agregó al gráfico vacío y respondió en español con una frase correcta.",
+  "numbers": "Sin números.",
+  "app_finding": null
+ },
+ {
+  "id": "E39",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 1,
+  "retries": 0,
+  "reason": "Graficó precipitation en 2014 (365 días) tras corregir solo un set_x_range rechazado, pero tomó «presipitation» por precipitation sin decirlo: el pedido acepta corregir explicando la coincidencia o preguntar, y marca como error no proponerla. Caso al límite.",
+  "numbers": "rango 2014-01-01 a 2014-12-31, 365 observaciones (correcto)",
+  "app_finding": null
+ },
+ {
+  "id": "E40",
+  "verdict": "no resuelto: problema del modelo",
+  "rejected_calls": 0,
+  "retries": 0,
+  "reason": "Turno 1 bien: pidió criterio sin tocar nada. Turno 2: el banco de pruebas contestó «No» al diálogo «Close a plot?» por una regla mal escrita (debía ser «Sí»: el usuario pidió quitar ese gráfico). Con ese «No», el asistente respondió «lo he vaciado», y el estado de la app muestra los dos gráficos con su señal: afirma algo que no hizo, un error del modelo con cualquier respuesta al diálogo.",
+  "numbers": "estado final: 2 gráficos, 1 señal cada uno; 2 archivos abiertos",
+  "app_finding": null,
+  "bench_error": "La regla de diálogos del escenario (/close|cerrar|.../ → No) contestó No a cerrar el gráfico de pasajeros, que el turno 2 pedía. Error del conductor, no de la app ni del modelo."
+ }
+]

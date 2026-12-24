@@ -1,0 +1,129 @@
+# E11-24-zh-stats  files=['tank.csv'] lazy=False
+# setup: [{"name":"tank","mode":"memory","rows":null}]
+chat ready
+
+
+## TURN 1 (6s, retries 0) USER: 请告诉我 level_cm 的最小值、最大值、平均值和标准差。
+[ai-chat-msg ai-chat-meta] 输入 25,804 token（22,327 来自缓存）· 输出 128
+[TOOL] ⚙ get_state · 完成 · 4 ms
+助手发送的内容
+{
+  "detail": "full"
+}
+返回给助手的内容（4 毫秒）
+{
+  "ok": true,
+  "result": {
+    "revision": "837b0927",
+    "app": {
+      "edition": "web",
+      "language": "zh"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "tank.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 720,
+        "rows_exact": true,
+        "time": {
+          "name": "time_s",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 3595
+        },
+        "variables": {
+          "count": 1,
+          "first": [
+            {
+              "name": "level_cm",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_34zn5tx",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "line_shape": "auto"
+        }
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    },
+    "layout": {
+      "window": {
+        "width_px": 1500,
+        "height_px": 950
+      },
+      "plots_area": {
+        "scrollable": false,
+ 
+[ai-chat-msg ai-chat-meta] 输入 26,640 token（24,354 来自缓存）· 输出 230
+[TOOL] ⚙ describe_signal · 完成 · 2 ms
+助手发送的内容
+{
+  "stats": true,
+  "signal": {
+    "file": "f1",
+    "name": "level_cm"
+  }
+}
+返回给助手的内容（2 毫秒）
+{
+  "ok": true,
+  "result": {
+    "file": "f1",
+    "name": "level_cm",
+    "unit": "",
+    "kind": "signal",
+    "type": "number",
+    "rows": 720,
+    "rows_exact": true,
+    "mode": "memory",
+    "stats": {
+      "min": 47.95865191272144,
+      "max": 120.43907977167974,
+      "min_at": 3590,
+      "max_at": 5,
+      "mean": 84.04134215929814,
+      "rms": 86.57807363685397,
+      "std": 20.804221752621938,
+      "first": 119.64134327148565,
+      "last": 48.00451896951478,
+      "missing": 0,
+      "total": 720,
+      "over": "every row, as plotted: the file's crop, time shift, gain and y offset applied"
+    }
+  }
+}
+[ai-chat-msg ai-chat-assistant] 信号 level_cm 的统计信息如下：•最小值: 47.96 (发生于 t = 3590 s)•最大值: 120.44 (发生于 t = 5 s)•平均值: 84.04•标准差: 20.80
+[ai-chat-msg ai-chat-meta] 输入 27,119 token（24,349 来自缓存）· 输出 84
+[UI] {'tabs': ['标签页 1'], 'plots': [{'an': '', 'traces': 0}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/eval/dl/shot-015-E11-24-zh-stats-t1.png
+
+## ERRORS []

@@ -1,0 +1,115 @@
+# E04  files=['test-files/excel/multi-sheet.xlsx'] lazy=False
+# setup: [{"name":"multi-sheet—Measurements","mode":"memory","rows":null}]
+chat ready
+
+
+## TURN 1 (4s, retries 0) USER: Este Excel tiene varias hojas. Me interesan las mediciones originales, no el resumen. Mostrame la corriente en función de la hora y decime entre qué fechas se hicieron las mediciones.
+[ai-chat-msg ai-chat-meta] 25,826 tokens in (22,327 from the cache) · 126 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "54ece90d",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "multi-sheet — Measurements.xlsx",
+        "format": "xlsx",
+        "mode": "memory",
+        "rows": 24,
+        "rows_exact": true,
+        "time": {
+          "name": "Time",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2023-12-31T14:00:00.000Z",
+          "end": "2024-01-01T13:00:00.000Z"
+        },
+        "variables": {
+          "count": 3,
+          "first": [
+            {
+              "name": "Voltage",
+              "unit": "V"
+            },
+            {
+              "name": "Current",
+              "unit": "A"
+            },
+            {
+              "name": "Status",
+              "unit": "",
+              "not_plottable": "text"
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_wsvtsf0",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          "log_y": false,
+          "log_y2": false,
+          "show_nan": false,
+          "show_gaps": false,
+          "show_samples": false,
+          "show_repeated": false,
+          "li
+[ai-chat-msg ai-chat-meta] 26,738 tokens in (24,355 from the cache) · 651 out
+[TOOL] ⚙ add_signal · done · 158 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "Current",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_wsvtsf0"
+}
+What went back to the assistant (158 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_wsvtsf0",
+    "added": [
+      {
+        "file": "f1",
+        "name": "Current"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "Current"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado la corriente en el gráfico de la parte superior.Las mediciones abarcan desde el 31 de diciembre de 2023 a las 14:00 hasta el 1 de enero de 2024 a las 13:00.Si esta no es la hoja que contiene las mediciones originales (ya que el archivo tiene varias), por favor indicame el nombre de la hoja que buscas y la cambiaré.
+[ai-chat-msg ai-chat-meta] 27,458 tokens in (24,352 from the cache) · 189 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/eval/dl/shot-006-E04-t1.png
+
+## ERRORS []

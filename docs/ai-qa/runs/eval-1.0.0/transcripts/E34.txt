@@ -1,0 +1,230 @@
+# E34  files=['test-files/csv/06_seattle_weather_multicolumn.csv'] lazy=False
+# setup: [{"name":"06_seattle_weather_multicolumn","mode":"memory","rows":null}]
+chat ready
+
+
+## TURN 1 (7s, retries 0) USER: Quiero seguir trabajando mañana con la misma vista. Dejá arriba la precipitación y abajo el viento, ambos mostrando únicamente febrero de 2012. Guardá la vista con el nombre febrero_seattle.json, sin incluir los datos originales.
+  DIALOG YES (default): 🤖Asked by an AI assistant: Assistant (Google (Gemini))Save the workspace?Assistant (Google (Gemini)) wants to save the workspace as a view (JSON: plots and settings, not the data) (“febrero_seattle.json”) on this computer.Don’t allowSave it
+[ai-chat-msg ai-chat-meta] 25,839 tokens in (22,327 from the cache) · 137 out
+[TOOL] ⚙ get_state · done · 4 ms
+What the assistant sent
+{
+  "detail": "full"
+}
+What went back to the assistant (4 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "89cbfd94",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "06_seattle_weather_multicolumn.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 1461,
+        "rows_exact": true,
+        "time": {
+          "name": "date",
+          "kind": "calendar",
+          "unit": "datetime",
+          "start": "2012-01-01T00:00:00.000Z",
+          "end": "2015-12-31T00:00:00.000Z"
+        },
+        "variables": {
+          "count": 5,
+          "first": [
+            {
+              "name": "precipitation",
+              "unit": ""
+            },
+            {
+              "name": "temp_max",
+              "unit": ""
+            },
+            {
+              "name": "temp_min",
+              "unit": ""
+            },
+            {
+              "name": "wind",
+              "unit": ""
+            },
+            {
+              "name": "weather",
+              "unit": "",
+              "not_plottable": "text"
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_pqr146x",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true,
+        "options": {
+          "stacked": false,
+          "y2": false,
+          
+[ai-chat-msg ai-chat-meta] 26,795 tokens in (24,356 from the cache) · 366 out
+[TOOL] ⚙ add_signal · done · 146 ms
+What the assistant sent
+{
+  "plot": "p_pqr146x",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "precipitation"
+    }
+  ]
+}
+What went back to the assistant (146 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_pqr146x",
+    "added": [
+      {
+        "file": "f1",
+        "name": "precipitation"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "precipitation"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ create_plot · done · 71 ms
+What the assistant sent
+{
+  "direction": "below",
+  "plot": "p_pqr146x"
+}
+What went back to the assistant (71 ms)
+{
+  "ok": true,
+  "result": {
+    "created": [
+      "p_u45kil0"
+    ],
+    "next_to": "p_pqr146x",
+    "direction": "below",
+    "plots": [
+      "p_pqr146x",
+      "p_u45kil0"
+    ]
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,302 tokens in (24,344 from the cache) · 360 out
+[TOOL] ⚙ add_signal · done · 95 ms
+What the assistant sent
+{
+  "plot": "p_u45kil0",
+  "signals": [
+    {
+      "file": "f1",
+      "name": "wind"
+    }
+  ]
+}
+What went back to the assistant (95 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_u45kil0",
+    "added": [
+      {
+        "file": "f1",
+        "name": "wind"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "wind"
+      }
+    ]
+  }
+}
+[TOOL] ⚙ set_x_range · done · 597 ms
+What the assistant sent
+{
+  "plot": "p_pqr146x",
+  "range": {
+    "end": "2012-02-29T23:59:59Z",
+    "start": "2012-02-01T00:00:00Z"
+  }
+}
+What went back to the assistant (597 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_pqr146x",
+    "x_range": {
+      "start": "2012-02-01T00:00:00.000Z",
+      "end": "2012-02-29T23:59:59.000Z",
+      "zoomed": true
+    }
+  }
+}
+[TOOL] ⚙ set_x_range · done · 381 ms
+What the assistant sent
+{
+  "plot": "p_u45kil0",
+  "range": {
+    "start": "2012-02-01T00:00:00Z",
+    "end": "2012-02-29T23:59:59Z"
+  }
+}
+What went back to the assistant (381 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_u45kil0",
+    "x_range": {
+      "start": "2012-02-01T00:00:00.000Z",
+      "end": "2012-02-29T23:59:59.000Z",
+      "zoomed": true
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 27,922 tokens in (24,326 from the cache) · 46 out
+[TOOL] ⚙ save_view · done · 448 ms
+What the assistant sent
+{
+  "file_name": "febrero_seattle.json",
+  "kind": "view"
+}
+What went back to the assistant (448 ms)
+{
+  "ok": true,
+  "result": {
+    "kind": "view",
+    "saved": true,
+    "file_name": "febrero_seattle.json"
+  }
+}
+[ai-chat-msg ai-chat-assistant] He guardado la configuración en febrero_seattle.json.Ahora tienes dos gráficos apilados: el superior con la precipitación y el inferior con el viento, ambos configurados específicamente para el mes de febrero de 2012. Al guardar como vista, el archivo .json no incluye los datos originales, tal como solicitaste.
+[ai-chat-msg ai-chat-meta] 28,008 tokens in (24,318 from the cache) · 97 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}, {'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/eval/dl/shot-041-E34-t1.png
+
+## ERRORS []

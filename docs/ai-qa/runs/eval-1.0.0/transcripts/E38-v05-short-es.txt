@@ -1,0 +1,111 @@
+# E38-v05-short-es  files=['damped.csv'] lazy=False
+# setup: [{"name":"damped","mode":"memory","rows":null}]
+chat ready
+
+
+## TURN 1 (3s, retries 0) USER: graficá v_mps
+[ai-chat-msg ai-chat-meta] 25,793 tokens in · 68 out
+[TOOL] ⚙ get_state · done · 6 ms
+What the assistant sent
+{
+  "detail": "brief"
+}
+What went back to the assistant (6 ms)
+{
+  "ok": true,
+  "result": {
+    "revision": "fbe16998",
+    "app": {
+      "edition": "web",
+      "language": "en"
+    },
+    "files": [
+      {
+        "id": "f1",
+        "name": "damped.csv",
+        "format": "csv",
+        "mode": "memory",
+        "rows": 4000,
+        "rows_exact": true,
+        "time": {
+          "name": "time",
+          "kind": "seconds",
+          "unit": "",
+          "start": 0,
+          "end": 19.995
+        },
+        "variables": {
+          "count": 2,
+          "first": [
+            {
+              "name": "x_m",
+              "unit": ""
+            },
+            {
+              "name": "v_mps",
+              "unit": ""
+            }
+          ]
+        },
+        "active": true
+      }
+    ],
+    "plots": [
+      {
+        "id": "p_ksvb06g",
+        "index": 1,
+        "active": true,
+        "type": "timeseries",
+        "analysis": "none",
+        "signals": [],
+        "empty": true
+      }
+    ],
+    "python": {
+      "offered": true,
+      "state": "off",
+      "panel_open": false,
+      "variables": 0,
+      "internet": false
+    }
+  }
+}
+[ai-chat-msg ai-chat-meta] 26,090 tokens in (22,320 from the cache) · 103 out
+[TOOL] ⚙ add_signal · done · 127 ms
+What the assistant sent
+{
+  "signals": [
+    {
+      "name": "v_mps",
+      "file": "f1"
+    }
+  ],
+  "plot": "p_ksvb06g"
+}
+What went back to the assistant (127 ms)
+{
+  "ok": true,
+  "result": {
+    "plot": "p_ksvb06g",
+    "added": [
+      {
+        "file": "f1",
+        "name": "v_mps"
+      }
+    ],
+    "already_there": [],
+    "skipped": [],
+    "signals": [
+      {
+        "file": "f1",
+        "name": "v_mps"
+      }
+    ]
+  }
+}
+[ai-chat-msg ai-chat-assistant] He graficado v_mps en el gráfico.
+[ai-chat-msg ai-chat-meta] 26,266 tokens in (22,313 from the cache) · 30 out
+[UI] {'tabs': ['Tab 1'], 'plots': [{'an': '', 'traces': 1}], 'pythonPanelOpen': False, 'modal': None, 'chatWidth': 416}
+[SHOT] <scratch>/eval/dl/shot-046-E38-v05-short-es-t1.png
+
+## ERRORS []
