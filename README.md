@@ -1,5 +1,7 @@
 # Unditas
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25616694.svg)](https://doi.org/10.5281/zenodo.25616694)
+
 Unditas is a browser and desktop application to explore time
 series: simulation results, measurements and tabular data. Files are opened by
 drag and drop, their signals are plotted in a workspace of linked panels, and
@@ -190,8 +192,11 @@ A publication describing the application is [in preparation](PUBLICATION.md).
 Until it is available, please cite the software, using the metadata in
 [CITATION.cff](CITATION.cff) (GitHub shows it under "Cite this repository"):
 
-> Ferrucci, Franco. *Unditas*. GitHub repository:
-> <https://github.com/ferrucci-franco/timeseries-explorer>
+> Ferrucci, Franco. *Unditas*. Zenodo. <https://doi.org/10.5281/zenodo.25616694>
+
+That DOI is the one of every version and leads to the latest. To cite the exact
+version you used, take its own DOI from its [release notes](https://github.com/ferrucci-franco/timeseries-explorer/releases)
+(1.0.0: [10.5281/zenodo.25616695](https://doi.org/10.5281/zenodo.25616695)).
 
 ## Versions and local runs
 

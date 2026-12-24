@@ -3,6 +3,7 @@
   "type": "SoftwareSourceCode",
   "name": "Unditas",
   "alternateName": "Time Series Explorer",
+  "identifier": "https://doi.org/10.5281/zenodo.25616694",
   "description": "Browser and desktop application to explore time series locally: MATLAB .mat (including OpenModelica and Dymola results), CSV, Excel, Parquet, netCDF and GRIB (ERA5, CMIP on a map), pandas pickle, Micro-Cap and audio files, with time, frequency, distribution, correlation and phase-space views. Files are processed on the user's computer and never uploaded.",
   "version": "1.0.0",
   "dateModified": "2026-12-24",

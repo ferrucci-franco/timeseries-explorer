@@ -38,7 +38,13 @@ gets a DOI of its own, and the record a concept DOI that always resolves to the
 latest. The archive holds the tag's source (`git archive`) and the user manual
 PDF when the release carries it; the metadata come from `CITATION.cff`, the
 version and date from the tag. The DOIs are then added to the GitHub Release's
-notes.
+notes. The concept DOI is [10.5281/zenodo.25616694](https://doi.org/10.5281/zenodo.25616694), the one README.md,
+PUBLICATION.md, CITATION.cff, codemeta.json and the app's Help give: they need no
+change at a release.
+
+If the `zenodo` job fails, run *Actions → Archive on Zenodo → Run workflow* from
+`main`, with the tag and the target `zenodo`: running the failed job again uses
+the script as it was at the tag.
 
 Set up once, in the repository's *Settings → Secrets and variables → Actions*:
 
