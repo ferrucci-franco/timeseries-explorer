@@ -20,6 +20,7 @@ import { installDerivedDatasetMethods } from './methods/derived-dataset-methods.
 import { installGeneratedDatasetMethods } from './methods/generated-dataset-methods.js';
 import { installCreateDataMethods } from './methods/create-data-methods.js';
 import { installShareLinkMethods } from './methods/share-link-methods.js';
+import { installIncomingDataMethods } from './methods/incoming-data-methods.js';
 import { installXcorrMethods } from './methods/xcorr-methods.js';
 import { installCollapseMethods } from './methods/collapse-methods.js';
 import { installFilterMethods } from './methods/filter-methods.js';
@@ -149,6 +150,11 @@ class OpenModelicaViewer {
         // An address that carries a generated dataset ("Copy link" in Create
         // data) makes it: methods/share-link-methods.js.
         if (!DEMO_MODE) this._shareLinkOpening = this.openShareLinkFromUrl?.();
+        // Another app of the author opened this page to hand it a file
+        // ("Open in unditas" in Bloquitos): methods/incoming-data-methods.js.
+        // Before the version check, which must not reload a page that is
+        // receiving something.
+        this.initIncomingData();
         this._syncGuideNewMark?.();
         // A newer build deployed since this page was cached: switch to it, or
         // offer to when files are open (methods/version-check-methods.js).
@@ -520,6 +526,7 @@ installDerivedDatasetMethods(OpenModelicaViewer);
 installGeneratedDatasetMethods(OpenModelicaViewer);
 installCreateDataMethods(OpenModelicaViewer);
 installShareLinkMethods(OpenModelicaViewer);
+installIncomingDataMethods(OpenModelicaViewer);
 installXcorrMethods(OpenModelicaViewer);
 installCollapseMethods(OpenModelicaViewer);
 installFilterMethods(OpenModelicaViewer);

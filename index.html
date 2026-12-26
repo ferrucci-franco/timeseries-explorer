@@ -51,6 +51,38 @@
             } catch (e) { /* the app decides once it starts */ }
         })();
     </script>
+    <script id="incoming-boot">
+        // Another app of the author opened this page to hand it a file ("Open
+        // in unditas" in Bloquitos). It is told "ready" here, before the app's
+        // code has loaded, and what it sends is kept until the app takes it:
+        // on a phone the page that sends is in the background by then, and
+        // may not stay awake for long. Mirrors announceReady() in
+        // src/app/incoming-data.js; scripts/test-incoming-data.mjs runs both
+        // and checks they agree. The app (methods/incoming-data-methods.js)
+        // decides whose messages are read; nothing is read here.
+        (function () {
+            try {
+                var opener = window.opener;
+                if (!opener || opener === window) return;
+                if (!/^https?:$/.test(window.location.protocol)) return;
+                if (/[?&]demo(=|&|$)/.test(window.location.search || '')) return;
+                var box = window.__unditasIncoming = { queue: [], listener: null };
+                box.listener = function (event) {
+                    var data = event && event.data;
+                    if (!data || typeof data.type !== 'string' || data.type.indexOf('unditas:') !== 0) return;
+                    // A handful at most: the sender waits for an answer.
+                    if (box.queue.length < 8) box.queue.push(event);
+                };
+                window.addEventListener('message', box.listener);
+                var ready = { type: 'unditas:ready', v: 1 };
+                var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+                var targets = local ? ['*'] : ['https://ferrucci-lab.com', 'https://www.ferrucci-lab.com'];
+                for (var i = 0; i < targets.length; i++) {
+                    try { opener.postMessage(ready, targets[i]); } catch (e) { /* that page is gone */ }
+                }
+            } catch (e) { /* the app says it once it starts */ }
+        })();
+    </script>
 </head>
 <body class="theme-light">
     <script>

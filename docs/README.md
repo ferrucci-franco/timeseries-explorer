@@ -31,6 +31,9 @@
   limits and their measurements, and how the energy scenarios will plug in.
 - [../CONTRIBUTING.md](../CONTRIBUTING.md): where to change things, and the
   checks to run.
+- [open-from-another-app.md](open-from-another-app.md): how another app of
+  the author (Bloquitos) hands a file to the web app with one button — the
+  messages, who may send them, and what such an app has to do.
 - [desktop-release.md](desktop-release.md): the release procedure for the
   Full Desktop edition.
 - [desktop-security.md](desktop-security.md) and

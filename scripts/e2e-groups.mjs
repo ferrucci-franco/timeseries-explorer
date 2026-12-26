@@ -57,6 +57,7 @@ const SECONDS = [
     ['e2e:ai-mixed-time', 12],
     ['e2e:phase2d-display-view', 12],
     ['e2e:analysis-cancel', 50],
+    ['e2e:open-from-app', 85],
     ['e2e:view-undo-modes', 48],
     ['e2e:lazy-data-tools', 46],
     ['e2e:ai-chat', 45],

@@ -297,6 +297,12 @@ offline-first with everything under `public/` and `src/vendor/`, so the blast
 radius is limited to the analytics path — check `src/analytics/analytics.js`
 before flipping it, since it loads `count.js` from `gc.zgo.at`.
 
+A second risk, since "Open in unditas" (Bloquitos) exists:
+`Cross-Origin-Opener-Policy: same-origin` cuts the page from the page that
+opened it, and that link is how another app hands it a file
+(`docs/open-from-another-app.md`, "Constraints"). The web app cannot take this
+step without solving that first.
+
 **Step 1.2 — `src/core/worker-pool.js` + `task-client.js`.**
 
 One pool, `min(4, hardwareConcurrency - 1)` workers, each a module worker
