@@ -180,10 +180,16 @@ An analysis of a file held in memory computes off the main thread, so the page
   signals for the one that is the derivative of a state variable
   (`analysis:derivativeMatch`) and computing the derivative when none is
   (`analysis:stateDerivative`), both from `src/utils/state-derivative.js`. On
-  a lazy file the search is a SQL aggregate over every row and the computed
-  derivative is read at the instants the animation shows
-  (`getDerivativeMatchSums`, `getDerivativeAtTimes` in
-  `src/data/duckdb-source.js`). Where each component of dx/dt is read from is
+  a lazy file the search is a SQL aggregate over every row
+  (`getDerivativeMatchSums` in `src/data/duckdb-source.js`), and the animation
+  plays rows read from the file, not the overview
+  (`src/plots/methods/state-trajectory-methods.js`, `getStateTrajectory`):
+  every row up to `STATE_ANIM_FRAMES`, else one of every n, said in the bar
+  and in `set_animation`'s answer; the derivative is read on those rows (the
+  signal's values, or the derivative over the file's neighbouring rows).
+  `_stateSeries` and `_stateTimes` are what the animation plays, in memory or
+  lazy; `getDerivativeAtTimes` serves the overview when the rows cannot be
+  read (a file not in time order). Where each component of dx/dt is read from is
   `plot.stateSlots.dxSource`; what the user or an assistant chose,
   `plot.stateSlots.dxChoice`, saved with a view.
 

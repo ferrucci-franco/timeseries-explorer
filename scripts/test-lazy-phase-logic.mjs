@@ -149,8 +149,9 @@ const phaseMethod = source.slice(
 assert.match(phaseMethod, /LAG\(\$\{tExpr\}\) OVER \(\)/, 'phase guard must check physical-order monotonicity');
 assert.match(phaseMethod, /ROW_NUMBER\(\) OVER \(\) - 1/, 'phase stride must use physical row order');
 assert.match(phaseMethod, /return this\._withConnectionLock\(async \(\) =>/, 'phase PRAGMA section must be serialized on the shared connection');
-assert.match(phaseMethod, /_interactiveQueryUnlocked\(statsSql\)/, 'phase stats query must run inside the existing connection lock');
-assert.match(phaseMethod, /_interactiveQueryUnlocked\(sql\)/, 'phase stride query must run inside the existing connection lock');
+// (Each carries the read's cancel signal: the state animation's trajectory.)
+assert.match(phaseMethod, /_interactiveQueryUnlocked\(statsSql, \{ signal \}\)/, 'phase stats query must run inside the existing connection lock');
+assert.match(phaseMethod, /_interactiveQueryUnlocked\(sql, \{ signal \}\)/, 'phase stride query must run inside the existing connection lock');
 assert.doesNotMatch(phaseMethod, /ROW_NUMBER\(\) OVER \(ORDER BY/i, 'phase stride must not sort the full file by time');
 assert.doesNotMatch(phaseMethod, /\bLIMIT\b/i, 'phase stride must not use LIMIT that can evict the last row');
 assert.match(phaseMethod, /rn = \$\{Math\.round\(last\)\}/, 'phase stride must explicitly preserve the last row');

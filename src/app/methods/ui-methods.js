@@ -363,6 +363,8 @@ proto.initEventListeners = function() {
     if (mouseWheelZoomToggle) {
         mouseWheelZoomToggle.checked = !!this.mouseWheelZoom;
         mouseWheelZoomToggle.addEventListener('change', (e) => {
+            // Set by hand: the scrollable plot area no longer gives it back.
+            this._wheelZoomOffByScroll = false;
             this.mouseWheelZoom = e.target.checked;
             this.plotManager.setMouseWheelZoom(this.mouseWheelZoom);
         });
@@ -521,11 +523,33 @@ proto._setScrollablePlotArea = async function(enabled) {
         }
     }
 
+    const turnedOn = next && !this.scrollablePlotArea;
+    const turnedOff = !next && this.scrollablePlotArea;
     this.scrollablePlotArea = next;
     this.layoutManager.setScrollablePlotArea(next);
     this._syncScrollablePlotAreaUI();
+    // In a plot area that scrolls, the wheel is for going from one plot to
+    // the next: over a plot it would zoom it instead. So turning the scroll on
+    // turns "Mouse wheel zoom" off with it — the user turns it back on in the
+    // Options if they want both — and turning the scroll off gives the zoom
+    // back, unless the user has set it by hand meanwhile.
+    if (turnedOn && this.mouseWheelZoom) {
+        this._setMouseWheelZoom(false);
+        this._wheelZoomOffByScroll = true;
+    } else if (turnedOff && this._wheelZoomOffByScroll) {
+        this._wheelZoomOffByScroll = false;
+        if (!this.mouseWheelZoom) this._setMouseWheelZoom(true);
+    }
     setTimeout(() => this.plotManager.resizeAll(), 80);
     return true;
+};
+
+// "Mouse wheel zoom", set by the app: the plots and the box of the Options.
+proto._setMouseWheelZoom = function(enabled) {
+    this.mouseWheelZoom = !!enabled;
+    this.plotManager.setMouseWheelZoom(this.mouseWheelZoom);
+    const toggle = document.getElementById('mouse-wheel-zoom');
+    if (toggle) toggle.checked = this.mouseWheelZoom;
 };
 
 // A "?" beside a switch of the Options: pressed, it opens a box under the

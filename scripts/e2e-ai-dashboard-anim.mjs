@@ -104,6 +104,12 @@ try {
     assert.deepEqual([result.show.trace, result.show.normalize_dx, result.show.zoom_on_x, result.show.full_trajectory], [false, false, true, true]);
     assert.equal(await page.evaluate(id => document.querySelector(`.layout-panel[data-id="${id}"] .sa-chk-trace`).checked, anim), false, 'the checkbox follows');
     result = await ok('set_animation', { plot: anim, time: 1.5 });
+    // A file in memory plays its own rows: nothing to say about them. (A file in
+    // memory-saving mode says which it plays: e2e:state-derivative.)
+    assert.equal(result.rows, undefined);
+    result = await ok('set_animation', { plot: anim, read_file: true });
+    assert.equal(result.rows, undefined, 'read_file has nothing to read for a file in memory');
+    result = await ok('set_animation', { plot: anim, time: 1.5 });
     assert.equal(result.frame, 150);
     assert.equal(result.time, 1.5);
     assert.equal(result.playing, false);

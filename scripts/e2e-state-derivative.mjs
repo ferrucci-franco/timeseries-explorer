@@ -124,8 +124,29 @@ const settled = page => page.waitForFunction(() => {
     const plot = [...pm.plots.values()][0];
     if (!plot?.div?.data || !plot.stateSlots?.x?.length) return false;
     if (plot._stateDerivativeWork > 0) return false;
+    if (pm._stateTrajectoryReading(plot)) return false;
     return !plot.stateSlots.x.some(name => pm._stateDerivativeFound(plot.stateSlots.fileId, name)?.status === 'pending');
 }, null, { timeout: 60000 });
+// Which rows the animation plays, as the bar and an assistant read it.
+const played = page => page.evaluate(async () => {
+    const pm = window.app.plotManager;
+    const plot = [...pm.plots.values()][0];
+    const note = document.querySelector('.state-anim-slots .sa-slot-row-rows');
+    return {
+        info: pm._stateAnimationRows(plot),
+        note: note ? { text: note.textContent, rows: note.dataset.rows, why: note.dataset.why || '', button: !!note.querySelector('.sa-rows-read') } : null,
+        times: Array.from(pm._stateTimes(plot)),
+        x: Array.from(pm._stateSeries(plot, plot.stateSlots.x[0])),
+        scrubberMax: Number(document.querySelector('.sa-scrubber').max),
+        drawn: plot.div.data[0].x.length,
+    };
+});
+const ai = (page, name, args = {}) => page.evaluate(async ({ name, args }) => {
+    const call = (n, a) => window.app._aiRunner().call(n, a, { client: 'Test', connection: 'c1' });
+    const plot = (await call('get_state', {})).result.plots[0];
+    const answer = name === 'get_state' ? { ok: true, result: plot } : await call(name, { plot: plot.id, ...args });
+    return answer.ok ? answer.result : { error: answer.error };
+}, { name, args });
 const bar = page => page.evaluate(() => {
     const plot = [...window.app.plotManager.plots.values()][0];
     return {
@@ -156,7 +177,7 @@ const derivativeAt = (page, frame) => page.evaluate((frame) => {
     pm._stopAnim(plot);
     pm._stateAnimUpdateFrame(plot, frame);
     const dim = plot.stateAnimDim || 2;
-    const times = pm._getTransformedTimeDataForVariable(plot.stateSlots.fileId, plot.stateSlots.x[0]);
+    const times = pm._stateTimes(plot);
     return { time: Number(times[frame]), d: pm._stateDerivativeAt(plot, frame, dim), frames: times.length };
 }, frame);
 const pickFromMenu = async (page, slot, pick) => {
@@ -358,19 +379,23 @@ try {
         await page.evaluate(() => {
             const source = [...window.app.plotManager.files.values()][0].data._duckdb.source;
             window.__hang = { on: false, started: 0, aborted: 0 };
-            const query = source._interactiveQuery.bind(source);
-            source._interactiveQuery = (sql, options = {}) => {
-                if (!window.__hang.on || !options?.signal) return query(sql, options);
-                return new Promise((resolve, reject) => {
-                    window.__hang.started++;
-                    const fail = () => {
-                        window.__hang.aborted++;
-                        reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }));
-                    };
-                    if (options.signal.aborted) fail();
-                    else options.signal.addEventListener('abort', fail, { once: true });
-                });
-            };
+            // (_interactiveQuery, and the form of it a read that already holds
+            // the connection uses.)
+            for (const method of ['_interactiveQuery', '_interactiveQueryUnlocked']) {
+                const query = source[method].bind(source);
+                source[method] = (sql, options = {}) => {
+                    if (!window.__hang.on || !options?.signal) return query(sql, options);
+                    return new Promise((resolve, reject) => {
+                        window.__hang.started++;
+                        const fail = () => {
+                            window.__hang.aborted++;
+                            reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }));
+                        };
+                        if (options.signal.aborted) fail();
+                        else options.signal.addEventListener('abort', fail, { once: true });
+                    });
+                };
+            }
         });
 
         await animate(page, [X, V]);
@@ -381,6 +406,21 @@ try {
             { name: `d(${V})/dt`, tag: 'computed', source: 'calc' },
         ], 'the same signal is found over every row of the file, and the other is computed');
         assert.equal(await arrow(page), true);
+        // ── The rows it plays ──
+        // Not the overview: every row of the file, read from it.
+        let rows = await played(page);
+        assert.deepEqual(rows.info, { source: 'file', frames: big.t.length, rows: big.t.length, step: 1, reading: false, why: null },
+            'the animation plays every row of the file');
+        assert.equal(rows.note, null, 'and the bar has nothing to add');
+        assert.equal(rows.scrubberMax, big.t.length - 1, 'the scrubber runs over them');
+        assert.ok(rows.drawn > 0 && rows.drawn <= 20000, `the full trajectory is drawn thinned (${rows.drawn} points)`);
+        assert.deepEqual(rows.times, file.t, 'their instants are the file\'s');
+        assert.deepEqual(rows.x, file.x, 'and the values of the state variable, bit for bit');
+        let answer = await ai(page, 'set_animation', { speed: 1 });
+        assert.deepEqual({ source: answer.rows.source, frames: answer.rows.frames, file_rows: answer.rows.file_rows, step: answer.rows.step },
+            { source: 'file', frames: big.t.length, file_rows: big.t.length, step: 1 }, 'an assistant reads it');
+        assert.match(answer.rows.note, /every row/);
+        assert.deepEqual((await ai(page, 'get_state')).state_rows, { source: 'file', frames: big.t.length, file_rows: big.t.length, step: 1 });
         // At each instant shown, the derivative of the FILE's rows there.
         const frames = (await derivativeAt(page, 0)).frames;
         let checked = 0;
@@ -394,14 +434,122 @@ try {
         assert.equal(checked, 4);
         assert.equal(await page.locator('.analysis-computing-indicator.active').count(), 0, 'no pill once it is read');
 
+        // ── More rows than the animation holds ──
+        // (Its budget of frames is lowered: 60 000 rows no longer fit.) It
+        // plays the first row, the last and one of every `step`, says so, and
+        // stays on the instant it was showing.
+        const before = await derivativeAt(page, 30000);
+        await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const [key, plot] = [...pm.plots.entries()][0];
+            pm._stateTrajectoryFrames = 5000;
+            pm._ensureStateTrajectory(key, plot);
+        });
+        await settled(page);
+        rows = await played(page);
+        const step = rows.info.step;
+        assert.ok(step > 1 && rows.info.source === 'file' && rows.info.rows === big.t.length, `one row of every ${step} is played`);
+        assert.ok(rows.info.frames <= 5002 && rows.info.frames >= big.t.length / step, `${rows.info.frames} frames`);
+        assert.equal(rows.times.length, rows.info.frames);
+        assert.equal(rows.scrubberMax, rows.info.frames - 1);
+        assert.equal(rows.note.rows, 'file');
+        assert.equal(rows.note.text, `1 of every ${step} rows is played: ${rows.info.frames.toLocaleString('en-US')} of 60,000`, 'the bar says which rows are played');
+        rows.times.forEach((time, i) => {
+            const row = rowOf.get(Number(time.toFixed(4)));
+            assert.ok(row !== undefined && (row % step === 0 || row === big.t.length - 1), `frame ${i} is a row of the file on the step (${time})`);
+            if (i % 500 === 0) assert.equal(rows.x[i], file.x[row], 'with the file\'s value there');
+        });
+        const now = await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const plot = [...pm.plots.values()][0];
+            return { frame: plot.animFrame, time: Number(pm._stateTimes(plot)[plot.animFrame]) };
+        });
+        assert.ok(now.time >= before.time && now.time - before.time <= step * 0.0005 + 1e-9, `it stayed on its instant (${before.time} → ${now.time})`);
+        // The derivative of a row is the one of the FILE's rows next to it, not
+        // of the rows kept.
+        for (const frame of [1, Math.floor(rows.info.frames / 2), rows.info.frames - 2]) {
+            const got = await derivativeAt(page, frame);
+            const row = rowOf.get(Number(got.time.toFixed(4)));
+            assert.equal(got.d[0], file.v[row], 'dx₁/dt is the signal\'s value on that row');
+            near(got.d[1], centered(file.v, file.t, row), 1e-7, `dx₂/dt at t = ${got.time} is the file's derivative of v`);
+        }
+        assert.equal(await arrow(page), true);
+        answer = await ai(page, 'set_animation', { speed: 1 });
+        assert.equal(answer.rows.step, step);
+        assert.match(answer.rows.note, new RegExp(`one of every ${step} `));
+
+        // ── Cancel of the read of the rows ──
+        // Another budget, with the file not answering: the pill, Cancel, the
+        // overview with what it is, and a button that reads the file.
+        await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const [key, plot] = [...pm.plots.entries()][0];
+            window.__hang.on = true;
+            pm._stateTrajectoryFrames = 7000;
+            pm._ensureStateTrajectory(key, plot);
+            pm._renderStateSlotBar(key, plot);
+        });
+        await page.waitForSelector('.analysis-computing-indicator.active', { timeout: 10000 });
+        assert.match(await page.locator('.analysis-computing-indicator.active').textContent(), /Reading the trajectory from the file/);
+        rows = await played(page);
+        assert.equal(rows.info.source, 'overview');
+        assert.equal(rows.info.why, 'reading');
+        assert.equal(rows.note.text, `Overview: ${overview.toLocaleString('en-US')} rows — reading the file…`);
+        await page.locator('.analysis-computing-indicator.active .analysis-cancel-btn').click();
+        await page.waitForFunction(() => !document.querySelector('.analysis-computing-indicator.active'), null, { timeout: 10000 });
+        let stopped = await page.evaluate(() => ({ ...window.__hang }));
+        assert.ok(stopped.started >= 1 && stopped.aborted === stopped.started, 'Cancel stopped the read of the rows');
+        await page.waitForSelector('.sa-rows-read', { timeout: 10000 });
+        rows = await played(page);
+        assert.deepEqual({ source: rows.info.source, why: rows.info.why, frames: rows.info.frames }, { source: 'overview', why: 'cancelled', frames: overview },
+            'cancelled, the animation plays the overview');
+        assert.equal(rows.note.text, `Overview: ${overview.toLocaleString('en-US')} rows are played Read the file`, 'and the bar says so, with a button');
+        assert.equal(rows.scrubberMax, overview - 1);
+        answer = await ai(page, 'set_animation', { speed: 1 });
+        assert.equal(answer.rows.source, 'overview');
+        assert.match(answer.rows.note, /cancelled.*read_file/);
+        assert.equal(await page.evaluate(() => window.__hang.started), stopped.started, 'nothing reads the file again by itself');
+        assert.equal(await arrow(page), false, 'the computed derivative is not read for the overview meanwhile');
+        await page.evaluate(() => { window.__hang.on = false; });
+        await page.locator('.sa-rows-read').click();
+        await settled(page);
+        rows = await played(page);
+        assert.ok(rows.info.source === 'file' && rows.info.step > 1 && rows.info.step < step && rows.info.frames <= 7002, 'the button reads the file');
+        assert.equal(rows.note.rows, 'file');
+        assert.equal(await arrow(page), true);
+        // Its own budget again: every row (a read already made is not made twice).
+        await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const [key, plot] = [...pm.plots.entries()][0];
+            window.__hang.started = 0;
+            // (Playing: the animation goes on playing over the new rows.)
+            pm._stateAnimTogglePlay(key);
+            delete pm._stateTrajectoryFrames;
+            pm._ensureStateTrajectory(key, plot);
+        });
+        await settled(page);
+        await page.waitForTimeout(400);
+        const playing = await page.evaluate(() => {
+            const pm = window.app.plotManager;
+            const plot = [...pm.plots.values()][0];
+            const out = { playing: plot.animPlaying, frame: plot.animFrame, button: document.querySelector('.sa-play-btn').textContent };
+            pm._stateAnimTogglePlay([...pm.plots.keys()][0]);
+            return out;
+        });
+        assert.ok(playing.playing && playing.button === '⏸' && playing.frame > 0 && playing.frame < big.t.length, `it goes on playing (${JSON.stringify(playing)})`);
+        rows = await played(page);
+        assert.deepEqual({ source: rows.info.source, frames: rows.info.frames, step: rows.info.step }, { source: 'file', frames: big.t.length, step: 1 });
+        assert.equal(rows.note, null);
+
         // ── Cancel ──
         // The derivative of x is asked for with the file not answering: the
         // pill shows, Cancel stops the read.
         // (What was read while the search ran is forgotten, as when the file
         // changes: the derivative has to be read again.)
         await page.evaluate(() => {
-            window.app.plotManager._stateDerivativeValues.clear();
             window.__hang.on = true;
+            window.__hang.started = 0;
+            window.__hang.aborted = 0;
         });
         await pickFromMenu(page, 0, 'computed');
         await page.waitForSelector('.analysis-computing-indicator.active', { timeout: 10000 });
@@ -420,9 +568,11 @@ try {
         await derivativeAt(page, 5);
         await page.waitForTimeout(300);
         assert.equal(await page.evaluate(() => window.__hang.started), startedBefore, 'a cancelled read is not started again until asked');
-        // Asked again, with the file answering: read.
+        assert.equal((await played(page)).info.source, 'file', 'the rows on screen stay');
+        // Asked again, with the file answering: read. (As an assistant asks.)
         await page.evaluate(() => { window.__hang.on = false; });
-        await pickFromMenu(page, 0, 'computed');
+        answer = await ai(page, 'set_animation', { read_file: true });
+        assert.equal(answer.rows.source, 'file');
         await settled(page);
         await page.waitForFunction(() => {
             const pm = window.app.plotManager;
@@ -472,7 +622,7 @@ try {
         await page.context().close();
     }
 
-    console.log('State derivative e2e passed: found, computed, chosen, saved; phone; memory-saving mode with Cancel.');
+    console.log('State derivative e2e passed: found, computed, chosen, saved; phone; memory-saving mode: the file\'s rows, their step, Cancel.');
 } finally {
     await browser.close();
     await server.close();

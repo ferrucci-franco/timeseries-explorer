@@ -77,6 +77,8 @@ proto._createStateAnimChart = function(panelId, panelEl) {
     // changes it (state-derivative-methods.js).
     plot.stateSlotBar = slotBar;
     const unknownDerivatives = this._resolveStateDerivatives(plot);
+    // A file in memory-saving mode: the rows are read from the file.
+    this._ensureStateTrajectory(panelId, plot);
     this._renderStateSlotBar(panelId, plot);
     container.appendChild(slotBar);
 
@@ -125,6 +127,12 @@ proto._createStateAnimChart = function(panelId, panelEl) {
         <label class="sa-toggle sa-toggle-dzoom" title="${i18n.t('saDZoom')}"><input type="checkbox" class="sa-chk-dzoom"><span>${i18n.t('saDZoomLabel')}</span></label>
     `;
     container.appendChild(controls);
+    // The boxes say what the panel is set to (a chart drawn again keeps it).
+    const shown = plot.stateConfig || {};
+    for (const [selector, flag] of [['.sa-chk-full', 'showFullTrace'], ['.sa-chk-trace', 'showTrace'], ['.sa-chk-arrow', 'showArrowX'],
+        ['.sa-chk-dx', 'showArrowDx'], ['.sa-chk-norm', 'normalizeDx'], ['.sa-chk-dzoom', 'dynamicZoom']]) {
+        if (shown[flag] !== undefined) controls.querySelector(selector).checked = !!shown[flag];
+    }
     // Hide "Zoom on x" for 3D (not supported)
     if (is3D) controls.querySelector('.sa-toggle-dzoom').style.display = 'none';
     panelEl.appendChild(container);
@@ -143,9 +151,12 @@ proto._createStateAnimChart = function(panelId, panelEl) {
             const d = this.files.get(slots.fileId)?.data;
             const timeVar = this._getTimeVar(slots.fileId);
             if (!d || !timeVar) return;
-            const stateTimes = this._getTransformedTimeDataForVariable(slots.fileId, slots.x[0]);
+            // The rows it plays: the file's, or the trajectory read from a file
+            // in memory-saving mode (state-trajectory-methods.js).
+            const framesVersion = plot._stateFramesVersion || 0;
+            const stateTimes = this._stateTimes(plot);
             const stateLengths = slots.x
-                .map(name => this._getTransformedVariableData(slots.fileId, name)?.length || 0)
+                .map(name => this._stateSeries(plot, name)?.length || 0)
                 .filter(Boolean);
             const nPts = Math.min(stateTimes.length, ...stateLengths);
             if (!nPts) return;
@@ -155,6 +166,8 @@ proto._createStateAnimChart = function(panelId, panelEl) {
             const config = this._getPlotlyConfig({ displayModeBar: false });
             await Plotly.newPlot(div, traces, layout, config);
             if (plot._stateAnimRenderToken !== renderToken || plot.div !== div || !container.isConnected) return;
+            // The trajectory arrived while the chart was being drawn.
+            if ((plot._stateFramesVersion || 0) !== framesVersion) this._showStateTrajectory(panelId, plot);
             // Restoring the view runs BESIDE the listener setup below, never
             // ahead of it. It is a Plotly.relayout, so it can reject — on a
             // range the layout will not take, or on a div purged underneath it
@@ -168,7 +181,7 @@ proto._createStateAnimChart = function(panelId, panelEl) {
                 .then(() => {
                     if (plot._stateAnimRenderToken !== renderToken || plot.div !== div) return;
                     if (is3D) this._add3DAxisDecorations(plot);
-                    this._stateAnimUpdateFrame(plot, Math.min(plot.animFrame || 0, nPts - 1));
+                    this._stateAnimUpdateFrame(plot, plot.animFrame || 0);
                     this._updateCameraOverlay(plot);
                 });
             // Interaction handling comes from main (PR #32): release the
@@ -303,10 +316,10 @@ proto._stateAnimVisualData = function(plot) {
     const d = this.files.get(slots.fileId)?.data;
     if (!d) return { x: [], y: [], z: null };
     const is3D = slots.x.length >= 3;
-    const xAll = d.variables[slots.x[0]] ? this._getTransformedVariableData(slots.fileId, slots.x[0]) : [];
-    const yAll = d.variables[slots.x[1]] ? this._getTransformedVariableData(slots.fileId, slots.x[1]) : [];
+    const xAll = d.variables[slots.x[0]] ? this._stateSeries(plot, slots.x[0]) : [];
+    const yAll = d.variables[slots.x[1]] ? this._stateSeries(plot, slots.x[1]) : [];
     const zAll = is3D && d.variables[slots.x[2]]
-        ? this._getTransformedVariableData(slots.fileId, slots.x[2])
+        ? this._stateSeries(plot, slots.x[2])
         : null;
     const visual = this._buildPhaseVisualSeries(zAll ? [xAll, yAll, zAll] : [xAll, yAll]);
     return { x: visual[0] || [], y: visual[1] || [], z: zAll ? (visual[2] || []) : null };
@@ -443,11 +456,11 @@ proto._stateAnimUpdateFrame = function(plot, frame) {
     const timeVar = this._getTimeVar(slots.fileId);
     if (!d || !timeVar) return;
 
-    const xAll = d.variables[slots.x[0]] ? this._getTransformedVariableData(slots.fileId, slots.x[0]) : [];
-    const yAll = d.variables[slots.x[1]] ? this._getTransformedVariableData(slots.fileId, slots.x[1]) : [];
-    const timeData = this._getTransformedTimeDataForVariable(slots.fileId, slots.x[0]);
+    const xAll = d.variables[slots.x[0]] ? this._stateSeries(plot, slots.x[0]) : [];
+    const yAll = d.variables[slots.x[1]] ? this._stateSeries(plot, slots.x[1]) : [];
+    const timeData = this._stateTimes(plot);
     const is3D = slots.x.length >= 3;
-    const zAll = is3D && d.variables[slots.x[2]] ? this._getTransformedVariableData(slots.fileId, slots.x[2]) : null;
+    const zAll = is3D && d.variables[slots.x[2]] ? this._stateSeries(plot, slots.x[2]) : null;
     const nPts = Math.min(timeData.length, xAll.length, yAll.length, ...(zAll ? [zAll.length] : []));
     if (!nPts) return;
     frame = Math.max(0, Math.min(nPts - 1, frame));
@@ -735,10 +748,7 @@ proto._stateAnimTogglePlay = function(panelId) {
 
         const timeVar = this._getTimeVar(plot.stateSlots.fileId);
         if (!timeVar) return;
-        const timeData = this._getTransformedTimeDataForVariable(
-            plot.stateSlots.fileId,
-            plot.stateSlots.x?.[0],
-        );
+        const timeData = this._stateTimes(plot);
         const nPts = timeData.length;
         if (!nPts) return;
         const totalDuration = timeData[nPts - 1] - timeData[0];

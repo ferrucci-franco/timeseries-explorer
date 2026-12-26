@@ -9,6 +9,7 @@ import { getPlotlyLocale, normalizeAppLanguage } from './plotly-locale.js';
 import { expandedAxisRangeForExtent, installPlotDataMethods } from './methods/data-methods.js';
 import { installPlotStateMethods } from './methods/state-methods.js';
 import { installPlotStateDerivativeMethods } from './methods/state-derivative-methods.js';
+import { installPlotStateTrajectoryMethods } from './methods/state-trajectory-methods.js';
 import { installPlotInteractionMethods } from './methods/interaction-methods.js';
 import { installPlotRepeatedMethods } from './methods/repeated-methods.js';
 import { installPlotMarksMethods } from './methods/marks-methods.js';
@@ -3320,7 +3321,9 @@ class PlotManager {
                 if (timeVar) {
                     const timeUnit = this._timeUnitLabel(slots.fileId) || 's';
                     headers.push(csvTextCell(this._isCalendarTime(slots.fileId) ? 'time [datetime UTC]' : `time [${timeUnit}]`));
-                    columns.push(this._formatTimeColumnForExport(slots.fileId, this._getTransformedTimeData(slots.fileId)));
+                    // The rows the animation plays (a file in memory-saving
+                    // mode: the trajectory read from it, state-trajectory-methods.js).
+                    columns.push(this._formatTimeColumnForExport(slots.fileId, this._stateTimes(plot)));
                 }
                 const dim = Math.min(slots.x.length, slots.x.length >= 3 ? 3 : 2);
                 // State variables first
@@ -3330,7 +3333,7 @@ class PlotManager {
                     if (!v) continue;
                     const u = this._extractUnit(v.description);
                     headers.push(csvTextCell(u ? `${name} [${u}]` : name));
-                    columns.push(Array.from(this._getTransformedVariableData(slots.fileId, name)));
+                    columns.push(Array.from(this._stateSeries(plot, name)));
                 }
                 // Then derivatives
                 for (let i = 0; i < dim; i++) {
@@ -3348,7 +3351,8 @@ class PlotManager {
                     if (!v) continue;
                     const u = this._extractUnit(v.description);
                     headers.push(csvTextCell(u ? `${name} [${u}]` : name));
-                    columns.push(Array.from(this._getTransformedVariableData(slots.fileId, name, { includeYOffset: false })));
+                    columns.push(Array.from(this._stateDerivativeSeries(plot, i)
+                        || this._getTransformedVariableData(slots.fileId, name, { includeYOffset: false })));
                 }
             }
         } else if (plot.mode === 'correlation') {
@@ -6211,6 +6215,7 @@ class PlotManager {
 installPlotDataMethods(PlotManager);
 installPlotStateMethods(PlotManager);
 installPlotStateDerivativeMethods(PlotManager);
+installPlotStateTrajectoryMethods(PlotManager);
 installPlotInteractionMethods(PlotManager);
 installPlotRepeatedMethods(PlotManager);
 installPlotMarksMethods(PlotManager);

@@ -11,10 +11,12 @@
 // A file in memory computes on its arrays (the page for a few rows, the
 // compute worker for many — the same functions, src/compute/analysis/
 // state-derivative.js). A file in memory-saving mode reads the file: the sums
-// that say which signal matches are SQL aggregates over every row, and the
-// computed derivative is read at the overview's instants from the rows next
-// to each of them (DuckDbSource.getDerivativeMatchSums, getDerivativeAtTimes)
-// — never from the overview's own samples. While the file is read the panel
+// that say which signal matches are SQL aggregates over every row
+// (DuckDbSource.getDerivativeMatchSums), and the derivative is read on the
+// rows the animation plays (state-trajectory-methods.js) — or, when those
+// cannot be read and it plays the overview, at the overview's instants from
+// the rows next to each of them (getDerivativeAtTimes), never from the
+// overview's own samples. While the file is read the panel
 // shows the computing pill; Cancel stops the read, and the derivative stays
 // what it was.
 
@@ -129,15 +131,18 @@ export function installPlotStateDerivativeMethods(TargetClass) {
         const key = `${slots.fileId}\u0000${stateName}`;
         if (this._stateDerivativeSearches?.get(key)?.status === 'cancelled') this._stateDerivativeSearches.delete(key);
         if (this._stateDerivativeValues?.get(key)?.cancelled) this._stateDerivativeValues.delete(key);
-        this._applyStateDerivatives(panelId, plot);
+        this._applyStateDerivatives(panelId, plot, { retry: true });
         return true;
     };
 
     // The choice is taken, or a search has ended: the bar says it, the arrow
     // follows, and what is still unknown is looked for.
-    proto._applyStateDerivatives = function(panelId, plot) {
+    proto._applyStateDerivatives = function(panelId, plot, { retry = false } = {}) {
         if (!plot || plot.mode !== 'state-anim' || !plot.stateSlots) return;
         const unknown = this._resolveStateDerivatives(plot);
+        // A file in memory-saving mode: the derivative is read on the rows the
+        // animation plays (state-trajectory-methods.js).
+        this._ensureStateTrajectory(panelId, plot, { retry });
         this._renderStateSlotBar(panelId, plot);
         this._redrawStateAnimation(plot);
         if (unknown.length) this._findStateDerivatives(panelId, plot, unknown);
@@ -176,7 +181,7 @@ export function installPlotStateDerivativeMethods(TargetClass) {
         if (!plot) return;
         plot._stateDerivativeWork = Math.max(0, (plot._stateDerivativeWork || 0) + delta);
         const busy = plot._stateDerivativeWork > 0 && plot.mode === 'state-anim';
-        this._setAnalysisComputing(plot, busy, { label: i18n.t('saDerSearching') });
+        this._setAnalysisComputing(plot, busy, { label: plot._stateBusyLabel || i18n.t('saDerSearching') });
     };
 
     // ─── Which signal of the file is the derivative ────────────────────
@@ -289,6 +294,7 @@ export function installPlotStateDerivativeMethods(TargetClass) {
             if (!other.stateSlots.x.some(name => names.includes(name))) continue;
             if (!other.div) continue;
             const unknown = this._resolveStateDerivatives(other);
+            this._ensureStateTrajectory(id, other);
             this._renderStateSlotBar(id, other);
             this._redrawStateAnimation(other);
             // A search that was dropped with another panel: this one asks again.
@@ -377,12 +383,19 @@ export function installPlotStateDerivativeMethods(TargetClass) {
         if (!slots) return null;
         const fileId = slots.fileId;
         const data = this.files.get(fileId)?.data;
+        // A file in memory-saving mode: the rows of the trajectory it plays.
+        const onRows = this._stateTrajectoryDerivative(plot, index);
+        if (onRows !== undefined) return onRows;
         const signalName = slots.dx?.[index];
         if (signalName) {
             if (!data?.variables?.[signalName]) return null;
             return this._getTransformedVariableData(fileId, signalName, { includeYOffset: false });
         }
         if (!isComputedSource(slots.dxSource?.[index])) return null;
+        // The trajectory is being read, or its read was cancelled: the file is
+        // not read a second time for the instants of the overview.
+        const reading = plot._stateTraj?.status;
+        if (reading === 'pending' || reading === 'cancelled') return null;
         const name = slots.x[index];
         const raw = this._stateComputedDerivative(plot, fileId, name);
         if (!raw) return null;
@@ -432,7 +445,9 @@ export function installPlotStateDerivativeMethods(TargetClass) {
         const dxCells = slots.x.slice(0, dim).map((name, i) => {
             const source = slots.dxSource?.[i] || 'calc';
             const searching = source === 'calc' && this._stateDerivativeFound(slots.fileId, name)?.status === 'pending';
-            const cancelled = isComputedSource(source) && this._stateDerivativeValues?.get(`${slots.fileId}\u0000${name}`)?.cancelled;
+            const column = plot._stateTraj?.columns?.get(slots.dx?.[i] ? `s\u0000${slots.dx[i]}` : `c\u0000${name}`);
+            const cancelled = column?.status === 'cancelled'
+                || (isComputedSource(source) && this._stateDerivativeValues?.get(`${slots.fileId}\u0000${name}`)?.cancelled);
             const tagKey = searching ? 'saDerTagSearching' : cancelled ? 'saDerTagCancelled'
                 : ({ match: 'saDerTagAuto', calc: 'saDerTagComputed', computed: 'saDerTagComputed', none: 'saDerTagNone' })[source];
             const tag = tagKey ? `<span class="sa-der-tag">${esc(i18n.t(tagKey))}</span>` : '';
@@ -444,7 +459,8 @@ export function installPlotStateDerivativeMethods(TargetClass) {
                 + '<span class="sa-der-caret" aria-hidden="true">▾</span></button></span>';
         });
         slotBar.innerHTML = `<div class="sa-slot-row"><b>${esc(i18n.t('saStateLabel'))}</b> ${xCells.join(' &nbsp;·&nbsp; ')}</div>`
-            + `<div class="sa-slot-row sa-slot-row-der"><b>dx/dt:</b> ${dxCells.join(' &nbsp;·&nbsp; ')}</div>`;
+            + `<div class="sa-slot-row sa-slot-row-der"><b>dx/dt:</b> ${dxCells.join(' &nbsp;·&nbsp; ')}</div>`
+            + this._stateRowsNoteHTML(plot);
         // The bar's buttons are new ones: a menu open on one of them moves to
         // its new button, and says what has been found meanwhile.
         const open = this._stateDerivativeMenuOpen;
@@ -456,6 +472,13 @@ export function installPlotStateDerivativeMethods(TargetClass) {
         if (!slotBar._derivativeMenuBound) {
             slotBar._derivativeMenuBound = true;
             slotBar.addEventListener('click', (event) => {
+                // "Read the file": after a Cancel, the trajectory is read again.
+                if (event.target.closest?.('.sa-rows-read')) {
+                    event.preventDefault();
+                    this._ensureStateTrajectory(panelId, plot, { retry: true });
+                    this._renderStateSlotBar(panelId, plot);
+                    return;
+                }
                 const chip = event.target.closest?.('.sa-der-chip');
                 if (!chip || !slotBar.contains(chip)) return;
                 event.preventDefault();

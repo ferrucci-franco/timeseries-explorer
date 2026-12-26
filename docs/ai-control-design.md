@@ -308,7 +308,7 @@ Definiciones comunes:
 | `convert_to_parquet` | Convierte un CSV, texto u hoja de cálculo por su ruta (escritorio) | — | **siempre** (escribe en disco) | structure | `convertFileToParquet` con el archivo dado |
 | **Plots** |||||
 | `create_plot` | Divide un panel (▶ ◀ ▼ ▲) o arma una grilla | — | la grilla, si hay algún plot con trazas (rehace todo el layout) | structure | `splitPanel`, `resetToGrid` |
-| `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no, barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
+| `set_layout` | Tamaños y disposición: la parte de un split que toma un plot (como arrastrar su borde), alturas en px en el área con scroll, scroll sí/no (al activarlo se apaga también el zoom con la rueda, como hace el botón, y al quitarlo vuelve si nadie lo tocó: la respuesta lo dice en `notes`), barra lateral (visible, ancho), barra superior, panel de Python (abierto, alto, vista, editor, columnas o apilado y sus partes), panel Asistente (abierto, posición, tamaño), volver a un plot | idem | `reset` si algún plot tiene trazas | structure | `setPanelShare`, `setPanelScrollHeight`, `reset`, `_setScrollablePlotArea`, `toggleSidebar`/`setSidebarWidth`, `toggleTopBar`, `_pythonSetDock`, `_aiChatSetGeometry` |
 | `remove_plot` | Cierra un panel | D | **siempre** | structure | `closePanel` |
 | `set_app_options` | Tema, idioma, pantalla completa, los interruptores de Opciones, la leyenda, los ajustes de pantalla (puntos, refresco, separadores, límites de archivo, resultados lazy), el zoom de la ventana (desktop), el layout de teléfono, vaciar los resultados guardados en disco | idem | no | structure | el `change` de cada interruptor, el clic de cada esquina, `toggleTheme`, `chooseLanguage`, `_setDisplaySettings`, `omvDesktop.setZoom`, `_setCompactLayoutOverride`, `clearKeptResults` |
 | `copy_to_clipboard` | Aprieta el botón de copiar de un plot: la lectura de los cursores o el resultado de su análisis; el texto va al portapapeles, no al modelo | — | no | structure | `.cursor-copy-btn`, `.copy-results-btn` |
@@ -323,7 +323,7 @@ Definiciones comunes:
 | `set_trace` | Una señal de un plot, como su menú en la leyenda: ocultar/mostrar, sólo esta, color, eje y/y2, escalones, lugar en la leyenda; un par por su número | — | no | structure | `_setTimeseriesLegendSelection`, `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTimeseriesTraceToAxis`, `_setTimeseriesTraceLineShape`, `_moveTraceStyle` |
 | `set_view` | Encuadre: autoescala (⛶), Ajustar X / Ajustar Y, rango y e y2 de una serie, rangos x e y de un 2D, cámara y giros de un 3D | idem | no | structure | `_autoScalePlot`, `_autoScalePlotAxis`, `_setPlotAxisRange`, `_setCamera`, `_animateRotation` |
 | `compare_across_files` | Las mismas señales de los otros archivos abiertos (⧉) | idem | no | structure | `_compareAcrossFiles` |
-| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) y de dónde lee dx/dt la derivada de cada variable de estado (`derivatives`: `auto`, `signal`, `computed`, `none`) | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay`, `_setStateDerivativeChoice` |
+| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) y de dónde lee dx/dt la derivada de cada variable de estado (`derivatives`: `auto`, `signal`, `computed`, `none`); en modo de ahorro dice qué filas reproduce (`rows`) y `read_file` las lee del archivo tras un Cancelar | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay`, `_setStateDerivativeChoice` |
 | `set_audio` | La franja de audio (🔊): abrirla o cerrarla, reproducir, pausar, detener, la señal, un instante, bucle, quitar la media, volumen, silencio, Todo o Ventana visible; responde lo que la franja muestra (señales que suenan o por qué no, rango, instante, notas) | — | no | structure | `_toggleAudioStrip` y los controles de `.audio-strip` (los mismos eventos que un clic), `_audioSeekToDataTime`, `_audioCancelLoad` |
 | `set_dashboard` | Un tablero: tamaño de las tarjetas, seguir el último valor o un instante, título, descripción, fondo, decimales, ancho y lugar de una tarjeta, separadores (agregar, editar, quitar) | — | no | structure | `_setDashboardSize`, `_setDashboardFollow`, `_setDashboardTime`, `_renderDashboardCards`, `_addDashboardSeparator`, `_removeDashboardSeparator`, `_moveDashboardItem` |
 | `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
@@ -2265,6 +2265,12 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   la calculada o ninguna. Las respuestas, y `get_state` (`state` del plot),
   dicen para cada variable `derivative` y `derivative_from` (`file`, `match`,
   `computed`, `signal`, `none`), y `derivative_chosen` si fue elegida.
+  En un archivo en modo de ahorro la animación reproduce filas leídas del
+  archivo: la respuesta trae `rows` —`source` `file` con `step` (1: todas las
+  filas; n: una de cada n), `frames` y `file_rows`, o `overview` con una `note`
+  que dice por qué (leyendo, cancelado, filas sin orden de tiempo)— y
+  `get_state` trae `state_rows`. `read_file: true` vuelve a leer el archivo
+  después de un Cancelar, como el botón «Leer el archivo» de la barra.
 - Prueba: `e2e:ai-analysis-view` (FFT, ajuste de curvas, tendencia,
   correlación, CSV por tabla, WAV mono y estéreo) y `e2e:ai-dashboard-anim`.
 

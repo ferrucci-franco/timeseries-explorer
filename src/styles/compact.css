@@ -6033,6 +6033,12 @@ html.compact .sa-slot-row-der {
     padding: 3px 0;
 }
 
+html.compact .sa-rows-read {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+}
+
 html.compact .sa-der-menu {
     font-size: 16px;
 }
