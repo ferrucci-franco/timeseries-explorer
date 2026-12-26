@@ -60,8 +60,8 @@ assert.ok(/Kp=/.test(runTip), 'with an example of what lands in the hover');
 
 // Findable: the same choice as a button in the top bar.
 assert.ok(/id="scrollable-plot-area-btn"/.test(html), 'the top bar carries the scrollable-plot-area switch');
-assert.ok(/data-i18n-title="scrollablePlotAreaTooltip"/.test(html.slice(html.indexOf('id="scrollable-plot-area-btn"') - 400,
-    html.indexOf('id="scrollable-plot-area-btn"') + 400)), 'with the same explanation');
+const scrollButton = /<button id="scrollable-plot-area-btn"[^>]*>/.exec(html)?.[0] || '';
+assert.ok(/data-i18n-title="scrollablePlotAreaTooltip"/.test(scrollButton), 'with the same explanation');
 const ui = read('src/app/methods/ui-methods.js');
 assert.ok(/getElementById\('scrollable-plot-area-btn'\)\?\.addEventListener/.test(ui), 'the button is wired');
 assert.ok(/scrollable-plot-area-btn[\s\S]{0,400}aria-pressed/.test(ui), 'and says whether it is on');

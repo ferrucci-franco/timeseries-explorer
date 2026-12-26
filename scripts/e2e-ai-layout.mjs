@@ -145,20 +145,44 @@ try {
     await page.waitForFunction(() => window.app.scrollablePlotArea === true);
     wheelNow = await wheel();
     assert.deepEqual([wheelNow.app, wheelNow.box, wheelNow.pressed], [false, false, 'true'], 'the button turns the zoom off with the scroll on');
-    // Set by hand meanwhile (on, then off): it is the user's, and stays.
-    await page.evaluate(() => {
+    // Whatever the user did with the box meanwhile, the zoom comes back with
+    // the scroll off.
+    const setBox = value => page.evaluate((checked) => {
         const box = document.getElementById('mouse-wheel-zoom');
-        for (const value of [true, false]) {
-            box.checked = value;
-            box.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-    });
+        box.checked = checked;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    await setBox(true);
+    await setBox(false);
     await page.click('#scrollable-plot-area-btn');
     await page.waitForFunction(() => window.app.scrollablePlotArea === false);
     wheelNow = await wheel();
-    assert.deepEqual([wheelNow.app, wheelNow.box], [false, false], 'a zoom the user turned off is not turned on by the app');
-    answer = await call('set_app_options', { mouse_wheel_zoom: true });
-    assert.ok(answer.ok, JSON.stringify(answer));
+    assert.deepEqual([wheelNow.app, wheelNow.box, wheelNow.pressed], [true, true, 'false'], 'turning the scroll off gives the zoom back');
+    assert.ok(wheelNow.plots.every(zoom => !!zoom));
+    // A zoom that was off before the scroll was the user's choice: it stays off.
+    await setBox(false);
+    await page.click('#scrollable-plot-area-btn');
+    await page.waitForFunction(() => window.app.scrollablePlotArea === true);
+    await page.click('#scrollable-plot-area-btn');
+    await page.waitForFunction(() => window.app.scrollablePlotArea === false);
+    assert.deepEqual((await wheel()).app, false, 'a zoom the user had turned off before is not turned on');
+    await setBox(true);
+    // A saved session remembers that it was the scroll that turned the zoom off.
+    await page.click('#scrollable-plot-area-btn');
+    await page.waitForFunction(() => window.app.scrollablePlotArea === true);
+    const saved = await page.evaluate(() => {
+        const settings = window.app._captureSessionSettings();
+        const kept = { scroll: settings.scrollablePlotArea, zoom: settings.mouseWheelZoom, byScroll: settings.wheelZoomOffByScroll };
+        // As a session opened later does: the flag in memory is gone by then.
+        window.app._wheelZoomOffByScroll = false;
+        window.app._applySessionSettings(settings);
+        return kept;
+    });
+    assert.deepEqual(saved, { scroll: true, zoom: false, byScroll: true });
+    await page.waitForFunction(() => window.app.scrollablePlotArea === true);
+    await page.click('#scrollable-plot-area-btn');
+    await page.waitForFunction(() => window.app.scrollablePlotArea === false);
+    assert.deepEqual((await wheel()).app, true, 'and the zoom comes back when the scroll of a restored session is turned off');
 
     // ─── Sidebar and top bar ────────────────────────────────────────────
     answer = await call('set_layout', { sidebar: { width_px: 420 } });

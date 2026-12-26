@@ -423,6 +423,8 @@ proto._captureSessionSettings = function() {
         sortAlphabetical: !!this.sortAlphabetical,
         scrollablePlotArea: !!this.scrollablePlotArea,
         mouseWheelZoom: !!this.mouseWheelZoom,
+        // The scrollable plot area turned the wheel zoom off: turning it off gives the zoom back.
+        wheelZoomOffByScroll: !!(this.scrollablePlotArea && this._wheelZoomOffByScroll),
         sliderWheel: !!this.sliderWheel,
         legendUnits: !!this.legendUnits,
         reloadAsNewVersionMode: !!this.reloadAsNewVersionMode,
@@ -1010,6 +1012,7 @@ proto._applySessionSettings = function(settings) {
         };
     }
     this.scrollablePlotArea = !!settings.scrollablePlotArea;
+    this._wheelZoomOffByScroll = this.scrollablePlotArea && !this.mouseWheelZoom && settings.wheelZoomOffByScroll === true;
     this.layoutManager.setScrollablePlotArea(this.scrollablePlotArea);
     this._syncScrollablePlotAreaUI();
     this._syncHoverCornerPicker?.();
