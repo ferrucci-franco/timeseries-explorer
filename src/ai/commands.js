@@ -2837,9 +2837,15 @@ export function createCommandRunner(app, appHooks) {
         if (args.scrollable !== undefined && !!args.scrollable !== !!app.scrollablePlotArea) {
             // Turned off when the plots would be squeezed, the app asks the
             // user, as the switch of the Options does.
+            const wheelZoom = !!app.mouseWheelZoom;
             const ok = await app._setScrollablePlotArea(args.scrollable);
             if (ok === false) notes.push('The user kept the plot area scrolling: the plots would be too small to fit the window.');
-            else done.push('scrollable');
+            else {
+                done.push('scrollable');
+                // The wheel goes with it, as when the user presses the button.
+                if (wheelZoom && !app.mouseWheelZoom) notes.push('Mouse wheel zoom was turned off with it, so the wheel scrolls from one plot to the next (set_app_options {"mouse_wheel_zoom": true} turns it back on).');
+                else if (!wheelZoom && app.mouseWheelZoom) notes.push('Mouse wheel zoom, turned off when the plot area was made to scroll, is back on.');
+            }
         }
         if (args.sidebar) {
             const sidebar = document.getElementById('sidebar');

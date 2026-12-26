@@ -112,9 +112,53 @@ try {
     near(size(first).height_px, 300, 'the plot below is 300 px high', 3);
     answer = await call('set_layout', { plots: [{ plot: first, height: 0.4 }] });
     assert.match(answer.result.notes.join(' '), /height_px/);
+    // The wheel goes with it: in a plot area that scrolls it moves from one
+    // plot to the next, so "Mouse wheel zoom" is turned off at the same time.
+    const wheel = () => page.evaluate(() => ({
+        app: window.app.mouseWheelZoom,
+        box: document.getElementById('mouse-wheel-zoom').checked,
+        plots: [...window.app.plotManager.plots.values()].filter(plot => plot.div?._context).map(plot => plot.div._context.scrollZoom),
+        scroll: window.app.scrollablePlotArea,
+        pressed: document.getElementById('scrollable-plot-area-btn').getAttribute('aria-pressed'),
+    }));
+    let wheelNow = await wheel();
+    assert.deepEqual([wheelNow.app, wheelNow.box, wheelNow.scroll], [false, false, true], 'making the plot area scroll turns mouse wheel zoom off');
+    assert.ok(wheelNow.plots.length && wheelNow.plots.every(zoom => !zoom), 'on every plot');
     answer = await call('set_layout', { scrollable: false });
     assert.ok(answer.ok, JSON.stringify(answer));
     assert.equal(answer.result.layout.plots_area.scrollable, false);
+    assert.match(answer.result.notes.join(' '), /Mouse wheel zoom.*back on/, 'and fitting the window again gives it back, said in the answer');
+    wheelNow = await wheel();
+    assert.deepEqual([wheelNow.app, wheelNow.box], [true, true]);
+    assert.ok(wheelNow.plots.every(zoom => !!zoom));
+    answer = await call('set_layout', { scrollable: true });
+    assert.match(answer.result.notes.join(' '), /Mouse wheel zoom was turned off.*set_app_options/, 'the answer says the zoom was turned off, and how to turn it back on');
+    // Turned back on beside the scroll, as a user who wants both does: it stays.
+    answer = await call('set_app_options', { mouse_wheel_zoom: true });
+    assert.ok(answer.ok, JSON.stringify(answer));
+    wheelNow = await wheel();
+    assert.deepEqual([wheelNow.app, wheelNow.box, wheelNow.scroll], [true, true, true], 'the user can have both');
+    answer = await call('set_layout', { scrollable: false });
+    assert.deepEqual((await wheel()).app, true);
+    // The button of the top bar does the same as the command.
+    await page.click('#scrollable-plot-area-btn');
+    await page.waitForFunction(() => window.app.scrollablePlotArea === true);
+    wheelNow = await wheel();
+    assert.deepEqual([wheelNow.app, wheelNow.box, wheelNow.pressed], [false, false, 'true'], 'the button turns the zoom off with the scroll on');
+    // Set by hand meanwhile (on, then off): it is the user's, and stays.
+    await page.evaluate(() => {
+        const box = document.getElementById('mouse-wheel-zoom');
+        for (const value of [true, false]) {
+            box.checked = value;
+            box.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    });
+    await page.click('#scrollable-plot-area-btn');
+    await page.waitForFunction(() => window.app.scrollablePlotArea === false);
+    wheelNow = await wheel();
+    assert.deepEqual([wheelNow.app, wheelNow.box], [false, false], 'a zoom the user turned off is not turned on by the app');
+    answer = await call('set_app_options', { mouse_wheel_zoom: true });
+    assert.ok(answer.ok, JSON.stringify(answer));
 
     // ─── Sidebar and top bar ────────────────────────────────────────────
     answer = await call('set_layout', { sidebar: { width_px: 420 } });
