@@ -119,6 +119,50 @@ try {
     await refused('set_animation', { plot: anim, play: true, time: 0 }, 'invalid_arguments');
     await refused('set_animation', { plot: plot1, play: true }, 'not_available_in_mode');
 
+    // ─── Where dx/dt reads each derivative ───────────────────────────────
+    // The file names them: "file". Then computed, another signal, none, and
+    // back to what the file gives.
+    result = await ok('set_animation', { plot: anim, time: 1.5 });
+    assert.deepEqual(result.state.map(v => [v.name, v.derivative, v.derivative_from, v.derivative_chosen]),
+        [['x', 'der(x)', 'file', undefined], ['y', 'der(y)', 'file', undefined]]);
+    result = await ok('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'computed' }] });
+    assert.deepEqual(result.state.map(v => [v.name, v.derivative, v.derivative_from, v.derivative_chosen]),
+        [['x', null, 'computed', true], ['y', 'der(y)', 'file', undefined]]);
+    assert.equal(await page.evaluate(id => document.querySelector(`.layout-panel[data-id="${id}"] .sa-der-chip .sa-der-tag`).textContent, anim), 'computed', 'the bar follows');
+    result = await ok('get_analysis_result', { plot: anim });
+    assert.ok(Math.abs(result.values[0].derivative - (-Math.sin(1.5))) < 1e-3, `the computed derivative of x at 1.5: ${JSON.stringify(result.values)}`);
+    result = await ok('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'signal', signal: 'k' }, { variable: 'y', source: 'none' }] });
+    assert.deepEqual(result.state.map(v => [v.name, v.derivative, v.derivative_from, v.derivative_chosen]),
+        [['x', 'k', 'signal', true], ['y', null, 'none', true]]);
+    assert.match(result.note, /y has no derivative.*the arrow of dx\/dt is not drawn/);
+    result = await ok('get_analysis_result', { plot: anim });
+    assert.equal(result.values[0].derivative, 150, 'the signal chosen is read');
+    assert.equal(result.values[1].derivative, undefined, 'no derivative for y');
+    assert.equal(await page.evaluate(() => {
+        const plot = [...window.app.plotManager.plots.values()].find(p => p.mode === 'state-anim');
+        return (plot.div.layout.annotations || []).some(a => a.arrowcolor === '#9c27b0');
+    }), false, 'no arrow of dx/dt without a derivative for y');
+    // Refused whole: nothing of a call with one wrong item is applied.
+    await refused('set_animation', { plot: anim, derivatives: [{ variable: 'y', source: 'computed' }, { variable: 'k', source: 'none' }] }, 'signal_not_found');
+    await refused('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'signal', signal: 'nope' }] }, 'signal_not_found');
+    await refused('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'signal' }] }, 'invalid_arguments');
+    await refused('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'none', signal: 'k' }] }, 'invalid_arguments');
+    await refused('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'signal', signal: 'x' }] }, 'not_plottable');
+    result = await ok('get_state', {});
+    const shown = result.plots.find(p => p.id === anim);
+    assert.ok(JSON.stringify(shown).includes('"derivative_from":"none"'), `get_state says where each derivative is read: ${JSON.stringify(shown)}`);
+    result = await ok('set_animation', { plot: anim, derivatives: [{ variable: 'x', source: 'auto' }, { variable: 'y', source: 'auto' }] });
+    assert.deepEqual(result.state.map(v => [v.name, v.derivative, v.derivative_from, v.derivative_chosen]),
+        [['x', 'der(x)', 'file', undefined], ['y', 'der(y)', 'file', undefined]]);
+    // A state variable the file names no derivative of: the signal whose
+    // values are its derivative is found ("match"), else it is computed.
+    result = await ok('add_signal', { plot: anim, signals: [{ name: 'y' }, { name: 'k' }] });
+    assert.deepEqual(result.state.map(v => [v.name, v.derivative, v.derivative_from]), [['y', 'der(y)', 'file'], ['k', null, 'computed']]);
+    result = await ok('add_signal', { plot: anim, signals: [{ name: 'der(x)' }, { name: 'k' }] });
+    assert.deepEqual(result.state.map(v => [v.name, v.derivative, v.derivative_from]), [['der(x)', null, 'computed'], ['k', null, 'computed']],
+        'nothing in the file is the derivative of der(x) = −sin t … except −x, which is not a signal');
+    result = await ok('add_signal', { plot: anim, signals: [{ name: 'x' }, { name: 'y' }] });
+
     // ─── A pair taken off a 2D plot ──────────────────────────────────────
     const p2d = (await ok('create_plot', { direction: 'below' })).created[0];
     await ok('set_plot_type', { plot: p2d, type: 'phase2d' });

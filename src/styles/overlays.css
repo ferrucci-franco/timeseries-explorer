@@ -3978,21 +3978,6 @@ button.desktop-download-action:disabled {
     font-weight: 600;
 }
 
-.sa-slot-der {
-    color: var(--success-color);
-    font-weight: 600;
-}
-
-.sa-slot-noder {
-    color: var(--text-muted);
-    opacity: 0.8;
-    font-style: italic;
-}
-
-.sa-slot-noder .sa-emoji {
-    font-style: normal;
-}
-
 .state-anim-controls {
     display: flex;
     align-items: center;
@@ -4487,4 +4472,183 @@ html:not(.compact) .load-summary-opened {
 .load-summary-reason {
     color: var(--text-secondary, inherit);
     font-size: 0.92em;
+}
+
+/* The derivative of each state variable in the animation's bar: a button
+   whose menu changes where it comes from (state-derivative-methods.js). */
+.sa-der-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    max-width: 22em;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-primary);
+    color: var(--success-color);
+    font: inherit;
+    font-weight: 600;
+    line-height: 1.5;
+    cursor: pointer;
+    vertical-align: baseline;
+}
+
+.sa-der-chip:hover,
+.sa-der-chip[aria-expanded="true"] {
+    border-color: var(--primary-color);
+    background: var(--hover-bg);
+}
+
+.sa-der-chip:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+}
+
+.sa-der-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sa-der-chip.sa-der-none .sa-der-name {
+    color: var(--text-muted);
+}
+
+.sa-der-tag {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-size: 0.9em;
+    font-weight: 400;
+    font-style: italic;
+}
+
+.sa-der-caret {
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    font-size: 0.85em;
+}
+
+.sa-der-menu {
+    position: fixed;
+    z-index: 5200;
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    max-width: min(360px, calc(100vw - 16px));
+    padding: 4px;
+    overflow-y: auto;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+    color: var(--text-primary);
+    font-size: 0.78rem;
+}
+
+.sa-der-menu-title {
+    padding: 4px 8px 6px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.sa-der-menu-note {
+    padding: 4px 8px;
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.sa-der-menu button {
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sa-der-menu button:hover,
+.sa-der-menu button:focus-visible {
+    background-color: var(--hover-bg);
+    outline: none;
+}
+
+.sa-der-item {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    column-gap: 6px;
+    align-items: baseline;
+    padding: 5px 8px;
+}
+
+.sa-der-check {
+    color: var(--primary-text, var(--primary-color));
+    font-weight: 700;
+}
+
+.sa-der-item-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sa-der-item-label {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.sa-der-item-note {
+    color: var(--text-muted);
+    font-size: 0.92em;
+    overflow-wrap: anywhere;
+}
+
+.sa-der-item-other {
+    margin-top: 4px;
+    border-top: 1px solid var(--border-color) !important;
+    border-radius: 0 0 4px 4px !important;
+}
+
+.sa-der-other {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 4px 2px;
+}
+
+.sa-der-other[hidden] {
+    display: none;
+}
+
+.sa-der-filter {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.sa-der-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.sa-der-signal {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sa-der-signal[aria-checked="true"] {
+    color: var(--primary-text, var(--primary-color));
+    font-weight: 700;
 }

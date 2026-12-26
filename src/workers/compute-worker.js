@@ -18,6 +18,7 @@ import { pairFitRows } from '../compute/analysis/pair-fit.js';
 import { histogramCountsOf, histogramStatsOf } from '../compute/analysis/histogram.js';
 import { pairCorrelationRows } from '../compute/analysis/correlation.js';
 import { integralMissingDays, integralRows } from '../compute/analysis/integral.js';
+import { derivativeMatchRows, stateDerivativeRows } from '../compute/analysis/state-derivative.js';
 import { buildCalendarHeatmap } from '../utils/calendar-heatmap.js';
 import { buildTemporalProfile } from '../utils/temporal-profile.js';
 import { generateSignals } from '../generator/generate.js';
@@ -83,6 +84,13 @@ const HANDLERS = {
     'analysis:correlation': (payload) => ({ result: pairCorrelationRows(payload || {}) }),
     'analysis:integral': (payload) => ({ result: integralRows(payload || {}) }),
     'analysis:integralMissingDays': (payload) => ({ result: integralMissingDays(payload || {}) }),
+    // The state animation's dx/dt: the derivative of a state variable, and
+    // which signal of the file is it.
+    'analysis:stateDerivative': (payload) => {
+        const result = stateDerivativeRows(payload || {});
+        return { result, transfer: collectBuffers([result]) };
+    },
+    'analysis:derivativeMatch': (payload) => ({ result: derivativeMatchRows(payload || {}) }),
     // Already functions of plain data: the worker runs them as they are.
     'analysis:heatmap': (payload) => ({ result: buildCalendarHeatmap(payload || {}) }),
     'analysis:temporalProfile': (payload) => ({ result: buildTemporalProfile(payload || {}) }),

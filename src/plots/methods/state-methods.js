@@ -24,8 +24,8 @@ proto._addStateAnimVar = function(panelId, varName, panelEl, plot) {
         slots.x.push(varName);
     }
 
-    // Auto-detect derivatives
-    slots.dx = slots.x.map(name => this.parser.findDerivative(name, d.variables));
+    // Where each derivative comes from (state-derivative-methods.js)
+    this._resolveStateDerivatives(plot);
 
     // Need at least 2 state variables to render
     if (slots.x.length >= dim) {
@@ -73,23 +73,11 @@ proto._createStateAnimChart = function(panelId, panelEl) {
     slotBar.className = 'state-anim-slots';
     const slots = plot.stateSlots;
     const is3D = dim === 3;
-    const labels = ['x₁', 'x₂', 'x₃'];
-
-    let xHtml = '<div class="sa-slot-row"><b>State:</b> ';
-    const xCells = slots.x.slice(0, dim).map((n, i) =>
-        `${labels[i]} = <span class="sa-slot-var">${this._escapeHTML(n)}</span>`);
-    xHtml += xCells.join(' &nbsp;·&nbsp; ');
-    xHtml += '</div>';
-
-    let dxHtml = '<div class="sa-slot-row"><b>dx/dt:</b> ';
-    const dxCells = slots.dx.slice(0, dim).map((der, i) =>
-        der
-            ? `d${labels[i]}/dt = <span class="sa-slot-der">${this._escapeHTML(der)}</span>`
-            : `d${labels[i]}/dt = <span class="sa-slot-noder">not found</span>`);
-    dxHtml += dxCells.join(' &nbsp;·&nbsp; ');
-    dxHtml += '</div>';
-
-    slotBar.innerHTML = xHtml + dxHtml;
+    // The state variables, and the derivative of each — a button whose menu
+    // changes it (state-derivative-methods.js).
+    plot.stateSlotBar = slotBar;
+    const unknownDerivatives = this._resolveStateDerivatives(plot);
+    this._renderStateSlotBar(panelId, plot);
     container.appendChild(slotBar);
 
     // Plot div
@@ -140,6 +128,8 @@ proto._createStateAnimChart = function(panelId, panelEl) {
     // Hide "Zoom on x" for 3D (not supported)
     if (is3D) controls.querySelector('.sa-toggle-dzoom').style.display = 'none';
     panelEl.appendChild(container);
+    // The derivative no signal names is looked for among the file's signals.
+    if (unknownDerivatives.length) this._findStateDerivatives(panelId, plot, unknownDerivatives);
 
     const scrubber = controls.querySelector('.sa-scrubber');
     const renderToken = (plot._stateAnimRenderToken || 0) + 1;
@@ -226,7 +216,8 @@ proto._createStateAnimChart = function(panelId, panelEl) {
             let timer;
             const ro = new ResizeObserver(() => {
                 clearTimeout(timer);
-                timer = setTimeout(() => Plotly.Plots.resize(div), 50);
+                // (A chart replaced meanwhile — new state variables — is gone.)
+                timer = setTimeout(() => { if (div.isConnected) Plotly.Plots.resize(div); }, 50);
             });
             ro.observe(panelEl);
             plot.resizeObserver = ro;
@@ -501,16 +492,9 @@ proto._stateAnimUpdateFrame = function(plot, frame) {
 
         // Arrow dx/dt
         if (dxIdx !== undefined) {
-            const dx0Var = slots.dx[0] ? d.variables[slots.dx[0]] : null;
-            const dx1Var = slots.dx[1] ? d.variables[slots.dx[1]] : null;
-            const dx2Var = slots.dx[2] ? d.variables[slots.dx[2]] : null;
-            if (cfg.showArrowDx && dx0Var && dx1Var && dx2Var) {
-                const dx0Data = this._getTransformedVariableData(slots.fileId, slots.dx[0], { includeYOffset: false });
-                const dx1Data = this._getTransformedVariableData(slots.fileId, slots.dx[1], { includeYOffset: false });
-                const dx2Data = this._getTransformedVariableData(slots.fileId, slots.dx[2], { includeYOffset: false });
-                let dxVal = dx0Data[frame] || 0;
-                let dyVal = dx1Data[frame] || 0;
-                let dzVal = dx2Data[frame] || 0;
+            const derivative = cfg.showArrowDx ? this._stateDerivativeAt(plot, frame, 3) : null;
+            if (derivative) {
+                let [dxVal, dyVal, dzVal] = derivative;
                 if (cfg.normalizeDx) {
                     const mag = Math.sqrt(dxVal * dxVal + dyVal * dyVal + dzVal * dzVal);
                     if (mag > 1e-12) {
@@ -563,13 +547,9 @@ proto._stateAnimUpdateFrame = function(plot, frame) {
             });
         }
         if (cfg.showArrowDx) {
-            const dx0Var = slots.dx[0] ? d.variables[slots.dx[0]] : null;
-            const dx1Var = slots.dx[1] ? d.variables[slots.dx[1]] : null;
-            if (dx0Var && dx1Var) {
-                const dx0Data = this._getTransformedVariableData(slots.fileId, slots.dx[0], { includeYOffset: false });
-                const dx1Data = this._getTransformedVariableData(slots.fileId, slots.dx[1], { includeYOffset: false });
-                let dxVal = dx0Data[frame] || 0;
-                let dyVal = dx1Data[frame] || 0;
+            const derivative = this._stateDerivativeAt(plot, frame, 2);
+            if (derivative) {
+                let [dxVal, dyVal] = derivative;
                 if (cfg.normalizeDx) {
                     // Normalize in pixel space so the arrow has a constant on-screen length
                     // regardless of direction or axis aspect asymmetry.

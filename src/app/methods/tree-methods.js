@@ -445,10 +445,15 @@ proto._transposeMatlabMatrixNode = async function(node) {
         plot.phaseTraces = plot.phaseTraces.filter(trace => !(trace.fileId === fileId
             && [trace.x, trace.y, trace.z].some(name => removedNames.has(name))));
         let stateChanged = false;
-        if (plot.stateSlots?.fileId === fileId
-            && [...(plot.stateSlots.x || []), ...(plot.stateSlots.dx || [])].some(name => removedNames.has(name))) {
-            plot.stateSlots = { x: [], dx: [], fileId: null };
-            stateChanged = true;
+        if (plot.stateSlots?.fileId === fileId) {
+            if ((plot.stateSlots.x || []).some(name => removedNames.has(name))) {
+                plot.stateSlots = { x: [], dx: [], fileId: null };
+                stateChanged = true;
+            } else if ((plot.stateSlots.dx || []).some(name => removedNames.has(name))) {
+                // A derivative's signal is gone, not a state variable: the
+                // animation stays and takes another derivative when rebuilt.
+                stateChanged = true;
+            }
         }
         if (plot.phasePending?.fileId === fileId
             && [plot.phasePending.x, plot.phasePending.y, plot.phasePending.z].some(name => removedNames.has(name))) {

@@ -320,6 +320,21 @@ const { calendarPeriodWindows, collectMissingDays, computeDefiniteIntegral } = a
     assertSame(onWorker('analysis:correlation', { x: other, y: values }), structuredClone(pairCorrelationRows({ x: other, y: values })), 'correlation');
     console.log(`analysis jobs: heatmap, temporal profile and correlation, ${cases + 1} cases, the main thread's bits`);
 
+    // The state animation's dx/dt: the derivative of a state variable, and
+    // the sums that say which signal of the file is it.
+    {
+        const { derivativeMatchRows, stateDerivativeRows } = await import(new URL('../src/compute/analysis/state-derivative.js', import.meta.url));
+        for (const kind of ['numeric', 'datetime', 'index']) {
+            const derivative = { values, time: kind === 'index' ? null : times, kind };
+            assertSame(onWorker('analysis:stateDerivative', derivative), structuredClone(stateDerivativeRows(derivative)), `state derivative, ${kind}`);
+            const match = { states: [values, other], candidates: [other, values, stateDerivativeRows(derivative)], time: derivative.time, kind };
+            assertSame(onWorker('analysis:derivativeMatch', match), structuredClone(derivativeMatchRows(match)), `derivative match, ${kind}`);
+        }
+        const [first] = derivativeMatchRows({ states: [values], candidates: [stateDerivativeRows({ values, time: times, kind: 'datetime' })], time: times, kind: 'datetime' });
+        assert.equal(first.sums[0].sumE2, 0, 'a signal that is the derivative differs from it by nothing');
+        console.log('analysis jobs: state derivative and derivative match, 6 cases, the main thread\'s bits');
+    }
+
     // The integral: the worker is handed the rows of the range with a
     // neighbour on each side and selects each period's rows inside them. Held
     // against the main thread's own way — _integralSeriesForTrace and

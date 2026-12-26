@@ -262,6 +262,34 @@ export function analysisSummary(app, panelId, plot) {
     return out;
 }
 
+// What a state animation's "derivative_from" says, per source of the
+// derivative (plots/methods/state-derivative-methods.js).
+const DERIVATIVE_FROM = { der: 'file', match: 'match', calc: 'computed', computed: 'computed', signal: 'signal', none: 'none' };
+
+/**
+ * The state variables of a state animation, each with where its arrow of
+ * dx/dt reads the derivative: `derivative` (the signal read; null when it is
+ * computed or there is none), `derivative_from` and, when the user or an
+ * assistant chose it, `derivative_chosen`.
+ */
+export function animationState(plot) {
+    const slots = plot?.stateSlots;
+    if (plot?.mode !== 'state-anim' || !slots?.x?.length) return [];
+    const dim = plot.stateAnimDim || 2;
+    const complete = slots.x.length >= dim;
+    return slots.x.slice(0, dim).map((name, i) => {
+        if (!complete) return { file: slots.fileId, name };
+        const source = slots.dxSource?.[i] || (slots.dx?.[i] ? 'der' : 'calc');
+        return {
+            file: slots.fileId,
+            name,
+            derivative: slots.dx?.[i] || null,
+            derivative_from: DERIVATIVE_FROM[source],
+            ...(['signal', 'computed', 'none'].includes(source) ? { derivative_chosen: true } : {}),
+        };
+    });
+}
+
 function plotSummary(app, panelId, index, activeId, { detail }) {
     const pm = app.plotManager;
     const plot = pm.plots.get(plotKey(app, panelId));
@@ -272,7 +300,11 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
     summary.analysis = analysis;
     const signals = plotSignals(app, plot, { detail });
     summary.signals = signals;
-    if (!signals.length) summary.empty = true;
+    // A state animation lists no signals: its state variables, each with
+    // where dx/dt reads its derivative (set_animation changes it).
+    const state = animationState(plot);
+    if (state.length) summary.state = state;
+    if (!signals.length && !state.length) summary.empty = true;
     const range = plotXRange(app, plot);
     if (range) summary.x_range = range;
     if (analysis !== 'none') summary.analysis_state = analysisSummary(app, panelId, plot);

@@ -175,6 +175,17 @@ An analysis of a file held in memory computes off the main thread, so the page
   FFT has its own worker. A new analysis does the same, and is added to
   `scripts/e2e-analysis-cancel-memory.mjs` and
   `scripts/test-analysis-jobs.mjs`.
+- The state animation's derivative uses the same road
+  (`src/plots/methods/state-derivative-methods.js`): looking among a file's
+  signals for the one that is the derivative of a state variable
+  (`analysis:derivativeMatch`) and computing the derivative when none is
+  (`analysis:stateDerivative`), both from `src/utils/state-derivative.js`. On
+  a lazy file the search is a SQL aggregate over every row and the computed
+  derivative is read at the instants the animation shows
+  (`getDerivativeMatchSums`, `getDerivativeAtTimes` in
+  `src/data/duckdb-source.js`). Where each component of dx/dt is read from is
+  `plot.stateSlots.dxSource`; what the user or an assistant chose,
+  `plot.stateSlots.dxChoice`, saved with a view.
 
 ### `src/parsers`
 

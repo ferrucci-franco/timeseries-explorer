@@ -257,6 +257,8 @@ export function installPlotAnalysisBusyMethods(TargetClass) {
         case 'curve-fit': anchor = pane(plot.div); break;
         case 'trend': anchor = pane(plot.div); break;
         case 'phase2d': anchor = pane(plot.div); break;
+        // The search of a state variable's derivative (state-derivative-methods.js).
+        case 'state-anim': anchor = pane(plot.div); break;
         case 'heatmap': {
             anchor = pane(plot.heatmapDiv);
             return { anchor, host: anchor?.parentElement || null };

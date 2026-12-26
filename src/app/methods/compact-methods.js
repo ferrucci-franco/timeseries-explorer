@@ -1417,8 +1417,7 @@ export function installCompactMethods(ViewerClass) {
             if (!slots.x.length) {
                 pm._clearPanel(panelId);
             } else {
-                const data = pm.files.get(slots.fileId)?.data;
-                slots.dx = data ? slots.x.map(name => pm.parser.findDerivative(name, data.variables)) : [];
+                pm._resolveStateDerivatives(plot);
                 pm._destroyChart(panelId);
                 const placeholder = panelEl.querySelector('.layout-panel-placeholder');
                 if (placeholder) placeholder.style.display = '';

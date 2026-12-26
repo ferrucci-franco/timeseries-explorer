@@ -57,14 +57,21 @@ export function dropMissingVariablesFromPanels(panelEntries, fileId, present) {
 
         const slots = plot.stateSlots;
         if (slots && slots.fileId === fileId) {
-            const missing = [...(slots.x || []), ...(slots.dx || [])]
-                .filter(Boolean).filter(name => !has(name));
+            const missing = (slots.x || []).filter(Boolean).filter(name => !has(name));
+            const missingDerivatives = (slots.dx || []).filter(Boolean).filter(name => !has(name));
             if (missing.length) {
                 missing.forEach(name => dropped.add(name));
                 // Emptied rather than removed: the panel reads stateSlots.x
                 // directly to decide whether it has content, and an empty
                 // vector is how it says it has none.
                 plot.stateSlots = { ...slots, x: [], dx: [] };
+                changed = true;
+            } else if (missingDerivatives.length) {
+                // Only a derivative's signal is gone: the animation stays, and
+                // takes another derivative for that variable when it is
+                // rebuilt (PlotManager._resolveStateDerivatives).
+                missingDerivatives.forEach(name => dropped.add(name));
+                plot.stateSlots = { ...slots, dx: (slots.dx || []).map(name => (name && has(name) ? name : null)) };
                 changed = true;
             }
         }

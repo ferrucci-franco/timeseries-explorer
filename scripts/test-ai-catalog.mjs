@@ -381,6 +381,12 @@ test('the plot commands', () => {
     ok('set_animation', { plot: 'active', time: 1.5 });
     bad('set_animation', { plot: 'active', speed: 3 });
     bad('set_animation', { plot: 'active', show: { arrows: true } });
+    ok('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'signal', signal: 'v' }, { variable: 'v', source: 'computed' }] });
+    ok('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'auto' }, { variable: 'v', source: 'none' }] });
+    bad('set_animation', { plot: 'active', derivatives: [] });
+    bad('set_animation', { plot: 'active', derivatives: [{ variable: 'x' }] });
+    bad('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'guess' }] });
+    bad('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'signal', name: 'v' }] });
     ok('set_audio', { plot: 'active' });
     ok('set_audio', { plot: 'active', action: 'play', signal: { name: 'a' }, time: 1.5, loop: true, window: 'visible', remove_dc: false, volume: 40, muted: false });
     bad('set_audio', { plot: 'active', action: 'rewind' });
