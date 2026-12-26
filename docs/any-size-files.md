@@ -69,6 +69,19 @@ anotadas acá. Un límite dicho es parte del producto.
 | **Dibujar variables de Python** | Lo que se dibuja de Python vive en memoria en la app (un conjunto "Python · eje"), venga o no de un archivo lazy: un arrastre lleva como mucho 100 millones de números (filas × (variables del conjunto + el eje)). Más allá no se dibuja y la consola lo dice (`npm run e2e:python-plot` cubre el camino). Cuando el eje X es **el tiempo de un archivo abierto**, la app lo lee del archivo — todas las filas, como se ven, el mismo código en memoria y lazy, bit a bit (`npm run test:lazy-python-load`, `npm run e2e:python-plot`) — con avance y Detener; las filas de un archivo lazy con recorte se cuentan al leerlo, y el cuadro lo dice. Una señal de un archivo que forma par (2D, correlación, 3D, animación de estados) con una variable de Python se copia a ese conjunto, con todas sus filas y dentro del mismo límite. | `docs/python-scripting-engine.md`, sección 8 |
 | **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
 
+### Hueco abierto: la animación de estados reproduce el resumen
+
+La animación de estados (2D y 3D) de un archivo en modo de ahorro reproduce
+los instantes del **resumen** en memoria (unas 10 000 filas del archivo, o los
+mínimos y máximos por tramo después de un zoom), no cada fila, y su barra no
+lo dice. Es anterior a este registro y no estaba anotado. Lo que sí lee del
+archivo es la **derivada del estado** ("Implementado: la derivada del estado en
+la animación"): la señal que es la derivada se busca sobre todas las filas, y
+la derivada calculada es, en cada instante que se muestra, la del archivo. Para
+cerrarlo: una trayectoria alineada por filas, leída del archivo con un paso
+dicho en la barra (como `getPhaseTrajectory` para el plot 2D), o el aviso en la
+barra de cuántos instantes se reproducen.
+
 ### Formatos que no haremos por ahora
 
 | Formato | Qué hay hoy | Si alguna vez se hace |
@@ -3293,6 +3306,55 @@ Tres cosas que el bench encontró, corregidas en la misma rama:
 
 Y uno que no es de estas fases: crear límites duros sobre un archivo lazy
 fallaba (sección "Implementado: histograma exacto"), corregido ya en `main`.
+
+### Implementado: la derivada del estado en la animación
+
+La flecha de dx/dt de la animación de estados leía solo la señal que el archivo
+llama `der(x)` (Modelica); con cualquier otro archivo —un CSV de un simulador,
+el de Bloquitos— decía "not found". Ahora cada componente de dx/dt sale, en
+este orden, de: la señal `der(x)`; si no existe, **la señal del archivo cuyos
+valores son la derivada numérica de x** (etiqueta *auto*); si ninguna coincide,
+**la derivada calculada** a partir de x (etiqueta *calculada*). Cada derivada
+de la barra es un botón con su menú: la señal encontrada, la calculada,
+ninguna, u otra señal del archivo, con filtro. Lo elegido viaja con las vistas
+guardadas (`stateSlots.dxChoice`).
+
+- **El núcleo** es uno (`src/utils/state-derivative.js`): la derivada centrada
+  de las herramientas de datos (`computeDerivative`), las sumas de la
+  comparación (`derivativeMatchSums`) y el criterio (`derivativeMatch`): la
+  diferencia RMS relativa `sqrt(Σ(c−d)²/Σd²)` ≤ 0,05, sobre al menos el 90 % de
+  las filas donde la derivada existe y no menos de 3; gana la menor, y la
+  primera en caso de empate.
+- **En memoria**, las dos cosas corren en el worker de cómputo cuando las filas
+  son muchas (`analysis:derivativeMatch`, `analysis:stateDerivative`,
+  `_analysisKernelOnRows`) y donde están cuando son pocas: los mismos bits.
+- **En modo de ahorro**, nada sale del resumen:
+  - la búsqueda es un agregado SQL sobre **todas las filas**
+    (`DuckDbSource.getDerivativeMatchSums`): las mismas sumas, con la derivada
+    centrada de las herramientas de datos (`derivativeWindows`), de a 100
+    candidatas por consulta. Tolerancia declarada contra el camino en memoria:
+    1e-9 relativo en las sumas (el orden de la suma es otro); la señal
+    encontrada es la misma;
+  - la derivada calculada se lee del archivo **en los instantes que la
+    animación muestra** (`getDerivativeAtTimes`): cada instante del resumen es
+    el tiempo de una fila real, y su derivada es la de las filas vecinas del
+    archivo, no la pendiente entre dos puntos del resumen. Idéntica bit a bit a
+    la del archivo en memoria en esas filas.
+- **Progreso y cancelación**: la píldora compartida con su Cancelar
+  (`_setAnalysisComputing`, `_analysisSignal`). Cancelar una búsqueda deja la
+  derivada calculada; cancelar una lectura deja la etiqueta *cancelada* y
+  ninguna flecha de dx/dt inventada. Nada vuelve a empezar solo: el menú ofrece
+  buscar de nuevo, y elegir otra vez la calculada la lee.
+- **IA**: `set_animation` con `derivatives` (auto, signal, computed, none), y
+  `get_state`, `add_signal` y `get_analysis_result` dicen de dónde se lee cada
+  derivada (`derivative_from`).
+- **Pruebas**: `test:lazy-state-derivative` (paridad sobre DuckDB-WASM real:
+  sumas, señal encontrada, derivada en los instantes de un resumen por reserva
+  y de uno por tramos, huecos, eje generado, cancelación),
+  `test:state-derivative`, `test:analysis-jobs`, `e2e:state-derivative` (en
+  memoria, teléfono y modo de ahorro con Cancelar) y `e2e:ai-dashboard-anim`.
+- **Lo que no cambia**: la animación sigue reproduciendo el resumen ("Hueco
+  abierto", en la sección 0).
 
 ## 8. Riesgos y decisiones abiertas
 

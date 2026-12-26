@@ -121,6 +121,11 @@ const nativeRelayout = Plotly.relayout.bind(Plotly);
 // Every relayout does, not only a resize: a plot made before it was in the page
 // was drawn with no width to count them for.
 const relayoutToSize = (div, update, ...rest) => {
+    // A chart still to be drawn has no layout to change: a state animation is
+    // drawn after a yield, and a setting applied to every plot meanwhile (the
+    // theme, the legend's place — a saved view applies them all) must not
+    // throw on it. It is drawn with the settings of the moment.
+    if (div && typeof div === 'object' && !div._fullLayout) return Promise.resolve(div);
     const fitted = fitDateTickUpdate(update, div);
     if (!fitted || typeof fitted !== 'object') return nativeRelayout(div, fitted, ...rest);
     return nativeRelayout(div, { ...refitDateAxes(div), ...fitted }, ...rest);

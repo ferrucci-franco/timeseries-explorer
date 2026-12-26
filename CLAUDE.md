@@ -107,6 +107,35 @@ user keeps exploring what is on screen. So **every analysis, existing or new**:
 In the Analysis menu, picking the analysis that is already on changes
 nothing; only None turns it off.
 
+## Every feature can be used by the AI, by both routes
+
+The app is driven by an AI assistant in two ways: the assistant inside the app
+(an API key; `src/ai/`) and a desktop AI app through the desktop app's MCP
+server (`electron/ai-mcp-server.cjs`; `docs/ai-control-design.md`). Both read the same catalog of
+commands (`src/ai/command-catalog.js`, run by `src/ai/commands.js`). So
+**whenever you add a feature or change how something works**, decide in the
+same pull request how an assistant does it and reads it:
+
+1. **Do it**: a command (a new one, or an argument of the one that already
+   covers that part of the app) for whatever the user can do with a click, a
+   drag or a menu. It calls the same code as the UI, so the result is the
+   same and the controls on screen follow.
+2. **Read it**: what the feature shows or decides is in an answer —
+   `get_state`, the command's own answer or `get_analysis_result` — in words
+   an assistant can act on (where a value comes from, what was chosen, what
+   is still being computed), never only in the pixels.
+3. **Say it** in the command's description in the catalog: it is all a model
+   knows of the feature. The MCP server publishes the same catalog; nothing
+   else is needed for the desktop route unless the feature needs a new
+   capability there (`scripts/test-ai-mcp-server.mjs` tells).
+4. **Test it**: `scripts/test-ai-catalog.mjs` for the schema, and the
+   matching `scripts/e2e-ai-*.mjs` for the command in the real app.
+5. **Write it down** in `docs/ai-control-design.md` (the table of commands).
+
+A feature an assistant cannot reach or cannot see is unfinished, the same as
+one that does not work in memory-saving mode. If it truly makes no sense for
+an assistant (a pointer gesture, say), the pull request says so.
+
 ## Not the `plot-interactions` skill
 
 The owner's other apps (ferrucci-lab.com, repo `ferrucci-franco/electronics`) follow a skill named

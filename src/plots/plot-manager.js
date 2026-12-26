@@ -8,6 +8,7 @@ import { legendMenuIcon } from '../ui/legend-menu-icons.js';
 import { getPlotlyLocale, normalizeAppLanguage } from './plotly-locale.js';
 import { expandedAxisRangeForExtent, installPlotDataMethods } from './methods/data-methods.js';
 import { installPlotStateMethods } from './methods/state-methods.js';
+import { installPlotStateDerivativeMethods } from './methods/state-derivative-methods.js';
 import { installPlotInteractionMethods } from './methods/interaction-methods.js';
 import { installPlotRepeatedMethods } from './methods/repeated-methods.js';
 import { installPlotMarksMethods } from './methods/marks-methods.js';
@@ -1576,10 +1577,7 @@ class PlotManager {
             const dim = plot.stateAnimDim || 2;
             if (plot.div) this._destroyChart(panelId);
             plot.stateSlots = { x: names.slice(0, dim), dx: [], fileId: this.activeFileId };
-            const data = this.files.get(this.activeFileId)?.data;
-            if (data) {
-                plot.stateSlots.dx = plot.stateSlots.x.map(name => this.parser.findDerivative(name, data.variables));
-            }
+            this._resolveStateDerivatives(plot);
             if (plot.stateSlots.x.length >= dim) {
                 this._createStateAnimChart(panelId, panelEl);
             } else {
@@ -3337,7 +3335,15 @@ class PlotManager {
                 // Then derivatives
                 for (let i = 0; i < dim; i++) {
                     const name = slots.dx[i];
-                    if (!name) continue;
+                    if (!name) {
+                        // The derivative computed from the state variable.
+                        const computed = this._stateDerivativeSeries(plot, i);
+                        if (computed) {
+                            headers.push(csvTextCell(this._stateDerivativeLabel(slots, i)));
+                            columns.push(Array.from(computed));
+                        }
+                        continue;
+                    }
                     const v = d.variables[name];
                     if (!v) continue;
                     const u = this._extractUnit(v.description);
@@ -6204,6 +6210,7 @@ class PlotManager {
 
 installPlotDataMethods(PlotManager);
 installPlotStateMethods(PlotManager);
+installPlotStateDerivativeMethods(PlotManager);
 installPlotInteractionMethods(PlotManager);
 installPlotRepeatedMethods(PlotManager);
 installPlotMarksMethods(PlotManager);

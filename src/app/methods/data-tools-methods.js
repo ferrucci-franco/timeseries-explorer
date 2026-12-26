@@ -27,6 +27,7 @@ import {
     summariseMissing,
 } from '../../compute/kernels/interpolate.js';
 import { detectSamplingGaps } from '../../utils/sampling-gaps.js';
+import { derivativeTimeContext } from '../../utils/state-derivative.js';
 import {
     DETREND_METHODS,
     normalizeDetrendOrder,
@@ -3045,18 +3046,7 @@ proto._computeInterarrivalValues = function(sourceValues, data, params = {}) {
 };
 
 proto._getDataToolTimeContext = function(data, expectedLength) {
-    const timeName = data?.metadata?.timeName;
-    const timeVariable = (timeName && data?.variables?.[timeName])
-        || Object.values(data?.variables || {}).find(v => v.kind === 'abscissa')
-        || null;
-    const values = timeVariable?.data && timeVariable.data.length === expectedLength
-        ? timeVariable.data
-        : null;
-    const metaKind = data?.metadata?.timeKind || timeVariable?.timeKind || '';
-    const kind = metaKind === 'datetime'
-        ? 'datetime'
-        : (metaKind === 'index' || timeVariable?.timeStepMode === 'index' ? 'index' : 'numeric');
-    return { values, kind };
+    return derivativeTimeContext(data, expectedLength);
 };
 
 proto._dataToolDelta = function(time, a, b) {

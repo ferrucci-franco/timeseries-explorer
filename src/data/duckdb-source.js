@@ -80,7 +80,10 @@ import { STEP_BINS_PER_EFOLD } from '../utils/sampling-gaps.js';
 import { buildTimeAxisSummarySql, buildTimeAxisStepsSql, rawFromTimeAxisSummary } from './time-axis-diagnostics.js';
 import { pandasColumnPaths } from './parquet-pandas-metadata.js';
 import { serializeStatements } from './serial-statements.js';
-import { collectWindows, doubleLiteral, hashText, quoteIdent, rowIndexWindow, sinkColumn, windowedFromSql } from './lazy-tool-sql.js';
+import {
+    collectWindows, derivativeWindows, doubleLiteral, hashText, mergeWindows, quoteIdent, rowIndexWindow, sinkColumn,
+    windowedFromSql,
+} from './lazy-tool-sql.js';
 import {
     buildTemporalProfileFinalSql,
     buildTemporalProfileTimeStatsSql,
@@ -4448,6 +4451,126 @@ export default class DuckDbSource {
         return this._reindexPairResults(resolved, activeResults);
     }
 
+
+    // ── The derivative of a state variable (state animation) ──────────────
+    // The Data tools' centered derivative (lazy-tool-sql.js, derivativeWindows)
+    // of `varName` over every row of the file, as window columns: `d` its
+    // column, `t` the time of each row as the app shows it (the row's number
+    // on a file without a time column), `from` what carries both.
+    _stateDerivativeSql(legacyData, varName, kind = 'numeric') {
+        const variable = legacyData?.variables?.[varName];
+        if (!legacyData?._duckdb || !variable || !this.hasSqlValue(variable)) return null;
+        const valueSql = this._valueExpressionSql(variable, varName, { castDouble: true });
+        const timeSql = this.timeValueSql(legacyData);
+        const built = derivativeWindows(valueSql, timeSql, {
+            kind: timeSql ? kind : 'index',
+            method: 'centered',
+            deps: variable._duckdbWindows || [],
+        });
+        let windows = built.windows;
+        let t = timeSql;
+        if (!t) {
+            const row = rowIndexWindow();
+            windows = mergeWindows(windows, [row]);
+            t = quoteIdent(row.column);
+        }
+        return { d: quoteIdent(built.column.column), t, windows };
+    }
+
+    /**
+     * The derivative of `varName` at the rows whose time is in `times` (the
+     * overview's instants, which are rows of the file): one value per entry of
+     * `times`, NaN where the derivative has none. Computed from the rows of
+     * the file next to each of them, never from the overview's own samples.
+     * `kind`: the time axis ('numeric', 'datetime' or 'index'), as
+     * utils/state-derivative.js derivativeTimeContext says it.
+     */
+    async getDerivativeAtTimes(legacyData, varName, times, { kind = 'numeric', signal = null } = {}) {
+        const built = this._stateDerivativeSql(legacyData, varName, kind);
+        if (!built) return null;
+        const n = times?.length || 0;
+        const out = new Float64Array(n).fill(NaN);
+        const wanted = new Map();
+        for (let i = 0; i < n; i++) {
+            const t = Number(times[i]);
+            if (!Number.isFinite(t)) continue;
+            const at = wanted.get(t);
+            if (at) at.push(i); else wanted.set(t, [i]);
+        }
+        if (!wanted.size) return out;
+        const from = this._fromSql(legacyData, [{ _duckdbWindows: built.windows }]);
+        const instants = [...wanted.keys()];
+        // In batches: a list of every instant of a wide overview is a long
+        // statement, and each batch is one scan that stops with `signal`.
+        const BATCH = 20000;
+        const seen = new Set();
+        for (let start = 0; start < instants.length; start += BATCH) {
+            const list = instants.slice(start, start + BATCH).map(t => doubleLiteral(t)).join(', ');
+            const result = await this._interactiveQuery(`
+                SELECT ${built.t} AS t, ${built.d} AS d
+                FROM ${from}
+                WHERE ${built.t} IN (SELECT unnest([${list}]::DOUBLE[]));
+            `, { signal });
+            const t = this._extractColumnAsFloat64(result, 0, 'DOUBLE');
+            const d = this._extractColumnAsFloat64(result, 1, 'DOUBLE');
+            for (let row = 0; row < t.length; row++) {
+                // Rows at the same instant: the first of them, as the overview
+                // shows one sample for it.
+                if (seen.has(t[row])) continue;
+                seen.add(t[row]);
+                const value = Number.isFinite(d[row]) ? d[row] : NaN;
+                for (const index of wanted.get(t[row]) || []) out[index] = value;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Which signal of the file is the derivative of `varName`: for each of
+     * `candidates`, over every row where the derivative and the candidate are
+     * finite, the number of rows and the sums of d² and (c − d)² — what
+     * utils/state-derivative.js derivativeMatchSums returns for a file in
+     * memory, here as SQL aggregates (the same sums, in another order: equal
+     * within rounding). `{ rows, sums }`, or null when `varName` has no SQL.
+     */
+    async getDerivativeMatchSums(legacyData, varName, candidates, { kind = 'numeric', signal = null } = {}) {
+        const built = this._stateDerivativeSql(legacyData, varName, kind);
+        if (!built) return null;
+        const list = (candidates || []).map(name => ({ name, variable: legacyData.variables?.[name] }));
+        const sums = list.map(() => ({ n: 0, sumD2: 0, sumE2: 0 }));
+        let rows = 0;
+        const usable = list
+            .map((item, index) => ({ ...item, index }))
+            .filter(item => item.variable && this.hasSqlValue(item.variable));
+        const finite = sql => `(${sql} IS NOT NULL AND isfinite(${sql}))`;
+        const number = value => (value == null ? 0 : Number(value));
+        // A hundred candidates a scan: three aggregates each.
+        const BATCH = 100;
+        for (let start = 0; start < Math.max(1, usable.length); start += BATCH) {
+            const batch = usable.slice(start, start + BATCH);
+            const from = this._fromSql(legacyData, [{ _duckdbWindows: built.windows }, ...batch.map(item => item.variable)]);
+            const inner = batch
+                .map((item, i) => `${this._valueExpressionSql(item.variable, item.name, { castDouble: true })} AS c${i}`);
+            const outer = batch.flatMap((_, i) => {
+                const both = `${finite('d')} AND ${finite(`c${i}`)}`;
+                return [
+                    `COUNT(*) FILTER (WHERE ${both})::DOUBLE AS n${i}`,
+                    `SUM(d * d) FILTER (WHERE ${both}) AS s${i}`,
+                    `SUM((c${i} - d) * (c${i} - d)) FILTER (WHERE ${both}) AS e${i}`,
+                ];
+            });
+            const result = await this._interactiveQuery(`
+                SELECT ${[`COUNT(*) FILTER (WHERE ${finite('d')})::DOUBLE AS rows_d`, ...outer].join(',\n                       ')}
+                FROM (SELECT ${[`${built.d} AS d`, ...inner].join(', ')} FROM ${from});
+            `, { signal });
+            const read = name => number(result?.getChild?.(name)?.get(0));
+            rows = read('rows_d');
+            batch.forEach((item, i) => {
+                sums[item.index] = { n: read(`n${i}`), sumD2: read(`s${i}`), sumE2: read(`e${i}`) };
+            });
+        }
+        return { rows, sums };
+    }
 
     // Exact per-pair OLS fitting over the source rows (never overview/stride) —
     // the analogue of getPhaseTrajectory but for statistics. `pairs` is

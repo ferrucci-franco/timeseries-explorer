@@ -23,7 +23,7 @@ import {
 import { pythonPlottable } from '../app/methods/python-plot-methods.js';
 import {
     activePanelId, analysisSummary, appOptionsSummary, plotOptionsSummary, plotSignals, buildStateSummary, CORNER_CODES, fileTimeSummary, layoutSummary, lazyTimeExtents, panelElement, panelIds,
-    plotKey, plotTimeFile, plotType, plotXRange, tabsSummary, timeKindOf, variableRows,
+    animationState, plotKey, plotTimeFile, plotType, plotXRange, tabsSummary, timeKindOf, variableRows,
 } from './state-summary.js';
 import { seriesStats } from '../utils/series-stats.js';
 import { compactAnalysisFor } from '../app/methods/compact-analyses.js';
@@ -494,7 +494,9 @@ export function createCommandRunner(app, appHooks) {
         const names = signals.map(signal => signal.name);
         await pm()._handleVariableDrop(key, names, panelElement(id), { fileId: signals[0].fileId });
         await waitFor(() => !!pm().plots.get(key)?.div, { timeoutMs: 8000 });
-        await nextFrame();
+        // The derivative no signal names is looked for among the file's
+        // signals: the answer says what was found.
+        await derivativesSettled(pm().plots.get(key));
         app._aiState.lastPanelId = id;
         return { result: animationOut(id, pm().plots.get(key)) };
     }
@@ -528,7 +530,8 @@ export function createCommandRunner(app, appHooks) {
         const kind = timeKindOf(app, slots.fileId);
         const times = animationTimes(plot);
         const frame = plot.animFrame || 0;
-        out.state = slots.x.slice(0, dim).map((name, i) => ({ file: slots.fileId, name, derivative: slots.dx?.[i] || null }));
+        // Where dx/dt reads each component (plots/methods/state-derivative-methods.js).
+        out.state = animationState(plot);
         out.playing = !!plot.animPlaying;
         out.speed = plot.animSpeed || 1;
         out.frame = frame;
@@ -538,23 +541,45 @@ export function createCommandRunner(app, appHooks) {
         out.show = Object.fromEntries(Object.entries(ANIM_SHOW)
             .filter(([name]) => !(dim === 3 && name === 'zoom_on_x'))
             .map(([name, [flag]]) => [name, !!cfg[flag]]));
-        const missing = out.state.filter(v => !v.derivative).map(v => v.name);
-        if (missing.length) out.note = `No derivative found for ${missing.join(', ')}: dx/dt is not drawn for it.`;
+        const searching = out.state.filter(v => pm()._stateDerivativeFound?.(slots.fileId, v.name)?.status === 'pending').map(v => v.name);
+        const none = out.state.filter(v => v.derivative_from === 'none').map(v => v.name);
+        if (searching.length) out.note = `Still looking among the file's signals for the derivative of ${searching.join(', ')}.`;
+        else if (none.length) out.note = `${none.join(', ')} has no derivative (chosen): the arrow of dx/dt is not drawn. set_animation "derivatives" gives it one.`;
         return out;
     }
 
     // The frame shown: its time and the state (and dx/dt) there.
+    // What an answer about a state animation waits for: the search for the
+    // signal that is a derivative, and a computed derivative being read (a
+    // file in memory-saving mode, or many rows). A cancelled one is not waited.
+    async function derivativesSettled(plot) {
+        const slots = plot?.stateSlots;
+        if (!slots?.x?.length) return;
+        // Asked for as the arrow asks: a computed derivative starts being read.
+        slots.x.forEach((_, i) => pm()._stateDerivativeSeries?.(plot, i));
+        await waitFor(() => {
+            const now = plot.stateSlots;
+            if (!now?.x?.length) return true;
+            if ((plot._stateDerivativeWork || 0) > 0) return false;
+            return !now.x.some(name => pm()._stateDerivativeFound?.(now.fileId, name)?.status === 'pending');
+        }, { timeoutMs: 30000 }).catch(() => null);
+        await nextFrame();
+    }
+
     function animationReading(id, plot) {
         const out = animationOut(id, plot);
         if (!plot.div) return out;
         const slots = plot.stateSlots;
         const frame = out.frame;
-        const at = name => {
-            if (!name) return null;
-            const values = pm()._getTransformedVariableData(slots.fileId, name);
-            return values?.length ? round(Number(values[Math.min(frame, values.length - 1)])) : null;
-        };
-        out.values = out.state.map(v => ({ name: v.name, value: at(v.name), ...(v.derivative ? { derivative: at(v.derivative) } : {}) }));
+        const read = values => (values?.length ? round(Number(values[Math.min(frame, values.length - 1)])) : null);
+        const at = name => read(pm()._getTransformedVariableData(slots.fileId, name));
+        // The derivative as the arrow reads it: a signal of the file, or the
+        // one computed from the state variable.
+        out.values = out.state.map((v, i) => {
+            const series = v.derivative ? pm()._getTransformedVariableData(slots.fileId, v.derivative) : pm()._stateDerivativeSeries?.(plot, i);
+            const derivative = read(series);
+            return { name: v.name, value: at(v.name), ...(derivative !== null ? { derivative } : {}) };
+        });
         return out;
     }
 
@@ -562,13 +587,38 @@ export function createCommandRunner(app, appHooks) {
         const { id, key, plot } = resolvePlot(args.plot);
         if (plot.mode !== 'state-anim') fail('not_available_in_mode', `Plot ${id} is "${plotType(app, plot).type}", not a state animation (set_plot_type state-anim-2 or state-anim-3).`);
         const given = Object.keys(args).filter(name => name !== 'plot');
-        if (!given.length) fail('invalid_arguments', 'Give what to do: play, time, speed or show.');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: play, time, speed, show or derivatives.');
         if (!plot.div) fail('plot_empty', `Plot ${id} has no state variables yet: add_signal gives them.`);
         if (args.play && args.time !== undefined) fail('invalid_arguments', '"time" pauses on a frame: leave "play" out, or play from there in a second call.');
         const dim = plot.stateAnimDim || 2;
         if (dim === 3 && args.show?.zoom_on_x !== undefined) fail('not_available_in_mode', '"zoom_on_x" is a 2D animation\'s.');
         const panel = panelElement(id);
         const control = selector => panel?.querySelector(`.state-anim-controls ${selector}`);
+        if (args.derivatives !== undefined) {
+            // Checked whole before any is applied.
+            const slots = plot.stateSlots;
+            const variables = pm().files.get(slots.fileId)?.data?.variables || {};
+            const choices = args.derivatives.map((item) => {
+                if (!slots.x.slice(0, dim).includes(item.variable)) {
+                    fail('signal_not_found', `"${item.variable}" is not a state variable of plot ${id}.`, { state: slots.x.slice(0, dim) });
+                }
+                if (item.source !== 'signal') {
+                    if (item.signal !== undefined) fail('invalid_arguments', `"signal" goes with source "signal", not "${item.source}".`);
+                    return [item.variable, { source: item.source }];
+                }
+                if (!item.signal) fail('invalid_arguments', 'source "signal" needs "signal": the name of the signal that is the derivative.');
+                const variable = variables[item.signal];
+                if (!variable) fail('signal_not_found', `File ${slots.fileId} has no signal "${item.signal}".`);
+                if (item.signal === item.variable || variable.dataType === 'string' || variable.plottable === false
+                    || variable.kind === 'parameter' || variable.kind === 'abscissa') {
+                    fail('not_plottable', `"${item.signal}" cannot be the derivative of "${item.variable}": it takes another signal of numbers of the file.`);
+                }
+                return [item.variable, { source: 'signal', name: item.signal }];
+            });
+            for (const [variable, choice] of choices) pm()._setStateDerivativeChoice(key, variable, choice);
+            // "auto" may look among the file's signals: its answer is waited for.
+            await derivativesSettled(plot);
+        }
         if (args.speed !== undefined) {
             const select = control('.sa-speed');
             if (select) {
@@ -1334,7 +1384,11 @@ export function createCommandRunner(app, appHooks) {
         const { id, key, plot } = resolvePlot(args.plot);
         const { analysis } = plotType(app, plot);
         if (plot.mode === 'dashboard') return { result: dashboardReadings(id, plot) };
-        if (plot.mode === 'state-anim') return { result: animationReading(id, plot) };
+        if (plot.mode === 'state-anim') {
+            // A computed derivative that is still being read is waited for.
+            if (plot.div) await derivativesSettled(plot);
+            return { result: animationReading(id, plot) };
+        }
         if (analysis === 'none') fail('no_analysis', `Plot ${id} shows no analysis: set_analysis turns one on.`);
         const waitS = args.wait_s ?? DEFAULT_WAIT_S;
         // Nothing computing: the result on screen, at once.

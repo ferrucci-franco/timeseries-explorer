@@ -323,7 +323,7 @@ Definiciones comunes:
 | `set_trace` | Una señal de un plot, como su menú en la leyenda: ocultar/mostrar, sólo esta, color, eje y/y2, escalones, lugar en la leyenda; un par por su número | — | no | structure | `_setTimeseriesLegendSelection`, `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTimeseriesTraceToAxis`, `_setTimeseriesTraceLineShape`, `_moveTraceStyle` |
 | `set_view` | Encuadre: autoescala (⛶), Ajustar X / Ajustar Y, rango y e y2 de una serie, rangos x e y de un 2D, cámara y giros de un 3D | idem | no | structure | `_autoScalePlot`, `_autoScalePlotAxis`, `_setPlotAxisRange`, `_setCamera`, `_animateRotation` |
 | `compare_across_files` | Las mismas señales de los otros archivos abiertos (⧉) | idem | no | structure | `_compareAcrossFiles` |
-| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay` |
+| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) y de dónde lee dx/dt la derivada de cada variable de estado (`derivatives`: `auto`, `signal`, `computed`, `none`) | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay`, `_setStateDerivativeChoice` |
 | `set_audio` | La franja de audio (🔊): abrirla o cerrarla, reproducir, pausar, detener, la señal, un instante, bucle, quitar la media, volumen, silencio, Todo o Ventana visible; responde lo que la franja muestra (señales que suenan o por qué no, rango, instante, notas) | — | no | structure | `_toggleAudioStrip` y los controles de `.audio-strip` (los mismos eventos que un clic), `_audioSeekToDataTime`, `_audioCancelLoad` |
 | `set_dashboard` | Un tablero: tamaño de las tarjetas, seguir el último valor o un instante, título, descripción, fondo, decimales, ancho y lugar de una tarjeta, separadores (agregar, editar, quitar) | — | no | structure | `_setDashboardSize`, `_setDashboardFollow`, `_setDashboardTime`, `_renderDashboardCards`, `_addDashboardSeparator`, `_removeDashboardSeparator`, `_moveDashboardItem` |
 | `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
@@ -2259,6 +2259,12 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   tarjetas y separadores de un tablero. `add_signal` da a una animación sus
   2 o 3 variables de estado; `get_analysis_result` lee los valores de las
   tarjetas y el estado de la animación en su cuadro.
+  La derivada de cada variable de estado (`derivatives` de `set_animation`,
+  como el botón de la barra): `auto` —la señal `der(x)`, si no la señal del
+  archivo cuyos valores son su derivada, si no la calculada—, otra señal,
+  la calculada o ninguna. Las respuestas, y `get_state` (`state` del plot),
+  dicen para cada variable `derivative` y `derivative_from` (`file`, `match`,
+  `computed`, `signal`, `none`), y `derivative_chosen` si fue elegida.
 - Prueba: `e2e:ai-analysis-view` (FFT, ajuste de curvas, tendencia,
   correlación, CSV por tabla, WAV mono y estéreo) y `e2e:ai-dashboard-anim`.
 

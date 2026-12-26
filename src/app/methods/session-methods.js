@@ -1461,8 +1461,20 @@ proto._mappedStateSlots = function(slots, fileMap) {
     const fileId = fileMap.get(slots?.fileId);
     const variables = fileId ? this.plotManager.files.get(fileId)?.data?.variables || {} : {};
     const x = (slots?.x || []).filter(name => !!variables[name]);
-    const dx = (slots?.dx || []).filter(name => !!variables[name]);
-    return { x, dx, fileId: fileId || null };
+    // Slot by slot (a state variable may have no signal as its derivative);
+    // the panel works the derivatives out again when it is drawn
+    // (PlotManager._resolveStateDerivatives), from the choices kept here.
+    const dx = x.map((name) => {
+        const saved = slots.dx?.[(slots.x || []).indexOf(name)];
+        return saved && variables[saved] ? saved : null;
+    });
+    const dxChoice = {};
+    for (const [name, choice] of Object.entries(slots?.dxChoice || {})) {
+        if (!x.includes(name)) continue;
+        if (choice?.source === 'signal' && variables[choice.name]) dxChoice[name] = { source: 'signal', name: choice.name };
+        else if (choice?.source === 'computed' || choice?.source === 'none') dxChoice[name] = { source: choice.source };
+    }
+    return { x, dx, fileId: fileId || null, ...(Object.keys(dxChoice).length ? { dxChoice } : {}) };
 };
 
 proto._mappedPhasePending = function(pending, fileMap) {

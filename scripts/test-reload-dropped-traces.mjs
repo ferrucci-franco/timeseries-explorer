@@ -84,6 +84,18 @@ const pair = (x, y, z = null, fileId = FILE) => ({ fileId, x, y, z });
     assert.equal(panels.size, 0, 'nothing changed, so nothing is redrawn');
     assert.deepEqual(plots.get('p1').stateSlots.x, ['x', 'y']);
 }
+{
+    // Only a derivative's signal is gone: the animation keeps its state
+    // variables, and takes another derivative for that one when rebuilt.
+    const plots = new Map([panel('p1', {
+        stateSlots: { fileId: FILE, x: ['x', 'v'], dx: ['v', 'a'], dxChoice: { v: { source: 'signal', name: 'a' } } },
+    })]);
+    const { dropped, panels } = dropMissingVariablesFromPanels(plots, FILE, presentIn('x', 'v'));
+    assert.deepEqual(dropped, ['a'], 'the missing derivative is named');
+    assert.deepEqual(plots.get('p1').stateSlots.x, ['x', 'v'], 'the state variables stay');
+    assert.deepEqual(plots.get('p1').stateSlots.dx, ['v', null], 'the slot of the missing derivative is emptied');
+    assert.deepEqual([...panels], ['p1'], 'and the panel is redrawn');
+}
 
 // ─── Nothing missing, nothing touched ──────────────────────────────
 {
