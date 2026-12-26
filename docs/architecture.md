@@ -52,6 +52,11 @@ Owns top-level app orchestration and browser-facing workflows.
 - `version-check.js`, `methods/version-check-methods.js`
   - the web app moving itself onto a newer deploy (#374): see
     [Web updates](#web-updates) below
+- `incoming-data.js`, `methods/incoming-data-methods.js`
+  - a file handed to the web app by another app of the author ("Open in
+    unditas" in Bloquitos), from tab to tab with `postMessage`, opened by
+    `loadFiles` as a file picked by hand: see
+    [open-from-another-app.md](open-from-another-app.md)
 
 ### `src/plots`
 

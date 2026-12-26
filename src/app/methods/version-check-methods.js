@@ -91,6 +91,9 @@ proto.initVersionCheck = function() {
 proto._versionCheckBusy = function() {
     if (this.files?.size > 0) return true;
     if (this._exampleLoading || this._fileLoadingToken) return true;
+    // A file another app is sending, or that this page was opened to receive
+    // (methods/incoming-data-methods.js): a reload now would lose it.
+    if (this._incomingBusy?.()) return true;
     // A session or project being loaded: the files it brings are not open yet,
     // the ones it replaces are already closed, and a silent load puts up no
     // overlay — so none of the above sees it (_withSessionLoad, #394).

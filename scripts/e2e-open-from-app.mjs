@@ -1,0 +1,352 @@
+// "Open in unditas": another app of the author hands a file to this one, in a
+// real browser (docs/open-from-another-app.md).
+//
+//   node scripts/e2e-open-from-app.mjs        (`npm run e2e:open-from-app`)
+//
+// The app is served at its published address, https://www.unditas.com, and a
+// page at https://ferrucci-lab.com does what Bloquitos does: it opens unditas
+// in a tab called `unditas`, waits for "ready", sends the text of a CSV and
+// its name. Neither site is reached: the browser's requests for them are
+// answered here (the app by the Vite server, the sender by a page of this
+// script), and every other request is refused.
+//
+//   · the file opens as the same CSV picked by hand does: the same names,
+//     units, objects and values, to the last bit, under the name it was sent
+//     with, and nothing is plotted; the address keeps no trace of it;
+//   · it arrives while the app's code is still loading, and is not lost;
+//   · sent again, the page is not reloaded and the file already open stays:
+//     the second is `name (2).csv`, also after the sender itself was reloaded;
+//   · a request sent twice is opened once; one this version cannot read is
+//     refused, with a sentence here and an answer there;
+//   · a page of another site is never answered, and nothing it sends opens;
+//   · a page opened to receive says so while it waits, says that nothing
+//     came when nothing comes, and takes what comes late;
+//   · opened to receive by a page it cannot hear: one sentence, at once;
+//   · Reload says there is no file to read, instead of asking for one;
+//   · memory-saving mode, and the phone layout.
+import assert from 'node:assert/strict';
+import { chromium, devices } from 'playwright';
+import './support/e2e-navigation-log.mjs';
+import { createServer } from 'vite';
+import { INCOMING_WAIT_MS } from '../src/app/methods/incoming-data-methods.js';
+
+const UNDITAS = 'https://www.unditas.com';
+const SENDER = 'https://ferrucci-lab.com';
+const STRANGER = 'https://stranger.example';
+
+const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+await server.listen();
+const viteUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
+const browser = await chromium.launch();
+const shots = process.env.SHOTS_DIR;
+const shot = async (page, name) => {
+    if (!shots) return;
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${shots}/${name}.png` });
+};
+
+// What Bloquitos does, in a page. `window.next` is the message the button
+// sends; `window.silent` makes it open the tab and send nothing.
+const SENDER_PAGE = `<!doctype html><meta charset="utf-8"><title>sender</title>
+<button id="go">Open in unditas</button>
+<script>
+const UNDITAS = ${JSON.stringify(UNDITAS)};
+window.log = [];
+window.next = null;
+let tab = null;
+addEventListener('message', (event) => {
+    if (event.origin !== UNDITAS || event.source !== tab) return;
+    window.log.push(event.data);
+    if (event.data.type === 'unditas:ready' && window.next && !window.silent) {
+        tab.postMessage(window.next, UNDITAS);
+        window.next = null;
+    }
+});
+document.getElementById('go').addEventListener('click', () => {
+    // The tab of an earlier click if it is still there (the page in it is
+    // not touched), a new one otherwise.
+    tab = window.open('', 'unditas');
+    let fresh = false;
+    try { void tab.location.href; fresh = true; } catch (e) { /* another site's page: unditas is there */ }
+    if (fresh) tab.location.replace(UNDITAS + '/#receive');
+    else tab.postMessage({ type: 'unditas:ping', v: 1 }, UNDITAS);
+});
+</script>`;
+
+// A CSV as Bloquitos writes one for a sweep: a byte order mark, quoted
+// headers "k = 10 N/m.x [m]", CRLF.
+function sweepCsv({ rows = 2001, values = [2.5, 10, 17.5], gain = 1 } = {}) {
+    const signals = [['x', 'm'], ['v', 'm/s'], ['F', 'N'], ['Gain', '']];
+    const head = ['t [s]'];
+    for (const k of values) for (const [name, unit] of signals) head.push(`k = ${k} N/m.${name}${unit ? ` [${unit}]` : ''}`);
+    const lines = [head.map(cell => `"${cell}"`).join(',')];
+    for (let i = 0; i < rows; i++) {
+        const t = i * 0.005;
+        const row = [String(+t.toPrecision(10))];
+        values.forEach((k, a) => signals.forEach((_, b) => row.push(String(+(gain * Math.exp(-t * (a + 1)) * Math.cos(t * k * (b + 1))).toPrecision(10)))));
+        lines.push(row.join(','));
+    }
+    return `\uFEFF${lines.join('\r\n')}`;
+}
+
+async function newContext(options = {}) {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, ...options });
+    const refused = [];
+    await context.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === UNDITAS) {
+            const response = await route.fetch({ url: `${viteUrl}${url.pathname}${url.search}` }).catch(() => null);
+            return response ? route.fulfill({ response }) : route.abort();
+        }
+        if (url.origin === SENDER || url.origin === STRANGER) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
+        if (url.origin === viteUrl) return route.continue();
+        refused.push(url.origin);
+        return route.abort();
+    });
+    // The Vite client's socket has no server at that address: one that opens
+    // and says nothing, so the client neither complains nor reloads the page.
+    await context.routeWebSocket(/^wss?:\/\/www\.unditas\.com\//, () => {});
+    // Did the file arrive before the app's code had run?
+    await context.addInitScript(() => {
+        if (window.location.hostname !== 'www.unditas.com') return;
+        window.addEventListener('message', (event) => {
+            if (event.data?.type === 'unditas:open' && window.__arrivedBeforeApp === undefined) window.__arrivedBeforeApp = !window.app;
+        });
+    });
+    return { context, refused };
+}
+
+const ready = page => page.waitForFunction(() => window.app?.plotManager && document.querySelector('.layout-panel'), null, { timeout: 120000 });
+const watch = (page, errors) => page.on('pageerror', error => errors.push(error.message));
+
+/** Every file that is open: its name, where it came from, its signals. */
+const files = page => page.evaluate(() => [...window.app.files].map(([id, entry]) => {
+    const data = window.app.plotManager.files.get(id).data;
+    const variables = {};
+    for (const [name, variable] of Object.entries(data.variables)) {
+        const facts = {};
+        for (const [key, value] of Object.entries(variable)) if (['string', 'number', 'boolean'].includes(typeof value)) facts[key] = value;
+        variables[name] = { facts, values: variable.data ? Array.from(variable.data) : null };
+    }
+    return {
+        name: window.app._fileDisplayName(entry),
+        lazy: !!data._duckdb,
+        received: entry.received?.origin || null,
+        objects: Object.keys(data.tree?._children || {}),
+        variables,
+    };
+}));
+const sameFile = (actual, expected, label) => {
+    assert.deepEqual(actual.objects, expected.objects, `${label}: the objects`);
+    assert.deepEqual(Object.keys(actual.variables), Object.keys(expected.variables), `${label}: the signals`);
+    for (const [name, variable] of Object.entries(expected.variables)) {
+        assert.deepEqual(actual.variables[name].facts, variable.facts, `${label}: ${name}, name and unit`);
+        const values = actual.variables[name].values;
+        assert.equal(values.length, variable.values.length, `${label}: ${name}, length`);
+        for (let i = 0; i < values.length; i++) if (!Object.is(values[i], variable.values[i])) assert.fail(`${label}: ${name}[${i}] is ${values[i]}, expected ${variable.values[i]}`);
+    }
+};
+const traces = page => page.evaluate(() => [...window.app.plotManager.plots.values()].reduce((sum, plot) => sum + plot.traces.length, 0));
+const dialogText = page => page.evaluate(() => [...document.querySelectorAll('.modal-overlay .modal-message')].map(node => node.textContent));
+// A closed dialog leaves the page a moment later: gone before the next one is read.
+const closeDialog = async (page) => {
+    await page.locator('.modal-overlay button').last().click();
+    await page.waitForFunction(() => !document.querySelector('.modal-overlay'));
+};
+const types = page => page.evaluate(() => window.log.map(message => message.type));
+const answerTo = (page, id, type) => page.waitForFunction(([wantId, wantType]) => window.log.find(message => message.id === wantId && message.type === wantType), [id, type], { timeout: 120000 })
+    .then(handle => handle.jsonValue());
+
+/** Press the sender's button; returns the unditas tab when it opens a new one. */
+async function press(sender, { message = null, silent = false, expectTab = false } = {}) {
+    await sender.evaluate(([next, quiet]) => { window.next = next; window.silent = quiet; }, [message, silent]);
+    if (!expectTab) {
+        await sender.locator('#go').click();
+        return null;
+    }
+    const [tab] = await Promise.all([sender.context().waitForEvent('page'), sender.locator('#go').click()]);
+    return tab;
+}
+const openMessage = (id, name, text, patch = {}) => ({ type: 'unditas:open', v: 1, id, name, text, ...patch });
+
+const NAME = 'Masa_resorte_k.csv';
+const csv = sweepCsv();
+const errors = [];
+
+try {
+    // ── The same CSV, picked by hand ────────────────────────────────────────
+    const { context, refused } = await newContext();
+    const byHand = await context.newPage();
+    watch(byHand, errors);
+    await byHand.goto(`${UNDITAS}/`);
+    await ready(byHand);
+    assert.equal(await byHand.evaluate(() => window.__unditasIncoming), undefined, 'a page nobody opened listens to nobody');
+    await byHand.setInputFiles('#file-input', { name: NAME, mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+    await byHand.waitForFunction(() => window.app.files.size === 1 && !document.getElementById('file-loading-overlay'));
+    const [expected] = await files(byHand);
+    assert.equal(expected.name, NAME);
+    assert.deepEqual(expected.objects.slice().sort(), ['k = 10 N/m', 'k = 17.5 N/m', 'k = 2.5 N/m'], 'one object for each value of the parameter');
+    assert.equal(expected.variables['k = 10 N/m.x'].facts.description, '[m]', 'with its unit');
+    await byHand.close();
+
+    // ── 1. The button: unditas opens with the file in it ────────────────────
+    const sender = await context.newPage();
+    watch(sender, errors);
+    await sender.goto(`${SENDER}/bloquitos/`);
+    const tab = await press(sender, { message: openMessage('run-1', NAME, csv), expectTab: true });
+    watch(tab, errors);
+    const loaded = await answerTo(sender, 'run-1', 'unditas:loaded');
+    assert.deepEqual(loaded, { type: 'unditas:loaded', id: 'run-1', name: NAME });
+    assert.deepEqual(await types(sender), ['unditas:ready', 'unditas:received', 'unditas:loaded'], 'ready, received, loaded: in that order, once each');
+    await ready(tab);
+    assert.equal(await tab.evaluate(() => window.__arrivedBeforeApp), true, 'the file arrived while the app\'s code was loading, and was kept');
+    await tab.waitForFunction(() => !document.getElementById('file-loading-overlay'));
+    let open = await files(tab);
+    assert.equal(open.length, 1);
+    assert.equal(open[0].name, NAME, 'under the name it was sent with');
+    assert.equal(open[0].received, SENDER);
+    assert.equal(open[0].lazy, false);
+    sameFile(open[0], expected, 'sent, against picked by hand');
+    assert.equal(await traces(tab), 0, 'nothing is plotted: the user chooses, as after opening a file');
+    assert.equal(await tab.evaluate(() => window.location.href), `${UNDITAS}/`, 'the address keeps no trace of it');
+    assert.equal(await tab.evaluate(() => document.getElementById('transient-status')?.textContent), `${NAME} received from ferrucci-lab.com`);
+    assert.deepEqual(await dialogText(tab), []);
+    await shot(tab, 'open-from-app-1');
+
+    // ── 2. Again, after changing the simulation: nothing is lost ────────────
+    await tab.evaluate(() => { window.__mark = 'same page'; });
+    const second = sweepCsv({ gain: 3 });
+    await press(sender, { message: openMessage('run-2', NAME, second) });
+    assert.deepEqual(await answerTo(sender, 'run-2', 'unditas:loaded'), { type: 'unditas:loaded', id: 'run-2', name: 'Masa_resorte_k (2).csv' });
+    assert.equal(await tab.evaluate(() => window.__mark), 'same page', 'the page was not opened again');
+    assert.equal(context.pages().length, 2, 'and no other tab was');
+    open = await files(tab);
+    assert.deepEqual(open.map(file => file.name), [NAME, 'Masa_resorte_k (2).csv']);
+    sameFile(open[0], expected, 'the first file, after the second came');
+    assert.equal(open[1].variables['k = 10 N/m.x'].values[0], 3);
+    assert.equal(open[0].variables['k = 10 N/m.x'].values[0], 1);
+
+    // The sender's page reloaded: it has lost the tab, and finds it again.
+    await sender.reload();
+    await press(sender, { message: openMessage('run-3', NAME, second) });
+    assert.equal((await answerTo(sender, 'run-3', 'unditas:loaded')).name, 'Masa_resorte_k (3).csv');
+    assert.deepEqual(await types(sender), ['unditas:ready', 'unditas:received', 'unditas:loaded'], 'the ping was answered');
+    assert.equal(await tab.evaluate(() => window.__mark), 'same page');
+    assert.equal(context.pages().length, 2);
+
+    // The same request twice (the sender did not see the answer): opened once.
+    await press(sender, { message: openMessage('run-3', NAME, second) });
+    await sender.waitForFunction(() => window.log.filter(message => message.id === 'run-3' && message.type === 'unditas:loaded').length === 2);
+    assert.equal((await files(tab)).length, 3);
+
+    // ── 3. A message this version cannot read ───────────────────────────────
+    await press(sender, { message: openMessage('bad-1', 'curves.mat', 'not a table') });
+    assert.deepEqual(await answerTo(sender, 'bad-1', 'unditas:error'), { type: 'unditas:error', id: 'bad-1', reason: 'invalid' });
+    assert.deepEqual(await dialogText(tab), ['The data sent by ferrucci-lab.com could not be read. Reload both pages and try again; if it still does not work, download the file there and open it here.']);
+    await closeDialog(tab);
+    await press(sender, { message: openMessage('new-1', NAME, csv, { v: 2 }) });
+    assert.deepEqual(await answerTo(sender, 'new-1', 'unditas:error'), { type: 'unditas:error', id: 'new-1', reason: 'version' });
+    assert.deepEqual(await dialogText(tab), ['The data sent by ferrucci-lab.com is made for a newer version of Unditas. Reload this page to get it, then send the data again.']);
+    await closeDialog(tab);
+    // A file the reader refuses: the load says why here, and the sender is told.
+    await press(sender, { message: openMessage('bad-2', 'empty.csv', 'only a header\r\n') });
+    assert.deepEqual(await answerTo(sender, 'bad-2', 'unditas:received'), { type: 'unditas:received', id: 'bad-2' });
+    await tab.waitForFunction(() => document.querySelector('.modal-overlay'));
+    await closeDialog(tab);
+    assert.deepEqual(await answerTo(sender, 'bad-2', 'unditas:error'), { type: 'unditas:error', id: 'bad-2', reason: 'failed' });
+    assert.equal((await files(tab)).length, 3, 'none of the three opened anything');
+
+    // ── 4. Reload: there is no file to read ─────────────────────────────────
+    await tab.locator('#reload-file').click();
+    await tab.waitForFunction(() => document.querySelector('.modal-overlay'));
+    assert.deepEqual(await dialogText(tab), ['Masa_resorte_k (3).csv was sent by ferrucci-lab.com, not read from disk, so a reload has no file to read. Send it again from there: it opens beside this one.']);
+    await closeDialog(tab);
+    assert.equal((await files(tab)).length, 3);
+    await shot(tab, 'open-from-app-2');
+    await tab.close();
+    await sender.close();
+
+    // ── 5. A page of another site ───────────────────────────────────────────
+    const stranger = await context.newPage();
+    await stranger.goto(`${STRANGER}/`);
+    const strangerTab = await press(stranger, { message: openMessage('theft', NAME, csv), expectTab: true });
+    watch(strangerTab, errors);
+    await ready(strangerTab);
+    // It was never told "ready", so it has sent nothing; it sends all the same.
+    await stranger.evaluate(([message, target]) => {
+        const tab = window.open('', 'unditas');
+        tab.postMessage({ type: 'unditas:ping', v: 1 }, target);
+        tab.postMessage(message, target);
+    }, [openMessage('theft', NAME, csv), UNDITAS]);
+    assert.equal(await strangerTab.locator('#file-loading-title').innerText(), 'Receiving data…', 'the page waits, since its address says it was opened to receive');
+    await strangerTab.waitForFunction(() => document.querySelector('.modal-overlay'), null, { timeout: INCOMING_WAIT_MS + 10000 });
+    assert.deepEqual(await dialogText(strangerTab), ['Unditas was opened to receive data from another app, but nothing arrived. Go back to that app and try again; if it still does not work, download the file there and open it here.']);
+    assert.deepEqual(await stranger.evaluate(() => window.log), [], 'a page of another site is never answered');
+    assert.equal(await strangerTab.evaluate(() => window.app.files.size), 0, 'and nothing it sends is opened');
+    assert.equal(await strangerTab.evaluate(() => !!document.getElementById('file-loading-overlay')?.classList.contains('show')), false);
+    await strangerTab.close();
+    await stranger.close();
+
+    // ── 6. Nothing comes, then it comes late ────────────────────────────────
+    const late = await context.newPage();
+    watch(late, errors);
+    await late.goto(`${SENDER}/bloquitos/`);
+    const lateTab = await press(late, { silent: true, expectTab: true });
+    watch(lateTab, errors);
+    await ready(lateTab);
+    assert.equal(await lateTab.evaluate(() => window.app._versionCheckBusy()), true, 'a page that waits is not reloaded for a new version');
+    await lateTab.waitForFunction(() => document.querySelector('.modal-overlay'), null, { timeout: INCOMING_WAIT_MS + 10000 });
+    assert.equal((await dialogText(lateTab))[0].startsWith('Unditas was opened to receive data from another app, but nothing arrived.'), true);
+    await shot(lateTab, 'open-from-app-nothing');
+    // Memory-saving mode for what comes next: the same path as any file.
+    await lateTab.evaluate(() => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: 1 }));
+    const large = sweepCsv({ rows: 12000 });
+    assert.ok(large.length > 1.2 * 1024 * 1024, 'past the limit just set');
+    await press(late, { message: openMessage('late-1', NAME, large) });
+    assert.equal((await answerTo(late, 'late-1', 'unditas:loaded')).name, NAME);
+    await lateTab.waitForFunction(() => !document.querySelector('.modal-overlay.show') && !document.getElementById('file-loading-overlay'));
+    const [lazy] = await files(lateTab);
+    assert.equal(lazy.lazy, true, 'a file past the limit opens in memory-saving mode, as one picked by hand');
+    assert.deepEqual(lazy.objects, expected.objects);
+    assert.deepEqual(Object.keys(lazy.variables), Object.keys(expected.variables));
+    await lateTab.close();
+    await late.close();
+
+    // ── 7. Opened to receive, by a page it cannot hear ──────────────────────
+    const alone = await context.newPage();
+    watch(alone, errors);
+    await alone.goto(`${UNDITAS}/#receive`);
+    await ready(alone);
+    await alone.waitForFunction(() => document.querySelector('.modal-overlay'));
+    assert.deepEqual(await dialogText(alone), ['Unditas was opened to receive data from another app, but this browser does not let the two pages talk to each other. Go back to that app, download the file there and open it here.']);
+    assert.equal(await alone.evaluate(() => window.location.href), `${UNDITAS}/`);
+    await alone.close();
+    assert.deepEqual([...new Set(refused)].filter(origin => !/goatcounter|zgo\.at/.test(origin)), [], 'the app asked for nothing outside its own site');
+    await context.close();
+
+    // ── 8. A phone ──────────────────────────────────────────────────────────
+    const { defaultBrowserType: _ignored, ...phoneDevice } = devices['iPhone 13'];
+    const phone = await newContext(phoneDevice);
+    const phoneSender = await phone.context.newPage();
+    watch(phoneSender, errors);
+    await phoneSender.goto(`${SENDER}/bloquitos/`);
+    const phoneTab = await press(phoneSender, { message: openMessage('phone-1', NAME, csv), expectTab: true });
+    watch(phoneTab, errors);
+    assert.equal((await answerTo(phoneSender, 'phone-1', 'unditas:loaded')).name, NAME);
+    await ready(phoneTab);
+    await phoneTab.waitForFunction(() => !document.getElementById('file-loading-overlay'));
+    assert.equal(await phoneTab.evaluate(() => document.documentElement.classList.contains('compact')), true);
+    const [onPhone] = await files(phoneTab);
+    sameFile(onPhone, expected, 'on a phone');
+    await shot(phoneTab, 'open-from-app-phone');
+    await press(phoneSender, { message: openMessage('phone-2', NAME, csv) });
+    assert.equal((await answerTo(phoneSender, 'phone-2', 'unditas:loaded')).name, 'Masa_resorte_k (2).csv');
+    assert.equal((await files(phoneTab)).length, 2);
+    await phone.context.close();
+
+    assert.deepEqual(errors, [], 'no page error');
+    console.log('open from another app (e2e): ok');
+} finally {
+    await browser.close();
+    await server.close();
+}

@@ -1388,6 +1388,7 @@ proto.reloadActiveFile = async function() {
         return;
     }
     if (await this._refuseReloadOfInMemoryFile(entry)) return;
+    if (await this._refuseReloadOfReceivedFile?.(entry)) return;
 
     // Re-reading and re-parsing a large file takes seconds, and a silent
     // Reload button reads as a broken one (#56). Same overlay as the initial
@@ -1534,6 +1535,7 @@ proto.reloadActiveFileAsNewVersion = async function() {
         return;
     }
     if (await this._refuseReloadOfInMemoryFile(source)) return;
+    if (await this._refuseReloadOfReceivedFile?.(source)) return;
 
     const name = this._nextVersionName(source.name);
     // Same silent-Reload complaint as reloadActiveFile (#56), with one more
