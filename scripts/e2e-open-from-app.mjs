@@ -148,7 +148,11 @@ const sameFile = (actual, expected, label) => {
 };
 const traces = page => page.evaluate(() => [...window.app.plotManager.plots.values()].reduce((sum, plot) => sum + plot.traces.length, 0));
 const dialogText = page => page.evaluate(() => [...document.querySelectorAll('.modal-overlay .modal-message')].map(node => node.textContent));
-const closeDialog = page => page.locator('.modal-overlay button').last().click();
+// A closed dialog leaves the page a moment later: gone before the next one is read.
+const closeDialog = async (page) => {
+    await page.locator('.modal-overlay button').last().click();
+    await page.waitForFunction(() => !document.querySelector('.modal-overlay'));
+};
 const types = page => page.evaluate(() => window.log.map(message => message.type));
 const answerTo = (page, id, type) => page.waitForFunction(([wantId, wantType]) => window.log.find(message => message.id === wantId && message.type === wantType), [id, type], { timeout: 120000 })
     .then(handle => handle.jsonValue());
