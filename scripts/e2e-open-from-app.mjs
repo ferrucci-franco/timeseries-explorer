@@ -36,7 +36,16 @@ const STRANGER = 'https://stranger.example';
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
 await server.listen();
+// Every page here gets its files through route.fetch (below), which keeps its
+// connections to this server open between requests. Node closes one that has
+// been idle for 5 s; a request sent on it at that very moment fails with
+// ECONNRESET, a module of the app is missing and the page never starts. It
+// happened when a page was opened some 5 s after the one before had loaded
+// (about one run in three). So this server keeps its idle connections for the
+// whole run, and a request that still fails is sent again.
+server.httpServer.keepAliveTimeout = 10 * 60 * 1000;
 const viteUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
+const unanswered = [];
 const browser = await chromium.launch();
 const shots = process.env.SHOTS_DIR;
 const shot = async (page, name) => {
@@ -95,8 +104,19 @@ async function newContext(options = {}) {
     await context.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin === UNDITAS) {
-            const response = await route.fetch({ url: `${viteUrl}${url.pathname}${url.search}` }).catch(() => null);
-            return response ? route.fulfill({ response }) : route.abort();
+            // A page of the app's own files: asking again changes nothing.
+            let response = null;
+            let why = '';
+            for (let attempt = 0; attempt < 3 && !response; attempt++) {
+                response = await route.fetch({ url: `${viteUrl}${url.pathname}${url.search}` }).catch((error) => {
+                    why = String(error?.message || error).split('\n')[0];
+                    return null;
+                });
+            }
+            // Said at the end if the run fails: a page that lacks a file
+            // does not start, and the check that waits for it only times out.
+            if (!response && !/closed|disposed/i.test(why)) unanswered.push(`${url.pathname}: ${why}`);
+            return response ? route.fulfill({ response }) : route.abort().catch(() => {});
         }
         if (url.origin === SENDER || url.origin === STRANGER) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
         if (url.origin === viteUrl) return route.continue();
@@ -345,7 +365,11 @@ try {
     await phone.context.close();
 
     assert.deepEqual(errors, [], 'no page error');
+    assert.deepEqual(unanswered, [], 'every file of the app reached its page');
     console.log('open from another app (e2e): ok');
+} catch (error) {
+    if (unanswered.length) console.error(`Files of the app that did not reach a page (the page may not have started):\n  ${unanswered.join('\n  ')}`);
+    throw error;
 } finally {
     await browser.close();
     await server.close();
