@@ -1904,7 +1904,10 @@ proto._phaseSourceTimeRange = function(fileId) {
     return [lo, hi];
 };
 
-proto._transformFetchedPhaseTrajectory = function(fileId, rawTime, rowIndex, rawByVar, varNames) {
+// `options.plain`: Map(column → signal) of columns that are not a signal's own
+// values but ones read beside them (a derivative, for the state animation):
+// they take the gain and the sign of `signal`, and no y offset.
+proto._transformFetchedPhaseTrajectory = function(fileId, rawTime, rowIndex, rawByVar, varNames, options = {}) {
     const timeVar = this._getTimeVar(fileId);
     const transform = this._fileTransform(fileId);
     const generatedIndex = this._isGeneratedIndexTime(fileId, timeVar);
@@ -1928,7 +1931,12 @@ proto._transformFetchedPhaseTrajectory = function(fileId, rawTime, rowIndex, raw
     const variables = this.files.get(fileId)?.data?.variables || {};
     const outCols = varNames.map(name => {
         const text = variables[name]?.dataType === 'string';
-        return { name, text, src: rawByVar?.get(name) || null, dst: text ? new Array(n) : new Float64Array(n) };
+        const plain = options.plain?.has(name);
+        return {
+            name, text, src: rawByVar?.get(name) || null, dst: text ? new Array(n) : new Float64Array(n),
+            signName: plain ? options.plain.get(name) : name,
+            offset: plain ? 0 : yOffset,
+        };
     });
     let k = 0;
     const generatedCalendar = generatedFromDetectedTime && this._isGeneratedCalendarTime(fileId, timeVar);
@@ -1952,7 +1960,7 @@ proto._transformFetchedPhaseTrajectory = function(fileId, rawTime, rowIndex, raw
     const displayRaw = generatedFromDetectedTime ? null : this._timeDisplayMapperForVar(fileId, timeVar);
     const gain = transform.gain;
     for (const col of outCols) {
-        col.sign = this.isVariableSignInverted?.(fileId, col.name) ? -1 : 1;
+        col.sign = this.isVariableSignInverted?.(fileId, col.signName) ? -1 : 1;
     }
     const numericCols = outCols.filter(col => !col.text);
     const textCols = outCols.filter(col => col.text);
@@ -1966,7 +1974,7 @@ proto._transformFetchedPhaseTrajectory = function(fileId, rawTime, rowIndex, raw
         for (let c = 0; c < numericCols.length; c++) {
             const col = numericCols[c];
             const value = col.src ? Number(col.src[i]) : NaN;
-            col.dst[k] = Number.isFinite(value) ? value * gain * col.sign + yOffset : value;
+            col.dst[k] = Number.isFinite(value) ? value * gain * col.sign + col.offset : value;
         }
         for (let c = 0; c < textCols.length; c++) {
             const col = textCols[c];

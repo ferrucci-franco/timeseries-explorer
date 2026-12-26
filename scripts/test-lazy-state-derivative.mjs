@@ -19,6 +19,10 @@
 //     file with holes, and on one with no time column (rows are counted);
 //   · a signal made by a data tool (SQL over the file) is a candidate and a
 //     state variable like any other;
+//   · the trajectory the animation plays (DuckDbSource.getStateTrajectory):
+//     every row of the file when they fit the budget, one of every `stride`
+//     otherwise — the in-memory arrays' values at those rows, and the
+//     derivative of the file there;
 //   · cancel stops the scan.
 import assert from 'node:assert/strict';
 import { createRequire, register } from 'node:module';
@@ -263,6 +267,93 @@ assert.equal(await duck.getDerivativeMatchSums(lazy, 'missing', ['v']), null);
     await assertSameMatch(lazyRows, eagerRows, 'x', null, 'generated axis');
     const { got, derivative } = await assertSameDerivative(lazyRows, eagerRows, 'x', 'generated axis');
     assert.ok(got.some(Number.isFinite) && derivative.some(Number.isFinite));
+}
+
+// ── The trajectory the animation plays ──────────────────────────────────────
+// DuckDbSource.getStateTrajectory: the rows of the file in its order, each with
+// the state variables, the derivative signals and the computed derivatives —
+// every row when they fit the budget, one of every `stride` otherwise, and
+// either way the in-memory arrays' values at those rows, bit for bit.
+async function assertSameTrajectory(lazyData, eagerData, { names, computed, maxPoints, label }) {
+    const kind = derivativeTimeContext(lazyData, NaN).kind;
+    const got = await duck.getStateTrajectory(lazyData, names, { computed, kind, maxPoints });
+    const total = eagerData.variables[names[0]].data.length;
+    assert.equal(got.rowCount, total, `${label}: the rows of the file are counted`);
+    const rowsKept = Array.from(got.rowIndex);
+    if (total <= maxPoints) {
+        assert.equal(got.stride, 1, `${label}: every row`);
+        assert.equal(rowsKept.length, total, `${label}: every row is a frame`);
+    } else {
+        assert.ok(got.stride > 1, `${label}: a step is said`);
+        assert.ok(rowsKept.length <= maxPoints + 1, `${label}: within the budget (${rowsKept.length} of ${maxPoints})`);
+        assert.equal(rowsKept[0], 0, `${label}: the first row`);
+        assert.equal(rowsKept.at(-1), total - 1, `${label}: the last row`);
+        assert.ok(rowsKept.slice(0, -1).every(row => row % got.stride === 0), `${label}: one of every ${got.stride}`);
+    }
+    const eagerTime = eagerData.variables[eagerData.metadata.timeName].data;
+    rowsKept.forEach((row, i) => {
+        assert.ok(same(got.time[i], eagerTime[row]), `${label}: the time of row ${row}`);
+        for (const name of names) {
+            assert.ok(same(got.yByVar.get(name)[i], eagerData.variables[name].data[row]), `${label}: ${name} at row ${row}`);
+        }
+    });
+    for (const name of computed) {
+        const values = eagerData.variables[name].data;
+        const derivative = numericalDerivative(values, derivativeTimeContext(eagerData, values.length));
+        const read = got.derivativeByVar.get(name);
+        assert.equal(read.length, rowsKept.length);
+        rowsKept.forEach((row, i) => assert.ok(same(read[i], derivative[row]),
+            `${label}: d(${name})/dt at row ${row} is ${read[i]}, in memory ${derivative[row]}`));
+        assert.ok(read.some(Number.isFinite), `${label}: the derivative of ${name} has values`);
+    }
+    assert.deepEqual([...got.yByVar.keys()], names, `${label}: the signals asked for, and no other`);
+    return got;
+}
+{
+    // Every row: what a file in memory plays.
+    await assertSameTrajectory(lazy, eager, { names: ['x', 'v', 'a'], computed: ['v', 'F'], maxPoints: ROWS, label: 'trajectory, every row' });
+    // Over the budget: a step, and at each row kept the FILE's derivative.
+    const stepped = await assertSameTrajectory(lazy, eager, { names: ['x', 'v'], computed: ['x', 'other'], maxPoints: 1000, label: 'trajectory, stepped' });
+    assert.equal(stepped.stride, Math.ceil((ROWS - 1) / 999));
+    {
+        const own = numericalDerivative(stepped.yByVar.get('x'), { values: stepped.time, kind: 'numeric' });
+        const read = stepped.derivativeByVar.get('x');
+        let differs = 0;
+        for (let i = 1; i < own.length - 1; i++) if (Math.abs(own[i] - read[i]) > 1e-9 * Math.max(1, Math.abs(read[i]))) differs++;
+        assert.ok(differs > own.length / 2, 'the derivative of the rows kept would be another one');
+    }
+    // No derivative to compute: the signals alone.
+    const plain = await assertSameTrajectory(lazy, eager, { names: ['x', 'v'], computed: [], maxPoints: 500, label: 'trajectory, signals only' });
+    assert.equal(plain.derivativeByVar.size, 0);
+    // A range of the file (the crop of its transform).
+    {
+        const kind = derivativeTimeContext(lazy, NaN).kind;
+        const range = [10, 20];
+        const got = await duck.getStateTrajectory(lazy, ['x'], { computed: ['x'], kind, maxPoints: ROWS, sourceTimeRange: range });
+        const time = eager.variables.t.data;
+        const inRange = [];
+        for (let i = 0; i < time.length; i++) if (time[i] >= range[0] && time[i] <= range[1]) inRange.push(i);
+        assert.equal(got.rowCount, inRange.length, 'the rows of the range');
+        const derivative = numericalDerivative(eager.variables.x.data, derivativeTimeContext(eager, ROWS));
+        inRange.forEach((row, i) => {
+            assert.ok(same(got.time[i], time[row]) && same(got.yByVar.get('x')[i], eager.variables.x.data[row]), 'a row of the range');
+            assert.ok(same(got.derivativeByVar.get('x')[i], derivative[row]), 'its derivative is the whole file\'s, at the ends of the range too');
+        });
+    }
+    // Holes, and a file whose axis is the row's number.
+    const lazyHoled = await loadLazy('holed.csv');
+    await assertSameTrajectory(lazyHoled, await eagerFrom(lazyHoled), { names: ['x', 'v'], computed: ['x', 'v'], maxPoints: 2000, label: 'trajectory, holes' });
+    const lazyRows = await loadLazy('msd.csv', generatedProfile);
+    await assertSameTrajectory(lazyRows, await eagerFrom(lazyRows), { names: ['x', 'v'], computed: ['x'], maxPoints: 2000, label: 'trajectory, generated axis' });
+    // A signal with no SQL form: said (null), not read from the overview.
+    assert.equal(await duck.getStateTrajectory(lazy, ['x', 'missing'], { computed: [] }), null);
+    assert.equal(await duck.getStateTrajectory(lazy, ['x'], { computed: ['missing'] }), null);
+    // Cancel stops the read, and a cancelled read is not what the next gets.
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(duck.getStateTrajectory(lazy, ['x', 'v'], { computed: ['a'], kind: 'numeric', maxPoints: 777, signal: controller.signal }), { name: 'AbortError' });
+    const after = await duck.getStateTrajectory(lazy, ['x', 'v'], { computed: ['a'], kind: 'numeric', maxPoints: 777 });
+    assert.ok(after.time.length > 700, 'asked again, it is read');
 }
 
 console.log('lazy state derivative: ok');

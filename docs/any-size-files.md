@@ -68,19 +68,7 @@ anotadas acá. Un límite dicho es parte del producto.
 | **Cargar señales en Python** | Python guarda en memoria lo que recibe: una carga lleva como mucho 50 millones de números (filas × (señales + el tiempo), 400 MB). El cuadro lo dice y no deja cargar más cuando las filas se conocen; con un recorte sobre un archivo lazy avisa, y la carga se detiene al pasarlo, con un mensaje. Por debajo del límite se cargan todas las filas del archivo, las mismas que en memoria (`npm run test:lazy-python-load`, `npm run e2e:python-load`) | `docs/python-scripting-engine.md`, sección 7 |
 | **Dibujar variables de Python** | Lo que se dibuja de Python vive en memoria en la app (un conjunto "Python · eje"), venga o no de un archivo lazy: un arrastre lleva como mucho 100 millones de números (filas × (variables del conjunto + el eje)). Más allá no se dibuja y la consola lo dice (`npm run e2e:python-plot` cubre el camino). Cuando el eje X es **el tiempo de un archivo abierto**, la app lo lee del archivo — todas las filas, como se ven, el mismo código en memoria y lazy, bit a bit (`npm run test:lazy-python-load`, `npm run e2e:python-plot`) — con avance y Detener; las filas de un archivo lazy con recorte se cuentan al leerlo, y el cuadro lo dice. Una señal de un archivo que forma par (2D, correlación, 3D, animación de estados) con una variable de Python se copia a ese conjunto, con todas sus filas y dentro del mismo límite. | `docs/python-scripting-engine.md`, sección 8 |
 | **Una fórmula sin forma SQL** | un nombre que no resuelve —una columna de texto, el resultado de una herramienta cuya tabla se borró, un índice independiente— vive solo sobre el resumen, y la app lo avisa al crearla. El tope de 20 000 caracteres queda como red, a 62 pasos de profundidad | "Implementado: una fórmula construida sobre otra", al final |
-
-### Hueco abierto: la animación de estados reproduce el resumen
-
-La animación de estados (2D y 3D) de un archivo en modo de ahorro reproduce
-los instantes del **resumen** en memoria (unas 10 000 filas del archivo, o los
-mínimos y máximos por tramo después de un zoom), no cada fila, y su barra no
-lo dice. Es anterior a este registro y no estaba anotado. Lo que sí lee del
-archivo es la **derivada del estado** ("Implementado: la derivada del estado en
-la animación"): la señal que es la derivada se busca sobre todas las filas, y
-la derivada calculada es, en cada instante que se muestra, la del archivo. Para
-cerrarlo: una trayectoria alineada por filas, leída del archivo con un paso
-dicho en la barra (como `getPhaseTrajectory` para el plot 2D), o el aviso en la
-barra de cuántos instantes se reproducen.
+| **La animación de estados** | reproduce las filas del archivo, leídas de él: todas hasta 200 000; con más, la primera, la última y una de cada *n*, y la barra lo dice («Se reproduce 1 de cada n filas: …») igual que la respuesta de `set_animation` (`rows.step`). La derivada de cada fila es la del archivo en esa fila, no la pendiente entre filas reproducidas. Un archivo cuyas filas no están en orden de tiempo, o una variable de estado que no es una columna del archivo, reproduce el resumen en memoria, y la barra lo dice («Resumen: …» con el motivo) | "Implementado: la animación de estados reproduce las filas del archivo" |
 
 ### Formatos que no haremos por ahora
 
@@ -3353,6 +3341,50 @@ guardadas (`stateSlots.dxChoice`).
   y de uno por tramos, huecos, eje generado, cancelación),
   `test:state-derivative`, `test:analysis-jobs`, `e2e:state-derivative` (en
   memoria, teléfono y modo de ahorro con Cancelar) y `e2e:ai-dashboard-anim`.
+
+### Implementado: la animación de estados reproduce las filas del archivo
+
+La animación de estados (2D y 3D) de un archivo en modo de ahorro reproducía
+los instantes del **resumen** en memoria (unas 10 000 filas, o los mínimos y
+máximos por tramo), sin decirlo. Ahora lee su trayectoria del archivo
+(`src/plots/methods/state-trajectory-methods.js`,
+`DuckDbSource.getStateTrajectory`):
+
+- **Todas las filas de su rango**: las del archivo, en su orden y dentro del
+  recorte, cuando son como mucho 200 000 (`STATE_ANIM_FRAMES`). Con más, la
+  primera, la última y una de cada *n* — el mismo paso por filas que
+  `getPhaseTrajectory` da al plot 2D —, y **se dice**: la barra muestra «Se
+  reproduce 1 de cada n filas: m de N», y `set_animation`/`get_state` lo
+  devuelven (`rows`, `state_rows`). Es un límite declarado (tabla de arriba),
+  no una muestra callada.
+- **Los mismos números**: los instantes y los valores de cada fila son los del
+  archivo, bit a bit los del camino en memoria en esas filas
+  (`_transformFetchedPhaseTrajectory`, el mismo código que el plot 2D). La
+  **derivada** se lee sobre las mismas filas: los valores de la señal, o la
+  derivada centrada calculada con las filas vecinas **del archivo** (no con las
+  filas reproducidas) — una columna de ventana de `_stateDerivativeSql`.
+- **Mientras se lee** la animación muestra el resumen («Resumen: m filas —
+  leyendo el archivo…») con la píldora y su Cancelar; al llegar, el gráfico
+  toma las filas en el instante que mostraba y sigue reproduciendo si
+  reproducía. Las columnas de derivada se leen aparte de las de estado, así que
+  cambiar una derivada no vuelve a leer la trayectoria.
+- **Cancelar** detiene la lectura (`AbortSignal` hasta la consulta) y deja el
+  resumen, con el botón «Leer el archivo»; la derivada calculada no se lee
+  para el resumen mientras tanto, y nada vuelve a leer el archivo hasta que se
+  pide (el botón, una nueva elección de derivada, `set_animation` con
+  `read_file`).
+- **Lo que queda sobre el resumen, dicho en la barra**: un archivo cuyas filas
+  no están en orden de tiempo (no hay paso por filas que tenga sentido) y una
+  variable de estado sin forma SQL.
+- De paso: `getPhaseTrajectory` ya no falla en un archivo **sin columna de
+  tiempo** (eje generado): la consulta filtraba por una función de ventana.
+- **Exportar CSV** de la animación da las filas que se reproducen.
+- **Pruebas**: `test:lazy-state-derivative` (la trayectoria contra el archivo
+  en memoria sobre DuckDB-WASM real: todas las filas, el paso, la derivada del
+  archivo en cada fila, un recorte, huecos, eje generado, cancelar y leer de
+  nuevo) y `e2e:state-derivative` (filas e instantes del archivo en pantalla,
+  el paso y su aviso, la derivada en cada cuadro, seguir reproduciendo,
+  Cancelar, el botón y `read_file`).
 - **Lo que no cambia**: la animación sigue reproduciendo el resumen ("Hueco
   abierto", en la sección 0).
 

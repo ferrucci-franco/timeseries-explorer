@@ -384,6 +384,8 @@ test('the plot commands', () => {
     ok('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'signal', signal: 'v' }, { variable: 'v', source: 'computed' }] });
     ok('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'auto' }, { variable: 'v', source: 'none' }] });
     bad('set_animation', { plot: 'active', derivatives: [] });
+    ok('set_animation', { plot: 'active', read_file: true });
+    bad('set_animation', { plot: 'active', read_file: false });
     bad('set_animation', { plot: 'active', derivatives: [{ variable: 'x' }] });
     bad('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'guess' }] });
     bad('set_animation', { plot: 'active', derivatives: [{ variable: 'x', source: 'signal', name: 'v' }] });

@@ -323,7 +323,7 @@ Definiciones comunes:
 | `set_trace` | Una señal de un plot, como su menú en la leyenda: ocultar/mostrar, sólo esta, color, eje y/y2, escalones, lugar en la leyenda; un par por su número | — | no | structure | `_setTimeseriesLegendSelection`, `_setPhaseLegendSelection`, `_setTraceStyleColor`, `_moveTimeseriesTraceToAxis`, `_setTimeseriesTraceLineShape`, `_moveTraceStyle` |
 | `set_view` | Encuadre: autoescala (⛶), Ajustar X / Ajustar Y, rango y e y2 de una serie, rangos x e y de un 2D, cámara y giros de un 3D | idem | no | structure | `_autoScalePlot`, `_autoScalePlotAxis`, `_setPlotAxisRange`, `_setCamera`, `_animateRotation` |
 | `compare_across_files` | Las mismas señales de los otros archivos abiertos (⧉) | idem | no | structure | `_compareAcrossFiles` |
-| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) y de dónde lee dx/dt la derivada de cada variable de estado (`derivatives`: `auto`, `signal`, `computed`, `none`) | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay`, `_setStateDerivativeChoice` |
+| `set_animation` | Una animación de estados: reproducir/pausar, velocidad, un instante (pausada), las casillas de su barra (trayectoria, traza, flechas, normalizar, zoom en x) y de dónde lee dx/dt la derivada de cada variable de estado (`derivatives`: `auto`, `signal`, `computed`, `none`); en modo de ahorro dice qué filas reproduce (`rows`) y `read_file` las lee del archivo tras un Cancelar | — | no | structure | los controles de `.state-anim-controls`, `_stateAnimTogglePlay`, `_setStateDerivativeChoice` |
 | `set_audio` | La franja de audio (🔊): abrirla o cerrarla, reproducir, pausar, detener, la señal, un instante, bucle, quitar la media, volumen, silencio, Todo o Ventana visible; responde lo que la franja muestra (señales que suenan o por qué no, rango, instante, notas) | — | no | structure | `_toggleAudioStrip` y los controles de `.audio-strip` (los mismos eventos que un clic), `_audioSeekToDataTime`, `_audioCancelLoad` |
 | `set_dashboard` | Un tablero: tamaño de las tarjetas, seguir el último valor o un instante, título, descripción, fondo, decimales, ancho y lugar de una tarjeta, separadores (agregar, editar, quitar) | — | no | structure | `_setDashboardSize`, `_setDashboardFollow`, `_setDashboardTime`, `_renderDashboardCards`, `_addDashboardSeparator`, `_removeDashboardSeparator`, `_moveDashboardItem` |
 | `undo_view` | Deshace el último cambio de vista de un plot | — | no | structure | `undoView` |
@@ -2265,6 +2265,12 @@ bordes y con los botones ▶ ◀ ▼ ▲ y "Restablecer layout":
   la calculada o ninguna. Las respuestas, y `get_state` (`state` del plot),
   dicen para cada variable `derivative` y `derivative_from` (`file`, `match`,
   `computed`, `signal`, `none`), y `derivative_chosen` si fue elegida.
+  En un archivo en modo de ahorro la animación reproduce filas leídas del
+  archivo: la respuesta trae `rows` —`source` `file` con `step` (1: todas las
+  filas; n: una de cada n), `frames` y `file_rows`, o `overview` con una `note`
+  que dice por qué (leyendo, cancelado, filas sin orden de tiempo)— y
+  `get_state` trae `state_rows`. `read_file: true` vuelve a leer el archivo
+  después de un Cancelar, como el botón «Leer el archivo» de la barra.
 - Prueba: `e2e:ai-analysis-view` (FFT, ajuste de curvas, tendencia,
   correlación, CSV por tabla, WAV mono y estéreo) y `e2e:ai-dashboard-anim`.
 

@@ -515,7 +515,34 @@ export function createCommandRunner(app, appHooks) {
     function animationTimes(plot) {
         const slots = plot?.stateSlots;
         if (!slots?.fileId || !slots.x?.length) return null;
-        return pm()._getTransformedTimeDataForVariable(slots.fileId, slots.x[0]);
+        // The instants it plays: the file's rows, or the trajectory read from a
+        // file in memory-saving mode (plots/methods/state-trajectory-methods.js).
+        return pm()._stateTimes(plot);
+    }
+
+    // Which rows the animation plays, in words an assistant can act on.
+    function animationRows(plot) {
+        const info = pm()._stateAnimationRows?.(plot);
+        if (!info || info.source === 'memory') return null;
+        const out = { source: info.source, frames: info.frames };
+        if (info.rows !== null) out.file_rows = info.rows;
+        if (info.source === 'file') {
+            out.step = info.step;
+            out.note = info.step > 1
+                ? `The file is in memory-saving mode: the animation plays its first row, its last and one of every ${info.step} (${info.frames} of ${info.rows} rows). Values and dx/dt are the file's at those rows.`
+                : 'The file is in memory-saving mode: the animation plays every row, read from the file.';
+            if (info.reading) out.reading = true;
+            return out;
+        }
+        out.reading = info.why === 'reading';
+        out.note = ({
+            reading: 'The rows are still being read from the file: until then the animation plays the overview in memory (a part of the rows, not evenly spaced).',
+            cancelled: 'The read of the file was cancelled: the animation plays the overview in memory (a part of the rows, not evenly spaced). set_animation {"read_file": true} reads the file.',
+            order: 'The rows of the file are not in time order, so its trajectory cannot be read: the animation plays the overview in memory (a part of the rows, not evenly spaced).',
+            signal: 'A state variable is not a column of the file, so its trajectory cannot be read: the animation plays the overview in memory (a part of the rows, not evenly spaced).',
+            error: 'The rows could not be read from the file: the animation plays the overview in memory (a part of the rows, not evenly spaced). set_animation {"read_file": true} tries again.',
+        })[info.why] || 'The animation plays the overview in memory (a part of the rows, not evenly spaced).';
+        return out;
     }
 
     function animationOut(id, plot) {
@@ -541,6 +568,8 @@ export function createCommandRunner(app, appHooks) {
         out.show = Object.fromEntries(Object.entries(ANIM_SHOW)
             .filter(([name]) => !(dim === 3 && name === 'zoom_on_x'))
             .map(([name, [flag]]) => [name, !!cfg[flag]]));
+        const rows = animationRows(plot);
+        if (rows) out.rows = rows;
         const searching = out.state.filter(v => pm()._stateDerivativeFound?.(slots.fileId, v.name)?.status === 'pending').map(v => v.name);
         const none = out.state.filter(v => v.derivative_from === 'none').map(v => v.name);
         if (searching.length) out.note = `Still looking among the file's signals for the derivative of ${searching.join(', ')}.`;
@@ -561,6 +590,8 @@ export function createCommandRunner(app, appHooks) {
             const now = plot.stateSlots;
             if (!now?.x?.length) return true;
             if ((plot._stateDerivativeWork || 0) > 0) return false;
+            // (the trajectory of a file in memory-saving mode, and its derivatives)
+            if (pm()._stateTrajectoryReading?.(plot)) return false;
             return !now.x.some(name => pm()._stateDerivativeFound?.(now.fileId, name)?.status === 'pending');
         }, { timeoutMs: 30000 }).catch(() => null);
         await nextFrame();
@@ -572,11 +603,11 @@ export function createCommandRunner(app, appHooks) {
         const slots = plot.stateSlots;
         const frame = out.frame;
         const read = values => (values?.length ? round(Number(values[Math.min(frame, values.length - 1)])) : null);
-        const at = name => read(pm()._getTransformedVariableData(slots.fileId, name));
+        const at = name => read(pm()._stateSeries(plot, name));
         // The derivative as the arrow reads it: a signal of the file, or the
         // one computed from the state variable.
         out.values = out.state.map((v, i) => {
-            const series = v.derivative ? pm()._getTransformedVariableData(slots.fileId, v.derivative) : pm()._stateDerivativeSeries?.(plot, i);
+            const series = pm()._stateDerivativeSeries?.(plot, i);
             const derivative = read(series);
             return { name: v.name, value: at(v.name), ...(derivative !== null ? { derivative } : {}) };
         });
@@ -587,7 +618,7 @@ export function createCommandRunner(app, appHooks) {
         const { id, key, plot } = resolvePlot(args.plot);
         if (plot.mode !== 'state-anim') fail('not_available_in_mode', `Plot ${id} is "${plotType(app, plot).type}", not a state animation (set_plot_type state-anim-2 or state-anim-3).`);
         const given = Object.keys(args).filter(name => name !== 'plot');
-        if (!given.length) fail('invalid_arguments', 'Give what to do: play, time, speed, show or derivatives.');
+        if (!given.length) fail('invalid_arguments', 'Give what to do: play, time, speed, show, derivatives or read_file.');
         if (!plot.div) fail('plot_empty', `Plot ${id} has no state variables yet: add_signal gives them.`);
         if (args.play && args.time !== undefined) fail('invalid_arguments', '"time" pauses on a frame: leave "play" out, or play from there in a second call.');
         const dim = plot.stateAnimDim || 2;
@@ -619,6 +650,14 @@ export function createCommandRunner(app, appHooks) {
             // "auto" may look among the file's signals: its answer is waited for.
             await derivativesSettled(plot);
         }
+        if (args.read_file) {
+            // As the bar's "Read the file" does after a Cancel; nothing to do
+            // for a file in memory, or one whose rows are already played.
+            pm()._ensureStateTrajectory(key, plot, { retry: true });
+            pm()._renderStateSlotBar(key, plot);
+        }
+        // An answer says which rows are played: a read under way is waited for.
+        if (args.derivatives === undefined) await derivativesSettled(plot);
         if (args.speed !== undefined) {
             const select = control('.sa-speed');
             if (select) {

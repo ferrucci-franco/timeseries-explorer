@@ -72,7 +72,9 @@ const visualData = isolate('_stateAnimVisualData').call({
             variables: { x: {}, y: {}, z: {} },
         },
     }]]),
-    _getTransformedVariableData: (_fileId, name) => makeSeries(name.charCodeAt(0)),
+    // (What the animation plays: the file's arrays, or the rows read from a
+    // file in memory-saving mode — state-trajectory-methods.js.)
+    _stateSeries: (_plot, name) => makeSeries(name.charCodeAt(0)),
     _buildPhaseVisualSeries: series => {
         const indexes = downsampleStrideIndexes(length, 4000);
         return series.map(values => pickIndexed(values, indexes));

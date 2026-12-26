@@ -4572,6 +4572,53 @@ export default class DuckDbSource {
         return { rows, sums };
     }
 
+    /**
+     * The trajectory a state animation plays on a file in memory-saving mode:
+     * the rows of the file, in its order, each with the values of `names` and
+     * the derivative of each of `computed` there — every row when they are at
+     * most `maxPoints`, else the first, the last and one of every `stride`
+     * (the result says which: `rowCount`, `stride`). The derivative of a row
+     * is the Data tools' centered derivative over the rows of the FILE next to
+     * it, not over the rows kept.
+     *
+     * Null when a signal has no SQL form. Throws, as getPhaseTrajectory does,
+     * for a file whose rows are not in time order.
+     */
+    async getStateTrajectory(legacyData, names, options = {}) {
+        const meta = legacyData?._duckdb;
+        if (!meta) throw new Error('getStateTrajectory: data is not DuckDB-backed (eager mode)');
+        const signal = options.signal || null;
+        const requested = [...new Set(names || [])]
+            .map(varName => ({ varName, variable: legacyData.variables?.[varName] }));
+        if (!requested.length || requested.some(item => !item.variable || !this.hasSqlValue(item.variable))) return null;
+        const computed = [...new Set(options.computed || [])];
+        const derivativeColumn = name => `\u0000d/dt\u0000${name}`;
+        for (const name of computed) {
+            const built = this._stateDerivativeSql(legacyData, name, options.kind || 'numeric');
+            if (!built) return null;
+            // A column of the windowed relation, read as a signal is.
+            requested.push({ varName: derivativeColumn(name), variable: { _duckdbExpr: built.d, _duckdbWindows: built.windows } });
+        }
+        const maxPoints = Math.max(2, Math.round(Number(options.maxPoints) || 10000));
+        const sourceRange = Array.isArray(options.sourceTimeRange) ? options.sourceTimeRange : null;
+        // Only a finished read is shared: one that is cancelled is its asker's.
+        const cacheKey = this._phaseCacheKey(meta, requested, sourceRange, maxPoints);
+        const cached = cacheKey ? this._phaseCache.get(cacheKey) : null;
+        const result = cached && !(cached instanceof Promise)
+            ? cached
+            : await this._queryPhaseTrajectory(legacyData, meta, requested, sourceRange, maxPoints, { signal });
+        if (cacheKey && result !== cached) this._rememberPhaseCache(cacheKey, result);
+        const nameSet = new Set(names || []);
+        return {
+            rowIndex: result.rowIndex,
+            time: result.time,
+            yByVar: new Map([...result.yByVar].filter(([name]) => nameSet.has(name))),
+            derivativeByVar: new Map(computed.map(name => [name, result.yByVar.get(derivativeColumn(name))])),
+            rowCount: result.rowCount,
+            stride: result.stride,
+        };
+    }
+
     // Exact per-pair OLS fitting over the source rows (never overview/stride) —
     // the analogue of getPhaseTrajectory but for statistics. `pairs` is
     // [{ x, y, model, signX, signY }]; returns one result per pair aligned to the
@@ -4896,21 +4943,31 @@ export default class DuckDbSource {
         return this._corrCapable;
     }
 
-    async _queryPhaseTrajectory(legacyData, meta, requested, sourceRange, maxPoints) {
+    async _queryPhaseTrajectory(legacyData, meta, requested, sourceRange, maxPoints, { signal = null } = {}) {
+        if (signal?.aborted) throw this._queryAbortError();
         const queryStartedAt = this._now();
         const timeCol = meta.timeColumn;
         const escTime = timeCol.replace(/"/g, '""');
         const timeKind = legacyData?.metadata?.timeKind;
-        const tExpr = meta.timeExprSql || (timeKind === 'datetime'
+        // A file with no time column: its axis is the row's number, which is
+        // what the rows are numbered by below (a window function cannot stand
+        // in a WHERE, and the rows are in order by construction).
+        const generated = !!meta.generatedTime;
+        const tExpr = generated ? null : (meta.timeExprSql || (timeKind === 'datetime'
             ? `epoch_ms("${escTime}")::DOUBLE`
-            : `"${escTime}"::DOUBLE`);
+            : `"${escTime}"::DOUBLE`));
         const tableName = this._fromSql(legacyData, requested.map(item => item.variable));
-        const where = this._phaseWhereSql(tExpr, sourceRange);
+        const where = generated ? 'TRUE' : this._phaseWhereSql(tExpr, sourceRange);
 
         return this._withConnectionLock(async () => {
+            // A request that waited its turn behind another query and was
+            // cancelled meanwhile never starts its scan.
+            if (signal?.aborted) throw this._queryAbortError();
             await this._enterPhasePhysicalOrderMode();
             try {
-            const statsSql = `
+            const statsSql = generated ? `
+                SELECT COUNT(*)::BIGINT AS n, 0::BIGINT AS violations FROM ${tableName};
+            ` : `
                 WITH sequenced AS (
                     SELECT ${tExpr} AS t,
                            LAG(${tExpr}) OVER () AS previous_t
@@ -4921,7 +4978,7 @@ export default class DuckDbSource {
                        SUM(CASE WHEN previous_t IS NOT NULL AND t < previous_t THEN 1 ELSE 0 END)::BIGINT AS violations
                 FROM sequenced;
             `;
-            const statsResult = await this._interactiveQueryUnlocked(statsSql);
+            const statsResult = await this._interactiveQueryUnlocked(statsSql, { signal });
             const rowCount = Number(statsResult.getChild('n')?.get(0) ?? 0);
             const violations = Number(statsResult.getChild('violations')?.get(0) ?? 0);
             if (!Number.isFinite(rowCount) || rowCount <= 0) {
@@ -4961,7 +5018,7 @@ export default class DuckDbSource {
             const sql = `
                 WITH numbered AS (
                     SELECT (ROW_NUMBER() OVER () - 1)::BIGINT AS rn,
-                           ${tExpr}::DOUBLE AS t,
+                           ${generated ? '(ROW_NUMBER() OVER () - 1)' : tExpr}::DOUBLE AS t,
                            ${valueSelect}
                     FROM ${tableName}
                     WHERE ${where}
@@ -4975,7 +5032,7 @@ export default class DuckDbSource {
                    OR rn % ${Math.round(stride)} = 0
                 ORDER BY rn;
             `;
-            const result = await this._interactiveQueryUnlocked(sql);
+            const result = await this._interactiveQueryUnlocked(sql, { signal });
             const extractStartedAt = this._now();
             const yByVar = new Map();
             requested.forEach(({ varName }, index) => {

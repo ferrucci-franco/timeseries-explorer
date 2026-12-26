@@ -304,6 +304,17 @@ function plotSummary(app, panelId, index, activeId, { detail }) {
     // where dx/dt reads its derivative (set_animation changes it).
     const state = animationState(plot);
     if (state.length) summary.state = state;
+    // A file in memory-saving mode: which of its rows the animation plays.
+    const played = state.length ? pm._stateAnimationRows?.(plot) : null;
+    if (played && played.source !== 'memory' && plot.div) {
+        summary.state_rows = {
+            source: played.source,
+            frames: played.frames,
+            ...(played.rows !== null ? { file_rows: played.rows } : {}),
+            ...(played.step ? { step: played.step } : {}),
+            ...(played.source === 'overview' ? { why: played.why } : {}),
+        };
+    }
     if (!signals.length && !state.length) summary.empty = true;
     const range = plotXRange(app, plot);
     if (range) summary.x_range = range;

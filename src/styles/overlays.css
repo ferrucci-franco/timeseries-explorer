@@ -3973,6 +3973,32 @@ button.desktop-download-action:disabled {
     min-width: 42px;
 }
 
+/* Which rows a file in memory-saving mode plays (state-trajectory-methods.js) */
+.sa-slot-row-rows {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.sa-rows-why {
+    font-style: normal;
+}
+
+.sa-rows-read {
+    margin-left: 6px;
+    padding: 1px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+    font-style: normal;
+    cursor: pointer;
+}
+
+.sa-rows-read:hover {
+    border-color: var(--accent);
+}
+
 .sa-slot-var {
     color: var(--primary-text, var(--primary-color));
     font-weight: 600;
