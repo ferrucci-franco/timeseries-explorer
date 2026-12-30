@@ -37,6 +37,7 @@ for (const wrong of ['csv', [], 3, { delimiter: 'x' }, { decimal: 'comma' }, { d
 const DATES = 'date,x\n01/02/2026,1\n02/02/2026,2\n03/02/2026,3\n';
 assert.equal((await read(DATES, { dates: 'DMY' })).time[0], '2026-02-01T00:00:00');
 assert.equal((await read(DATES, { dates: 'MDY' })).time[0], '2026-01-02T00:00:00');
+assert.equal((await read('d;x\n03/04/2026 10:30;1\n03/04/2026 10:40;2\n', { dates: 'DMY', time: 'd' })).time[0], '2026-04-03T10:30:00', 'with a time of day');
 assert.equal((await read(DATES, { dates: 'MDY', time: 'date' })).time[2], '2026-03-02T00:00:00');
 assert.equal((await read('Date,Time,x\n01/02/2026,10:00:00,1\n02/02/2026,11:00:00,2\n', { dates: 'MDY' })).time[0], '2026-01-02T10:00:00', 'a date and an hour in two columns');
 assert.equal((await read('date,x\n2026-02-01,1\n2026-02-02,2\n', { dates: 'DMY' })).time[0], '2026-02-01T00:00:00', 'an ISO date has one reading');
