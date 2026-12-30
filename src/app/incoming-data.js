@@ -21,11 +21,14 @@
 //                                                     user said no to this site), 'limit'
 //                                                     (too many files from this site),
 //                                                     'size' (too long a text), 'origin'
-//                                                     (not an https site)
+//                                                     (not an https site), 'format' (the
+//                                                     declared format does not fit the
+//                                                     file: `detail` says why)
 //
 //   the app → this page
 //     { type: 'unditas:ping', v: 1 }                  are you there? → 'unditas:ready'
-//     { type: 'unditas:open', v: 1, id, name, text }  open this file
+//     { type: 'unditas:open', v: 1, id, name, text }  open this file; with `format`, read as
+//                                                     it says (csv-declared-format.js)
 //
 // The author's sites (INCOMING_ALLOWED_ORIGINS) open files with no question.
 // Any other site may send too, but the user is asked before anything of it is
@@ -39,6 +42,7 @@
 // The whole of it is described in docs/open-from-another-app.md.
 
 import { TEXT_TABLE_EXTENSIONS } from './text-file-formats.js';
+import { readDeclaredFormat } from '../parsers/csv-declared-format.js';
 
 export const INCOMING_PROTOCOL_VERSION = 1;
 
@@ -182,7 +186,8 @@ function extensionOf(name) {
 /**
  * Read an 'unditas:open' message. The text is opened by the readers of text
  * tables, so the name has to be one of theirs (`.csv`, `.txt`…).
- * @returns {{ok: true, id: string, name: string, text: string} | {ok: false, id: string, reason: 'invalid'|'version'}}
+ * @returns {{ok: true, id: string, name: string, text: string, format: object|null}
+ *   | {ok: false, id: string, reason: 'invalid'|'version'|'format', detail?: string}}
  */
 export function readOpenRequest(data) {
     const id = typeof data?.id === 'string' && data.id && data.id.length <= MAX_ID_LENGTH ? data.id : '';
@@ -194,7 +199,11 @@ export function readOpenRequest(data) {
     const name = cleanIncomingName(data.name);
     if (!name || !TEXT_TABLE_EXTENSIONS.includes(extensionOf(name))) return refuse('invalid');
     if (typeof data.text !== 'string' || !data.text.trim()) return refuse('invalid');
-    return { ok: true, id, name, text: data.text };
+    try {
+        return { ok: true, id, name, text: data.text, format: readDeclaredFormat(data.format) };
+    } catch (error) {
+        return { ...refuse('format'), detail: error.detail };
+    }
 }
 
 /**

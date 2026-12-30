@@ -23,7 +23,8 @@
 //     question; a page with no https address is refused, and says why;
 //   · the developers' page opens its sample with the very file it offers, its
 //     example works as it is written, in an app served from the user's
-//     computer, and a CSV is read the way the page says;
+//     computer, and a CSV is read the way the page says, or the way the app
+//     says (`format`), in memory and in memory-saving mode alike;
 //   · a page opened to receive says so while it waits, says that nothing
 //     came when nothing comes, and takes what comes late;
 //   · opened to receive by a page it cannot hear: one sentence, at once;
@@ -432,6 +433,59 @@ try {
     assert.equal(log.variables.time.facts.timeKind, 'datetime');
     assert.equal(log.variables.time.values[1] - log.variables.time.values[0], 300000);
     assert.ok(said.includes('open: run.csv'), 'the example says it is open');
+    // How to read it, said as the page shows; then a file that does not fit it.
+    const sendLocal = async (name, text, format) => {
+        await local.evaluate(([n, t, f]) => {
+            window.sent = null;
+            const button = document.createElement('button');
+            button.id = 'send';
+            document.getElementById('send')?.remove();
+            document.body.prepend(button);
+            button.addEventListener('click', () => {
+                window.openInUnditas(n, t, { format: f }).then(({ name: got }) => { window.sent = { name: got }; }, (e) => { window.sent = { reason: e.reason, detail: e.detail }; });
+            });
+        }, [name, text, format]);
+        await local.locator('#send').click();
+        await local.waitForFunction(() => window.sent, null, { timeout: 60000 });
+        return local.evaluate(() => window.sent);
+    };
+    const shown = developersFile('index.html').match(/<pre>\s*openInUnditas\('log\.csv', csv, ([\s\S]*?)\);\s*<\/pre>/)[1];
+    const { format: pageFormat } = new Function(`return ${shown}`)();
+    assert.deepEqual(await sendLocal('plant.csv', 'Code;Date;Power [kW]\n007;01/02/2026;1.234,5\n008;02/02/2026;2,5\n009;03/02/2026;3\n', pageFormat), { name: 'plant.csv' });
+    const plant = (await files(localTab)).find(file => file.name === 'plant.csv');
+    assert.deepEqual(plant.variables.Code.values, ['007', '008', '009'], 'codes stay as they are written');
+    assert.deepEqual(plant.variables.Power.values, [1234.5, 2.5, 3]);
+    assert.deepEqual(plant.variables.Date.values.map(ms => new Date(ms).toISOString().slice(0, 10)), ['2026-02-01', '2026-02-02', '2026-02-03']);
+    assert.deepEqual(await localTab.evaluate(async () => (await import('/src/ai/state-summary.js')).buildStateSummary(window.app).files.at(-1).format_declared_by_sender), ['delimiter', 'decimal', 'dates', 'time', 'types']);
+    const before = (await files(localTab)).length;
+    const misfit = await sendLocal('misfit.csv', 'date,x\n21/02/2026,1\n22/02/2026,2\n', { dates: 'MDY' });
+    assert.deepEqual(misfit, { reason: 'format', detail: '2 of the first 2 times cannot be read in the order MDY' });
+    assert.match((await dialogText(localTab))[0], /^The file localhost:8050 sent does not match what that site said about its format/);
+    await closeDialog(localTab);
+    assert.equal((await files(localTab)).length, before);
+    // The same file in memory and in memory-saving mode is read the same way.
+    let many = 'when;Code;Power [kW]\n';
+    for (let i = 0; i < 40000; i++) {
+        const [, y, m, d, clock] = new Date(Date.UTC(2026, 0, 1) + i * 20000).toISOString().match(/^(\d+)-(\d+)-(\d+)T([\d:]+)/);
+        many += `${m}/${d}/${y} ${clock};${String(i % 100).padStart(3, '0')};${String(i / 8).replace('.', ',')}\n`;
+    }
+    assert.ok(many.length > 1.2 * 1024 * 1024);
+    const manyFormat = { delimiter: ';', decimal: ',', dates: 'MDY', types: { Code: 'text' } };
+    const read = {};
+    for (const [mode, limit] of [['memory', 500], ['lazy', 1]]) {
+        await localTab.evaluate(mb => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: mb }), limit);
+        assert.deepEqual(await sendLocal(`${mode}.csv`, many, manyFormat), { name: `${mode}.csv` });
+        const file = (await files(localTab)).find(({ name }) => name === `${mode}.csv`);
+        const { when, Power, Code } = file.variables;
+        // In memory-saving mode these are the points of an overview: each has to be a row of the file.
+        const start = Date.UTC(2026, 0, 1);
+        assert.ok(when.values.length > 1000 && when.values.every((ms, i) => Power.values[i] === (ms - start) / 20000 / 8), `${mode}: every point is a row of the file`);
+        assert.ok(when.values.at(-1) - when.values[0] > 39000 * 20000, `${mode}: from end to end`);
+        read[mode] = { code: typeof Code.values?.[0], names: Object.keys(file.variables), kind: when.facts.timeKind };
+        assert.equal(file.lazy, mode === 'lazy');
+    }
+    assert.deepEqual(read.memory, { code: 'string', names: ['when', 'Code', 'Power'], kind: 'datetime' });
+    assert.deepEqual(read.lazy, read.memory);
     await localTab.close();
     await local.close();
 

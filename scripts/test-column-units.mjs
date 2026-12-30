@@ -64,7 +64,8 @@ assert.match(dialog, /row\.append\(useColumn, name, unit, type, raw\)/, 'it sits
 // ── And it reaches the time column ──────────────────────────────────────────
 // Without this the inference above would be unfixable: the override changed
 // the source column and the time axis went on being read as seconds.
-const applyFn = dialog.slice(dialog.indexOf('function applyHeaderNamesToTimeSource'));
+const timeSources = read('src/parsers/csv-manual-time-source.js');
+const applyFn = timeSources.slice(timeSources.indexOf('function applyHeaderNamesToTimeSource'));
 const applyBody = applyFn.slice(0, applyFn.indexOf('\n}'));
 assert.match(applyBody, /if \(!namedIndexes\.length && !unit\) return timeSource;/,
     'a unit reaches the time source even when the column was not renamed');

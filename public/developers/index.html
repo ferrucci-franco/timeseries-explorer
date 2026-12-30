@@ -69,6 +69,31 @@ document.getElementById('open').addEventListener('click', () =&gt; {
 <li>The name ends in <code>.csv</code>, <code>.txt</code>, <code>.tsv</code> or another extension of a text table.</li>
 </ul>
 
+<h2>Say how to read it</h2>
+<p>A CSV written as above needs nothing more. When yours is different, or when the text can be read in two ways (<code>01/02/2026</code> is a day of January or of February), say how to read it in a third argument:</p>
+<pre>
+openInUnditas('log.csv', csv, {
+    format: {
+        delimiter: ';',
+        decimal: ',',
+        time: 'Date',
+        dates: 'DMY',
+        types: { Code: 'text', 'Power [kW]': 'number' }
+    }
+});
+</pre>
+<div class="scroll">
+<table>
+<tr><th>Field</th><th>Values</th><th>Meaning</th></tr>
+<tr><td><code>delimiter</code></td><td><code>','</code> <code>';'</code> <code>'\t'</code> <code>'|'</code></td><td>What separates the cells.</td></tr>
+<tr><td><code>decimal</code></td><td><code>'.'</code> <code>','</code></td><td>The decimal mark. The other one of the two then groups thousands: with <code>','</code>, <code>1.234</code> is 1234.</td></tr>
+<tr><td><code>time</code></td><td>a header, or <code>null</code></td><td>The column that is the time, wherever it is. <code>null</code>: none is, and the rows are numbered.</td></tr>
+<tr><td><code>dates</code></td><td><code>'YMD'</code> <code>'DMY'</code> <code>'MDY'</code></td><td>The order of day, month and year. <code>01/02/2026</code> is 1 February with <code>'DMY'</code>, and 2 January with <code>'MDY'</code>.</td></tr>
+<tr><td><code>types</code></td><td><code>'number'</code> or <code>'text'</code> for a header</td><td>What a column holds. Say <code>'text'</code> for codes such as <code>007</code>. The time column needs none.</td></tr>
+</table>
+</div>
+<p>Each field is optional, and Unditas works out what you leave out. A header is written as in the file, with or without its unit. What you say wins over what the file looks like. If the file does not fit it, nothing is opened and the error has the reason <code>format</code>, with the cause in <code>error.detail</code>.</p>
+
 <h2>What the user sees</h2>
 <p>Unditas asks each time a site sends a file: refuse, open it, or always allow the site, and then it asks no more. The user can take a site off the list in Settings, under File loading. You can send several files, one after the other: a file never replaces one that is open, and your page cannot read anything in Unditas.</p>
 
@@ -89,7 +114,7 @@ document.getElementById('open').addEventListener('click', () =&gt; {
 <tbody>
 <tr><td>Unditas</td><td><code>{type: 'unditas:ready', v: 1}</code></td><td>It listens. Send your file now.</td></tr>
 <tr><td>You</td><td><code>{type: 'unditas:ping', v: 1}</code></td><td>Are you there? Answered with <code>unditas:ready</code>.</td></tr>
-<tr><td>You</td><td><code>{type: 'unditas:open', v: 1, id, name, text}</code></td><td>Open this file. <code>id</code> is any text of yours, different for each file.</td></tr>
+<tr><td>You</td><td><code>{type: 'unditas:open', v: 1, id, name, text, format}</code></td><td>Open this file. <code>id</code> is any text of yours, different for each file. <code>format</code> is optional: see above.</td></tr>
 <tr><td>Unditas</td><td><code>{type: 'unditas:received', id}</code></td><td>It arrived. The user may be reading the question.</td></tr>
 <tr><td>Unditas</td><td><code>{type: 'unditas:loaded', id, name}</code></td><td>It is open.</td></tr>
 <tr><td>Unditas</td><td><code>{type: 'unditas:error', id, reason}</code></td><td>It is not open. See the reasons below.</td></tr>
@@ -103,6 +128,7 @@ document.getElementById('open').addEventListener('click', () =&gt; {
 <tr><td><code>denied</code></td><td>The user said no.</td></tr>
 <tr><td><code>limit</code></td><td>Too many files from your site.</td></tr>
 <tr><td><code>size</code></td><td>The text is too long.</td></tr>
+<tr><td><code>format</code></td><td>The file does not fit the format you gave. <code>detail</code> says where.</td></tr>
 <tr><td><code>origin</code></td><td>Your page has no <code>https</code> address.</td></tr>
 <tr><td><code>invalid</code></td><td>No id, no text, or a name that is not that of a text table.</td></tr>
 <tr><td><code>version</code></td><td><code>v</code> is newer than the page.</td></tr>

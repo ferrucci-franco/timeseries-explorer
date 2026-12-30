@@ -7,6 +7,7 @@ const REASONS = {
     denied: 'you said no in Unditas.',
     limit: 'too many files of this site are open there.',
     size: 'the text is too long.',
+    format: 'the file does not fit the format given.',
     origin: 'this page has no https address.',
     invalid: 'the message or the name of the file cannot be read.',
     version: 'the Unditas tab is older than this message.',

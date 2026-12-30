@@ -32,14 +32,40 @@ Plain objects, sent with `postMessage`. `v` is the version of this exchange, 1.
 | --- | --- | --- |
 | unditas | `{ type: 'unditas:ready', v: 1 }` | The page listens. Said once when it starts, and in answer to a ping. |
 | app | `{ type: 'unditas:ping', v: 1 }` | Are you there? Answered with `unditas:ready`. |
-| app | `{ type: 'unditas:open', v: 1, id, name, text }` | Open this file. `id`: any string of the sender's, at most 100 characters, different for each file sent. `name`: the file's name, with the extension of a text table (`.csv`, `.txt`, `.tsv`, `.dat`…). `text`: its content. |
+| app | `{ type: 'unditas:open', v: 1, id, name, text }` | Open this file. `id`: any string of the sender's, at most 100 characters, different for each file sent. `name`: the file's name, with the extension of a text table (`.csv`, `.txt`, `.tsv`, `.dat`…). `text`: its content. `format`, optional: how to read it ("How the file is read"). |
 | unditas | `{ type: 'unditas:received', id }` | The file arrived and is being opened, or the user is being asked. |
 | unditas | `{ type: 'unditas:loaded', id, name }` | It is open, under `name` (see "Never in place of an open file"). |
-| unditas | `{ type: 'unditas:error', id, reason }` | It is not open. `reason`: `invalid` (the message is not one this page reads: no id, no text, a name that is not a text table's), `version` (`v` is newer than the page: it is to be reloaded), `failed` (the reader refused the file, or the user cancelled; the page has said why), `denied` (the user said no to the site), `limit` (too many files of the site), `size` (too long a text), `origin` (the page has no https address). |
+| unditas | `{ type: 'unditas:error', id, reason }`, with `detail` for `format` | It is not open. `reason`: `invalid` (the message is not one this page reads: no id, no text, a name that is not a text table's), `version` (`v` is newer than the page: it is to be reloaded), `failed` (the reader refused the file, or the user cancelled; the page has said why), `denied` (the user said no to the site), `limit` (too many files of the site), `size` (too long a text), `origin` (the page has no https address). |
 
 A request sent twice with the same `id` is opened once; the second is answered
 with what was last said about the first. So a sender that is not sure its
 message arrived sends it again.
+
+## How the file is read
+
+Without `format`, as a file picked by hand: separator, decimal mark, time
+column, order of the dates and types are found in the text. That is a guess
+where the text can be read in two ways (01/02/2026, a column of codes, a column
+of years), and a wrong one shows a wrong curve with no warning. So the app that
+sends the file may say it, in whole or in part:
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `delimiter` | `','` `';'` `'\t'` `'\|'` | Between cells. |
+| `decimal` | `'.'` `','` | In numbers; the other mark then groups thousands. |
+| `time` | a header, or `null` | The time column, or none. |
+| `dates` | `'YMD'` `'DMY'` `'MDY'` | The order of a date's parts. |
+| `types` | `{ header: 'number' \| 'text' }` | What a column holds. |
+
+What is said wins over what the text looks like, and the rest is found as
+always. What does not fit the start of the file (no such column, dates that do
+not read in that order, 1.5 with a decimal comma) opens nothing: `format`, with
+the cause in `detail`, and one sentence here. A field this version does not
+know is left out.
+
+`src/parsers/csv-declared-format.js` makes a parsing profile of it, the one the
+parsing options make (`profileSource: 'user'`), so the file is read alike in
+memory and in memory-saving mode, and its parsing options open on what was said.
 
 ## Who may send
 
@@ -142,6 +168,8 @@ version 1 goes on being read beside it.
   read or asked about, the limits, what a request has to hold, the name of a
   second file.
   `npm run test:incoming-data`.
+- `src/parsers/csv-declared-format.js` — `format`: checked, and made a parsing
+  profile. `npm run test:csv-declared-format`.
 - `src/app/methods/incoming-data-methods.js` — the page's side: listening,
   waiting, asking, opening, answering, the list in the settings, and the
   refusal of Reload.

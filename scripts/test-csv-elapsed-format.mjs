@@ -1,38 +1,9 @@
 // Test for the CSV import "Numeric elapsed (seconds)" time format (design S4).
-// buildManualTimeSource lives in a DOM-coupled dialog module, so we slice the
-// pure function out of the source and run it in a vm with the real parseCsvNumber
-// and light stubs for the branches the elapsed path never reaches.
-//
 // The point of the elapsed format: a column like `s.SSS` with values > 59 must be
 // read as plain elapsed numbers, NOT fed to the datetime clock parser (which
 // anchors to year 2001 and rejects seconds > 59).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { parseCsvNumber } from '../src/parsers/csv-time-detection.js';
-
-const source = readFileSync(
-    new URL('../src/ui/csv-parsing-preview-dialog.js', import.meta.url),
-    'utf8',
-);
-const start = source.indexOf('function buildManualTimeSource(');
-assert.ok(start >= 0, 'buildManualTimeSource is present');
-const end = source.indexOf('\nfunction ', start + 1);
-assert.ok(end > start, 'function end located');
-const fnText = source.slice(start, end >= 0 ? end : source.length);
-
-const context = {
-    parseCsvNumber,
-    headerName: (_parser, header, index) => header || `col${index}`,
-    detectCsvTimeAxis: () => ({ ok: false }),
-    serializeTimeSource: x => x,
-    parseCsvTimeValue: () => NaN,
-    customDatetimePatternInfo: () => ({}),
-};
-vm.createContext(context);
-vm.runInContext(fnText, context);
-const buildManualTimeSource = context.buildManualTimeSource;
-assert.equal(typeof buildManualTimeSource, 'function', 'extracted function is callable');
+import { buildManualTimeSource } from '../src/parsers/csv-manual-time-source.js';
 
 const rawHeaders = ['t'];
 // Values chosen to include seconds > 59 — fatal for the clock parser, fine here.

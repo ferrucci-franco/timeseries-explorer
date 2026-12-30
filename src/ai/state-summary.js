@@ -177,6 +177,8 @@ function fileSummary(app, fileId, { detail, lazyExtents = null }) {
     };
     // Sent by another web app: there is no file on disk, so nothing to reload.
     if (entry?.received) summary.received_from = clip(senderLabel(entry.received.origin), 120);
+    // What that app said of how to read it (separator, time column…): the rest was found in the file.
+    if (entry?.received?.declared?.length) summary.format_declared_by_sender = [...entry.received.declared];
     if (lazy && data.metadata?.lazyReason) summary.lazy_reason = data.metadata.lazyReason;
     // Over the memory-saving limit, yet whole: the mode cannot read its form.
     if (!lazy && data.metadata?.wholeReason) {

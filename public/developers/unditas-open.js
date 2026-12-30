@@ -14,6 +14,9 @@
  * in the first column (numbers or ISO dates), units in brackets, 'x [m]', a dot
  * to group signals, 'run 1.x [m]', and an empty cell where there is no value.
  *
+ * Another separator, dates such as 01/02/2026, codes that look like numbers? Say
+ * so in a third argument: openInUnditas(name, text, { format: { dates: 'DMY' } }).
+ *
  * How it works, the messages and the limits: https://www.unditas.com/developers/
  *
  */
@@ -25,14 +28,14 @@
     let tab = null;
     let count = 0;
 
-    function settle(id, reason, name) {
+    function settle(id, reason, name, detail) {
         const file = pending.get(id);
         if (!file) return;
         pending.delete(id);
         clearTimeout(file.timer);
         clearInterval(file.watch);
         if (!reason) file.resolve({ name });
-        else file.reject(Object.assign(new Error('Unditas did not open the file: ' + reason), { reason }));
+        else file.reject(Object.assign(new Error('Unditas did not open the file: ' + reason + (detail ? ' (' + detail + ')' : '')), { reason, detail }));
     }
 
     root.addEventListener('message', (event) => {
@@ -49,17 +52,20 @@
         // It arrived. The user may now be reading the question: no time limit from here.
         if (data.type === 'unditas:received') clearTimeout(file.timer);
         if (data.type === 'unditas:loaded') settle(data.id, '', data.name);
-        if (data.type === 'unditas:error') settle(data.id, data.reason || 'failed');
+        if (data.type === 'unditas:error') settle(data.id, data.reason || 'failed', '', data.detail);
     });
 
     /**
      * Call it in the click itself: a browser opens a tab only then.
      * @param {string} name - with the extension of a text table: 'run.csv', 'run.txt'…
      * @param {string} text - the content of the file
-     * @param {{address?: string}} [options] - another copy of Unditas, for tests
+     * @param {object} [options]
+     * @param {object} [options.format] - how to read the text, where it does not say it by itself:
+     *   { delimiter: ';', decimal: ',', time: 't [s]', dates: 'DMY', types: { Code: 'text' } }, each optional
+     * @param {string} [options.address] - another copy of Unditas, for tests
      * @returns {Promise<{name: string}>} rejected with an Error whose `reason` is 'blocked' (the browser
      *   refused the tab), 'silent' (no answer), 'closed' (its tab was closed), or one of Unditas' own:
-     *   'denied', 'limit', 'size', 'origin', 'invalid', 'version', 'failed'
+     *   'denied', 'limit', 'size', 'origin', 'format' (`detail` says why), 'invalid', 'version', 'failed'
      */
     root.openInUnditas = function (name, text, options) {
         const address = new URL((options && options.address) || 'https://www.unditas.com/');
@@ -73,7 +79,7 @@
         try { fresh = tab.location.href === 'about:blank'; } catch (e) { /* a page of another site: Unditas is there */ }
         const done = new Promise((resolve, reject) => {
             pending.set(id, {
-                message: { type: 'unditas:open', v: 1, id, name, text },
+                message: { type: 'unditas:open', v: 1, id, name, text, ...(options && options.format ? { format: options.format } : {}) },
                 origin: address.origin,
                 resolve,
                 reject,

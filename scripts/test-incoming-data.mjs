@@ -91,7 +91,7 @@ assert.equal(isIncomingMessage({ type: 'other:open' }), false);
 for (const data of [null, undefined, 'unditas:open', 7, {}, { type: 5 }]) assert.equal(isIncomingMessage(data), false);
 
 const open = (patch = {}) => ({ type: INCOMING.open, v: 1, id: 'a1', name: 'Masa_resorte_k.csv', text: 't [s],x [m]\r\n0,1\r\n', ...patch });
-assert.deepEqual(readOpenRequest(open()), { ok: true, id: 'a1', name: 'Masa_resorte_k.csv', text: 't [s],x [m]\r\n0,1\r\n' });
+assert.deepEqual(readOpenRequest(open()), { ok: true, id: 'a1', name: 'Masa_resorte_k.csv', text: 't [s],x [m]\r\n0,1\r\n', format: null });
 // The text is not touched: the byte order mark of a CSV made for Excel stays.
 assert.equal(readOpenRequest(open({ text: '\uFEFFt,x\n0,1\n' })).text, '\uFEFFt,x\n0,1\n');
 for (const name of ['run.txt', 'run.TSV', 'a b (2).dat', 'k = 2.5.csv']) assert.equal(readOpenRequest(open({ name })).ok, true, name);
@@ -125,6 +125,11 @@ refused({ text: new Uint8Array(4) });
 // knows which.
 assert.equal(refused({ name: 'curves.mat' }).id, 'a1');
 assert.deepEqual(readOpenRequest(null), { ok: false, id: '', reason: 'invalid' });
+
+// How to read the file, when the sender says it (csv-declared-format.js): checked here, before any question.
+assert.deepEqual(readOpenRequest(open({ format: { dates: 'MDY', later: 1 } })).format, { dates: 'MDY' });
+assert.equal(readOpenRequest(open({ format: { dates: 'mdy' } })).detail, '"dates" is one of "YMD", "DMY", "MDY"');
+assert.equal(refused({ format: { dates: 'mdy' } }, 'format').id, 'a1');
 
 // A name is a name: no folder, no control character.
 assert.equal(cleanIncomingName('  run 1.csv '), 'run 1.csv');
@@ -368,6 +373,17 @@ assert.equal(INCOMING_HASH, '#receive');
             if (before) Object.defineProperty(globalThis, 'localStorage', before);
             else delete globalThis.localStorage;
         }
+    }
+    {   // A format that does not fit the file, found once the user has said yes: said here and there.
+        const { app, log } = make();
+        app._setIncomingSite(SITE, true);
+        app._openIncomingFile = async () => { throw Object.assign(new Error('x'), { reason: 'format', detail: 'why' }); };
+        log.send('fmt');
+        await app._incoming.chain;
+        assert.deepEqual(log.last('fmt'), { type: INCOMING.error, id: 'fmt', reason: 'format', detail: 'why', target: SITE });
+        assert.deepEqual(log.explained, ['incomingFormatBody']);
+        log.send('bad', SITE, { format: 'csv' });
+        assert.equal(log.last('bad').detail, '"format" is not an object');
     }
     {   // No https: refused, and told so.
         const { app, log } = make();

@@ -437,7 +437,8 @@ Sólo `inputSchema`; el `$defs` es el de 6.1.
 `open_file` no elige memoria o lazy: lo decide la app, como hoy, por tamaño y
 por los límites de los ajustes avanzados (`_loadWholeOrLazy`). El resultado
 dice cuál fue (`mode`, `lazy_reason`). Un archivo que mandó otra aplicación web
-lleva `received_from` (el sitio): no hay archivo en disco que recargar. El
+lleva `received_from` (el sitio): no hay archivo en disco que recargar; y, si esa
+aplicación dijo cómo leerlo, `format_declared_by_sender` (qué partes dijo). El
 permiso a ese sitio lo da sólo el usuario, a propósito sin comando. Los diálogos que hoy pueden aparecer al
 abrir (elegir hoja de Excel, variables de un `.mat`, archivo demasiado grande,
 convertir un CSV grande a Parquet) se resuelven con los argumentos

@@ -23,6 +23,7 @@
 
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
+import { declaredCsvProfile } from '../../parsers/csv-declared-format.js';
 import { DEMO_MODE } from '../demo-mode.js';
 import {
     INCOMING,
@@ -302,8 +303,8 @@ export function installIncomingDataMethods(TargetClass) {
         const reason = !request.ok ? request.reason : own ? '' : this._incomingOverLimit(origin, request.text);
         this._incomingStopWaiting({ closeOverlay: !!reason || standing === 'ask' });
         if (reason) {
-            reply({ type: INCOMING.error, id: request.id, reason });
-            const body = { version: 'incomingVersionBody', limit: 'incomingLimitBody', size: 'incomingSizeBody' }[reason] || 'incomingInvalidBody';
+            reply({ type: INCOMING.error, id: request.id, reason, ...(request.detail ? { detail: request.detail } : {}) });
+            const body = { version: 'incomingVersionBody', limit: 'incomingLimitBody', size: 'incomingSizeBody', format: 'incomingFormatBody' }[reason] || 'incomingInvalidBody';
             const values = { source, count: INCOMING_MAX_OPEN, size: this._formatFileSize(INCOMING_MAX_TEXT_LENGTH) };
             if (own) this._incomingExplain(body, values);
             else {
@@ -345,6 +346,10 @@ export function installIncomingDataMethods(TargetClass) {
         state.chain = state.chain
             .then(open)
             .catch((err) => {
+                if (err?.reason === 'format') {
+                    this._incomingExplain('incomingFormatBody', { source });
+                    return { reason: 'format', detail: err.detail };
+                }
                 console.error('[incoming data]', err);
                 return { reason: 'failed' };
             })
@@ -353,7 +358,7 @@ export function installIncomingDataMethods(TargetClass) {
                 if (sender) sender.queued -= 1;
                 answer(outcome.name
                     ? { type: INCOMING.loaded, id: request.id, name: outcome.name }
-                    : { type: INCOMING.error, id: request.id, reason: outcome.reason });
+                    : { type: INCOMING.error, id: request.id, reason: outcome.reason, ...(outcome.detail ? { detail: outcome.detail } : {}) });
             });
     };
 
@@ -361,18 +366,23 @@ export function installIncomingDataMethods(TargetClass) {
      * Open a file that was sent, as a file picked by hand is opened.
      * @returns {Promise<string|null>} the name it is open under, or null when
      * it could not be opened (the load has said why) or was cancelled
+     * @throws {import('../../parsers/csv-declared-format.js').CsvFormatError} when
+     * the format it was sent with does not fit it
      */
     proto._openIncomingFile = async function(request, origin) {
         const openNames = [...this.files.values()].map(entry => this._fileDisplayName(entry));
         const name = uniqueIncomingName(request.name, openNames);
         const file = new File([request.text], name, { type: 'text/plain' });
-        const loaded = await this.loadFiles([{ file, fileHandle: null }]);
+        const csvProfile = request.format
+            ? declaredCsvProfile(this.csvParser, await this._readFileSampleBuffer(file), request.format)
+            : null;
+        const loaded = await this.loadFiles([{ file, fileHandle: null, csvProfile }]);
         const result = loaded.find(item => this.files.has(item.fileId));
         if (!result) return null;
         const entry = this.files.get(result.fileId);
         // Where it came from: there is no file on disk behind it (see
         // _refuseReloadOfReceivedFile).
-        entry.received = { origin };
+        entry.received = { origin, declared: request.format ? Object.keys(request.format) : [] };
         const shown = this._fileDisplayName(entry);
         this._showTransientStatus?.(fillText(i18n.t('incomingOpened'), { name: shown, source: senderLabel(origin) }), 4000);
         return shown;

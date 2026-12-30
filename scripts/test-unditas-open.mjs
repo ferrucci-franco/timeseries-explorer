@@ -109,6 +109,19 @@ const reasonOf = promise => promise.then(() => 'opened', error => { assert.ok(er
     plain.say({ type: 'unditas:error', id: plain.opens()[0].message.id });
     assert.equal(await reasonOf(failed), 'failed', 'an error with no reason is still an error');
 }
+{   // How to read it: sent as given, only when given; what does not fit comes back in words.
+    const page = make();
+    const format = { delimiter: ';', dates: 'DMY', types: { Code: 'text' } };
+    const done = page.window.openInUnditas('a.csv', 't;x\n0;1\n', { format });
+    page.say({ type: 'unditas:ready', v: 1 });
+    const { message } = page.opens()[0];
+    assert.deepEqual(message.format, format);
+    page.say({ type: 'unditas:error', id: message.id, reason: 'format', detail: 'there is no column "Code"' });
+    const error = await done.catch(e => e);
+    assert.equal(error.reason, 'format');
+    assert.equal(error.detail, 'there is no column "Code"');
+    assert.match(error.message, /format \(there is no column "Code"\)$/);
+}
 {   // Another copy of Unditas, for tests: its own address, and answers from there alone.
     const page = make();
     const done = page.window.openInUnditas('a.csv', 't\n0\n', { address: 'http://localhost:8000/app/' });
@@ -123,11 +136,11 @@ const reasonOf = promise => promise.then(() => 'opened', error => { assert.ok(er
 // Every reason there is, is on the page and in the words of its "Try it".
 const module = readFileSync(new URL('../src/app/incoming-data.js', import.meta.url), 'utf8');
 const words = readFileSync(new URL('../public/developers/page.js', import.meta.url), 'utf8');
-for (const reason of ['denied', 'limit', 'size', 'origin', 'invalid', 'version', 'failed']) {
+for (const reason of ['denied', 'limit', 'size', 'origin', 'format', 'invalid', 'version', 'failed']) {
     assert.ok(module.includes(`'${reason}'`), reason);
     assert.ok(html.includes(`<td><code>${reason}</code></td>`), `${reason} is explained on the page`);
 }
 for (const reason of ['blocked', 'silent', 'closed']) assert.ok(html.includes(`<td><code>${reason}</code></td>`), `${reason} is explained on the page`);
-for (const reason of ['blocked', 'silent', 'closed', 'denied', 'limit', 'size', 'origin', 'invalid', 'version', 'failed']) assert.match(words, new RegExp(`\\b${reason}: '`));
+for (const reason of ['blocked', 'silent', 'closed', 'denied', 'limit', 'size', 'origin', 'format', 'invalid', 'version', 'failed']) assert.match(words, new RegExp(`\\b${reason}: '`));
 
 console.log('unditas-open.js: ok');
