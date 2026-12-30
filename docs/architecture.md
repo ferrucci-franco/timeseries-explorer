@@ -53,9 +53,10 @@ Owns top-level app orchestration and browser-facing workflows.
   - the web app moving itself onto a newer deploy (#374): see
     [Web updates](#web-updates) below
 - `incoming-data.js`, `methods/incoming-data-methods.js`
-  - a file handed to the web app by another app of the author ("Open in
-    unditas" in Bloquitos), from tab to tab with `postMessage`, opened by
-    `loadFiles` as a file picked by hand: see
+  - a file handed to the web app by another web app ("Open in unditas" in
+    Bloquitos, or anybody's), from tab to tab with `postMessage`, opened by
+    `loadFiles` as a file picked by hand, once the user has said yes to a
+    site that is not the author's: see
     [open-from-another-app.md](open-from-another-app.md)
 
 ### `src/plots`

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Open your data in Unditas: for developers</title>
+<meta name="description" content="Add a button to your web app that opens its time series in Unditas, with no server and no file to download.">
+<link rel="canonical" href="https://www.unditas.com/developers/">
+<style>
+:root { color-scheme: light dark; --text: #1d2733; --soft: #5a6878; --line: #d5dce4; --box: #f3f6f9; --accent: #1565c0; --on-accent: #fff; --page: #fff; }
+@media (prefers-color-scheme: dark) { :root { --text: #e4e9ef; --soft: #a3b0be; --line: #3a4552; --box: #1f262e; --accent: #7db8f5; --on-accent: #10202f; --page: #161b21; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; }
+main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.25rem; margin: 2.4rem 0 0.6rem; }
+a { color: var(--accent); }
+code, pre, textarea { font-family: ui-monospace, Consolas, monospace; font-size: 0.875rem; }
+pre { background: var(--box); border: 1px solid var(--line); border-radius: 8px; padding: 0.9rem 1rem; overflow-x: auto; line-height: 1.5; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid var(--line); padding: 0.45rem 0.8rem 0.45rem 0; text-align: left; vertical-align: top; }
+.try { background: var(--box); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+label { display: block; margin-bottom: 0.7rem; color: var(--soft); }
+input, textarea { display: block; width: 100%; margin-top: 0.25rem; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--text); }
+input { font: inherit; }
+button { font: inherit; font-weight: 600; padding: 0.6rem 1.2rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+#status { min-height: 1.6em; margin: 0.7rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+<a href="../">Unditas</a>
+<h1>Open your app’s data in Unditas</h1>
+<p>Any web app can have a button that opens its time series in Unditas. The text of a CSV goes from your tab to the Unditas tab inside the browser: no server, no account, no key, no file to download.</p>
+
+<h2>Try it</h2>
+<div class="try">
+<label>File name <input id="name" value="oscillation.csv" autocomplete="off"></label>
+<label>CSV <textarea id="csv" rows="7" spellcheck="false"></textarea></label>
+<button id="try" type="button">Open in Unditas</button>
+<p id="status" role="status"></p>
+</div>
+
+<h2>Add it to your app</h2>
+<p>Copy <a href="unditas-open.js" download>unditas-open.js</a> into your site. It needs nothing else.</p>
+<pre>&lt;script src="unditas-open.js"&gt;&lt;/script&gt;
+&lt;button id="open"&gt;Open in Unditas&lt;/button&gt;
+&lt;script&gt;
+document.getElementById('open').addEventListener('click', () =&gt; {
+    const csv = 't [s],x [m]\n0,1\n0.1,0.98\n0.2,0.92\n';
+    openInUnditas('run.csv', csv)
+        .then(({ name }) =&gt; console.log('open:', name))
+        .catch((error) =&gt; console.log('not open:', error.reason));
+});
+&lt;/script&gt;</pre>
+<p>Call it in the click itself: a browser opens a tab only then. When it fails, offer the CSV as a download.</p>
+
+<h2>The CSV</h2>
+<ul>
+<li>One header row, then one row per instant, with the time in the first column.</li>
+<li>A unit goes in brackets after the name: <code>x [m]</code>.</li>
+<li>A dot groups signals: <code>motor.speed [rad/s]</code> and <code>motor.torque [N.m]</code> appear under <code>motor</code>.</li>
+<li>The name ends in <code>.csv</code>, <code>.txt</code>, <code>.tsv</code> or another extension of a text table.</li>
+</ul>
+
+<h2>What the user sees</h2>
+<p>Unditas asks each time a site sends a file: refuse, open it, or always allow the site, and then it asks no more. The user can take a site off the list in Settings, under File loading. A file you send never replaces one that is open, and your page cannot read anything in Unditas.</p>
+
+<h2>Limits</h2>
+<ul>
+<li>Your page needs an <code>https</code> address, or to be served from the user’s own computer (<code>http://localhost</code>). A page opened from the disk (<code>file://</code>) is not accepted: a script in Python, for instance, has to serve its page.</li>
+<li>A text of at most 100 MB, 5 files waiting and 20 files of your site open at once.</li>
+<li>After three refusals, a site that is not allowed is not heard until Unditas is loaded again.</li>
+<li>If your site sends the header <code>Cross-Origin-Opener-Policy: same-origin</code>, the browser cuts the link between the two tabs. Use <code>same-origin-allow-popups</code>.</li>
+<li>The browser built into some phone apps does not let two pages talk to each other.</li>
+</ul>
+
+<h2>The messages</h2>
+<p>Only needed if you write your own version of the file above. They are plain objects sent with <code>postMessage</code>, after opening <code>https://www.unditas.com/#receive</code> with <code>window.open</code>. Check that <code>event.origin</code> is <code>https://www.unditas.com</code>.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>From</th><th>Message</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Unditas</td><td><code>{type: 'unditas:ready', v: 1}</code></td><td>It listens. Send your file now.</td></tr>
+<tr><td>You</td><td><code>{type: 'unditas:ping', v: 1}</code></td><td>Are you there? Answered with <code>unditas:ready</code>.</td></tr>
+<tr><td>You</td><td><code>{type: 'unditas:open', v: 1, id, name, text}</code></td><td>Open this file. <code>id</code> is any text of yours, different for each file.</td></tr>
+<tr><td>Unditas</td><td><code>{type: 'unditas:received', id}</code></td><td>It arrived. The user may be reading the question.</td></tr>
+<tr><td>Unditas</td><td><code>{type: 'unditas:loaded', id, name}</code></td><td>It is open.</td></tr>
+<tr><td>Unditas</td><td><code>{type: 'unditas:error', id, reason}</code></td><td>It is not open. See the reasons below.</td></tr>
+</tbody>
+</table>
+</div>
+<div class="scroll">
+<table>
+<thead><tr><th>Reason</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>denied</code></td><td>The user said no.</td></tr>
+<tr><td><code>limit</code></td><td>Too many files from your site.</td></tr>
+<tr><td><code>size</code></td><td>The text is too long.</td></tr>
+<tr><td><code>origin</code></td><td>Your page has no <code>https</code> address.</td></tr>
+<tr><td><code>invalid</code></td><td>No id, no text, or a name that is not that of a text table.</td></tr>
+<tr><td><code>version</code></td><td><code>v</code> is newer than the page.</td></tr>
+<tr><td><code>failed</code></td><td>The file could not be read.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Versions</h2>
+<p>These are version 1 of the messages. New fields and new reasons may be added to it, so ignore what you do not know. A change that would break your app gets a new number, and version 1 goes on working beside it.</p>
+</main>
+<script src="unditas-open.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

@@ -1142,6 +1142,53 @@
     line-height: 1.42;
 }
 
+/* The sites that may send data without asking (incoming-data-methods.js). */
+.incoming-sites {
+    margin-top: 0.9rem;
+    padding: 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg-secondary) 62%, var(--bg-primary));
+}
+
+.incoming-sites .plot-settings-help {
+    margin: 0.38rem 0 0;
+}
+
+.incoming-sites ul {
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.incoming-sites li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    padding: 0.25rem 0;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.incoming-sites .modal-btn {
+    flex: none;
+    padding: 0.35rem 0.8rem;
+    font-size: 0.85rem;
+}
+
+.incoming-sites .incoming-sites-none {
+    color: var(--text-secondary);
+}
+
+/* The question about a file another site sends: its name and the site's can be long. */
+.modal-dialog-incoming .modal-message {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
 .file-limit-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

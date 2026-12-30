@@ -2,8 +2,10 @@
 
 Bloquitos (<https://ferrucci-lab.com/bloquitos/>, the author's block-diagram
 simulator) has a button "Open in unditas": the curves of a simulation open here
-with one click, with no file downloaded and none picked. This page is what the
-web app does for that, and what an app has to do to use it.
+with one click, with no file downloaded and none picked. Any other web app can
+do the same, with the user's permission. This page is what the web app does for
+that; what an app has to do to use it is on the site, at
+<https://www.unditas.com/developers/> (`public/developers/`).
 
 ## What happens
 
@@ -31,9 +33,9 @@ Plain objects, sent with `postMessage`. `v` is the version of this exchange, 1.
 | unditas | `{ type: 'unditas:ready', v: 1 }` | The page listens. Said once when it starts, and in answer to a ping. |
 | app | `{ type: 'unditas:ping', v: 1 }` | Are you there? Answered with `unditas:ready`. |
 | app | `{ type: 'unditas:open', v: 1, id, name, text }` | Open this file. `id`: any string of the sender's, at most 100 characters, different for each file sent. `name`: the file's name, with the extension of a text table (`.csv`, `.txt`, `.tsv`, `.dat`…). `text`: its content. |
-| unditas | `{ type: 'unditas:received', id }` | The file arrived and is being opened. |
+| unditas | `{ type: 'unditas:received', id }` | The file arrived and is being opened, or the user is being asked. |
 | unditas | `{ type: 'unditas:loaded', id, name }` | It is open, under `name` (see "Never in place of an open file"). |
-| unditas | `{ type: 'unditas:error', id, reason }` | It is not open. `reason`: `invalid` (the message is not one this page reads: no id, no text, a name that is not a text table's), `version` (`v` is newer than the page: it is to be reloaded), `failed` (the reader refused the file, or the user cancelled; the page has said why). |
+| unditas | `{ type: 'unditas:error', id, reason }` | It is not open. `reason`: `invalid` (the message is not one this page reads: no id, no text, a name that is not a text table's), `version` (`v` is newer than the page: it is to be reloaded), `failed` (the reader refused the file, or the user cancelled; the page has said why), `denied` (the user said no to the site), `limit` (too many files of the site), `size` (too long a text), `origin` (the page has no https address). |
 
 A request sent twice with the same `id` is opened once; the second is answered
 with what was last said about the first. So a sender that is not sure its
@@ -41,20 +43,37 @@ message arrived sends it again.
 
 ## Who may send
 
-Only pages of `https://ferrucci-lab.com` (and `https://www.ferrucci-lab.com`).
-The browser states the origin of every message and a page cannot forge it; a
-message from any other origin is dropped without an answer, and "ready" is
-addressed to those origins alone, so a page of another site that opens unditas
-hears nothing from it. The list is `INCOMING_ALLOWED_ORIGINS` in
-`src/app/incoming-data.js`, and again in the `incoming-boot` lines of
-`index.html` (`npm run test:incoming-data` checks the two agree).
+The browser states the origin of every message and a page cannot forge it.
 
-A page served from this computer (`localhost`, `127.0.0.1`) also listens to
-pages of this computer: that is how the feature is developed and tested. The
-published site never does.
+| Origin | What happens |
+| --- | --- |
+| `https://ferrucci-lab.com`, `https://www.ferrucci-lab.com` (`INCOMING_ALLOWED_ORIGINS`) | Opened, with no question. |
+| Any other `https` site, or a page served from the user's computer (`http://localhost`, `127.0.0.1`) | The user is asked: Refuse, Always allow this site, Open. |
+| Plain `http`, a page opened from the disk, a sandboxed frame (`null`) | Refused (`origin`; a page with no origin cannot be answered). Anybody on the network can alter an http page, and a page with no origin cannot be named in the question. |
 
-The file itself is read by the same readers as any file the user opens, with
-the same limits.
+"Always allow" is kept in this browser (`localStorage`,
+`unditas.incoming.sites`), for that exact origin, and is taken back in
+Settings → File loading. "Ready" is said to whoever opened the page: it
+carries nothing.
+
+A page served from this computer (a development server) opens what other pages
+of this computer send with no question: that is how the feature is developed.
+
+What a site that is not the author's is held to, always allowed or not:
+
+- 5 files waiting, 20 of its files open, 100 MB of text for each
+  (`INCOMING_MAX_*` in `src/app/incoming-data.js`);
+- one question at a time; a no is a no to all it had already sent, and after
+  three refusals or unreadable messages it is not heard until the page is
+  loaded again. A site that is always allowed has no such count;
+- `unditas:loaded` gives it back the name it sent, not `name (2).csv`: that
+  would tell it which files are open.
+
+The file itself is read by the same readers as any file the user opens. Its
+names and cells are a stranger's text: whatever shows them has to escape them.
+There is no Content-Security-Policy behind that yet
+(`docs/security-audit-followups.md`), and a site can now bring such a file with
+one click of the user, so a sink that is not escaped matters more than before.
 
 ## Never in place of an open file
 
@@ -62,7 +81,8 @@ A file that arrives never replaces one that is open, so pressing the button
 again after changing the simulation loses nothing: the tab is the same, the
 page is not reloaded, and the new file opens beside the others. When a file
 of that name is already open, the new one is `name (2).csv`, then
-`name (3).csv`…; `unditas:loaded` says the name it got.
+`name (3).csv`…; `unditas:loaded` says the name it got
+(to the author's sites only).
 
 ## When it does not work
 
@@ -85,41 +105,24 @@ of that name is already open, the new one is `name (2).csv`, then
 
 ## What an app has to do
 
-```js
-const UNDITAS = 'https://www.unditas.com';
-let tab = null;        // the unditas tab
-let pending = null;    // the message to send, until unditas says it is loaded
-
-window.addEventListener('message', (event) => {
-    if (event.origin !== UNDITAS || event.source !== tab) return;
-    const message = event.data;
-    if (message.type === 'unditas:ready' && pending) tab.postMessage(pending, UNDITAS);
-    if (message.type === 'unditas:loaded' && message.id === pending?.id) pending = null;   // open, as message.name
-    if (message.type === 'unditas:error' && message.id === pending?.id) pending = null;    // offer the file as a download
-});
-
-// In the click of the button (a browser only opens a tab from a click):
-function openInUnditas(name, text) {
-    pending = { type: 'unditas:open', v: 1, id: String(Date.now()), name, text };
-    // The tab of an earlier click if it is still open — the page in it is
-    // not touched, and the browser brings it forward — a new one otherwise.
-    tab = window.open('', 'unditas');
-    let fresh = false;
-    try { void tab.location.href; fresh = true; } catch { /* another site's page: unditas is there */ }
-    if (fresh) tab.location.replace(`${UNDITAS}/#receive`);
-    else tab.postMessage({ type: 'unditas:ping', v: 1 }, UNDITAS);
-    // No 'unditas:received' after some twenty seconds: say so, and offer the download.
-}
-```
+`public/developers/unditas-open.js` does all of it, and is what the
+developers' page offers to copy: `openInUnditas(name, text)`, called in the
+click. What matters in it:
 
 - `window.open` returns `null` when the browser refuses the tab: offer the
   download.
 - Never give the tab an address when it may already hold unditas
   (`window.open(url, 'unditas')`): an address that differs from the page's
   loads the page again, and everything open in it is lost. Hence the empty
-  address above, and the address given only to a tab that is new.
+  address, and `/#receive` given only to a tab that is `about:blank`.
 - The message is sent on every `unditas:ready` while it is pending: the page
   may have reloaded itself between two of them.
+- No time limit once `unditas:received` has come: the user may be reading the
+  question.
+
+**Version 1 is a promise.** Other people's apps depend on it. Fields and
+reasons may be added; a change that would break an app is version 2, and
+version 1 goes on being read beside it.
 
 ## Constraints
 
@@ -136,15 +139,19 @@ function openInUnditas(name, text) {
 ## Where it is
 
 - `src/app/incoming-data.js` — the rules, with no DOM: whose messages are
-  read, what a request has to hold, the name of a second file.
+  read or asked about, the limits, what a request has to hold, the name of a
+  second file.
   `npm run test:incoming-data`.
 - `src/app/methods/incoming-data-methods.js` — the page's side: listening,
-  waiting, opening, answering, and the refusal of Reload.
+  waiting, asking, opening, answering, the list in the settings, and the
+  refusal of Reload.
+- `public/developers/` — the page for developers, and the file it offers.
 - `index.html`, `<script id="incoming-boot">` — "ready", and the keeping of
   what arrives, before the app's code has loaded.
 - `scripts/e2e-open-from-app.mjs` (`npm run e2e:open-from-app`) — the whole
   exchange in a browser, the app at its published address and a page at
-  `https://ferrucci-lab.com` doing what Bloquitos does.
+  `https://ferrucci-lab.com` doing what Bloquitos does, one of another site,
+  one with no https, and the developers' page.
 
 Not tested here: Safari. Its rules for a tab in the background (the sender,
 once unditas is in front) are the main risk on an iPhone; that is why "ready"

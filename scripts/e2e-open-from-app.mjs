@@ -18,7 +18,10 @@
 //     the second is `name (2).csv`, also after the sender itself was reloaded;
 //   · a request sent twice is opened once; one this version cannot read is
 //     refused, with a sentence here and an answer there;
-//   · a page of another site is never answered, and nothing it sends opens;
+//   · a page of another site opens nothing before the user says yes: once, or
+//     always, which Settings lists and takes back; a flood of files is one
+//     question; a page with no https address is refused, and says why;
+//   · the developers' page opens its sample with the very file it offers;
 //   · a page opened to receive says so while it waits, says that nothing
 //     came when nothing comes, and takes what comes late;
 //   · opened to receive by a page it cannot hear: one sentence, at once;
@@ -33,6 +36,7 @@ import { INCOMING_WAIT_MS } from '../src/app/methods/incoming-data-methods.js';
 const UNDITAS = 'https://www.unditas.com';
 const SENDER = 'https://ferrucci-lab.com';
 const STRANGER = 'https://stranger.example';
+const PLAIN = 'http://plain.example';
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
 await server.listen();
@@ -118,7 +122,7 @@ async function newContext(options = {}) {
             if (!response && !/closed|disposed/i.test(why)) unanswered.push(`${url.pathname}: ${why}`);
             return response ? route.fulfill({ response }) : route.abort().catch(() => {});
         }
-        if (url.origin === SENDER || url.origin === STRANGER) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
+        if (url.origin === SENDER || url.origin === STRANGER || url.origin === PLAIN) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
         if (url.origin === viteUrl) return route.continue();
         refused.push(url.origin);
         return route.abort();
@@ -286,26 +290,105 @@ try {
     await tab.close();
     await sender.close();
 
-    // ── 5. A page of another site ───────────────────────────────────────────
+    // ── 5. A page of another site: the user is asked ────────────────────────
     const stranger = await context.newPage();
+    watch(stranger, errors);
     await stranger.goto(`${STRANGER}/`);
-    const strangerTab = await press(stranger, { message: openMessage('theft', NAME, csv), expectTab: true });
+    const strangerTab = await press(stranger, { message: openMessage('ask-1', NAME, csv), expectTab: true });
     watch(strangerTab, errors);
     await ready(strangerTab);
-    // It was never told "ready", so it has sent nothing; it sends all the same.
+    const question = strangerTab.locator('.modal-dialog-incoming');
+    const answer = async (label) => {
+        await question.getByRole('button', { name: label, exact: true }).click();
+        await strangerTab.waitForFunction(() => !document.querySelector('.modal-overlay'));
+    };
+    const count = () => strangerTab.evaluate(() => window.app.files.size);
+    await question.waitFor();
+    const asked = await question.locator('.modal-message').innerText();
+    assert.match(asked, /^stranger\.example wants to open a file here:\nMasa_resorte_k\.csv \(\d+(\.\d+)? kB\)/, 'who, what and how much');
+    assert.equal(await strangerTab.evaluate(() => !!document.getElementById('file-loading-overlay')?.classList.contains('show')), false, 'the waiting sign does not cover the question');
+    await strangerTab.waitForFunction(() => document.activeElement?.textContent === 'Refuse', null, { timeout: 5000 });
+    // The focus is on the no; a click beside the buttons is no answer.
+    await strangerTab.mouse.click(5, 5);
+    assert.equal(await question.count(), 1);
+    await shot(strangerTab, 'open-from-app-question');
+    // Files sent behind the question do not bring more questions.
     await stranger.evaluate(([message, target]) => {
-        const tab = window.open('', 'unditas');
-        tab.postMessage({ type: 'unditas:ping', v: 1 }, target);
-        tab.postMessage(message, target);
-    }, [openMessage('theft', NAME, csv), UNDITAS]);
-    assert.equal(await strangerTab.locator('#file-loading-title').innerText(), 'Receiving data…', 'the page waits, since its address says it was opened to receive');
-    await strangerTab.waitForFunction(() => document.querySelector('.modal-overlay'), null, { timeout: INCOMING_WAIT_MS + 10000 });
-    assert.deepEqual(await dialogText(strangerTab), ['Unditas was opened to receive data from another app, but nothing arrived. Go back to that app and try again; if it still does not work, download the file there and open it here.']);
-    assert.deepEqual(await stranger.evaluate(() => window.log), [], 'a page of another site is never answered');
-    assert.equal(await strangerTab.evaluate(() => window.app.files.size), 0, 'and nothing it sends is opened');
-    assert.equal(await strangerTab.evaluate(() => !!document.getElementById('file-loading-overlay')?.classList.contains('show')), false);
+        const target2 = window.open('', 'unditas');
+        for (let i = 0; i < 60; i++) target2.postMessage({ ...message, id: `flood-${i}` }, target);
+    }, [openMessage('', 'flood.csv', 't,x\n0,1\n1,2\n'), UNDITAS]);
+    assert.equal((await answerTo(stranger, 'flood-59', 'unditas:error')).reason, 'limit');
+    await answer('Refuse');
+    assert.equal((await answerTo(stranger, 'ask-1', 'unditas:error')).reason, 'denied');
+    assert.equal((await answerTo(stranger, 'flood-0', 'unditas:error')).reason, 'denied', 'no to one is no to those that waited');
+    await strangerTab.waitForFunction(() => !document.querySelector('.modal-overlay'));
+    assert.equal(await count(), 0, 'nothing was opened');
+    // Once: opened, and asked again for the next. The name taken here is not told.
+    await press(stranger, { message: openMessage('ask-2', NAME, csv) });
+    await answer('Open');
+    assert.equal((await answerTo(stranger, 'ask-2', 'unditas:loaded')).name, NAME);
+    sameFile((await files(strangerTab))[0], expected, 'sent by another site, allowed');
+    await press(stranger, { message: openMessage('ask-3', NAME, csv) });
+    await answer('Always allow this site');
+    assert.equal((await answerTo(stranger, 'ask-3', 'unditas:loaded')).name, NAME, 'that a file of this name was open is not said');
+    assert.equal((await files(strangerTab))[1].name, 'Masa_resorte_k (2).csv');
+    // What an assistant reads of it: where it came from.
+    assert.equal(await strangerTab.evaluate(async () => (await import('/src/ai/state-summary.js')).buildStateSummary(window.app).files[0].received_from), 'stranger.example');
+    await press(stranger, { message: openMessage('ask-4', NAME, csv) });
+    await answerTo(stranger, 'ask-4', 'unditas:loaded');
+    assert.equal(await count(), 3, 'always: no question');
+    // Markup in a name and in the data is text, wherever it is shown.
+    const markup = '<img src=x onerror="window.__ran=1">';
+    await press(stranger, { message: openMessage('markup', `${markup}.csv`, `t,"${markup.replaceAll('"', '""')}"\n0,1\n1,2\n`) });
+    await answerTo(stranger, 'markup', 'unditas:loaded');
+    await strangerTab.waitForTimeout(300);
+    assert.equal(await strangerTab.evaluate(() => window.__ran), undefined);
+    // Taken off the list in the settings: asked again.
+    await strangerTab.evaluate(() => window.app.showDisplaySettings());
+    await strangerTab.locator('#plot-settings-file-tab').click();
+    assert.equal(await strangerTab.locator('.incoming-sites li span').innerText(), 'stranger.example');
+    await strangerTab.locator('.incoming-sites').scrollIntoViewIfNeeded();
+    await shot(strangerTab, 'open-from-app-settings');
+    await strangerTab.locator('.incoming-sites li button').click();
+    assert.equal(await strangerTab.locator('.incoming-sites li').innerText(), 'No site yet.');
+    await strangerTab.locator('.plot-settings-header-close').click();
+    await strangerTab.waitForFunction(() => !document.querySelector('.modal-overlay'));
+    await press(stranger, { message: openMessage('ask-5', NAME, csv) });
+    await answer('Refuse');
+    assert.equal((await answerTo(stranger, 'ask-5', 'unditas:error')).reason, 'denied');
+    assert.equal(await count(), 4);
     await strangerTab.close();
     await stranger.close();
+
+    // No https: refused, and said on both sides.
+    const plain = await context.newPage();
+    await plain.goto(`${PLAIN}/`);
+    const plainTab = await press(plain, { message: openMessage('plain', NAME, csv), expectTab: true });
+    watch(plainTab, errors);
+    assert.equal((await answerTo(plain, 'plain', 'unditas:error')).reason, 'origin');
+    await plainTab.waitForFunction(() => document.querySelector('.modal-overlay'));
+    assert.match((await dialogText(plainTab))[0], /plain\.example\) has no secure address/);
+    assert.equal(await plainTab.evaluate(() => window.app.files.size), 0);
+    await plainTab.close();
+    await plain.close();
+
+    // The developers' page: the file it offers, used as any app would.
+    const developers = await context.newPage();
+    watch(developers, errors);
+    await developers.goto(`${UNDITAS}/developers/index.html`);
+    const [sampleTab] = await Promise.all([context.waitForEvent('page'), developers.locator('#try').click()]);
+    watch(sampleTab, errors);
+    await sampleTab.locator('.modal-dialog-incoming').getByRole('button', { name: 'Open', exact: true }).click();
+    await developers.waitForFunction(() => document.getElementById('status').textContent === 'Open in Unditas: oscillation.csv', null, { timeout: 60000 });
+    assert.equal((await files(sampleTab))[0].variables.x.values.length, 201);
+    await shot(developers, 'developers-page');
+    // Again: the same tab, its page not loaded again; a no is told.
+    await developers.locator('#try').click();
+    await sampleTab.locator('.modal-dialog-incoming').getByRole('button', { name: 'Refuse', exact: true }).click();
+    await developers.waitForFunction(() => document.getElementById('status').textContent === 'Not opened: you said no in Unditas.');
+    assert.equal(await sampleTab.evaluate(() => window.app.files.size), 1);
+    await sampleTab.close();
+    await developers.close();
 
     // ── 6. Nothing comes, then it comes late ────────────────────────────────
     const late = await context.newPage();

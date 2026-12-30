@@ -1,5 +1,5 @@
-// Data sent to this page by another app of the same author, with one button
-// there ("Open in unditas" in Bloquitos, ferrucci-lab.com/bloquitos).
+// Data sent to this page by another web app, with one button there ("Open in
+// unditas" in Bloquitos, ferrucci-lab.com/bloquitos, or in anybody's app).
 //
 // The other app opens this page in a tab of its own (`window.open`), and the
 // two pages then talk through `postMessage`: nothing goes through a server,
@@ -17,14 +17,19 @@
 //                                                     not one this page reads), 'version'
 //                                                     (made for a newer page), 'failed'
 //                                                     (the file could not be opened, or
-//                                                     the user cancelled)
+//                                                     the user cancelled), 'denied' (the
+//                                                     user said no to this site), 'limit'
+//                                                     (too many files from this site),
+//                                                     'size' (too long a text), 'origin'
+//                                                     (not an https site)
 //
 //   the app → this page
 //     { type: 'unditas:ping', v: 1 }                  are you there? → 'unditas:ready'
 //     { type: 'unditas:open', v: 1, id, name, text }  open this file
 //
-// Only pages of the origins below are listened to; a message from anywhere
-// else is dropped without an answer. The browser states the origin of a
+// The author's sites (INCOMING_ALLOWED_ORIGINS) open files with no question.
+// Any other site may send too, but the user is asked before anything of it is
+// opened, and what it can send is limited. The browser states the origin of a
 // message, and a page cannot forge it.
 //
 // This module is the logic only (no DOM, so it runs in Node:
@@ -37,7 +42,7 @@ import { TEXT_TABLE_EXTENSIONS } from './text-file-formats.js';
 
 export const INCOMING_PROTOCOL_VERSION = 1;
 
-/** The sites whose pages may send data. */
+/** The sites whose pages may send data with no question asked. */
 export const INCOMING_ALLOWED_ORIGINS = Object.freeze([
     'https://ferrucci-lab.com',
     'https://www.ferrucci-lab.com',
@@ -54,6 +59,16 @@ export const INCOMING = Object.freeze({
     ping: 'unditas:ping',
     open: 'unditas:open',
 });
+
+// What a site that is not the author's may do, even one the user always allows.
+/** Its files waiting to be opened, or for an answer of the user. */
+export const INCOMING_MAX_QUEUED = 5;
+/** Its files open at the same time. */
+export const INCOMING_MAX_OPEN = 20;
+/** The length of a text it sends, in characters. */
+export const INCOMING_MAX_TEXT_LENGTH = 100 * 1024 * 1024;
+/** Refusals and unusable messages of a site not allowed yet, before it is no longer heard (until the page is loaded again). */
+export const INCOMING_MAX_STRIKES = 3;
 
 const MAX_ID_LENGTH = 100;
 const MAX_NAME_LENGTH = 200;
@@ -73,7 +88,56 @@ function originHost(origin) {
 }
 
 /**
- * May a page of `origin` send data to this one, served from `ownHostname`?
+ * May the user be asked about this site? An https site, or a page served from
+ * this computer (a notebook, a program's own page). Not a page over plain http,
+ * which anybody on the network can alter, nor one with no site of its own
+ * (a file opened from the disk, a sandboxed frame: 'null'), which cannot be
+ * named in the question nor told from another.
+ */
+export function isAskableOrigin(origin) {
+    if (typeof origin !== 'string') return false;
+    try {
+        const url = new URL(origin);
+        if (url.origin !== origin) return false;
+        return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * What is done with a message of `origin`: 'own' (opened with no question),
+ * 'allowed' (the user always allows this site), 'ask', or 'refused'.
+ */
+export function senderStanding(origin, ownHostname = '', allowedSites = []) {
+    if (isAllowedSender(origin, ownHostname)) return 'own';
+    if (!isAskableOrigin(origin)) return 'refused';
+    return allowedSites.includes(origin) ? 'allowed' : 'ask';
+}
+
+/** The sites kept by "Always allow", as read from the browser's storage: only what could have been put there. */
+export function parseAllowedSites(stored) {
+    try {
+        const list = JSON.parse(stored || '[]');
+        return Array.isArray(list) ? [...new Set(list.filter(isAskableOrigin))] : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Put values in a text of the app, once each: a value that holds `{name}` or `$&` is shown as it is. */
+export function fillText(text, values = {}) {
+    return String(text).replace(/\{(\w+)\}/g, (all, key) => (Object.hasOwn(values, key) ? String(values[key]) : all));
+}
+
+/** A name short enough for a sentence: its start and its end. */
+export function shortName(name, max = 80) {
+    const chars = [...String(name)];
+    return chars.length <= max ? chars.join('') : `${chars.slice(0, max - 21).join('')}…${chars.slice(-20).join('')}`;
+}
+
+/**
+ * May a page of `origin` send data to this one, served from `ownHostname`, with no question?
  * The author's sites, always. A page of this computer too, but only when this
  * page is itself served from this computer: that is how the feature is
  * developed and tested, and the published site never accepts it.
@@ -100,11 +164,12 @@ export function senderLabel(origin) {
 
 /**
  * A file name as it was sent, made safe to show and to use: no folder, no
- * control character, not endless. '' when nothing usable is left.
+ * control character (nor one that reverses the order of the letters: a name
+ * must read as it is), not endless. '' when nothing usable is left.
  */
 export function cleanIncomingName(name) {
     if (typeof name !== 'string') return '';
-    const text = name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/]+/g, '_').trim();
+    const text = name.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, '').replace(/[\\/]+/g, '_').trim();
     if (!text || text.length > MAX_NAME_LENGTH) return '';
     return text;
 }
@@ -153,15 +218,11 @@ export function uniqueIncomingName(name, openNames = []) {
 
 /**
  * Tell the page that opened this one that it listens. The message carries
- * nothing, and is addressed to each site that may send: a page of any other
- * origin never sees it. (A page served from this computer says it to whoever
- * opened it, since a local sender's port cannot be known.)
+ * nothing, and is said to whoever that is: any site may send, and the browser
+ * does not tell this page which one opened it.
  */
-export function announceReady(opener, ownHostname = '') {
+export function announceReady(opener) {
     if (!opener || typeof opener.postMessage !== 'function') return;
     const message = { type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION };
-    const targets = isLoopbackHost(ownHostname) ? ['*'] : INCOMING_ALLOWED_ORIGINS;
-    for (const target of targets) {
-        try { opener.postMessage(message, target); } catch { /* that page is gone */ }
-    }
+    try { opener.postMessage(message, '*'); } catch { /* that page is gone */ }
 }
