@@ -345,6 +345,30 @@ assert.equal(INCOMING_HASH, '#receive');
         log.send('long', SITE, { text: 'x'.repeat(INCOMING_MAX_TEXT_LENGTH + 1) });
         assert.equal(log.last('long').reason, 'size');
     }
+    {   // "Always" is kept in the browser's storage; where there is none, for as long as the page is open.
+        class App {}
+        installIncomingDataMethods(App);
+        const store = new Map();
+        const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+        const use = value => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true });
+        try {
+            use({ getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) });
+            new App()._setIncomingSite(SITE, true);
+            new App()._setIncomingSite(SITE, true);
+            assert.deepEqual([...store], [['unditas.incoming.sites', JSON.stringify([SITE])]]);
+            assert.deepEqual(new App()._incomingSites(), [SITE], 'and read by the next page');
+            new App()._setIncomingSite(SITE, false);
+            assert.deepEqual(new App()._incomingSites(), []);
+            use({ getItem() { throw new Error('private'); }, setItem() { throw new Error('private'); } });
+            new App()._setIncomingSite(SITE, true);
+            assert.deepEqual(new App()._incomingSites(), [SITE]);
+            new App()._setIncomingSite(SITE, false);
+            assert.deepEqual(new App()._incomingSites(), []);
+        } finally {
+            if (before) Object.defineProperty(globalThis, 'localStorage', before);
+            else delete globalThis.localStorage;
+        }
+    }
     {   // No https: refused, and told so.
         const { app, log } = make();
         log.send('h', 'http://app.example');

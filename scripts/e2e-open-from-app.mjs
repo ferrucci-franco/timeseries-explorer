@@ -21,13 +21,16 @@
 //   · a page of another site opens nothing before the user says yes: once, or
 //     always, which Settings lists and takes back; a flood of files is one
 //     question; a page with no https address is refused, and says why;
-//   · the developers' page opens its sample with the very file it offers;
+//   · the developers' page opens its sample with the very file it offers, its
+//     example works as it is written, in an app served from the user's
+//     computer, and a CSV is read the way the page says;
 //   · a page opened to receive says so while it waits, says that nothing
 //     came when nothing comes, and takes what comes late;
 //   · opened to receive by a page it cannot hear: one sentence, at once;
 //   · Reload says there is no file to read, instead of asking for one;
 //   · memory-saving mode, and the phone layout.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium, devices } from 'playwright';
 import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
@@ -37,6 +40,7 @@ const UNDITAS = 'https://www.unditas.com';
 const SENDER = 'https://ferrucci-lab.com';
 const STRANGER = 'https://stranger.example';
 const PLAIN = 'http://plain.example';
+const LOCAL = 'http://localhost:8050';
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
 await server.listen();
@@ -86,6 +90,12 @@ document.getElementById('go').addEventListener('click', () => {
 });
 </script>`;
 
+// An app that did what the developers' page says: its example, as written there.
+const developersFile = name => readFileSync(new URL(`../public/developers/${name}`, import.meta.url), 'utf8');
+const OFFERED = developersFile('unditas-open.js');
+const LOCAL_PAGE = `<!doctype html><meta charset="utf-8"><title>app</title>
+${developersFile('index.html').match(/<pre>([\s\S]*?)<\/pre>/)[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')}`;
+
 // A CSV as Bloquitos writes one for a sweep: a byte order mark, quoted
 // headers "k = 10 N/m.x [m]", CRLF.
 function sweepCsv({ rows = 2001, values = [2.5, 10, 17.5], gain = 1 } = {}) {
@@ -123,6 +133,7 @@ async function newContext(options = {}) {
             return response ? route.fulfill({ response }) : route.abort().catch(() => {});
         }
         if (url.origin === SENDER || url.origin === STRANGER || url.origin === PLAIN) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
+        if (url.origin === LOCAL) return route.fulfill(url.pathname === '/unditas-open.js' ? { contentType: 'text/javascript', body: OFFERED } : { contentType: 'text/html', body: LOCAL_PAGE });
         if (url.origin === viteUrl) return route.continue();
         refused.push(url.origin);
         return route.abort();
@@ -390,6 +401,40 @@ try {
     await sampleTab.close();
     await developers.close();
 
+    // Its example, copied into an app served from the user's computer.
+    const local = await context.newPage();
+    watch(local, errors);
+    const said = [];
+    local.on('console', message => said.push(message.text()));
+    await local.goto(`${LOCAL}/`);
+    const [localTab] = await Promise.all([context.waitForEvent('page'), local.locator('#open').click()]);
+    watch(localTab, errors);
+    const localQuestion = localTab.locator('.modal-dialog-incoming');
+    assert.match(await localQuestion.locator('.modal-message').innerText(), /^localhost:8050 wants to open a file here:\nrun\.csv/);
+    await localQuestion.getByRole('button', { name: 'Always allow this site', exact: true }).click();
+    await localTab.waitForFunction(() => window.app.files.size === 1 && !document.getElementById('file-loading-overlay'));
+    assert.deepEqual((await files(localTab))[0].variables.x.values, [1, 0.98, 0.92]);
+    assert.equal((await files(localTab))[0].variables.x.facts.description, '[m]');
+    // What the page says of the CSV: dates, a comma in a name, a group, an empty cell.
+    await local.evaluate(() => {
+        document.getElementById('open').addEventListener('click', () => {
+            window.openInUnditas('log.csv', 'time,"Water, inlet [degC]",run 1.x [m],run 2.x [m]\n2026-12-01T00:00:00,18.5,1,2\n2026-12-01T00:05:00,,1.5,2.5\n2026-12-01T00:10:00,19,2,\n');
+        });
+    });
+    await local.locator('#open').click();
+    await localTab.waitForFunction(() => window.app.files.size === 3 && !document.getElementById('file-loading-overlay'));
+    const log = (await files(localTab)).find(file => file.name === 'log.csv');
+    assert.deepEqual(log.objects.slice().sort(), ['run 1', 'run 2']);
+    assert.deepEqual(log.variables['Water, inlet'].values, [18.5, NaN, 19]);
+    assert.equal(log.variables['Water, inlet'].facts.description, '[degC]');
+    assert.deepEqual(log.variables['run 2.x'].values, [2, 2.5, NaN]);
+    assert.equal(log.variables.time.facts.kind, 'abscissa');
+    assert.equal(log.variables.time.facts.timeKind, 'datetime');
+    assert.equal(log.variables.time.values[1] - log.variables.time.values[0], 300000);
+    assert.ok(said.includes('open: run.csv'), 'the example says it is open');
+    await localTab.close();
+    await local.close();
+
     // ── 6. Nothing comes, then it comes late ────────────────────────────────
     const late = await context.newPage();
     watch(late, errors);
@@ -445,6 +490,24 @@ try {
     await press(phoneSender, { message: openMessage('phone-2', NAME, csv) });
     assert.equal((await answerTo(phoneSender, 'phone-2', 'unditas:loaded')).name, 'Masa_resorte_k (2).csv');
     assert.equal((await files(phoneTab)).length, 2);
+    // The question, on a phone: whole on the screen, each button wide enough for a finger.
+    const phoneStranger = await phone.context.newPage();
+    watch(phoneStranger, errors);
+    await phoneStranger.goto(`${STRANGER}/`);
+    const askedOnPhone = await press(phoneStranger, { message: openMessage('phone-3', `${'long name '.repeat(18)}.csv`, csv), expectTab: true });
+    watch(askedOnPhone, errors);
+    const phoneQuestion = askedOnPhone.locator('.modal-dialog-incoming');
+    await phoneQuestion.waitFor();
+    await askedOnPhone.waitForTimeout(400);
+    const screen = askedOnPhone.viewportSize();
+    for (const button of await phoneQuestion.getByRole('button').all()) {
+        const box = await button.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= screen.width && box.y >= 0 && box.y + box.height <= screen.height, 'on the screen');
+        assert.ok(box.height >= 40, `${box.height} px high`);
+    }
+    await shot(askedOnPhone, 'open-from-app-question-phone');
+    await phoneQuestion.getByRole('button', { name: 'Open', exact: true }).click();
+    await answerTo(phoneStranger, 'phone-3', 'unditas:loaded');
     await phone.context.close();
 
     assert.deepEqual(errors, [], 'no page error');

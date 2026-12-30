@@ -56,22 +56,26 @@ document.getElementById('open').addEventListener('click', () =&gt; {
 });
 &lt;/script&gt;</pre>
 <p>Call it in the click itself: a browser opens a tab only then. When it fails, offer the CSV as a download.</p>
+<p>An AI assistant can do this for you: give it the address of this page, or this page and the file.</p>
 
 <h2>The CSV</h2>
 <ul>
-<li>One header row, then one row per instant, with the time in the first column.</li>
-<li>A unit goes in brackets after the name: <code>x [m]</code>.</li>
-<li>A dot groups signals: <code>motor.speed [rad/s]</code> and <code>motor.torque [N.m]</code> appear under <code>motor</code>.</li>
+<li>Commas between cells, a point for decimals, one header row, then one row per instant.</li>
+<li>The first column is the time: numbers (<code>t [s]</code>), or dates such as <code>2026-12-01T00:05:00</code> under a header like <code>time</code>.</li>
+<li>A unit goes in brackets after the name, as any text: <code>x [m]</code>, <code>T [degC]</code>.</li>
+<li>A dot groups signals: <code>motor.speed [rad/s]</code> and <code>motor.torque [N.m]</code> appear under <code>motor</code>. Use it for several runs of one simulation: <code>run 1.x [m]</code>, <code>run 2.x [m]</code>.</li>
+<li>A cell with no value is left empty, and shows as a gap. Do the same when one run is shorter than another.</li>
+<li>A name with a comma goes in double quotes: <code>"Water, inlet [degC]"</code>.</li>
 <li>The name ends in <code>.csv</code>, <code>.txt</code>, <code>.tsv</code> or another extension of a text table.</li>
 </ul>
 
 <h2>What the user sees</h2>
-<p>Unditas asks each time a site sends a file: refuse, open it, or always allow the site, and then it asks no more. The user can take a site off the list in Settings, under File loading. A file you send never replaces one that is open, and your page cannot read anything in Unditas.</p>
+<p>Unditas asks each time a site sends a file: refuse, open it, or always allow the site, and then it asks no more. The user can take a site off the list in Settings, under File loading. You can send several files, one after the other: a file never replaces one that is open, and your page cannot read anything in Unditas.</p>
 
 <h2>Limits</h2>
 <ul>
-<li>Your page needs an <code>https</code> address, or to be served from the user’s own computer (<code>http://localhost</code>). A page opened from the disk (<code>file://</code>) is not accepted: a script in Python, for instance, has to serve its page.</li>
-<li>A text of at most 100 MB, 5 files waiting and 20 files of your site open at once.</li>
+<li>Your page needs an <code>https</code> address, or to be served from the user’s own computer (<code>http://localhost</code> or <code>http://127.0.0.1</code>, any port). A page opened from the disk (<code>file://</code>) is not accepted: a script in Python, for instance, has to serve its page.</li>
+<li>A text of at most 100 MB (104,857,600 characters), 5 files waiting and 20 files of your site open at once.</li>
 <li>After three refusals, a site that is not allowed is not heard until Unditas is loaded again.</li>
 <li>If your site sends the header <code>Cross-Origin-Opener-Policy: same-origin</code>, the browser cuts the link between the two tabs. Use <code>same-origin-allow-popups</code>.</li>
 <li>The browser built into some phone apps does not let two pages talk to each other.</li>
@@ -103,6 +107,9 @@ document.getElementById('open').addEventListener('click', () =&gt; {
 <tr><td><code>invalid</code></td><td>No id, no text, or a name that is not that of a text table.</td></tr>
 <tr><td><code>version</code></td><td><code>v</code> is newer than the page.</td></tr>
 <tr><td><code>failed</code></td><td>The file could not be read.</td></tr>
+<tr><td><code>blocked</code></td><td>From <code>unditas-open.js</code>: the browser refused to open the tab.</td></tr>
+<tr><td><code>silent</code></td><td>From <code>unditas-open.js</code>: no answer after 20 seconds.</td></tr>
+<tr><td><code>closed</code></td><td>From <code>unditas-open.js</code>: the Unditas tab was closed.</td></tr>
 </tbody>
 </table>
 </div>

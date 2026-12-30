@@ -10,6 +10,10 @@
  * your tab to the Unditas tab inside the browser, through no server. The user
  * is asked in Unditas before your site opens a file, unless they always allow it.
  *
+ * The CSV: commas between cells, a point for decimals, one header row, the time
+ * in the first column (numbers or ISO dates), units in brackets, 'x [m]', a dot
+ * to group signals, 'run 1.x [m]', and an empty cell where there is no value.
+ *
  * How it works, the messages and the limits: https://www.unditas.com/developers/
  *
  */
