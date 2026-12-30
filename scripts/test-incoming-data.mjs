@@ -379,4 +379,15 @@ assert.equal(INCOMING_HASH, '#receive');
     }
 }
 
+// ── The Help says it, with the words the buttons have ───────────────────────
+{
+    const { default: translations } = await import('../src/i18n/translations.js');
+    for (const [lang, texts] of Object.entries(translations)) {
+        for (const key of ['incomingAskOpen', 'incomingAskAlways', 'incomingAskRefuse', 'incomingSitesTitle', 'incomingSitesRemove', 'displaySettingsTitle', 'fileLoadingSettingsTitle']) {
+            assert.ok(texts.helpSec2Body.includes(`<b>${texts[key]}</b>`), `${lang}: the Help names "${texts[key]}" as it is on the screen`);
+        }
+        assert.ok(texts.helpSec2Body.includes('href="https://www.unditas.com/developers/"'), `${lang}: the Help links the developers' page`);
+    }
+}
+
 console.log('incoming data rules: ok');
