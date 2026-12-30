@@ -489,6 +489,8 @@ proto.loadFiles = async function(items = []) {
                 fileHandle,
                 localPath,
                 deferUi: true,
+                // How to read it, when who hands it over says so (incoming-data-methods.js).
+                csvProfile: item?.csvProfile || null,
                 excelSheetName: item?.excelSheetName || null,
                 excelCsvBuffer: item?.excelCsvBuffer || null,
                 excelSheetNames: item?.excelSheetNames || null,
@@ -3103,9 +3105,9 @@ proto._offerLargeTextConversion = async function(file, options = {}) {
     // converting it would only produce garbage, so it skips the offer too.
     if (await this._fileHeadLooksLikeMicroCap(file)) return null;
 
-    let csvProfile = null;
+    let csvProfile = options.csvProfile || null;
     try {
-        csvProfile = await this._inspectCsvSample(file);
+        csvProfile ||= await this._inspectCsvSample(file);
     } catch (err) {
         console.warn('[csv] could not inspect sample before Parquet preflight:', err?.message || err);
     }

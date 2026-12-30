@@ -52,7 +52,7 @@
         })();
     </script>
     <script id="incoming-boot">
-        // Another app of the author opened this page to hand it a file ("Open
+        // Another web app opened this page to hand it a file ("Open
         // in unditas" in Bloquitos). It is told "ready" here, before the app's
         // code has loaded, and what it sends is kept until the app takes it:
         // on a phone the page that sends is in the background by then, and
@@ -75,11 +75,8 @@
                 };
                 window.addEventListener('message', box.listener);
                 var ready = { type: 'unditas:ready', v: 1 };
-                var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
-                var targets = local ? ['*'] : ['https://ferrucci-lab.com', 'https://www.ferrucci-lab.com'];
-                for (var i = 0; i < targets.length; i++) {
-                    try { opener.postMessage(ready, targets[i]); } catch (e) { /* that page is gone */ }
-                }
+                // To whoever opened it: any site may send, and it carries nothing.
+                try { opener.postMessage(ready, '*'); } catch (e) { /* that page is gone */ }
             } catch (e) { /* the app says it once it starts */ }
         })();
     </script>

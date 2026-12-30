@@ -4,6 +4,7 @@
 // the data: on a lazy file the row count and the ends of the time axis are the
 // file's (_lazyTimeExtent), not those of the overview in memory.
 
+import { senderLabel } from '../app/incoming-data.js';
 import { ANALYSIS_PARAMS, SCHEMA_DEFS } from './command-catalog.js';
 import { axisValueOut, fingerprint } from './result-summary.js';
 import { plotTypeOf } from '../plots/plot-type-gallery.js';
@@ -174,6 +175,10 @@ function fileSummary(app, fileId, { detail, lazyExtents = null }) {
         format: fileFormat(entry, pmEntry),
         mode: lazy ? 'lazy' : 'memory',
     };
+    // Sent by another web app: there is no file on disk, so nothing to reload.
+    if (entry?.received) summary.received_from = clip(senderLabel(entry.received.origin), 120);
+    // What that app said of how to read it (separator, time column…): the rest was found in the file.
+    if (entry?.received?.declared?.length) summary.format_declared_by_sender = [...entry.received.declared];
     if (lazy && data.metadata?.lazyReason) summary.lazy_reason = data.metadata.lazyReason;
     // Over the memory-saving limit, yet whole: the mode cannot read its form.
     if (!lazy && data.metadata?.wholeReason) {

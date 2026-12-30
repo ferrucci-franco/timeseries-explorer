@@ -13,23 +13,34 @@
 //     picked by hand — so the names, the units, the objects and the choice
 //     between memory and memory-saving mode are the same. It never replaces a
 //     file that is open: a second one of the same name is `name (2).csv`.
-//   · the sender is told what became of it: received, loaded, or not.
+//   · the sender is told what became of it: received, loaded, or not;
+//   · a site that is not the author's opens nothing before the user says yes,
+//     for this file or for good ("Always allow", kept in this browser and
+//     taken back in Settings → Files), and only so many files, so long.
 //
 // Not in the guide's frame, and not in the desktop edition, which no web page
 // opens.
 
 import i18n from '../../i18n/index.js';
 import Modal from '../../ui/modal.js';
+import { declaredCsvProfile } from '../../parsers/csv-declared-format.js';
 import { DEMO_MODE } from '../demo-mode.js';
 import {
     INCOMING,
     INCOMING_HASH,
+    INCOMING_MAX_OPEN,
+    INCOMING_MAX_QUEUED,
+    INCOMING_MAX_STRIKES,
+    INCOMING_MAX_TEXT_LENGTH,
     INCOMING_PROTOCOL_VERSION,
     announceReady,
-    isAllowedSender,
+    fillText,
     isIncomingMessage,
+    parseAllowedSites,
     readOpenRequest,
     senderLabel,
+    senderStanding,
+    shortName,
     uniqueIncomingName,
 } from '../incoming-data.js';
 
@@ -37,6 +48,11 @@ import {
 // nothing came. The sender answers "ready" at once, so a transfer that works
 // takes well under a second; this only has to outlast a slow phone.
 export const INCOMING_WAIT_MS = 12000;
+
+/** Where the sites of "Always allow" are kept. */
+export const INCOMING_SITES_KEY = 'unditas.incoming.sites';
+// The browser keeps nothing (private mode): for as long as the page is open.
+let sitesInMemory = null;
 
 export function installIncomingDataMethods(TargetClass) {
     const proto = TargetClass.prototype;
@@ -66,9 +82,13 @@ export function installIncomingDataMethods(TargetClass) {
             // id → the last message sent about it: a request sent twice is
             // answered again, and opened once.
             requests: new Map(),
+            // origin → { queued, strikes, round } for a site that is not the author's
+            senders: new Map(),
             chain: Promise.resolve(),
             active: 0,
             waiting: null,
+            // Opened to receive something, and nothing has come yet.
+            expecting: asked,
             notice: null,
         };
         const onMessage = event => this._onIncomingMessage(event);
@@ -79,9 +99,9 @@ export function installIncomingDataMethods(TargetClass) {
             if (boot.listener) globalThis.removeEventListener('message', boot.listener);
             for (const event of boot.queue.splice(0)) onMessage(event);
         } else {
-            announceReady(opener, location.hostname);
+            announceReady(opener);
         }
-        if (asked && !this._incoming.requests.size) this._incomingWait();
+        if (this._incoming.expecting) this._incomingWait();
     };
 
     /** Is something being received, or awaited? (A reload now would lose it.) */
@@ -120,25 +140,142 @@ export function installIncomingDataMethods(TargetClass) {
 
     // One plain sentence, in a dialog. Returns a function that closes it.
     proto._incomingExplain = function(key, values = {}) {
-        let text = i18n.t(key);
-        for (const [name, value] of Object.entries(values)) text = text.replace(`{${name}}`, value);
+        const text = fillText(i18n.t(key), values);
         const before = new Set(document.querySelectorAll('.modal-overlay'));
         Modal.alert(i18n.t('incomingTitle'), text, { icon: '📨' });
         const overlay = [...document.querySelectorAll('.modal-overlay')].find(node => !before.has(node));
-        return () => overlay?.isConnected && overlay.querySelector('button')?.click();
+        const close = () => overlay?.isConnected && overlay.querySelector('button')?.click();
+        close.isOpen = () => !!overlay?.isConnected;
+        return close;
+    };
+
+    /** The sites the user always allows. Read each time: another tab may have changed them. */
+    proto._incomingSites = function() {
+        if (sitesInMemory) return [...sitesInMemory];
+        try { return parseAllowedSites(globalThis.localStorage?.getItem(INCOMING_SITES_KEY)); } catch (_) { return []; }
+    };
+
+    proto._setIncomingSite = function(origin, allowed) {
+        const sites = this._incomingSites().filter(site => site !== origin);
+        if (allowed) sites.push(origin);
+        try {
+            globalThis.localStorage.setItem(INCOMING_SITES_KEY, JSON.stringify(sites));
+            sitesInMemory = null;
+        } catch (_) {
+            sitesInMemory = sites;
+        }
+    };
+
+    proto._incomingStanding = function(origin) {
+        return senderStanding(origin, globalThis.location?.hostname, this._incomingSites());
+    };
+
+    /** The list of those sites, for Settings → Files, each with a button that takes it off. */
+    proto._incomingSitesSettings = function() {
+        if (this.capabilities?.isDesktop || globalThis.omvDesktop) return null;
+        const box = document.createElement('div');
+        box.className = 'incoming-sites';
+        const title = document.createElement('div');
+        title.className = 'plot-settings-label incoming-sites-title';
+        title.textContent = i18n.t('incomingSitesTitle');
+        const help = document.createElement('p');
+        help.className = 'plot-settings-help';
+        help.textContent = i18n.t('incomingSitesHelp');
+        const list = document.createElement('ul');
+        const draw = () => {
+            const sites = this._incomingSites();
+            list.replaceChildren(...sites.map((origin) => {
+                const row = document.createElement('li');
+                const name = document.createElement('span');
+                name.textContent = senderLabel(origin);
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'modal-btn modal-btn-cancel';
+                remove.textContent = i18n.t('incomingSitesRemove');
+                remove.setAttribute('aria-label', `${i18n.t('incomingSitesRemove')}: ${name.textContent}`);
+                remove.addEventListener('click', () => { this._setIncomingSite(origin, false); draw(); });
+                row.append(name, remove);
+                return row;
+            }));
+            if (!sites.length) {
+                const none = document.createElement('li');
+                none.className = 'incoming-sites-none';
+                none.textContent = i18n.t('incomingSitesNone');
+                list.append(none);
+            }
+        };
+        draw();
+        box.append(title, help, list);
+        return box;
+    };
+
+    /** What the page remembers of a site that is not the author's. */
+    proto._incomingSender = function(origin) {
+        const { senders } = this._incoming;
+        if (!senders.has(origin)) senders.set(origin, { queued: 0, strikes: 0, round: 0 });
+        return senders.get(origin);
+    };
+
+    // Said to the user about a site that is not the author's: never two
+    // dialogs one over the other, however many messages it sends.
+    proto._incomingExplainSender = function(key, values) {
+        const state = this._incoming;
+        if (state.senderNotice?.isOpen()) return;
+        state.senderNotice = this._incomingExplain(key, values);
+    };
+
+    /** Too many files from this site, or too long a text? The reason, or ''. */
+    proto._incomingOverLimit = function(origin, text) {
+        if (text.length > INCOMING_MAX_TEXT_LENGTH) return 'size';
+        const { queued } = this._incomingSender(origin);
+        const open = [...this.files.values()].filter(entry => entry.received?.origin === origin).length;
+        return queued >= INCOMING_MAX_QUEUED || open + queued >= INCOMING_MAX_OPEN ? 'limit' : '';
+    };
+
+    /** Ask the user about a file of a site that is not always allowed. → may it be opened? */
+    proto._askIncoming = async function(request, origin) {
+        const source = senderLabel(origin);
+        const answer = await Modal.choice(fillText(i18n.t('incomingAskBody'), {
+            source,
+            name: shortName(request.name),
+            size: this._formatFileSize(request.text.length),
+        }), {
+            title: i18n.t('incomingAskTitle'),
+            icon: '📨',
+            className: 'modal-dialog-incoming',
+            // Neither a click beside the buttons nor a key pressed out of
+            // habit says yes: the question may come up while the user types.
+            requireChoice: true,
+            choices: [
+                { value: 'no', text: i18n.t('incomingAskRefuse'), autoFocus: true },
+                { value: 'always', text: i18n.t('incomingAskAlways') },
+                { value: 'once', text: i18n.t('incomingAskOpen'), className: 'modal-btn-confirm' },
+            ],
+        });
+        if (answer === 'always') this._setIncomingSite(origin, true);
+        return answer === 'always' || answer === 'once';
     };
 
     proto._onIncomingMessage = function(event) {
         const state = this._incoming;
         if (!state || !event) return;
-        // Only the author's sites are listened to; anything else is dropped
-        // without a word, so a page that tries learns nothing.
-        if (!isAllowedSender(event.origin, globalThis.location?.hostname)) return;
-        const data = event.data;
+        const { origin, data } = event;
         if (!isIncomingMessage(data)) return;
+        const standing = this._incomingStanding(origin);
         const reply = (message) => {
-            try { event.source?.postMessage(message, event.origin); } catch (_) { /* the sender is gone */ }
+            try { event.source?.postMessage(message, origin); } catch (_) { /* the sender is gone, or has no address */ }
         };
+        const source = senderLabel(origin);
+        if (standing === 'refused') {
+            // Said here only to a user who is waiting for it.
+            if (data.type !== INCOMING.open) return;
+            const waited = state.expecting;
+            state.expecting = false;
+            if (waited) this._incomingStopWaiting({ closeOverlay: true });
+            reply({ type: INCOMING.error, id: readOpenRequest(data).id, reason: 'origin' });
+            if (waited) this._incomingExplain('incomingOriginBody', { source });
+            return;
+        }
         if (data.type === INCOMING.ping) {
             reply({ type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION });
             return;
@@ -146,58 +283,108 @@ export function installIncomingDataMethods(TargetClass) {
         // A message of a kind this version does not know: not for it.
         if (data.type !== INCOMING.open) return;
 
+        state.expecting = false;
+        const own = standing === 'own';
+        const sender = own ? null : this._incomingSender(origin);
         const request = readOpenRequest(data);
-        const source = senderLabel(event.origin);
-        this._incomingStopWaiting({ closeOverlay: !request.ok });
-        if (!request.ok) {
-            reply({ type: INCOMING.error, id: request.id, reason: request.reason });
-            this._incomingExplain(request.reason === 'version' ? 'incomingVersionBody' : 'incomingInvalidBody', { source });
-            return;
-        }
-        const known = state.requests.get(request.id);
+        // Two sites may use the same id: each has its own answers.
+        const key = `${origin} ${request.id}`;
+        const known = request.ok && state.requests.get(key);
         if (known) {
+            this._incomingStopWaiting({ closeOverlay: false });
             reply(known);
             return;
         }
+        if (standing === 'ask' && sender.strikes >= INCOMING_MAX_STRIKES) {
+            this._incomingStopWaiting({ closeOverlay: true });
+            reply({ type: INCOMING.error, id: request.id, reason: 'denied' });
+            return;
+        }
+        const reason = !request.ok ? request.reason : own ? '' : this._incomingOverLimit(origin, request.text);
+        this._incomingStopWaiting({ closeOverlay: !!reason || standing === 'ask' });
+        if (reason) {
+            reply({ type: INCOMING.error, id: request.id, reason, ...(request.detail ? { detail: request.detail } : {}) });
+            const body = { version: 'incomingVersionBody', limit: 'incomingLimitBody', size: 'incomingSizeBody', format: 'incomingFormatBody' }[reason] || 'incomingInvalidBody';
+            const values = { source, count: INCOMING_MAX_OPEN, size: this._formatFileSize(INCOMING_MAX_TEXT_LENGTH) };
+            if (own) this._incomingExplain(body, values);
+            else {
+                // Files that pile up behind an open question are turned down
+                // without a dialog over it.
+                if (standing === 'ask') sender.strikes += reason === 'limit' ? 0 : 1;
+                if (reason !== 'limit' || !sender.queued) this._incomingExplainSender(body, values);
+            }
+            return;
+        }
         const answer = (message) => {
-            state.requests.set(request.id, message);
+            state.requests.set(key, message);
             reply(message);
         };
         answer({ type: INCOMING.received, id: request.id });
         state.active += 1;
+        if (sender) sender.queued += 1;
+        const round = sender?.round;
+        const open = async () => {
+            // Asked again here: the user may have answered for good meanwhile,
+            // or taken the site off the list.
+            if (this._incomingStanding(origin) === 'ask') {
+                // A no is a no to all that was already waiting from this site.
+                const yes = round === sender.round && await this._askIncoming(request, origin);
+                if (!yes) {
+                    if (round === sender.round) {
+                        sender.round += 1;
+                        sender.strikes += 1;
+                    }
+                    return { reason: 'denied' };
+                }
+                sender.strikes = 0;
+            }
+            const name = await this._openIncomingFile(request, origin);
+            // Another site is not told that a file of this name was open.
+            return name ? { name: own ? name : request.name } : { reason: 'failed' };
+        };
         // One at a time, in the order they came.
         state.chain = state.chain
-            .then(() => this._openIncomingFile(request, event.origin))
-            .then(
-                name => answer(name
-                    ? { type: INCOMING.loaded, id: request.id, name }
-                    : { type: INCOMING.error, id: request.id, reason: 'failed' }),
-                (err) => {
-                    console.error('[incoming data]', err);
-                    answer({ type: INCOMING.error, id: request.id, reason: 'failed' });
-                },
-            )
-            .finally(() => { state.active -= 1; });
+            .then(open)
+            .catch((err) => {
+                if (err?.reason === 'format') {
+                    this._incomingExplain('incomingFormatBody', { source });
+                    return { reason: 'format', detail: err.detail };
+                }
+                console.error('[incoming data]', err);
+                return { reason: 'failed' };
+            })
+            .then((outcome) => {
+                state.active -= 1;
+                if (sender) sender.queued -= 1;
+                answer(outcome.name
+                    ? { type: INCOMING.loaded, id: request.id, name: outcome.name }
+                    : { type: INCOMING.error, id: request.id, reason: outcome.reason, ...(outcome.detail ? { detail: outcome.detail } : {}) });
+            });
     };
 
     /**
      * Open a file that was sent, as a file picked by hand is opened.
      * @returns {Promise<string|null>} the name it is open under, or null when
      * it could not be opened (the load has said why) or was cancelled
+     * @throws {import('../../parsers/csv-declared-format.js').CsvFormatError} when
+     * the format it was sent with does not fit it
      */
     proto._openIncomingFile = async function(request, origin) {
         const openNames = [...this.files.values()].map(entry => this._fileDisplayName(entry));
         const name = uniqueIncomingName(request.name, openNames);
         const file = new File([request.text], name, { type: 'text/plain' });
-        const loaded = await this.loadFiles([{ file, fileHandle: null }]);
+        const csvProfile = request.format
+            ? declaredCsvProfile(this.csvParser, await this._readFileSampleBuffer(file), request.format)
+            : null;
+        const loaded = await this.loadFiles([{ file, fileHandle: null, csvProfile }]);
         const result = loaded.find(item => this.files.has(item.fileId));
         if (!result) return null;
         const entry = this.files.get(result.fileId);
         // Where it came from: there is no file on disk behind it (see
         // _refuseReloadOfReceivedFile).
-        entry.received = { origin };
+        entry.received = { origin, declared: request.format ? Object.keys(request.format) : [] };
         const shown = this._fileDisplayName(entry);
-        this._showTransientStatus?.(i18n.t('incomingOpened').replace('{name}', shown).replace('{source}', senderLabel(origin)), 4000);
+        this._showTransientStatus?.(fillText(i18n.t('incomingOpened'), { name: shown, source: senderLabel(origin) }), 4000);
         return shown;
     };
 
@@ -210,9 +397,7 @@ export function installIncomingDataMethods(TargetClass) {
         if (!entry?.received) return false;
         await Modal.alert(
             i18n.t('fileInMemoryReloadTitle'),
-            i18n.t('incomingReloadBody')
-                .replace('{name}', this._fileDisplayName(entry))
-                .replace('{source}', senderLabel(entry.received.origin)),
+            fillText(i18n.t('incomingReloadBody'), { name: this._fileDisplayName(entry), source: senderLabel(entry.received.origin) }),
             { icon: '🔄' },
         );
         return true;

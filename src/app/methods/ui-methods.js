@@ -1558,6 +1558,8 @@ proto.showDisplaySettings = function() {
 
     fileGrid.append(...fileLimitControls.map(control => control.field), storageControl.field, compactControl.field);
     fileSection.append(fileGrid);
+    const sites = this._incomingSitesSettings?.();
+    if (sites) fileSection.append(sites);
 
     const applySettings = () => {
         const timeRaw = timeControl.select.value;

@@ -133,6 +133,9 @@ const ADD_SIGNAL_MODES = new Set(['timeseries', 'dashboard']);
 // The plots that show x/y (x/y/z) pairs: add_signal fills them with "pairs".
 const PAIR_PLOT_MODES = new Set(['phase2d', 'phase2dt', 'phase3d', 'correlation']);
 
+// A topic of the Help, whole: the longest (AI, in French) is some 11 200 characters.
+const HELP_TEXT_LIMIT = 14000;
+
 export class CommandError extends Error {
     constructor(code, message, details = {}) {
         super(message);
@@ -3652,7 +3655,7 @@ export function createCommandRunner(app, appHooks) {
             const result = { shown: 'help', topic: args.topic || 'overview', title: text(`helpSec${section}Title`) };
             const body = document.getElementById(`help-section-${section}`)?.querySelector('.help-section-content');
             const words = (body?.innerText || body?.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
-            const { text: shown, cut: wasCut } = capText(words, 8000);
+            const { text: shown, cut: wasCut } = capText(words, HELP_TEXT_LIMIT);
             result.text = shown;
             if (wasCut) result.text_cut = true;
             result.topics = Object.keys(HELP_TOPIC_SECTIONS);

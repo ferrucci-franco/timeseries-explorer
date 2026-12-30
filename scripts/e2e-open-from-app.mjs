@@ -18,13 +18,20 @@
 //     the second is `name (2).csv`, also after the sender itself was reloaded;
 //   · a request sent twice is opened once; one this version cannot read is
 //     refused, with a sentence here and an answer there;
-//   · a page of another site is never answered, and nothing it sends opens;
+//   · a page of another site opens nothing before the user says yes: once, or
+//     always, which Settings lists and takes back; a flood of files is one
+//     question; a page with no https address is refused, and says why;
+//   · the developers' page opens its sample with the very file it offers, its
+//     example works as it is written, in an app served from the user's
+//     computer, and a CSV is read the way the page says, or the way the app
+//     says (`format`), in memory and in memory-saving mode alike;
 //   · a page opened to receive says so while it waits, says that nothing
 //     came when nothing comes, and takes what comes late;
 //   · opened to receive by a page it cannot hear: one sentence, at once;
 //   · Reload says there is no file to read, instead of asking for one;
 //   · memory-saving mode, and the phone layout.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium, devices } from 'playwright';
 import './support/e2e-navigation-log.mjs';
 import { createServer } from 'vite';
@@ -33,6 +40,8 @@ import { INCOMING_WAIT_MS } from '../src/app/methods/incoming-data-methods.js';
 const UNDITAS = 'https://www.unditas.com';
 const SENDER = 'https://ferrucci-lab.com';
 const STRANGER = 'https://stranger.example';
+const PLAIN = 'http://plain.example';
+const LOCAL = 'http://localhost:8050';
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
 await server.listen();
@@ -82,6 +91,12 @@ document.getElementById('go').addEventListener('click', () => {
 });
 </script>`;
 
+// An app that did what the developers' page says: its example, as written there.
+const developersFile = name => readFileSync(new URL(`../public/developers/${name}`, import.meta.url), 'utf8');
+const OFFERED = developersFile('unditas-open.js');
+const LOCAL_PAGE = `<!doctype html><meta charset="utf-8"><title>app</title>
+${developersFile('index.html').match(/<pre>([\s\S]*?)<\/pre>/)[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')}`;
+
 // A CSV as Bloquitos writes one for a sweep: a byte order mark, quoted
 // headers "k = 10 N/m.x [m]", CRLF.
 function sweepCsv({ rows = 2001, values = [2.5, 10, 17.5], gain = 1 } = {}) {
@@ -118,7 +133,8 @@ async function newContext(options = {}) {
             if (!response && !/closed|disposed/i.test(why)) unanswered.push(`${url.pathname}: ${why}`);
             return response ? route.fulfill({ response }) : route.abort().catch(() => {});
         }
-        if (url.origin === SENDER || url.origin === STRANGER) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
+        if (url.origin === SENDER || url.origin === STRANGER || url.origin === PLAIN) return route.fulfill({ contentType: 'text/html', body: SENDER_PAGE });
+        if (url.origin === LOCAL) return route.fulfill(url.pathname === '/unditas-open.js' ? { contentType: 'text/javascript', body: OFFERED } : { contentType: 'text/html', body: LOCAL_PAGE });
         if (url.origin === viteUrl) return route.continue();
         refused.push(url.origin);
         return route.abort();
@@ -286,26 +302,192 @@ try {
     await tab.close();
     await sender.close();
 
-    // ── 5. A page of another site ───────────────────────────────────────────
+    // ── 5. A page of another site: the user is asked ────────────────────────
     const stranger = await context.newPage();
+    watch(stranger, errors);
     await stranger.goto(`${STRANGER}/`);
-    const strangerTab = await press(stranger, { message: openMessage('theft', NAME, csv), expectTab: true });
+    const strangerTab = await press(stranger, { message: openMessage('ask-1', NAME, csv), expectTab: true });
     watch(strangerTab, errors);
     await ready(strangerTab);
-    // It was never told "ready", so it has sent nothing; it sends all the same.
+    const question = strangerTab.locator('.modal-dialog-incoming');
+    const answer = async (label) => {
+        await question.getByRole('button', { name: label, exact: true }).click();
+        await strangerTab.waitForFunction(() => !document.querySelector('.modal-overlay'));
+    };
+    const count = () => strangerTab.evaluate(() => window.app.files.size);
+    await question.waitFor();
+    const asked = await question.locator('.modal-message').innerText();
+    assert.match(asked, /^stranger\.example wants to open a file here:\nMasa_resorte_k\.csv \(\d+(\.\d+)? kB\)/, 'who, what and how much');
+    assert.equal(await strangerTab.evaluate(() => !!document.getElementById('file-loading-overlay')?.classList.contains('show')), false, 'the waiting sign does not cover the question');
+    await strangerTab.waitForFunction(() => document.activeElement?.textContent === 'Refuse', null, { timeout: 5000 });
+    // The focus is on the no; a click beside the buttons is no answer.
+    await strangerTab.mouse.click(5, 5);
+    assert.equal(await question.count(), 1);
+    await shot(strangerTab, 'open-from-app-question');
+    // Files sent behind the question do not bring more questions.
     await stranger.evaluate(([message, target]) => {
-        const tab = window.open('', 'unditas');
-        tab.postMessage({ type: 'unditas:ping', v: 1 }, target);
-        tab.postMessage(message, target);
-    }, [openMessage('theft', NAME, csv), UNDITAS]);
-    assert.equal(await strangerTab.locator('#file-loading-title').innerText(), 'Receiving data…', 'the page waits, since its address says it was opened to receive');
-    await strangerTab.waitForFunction(() => document.querySelector('.modal-overlay'), null, { timeout: INCOMING_WAIT_MS + 10000 });
-    assert.deepEqual(await dialogText(strangerTab), ['Unditas was opened to receive data from another app, but nothing arrived. Go back to that app and try again; if it still does not work, download the file there and open it here.']);
-    assert.deepEqual(await stranger.evaluate(() => window.log), [], 'a page of another site is never answered');
-    assert.equal(await strangerTab.evaluate(() => window.app.files.size), 0, 'and nothing it sends is opened');
-    assert.equal(await strangerTab.evaluate(() => !!document.getElementById('file-loading-overlay')?.classList.contains('show')), false);
+        const target2 = window.open('', 'unditas');
+        for (let i = 0; i < 60; i++) target2.postMessage({ ...message, id: `flood-${i}` }, target);
+    }, [openMessage('', 'flood.csv', 't,x\n0,1\n1,2\n'), UNDITAS]);
+    assert.equal((await answerTo(stranger, 'flood-59', 'unditas:error')).reason, 'limit');
+    await answer('Refuse');
+    assert.equal((await answerTo(stranger, 'ask-1', 'unditas:error')).reason, 'denied');
+    assert.equal((await answerTo(stranger, 'flood-0', 'unditas:error')).reason, 'denied', 'no to one is no to those that waited');
+    await strangerTab.waitForFunction(() => !document.querySelector('.modal-overlay'));
+    assert.equal(await count(), 0, 'nothing was opened');
+    // Once: opened, and asked again for the next. The name taken here is not told.
+    await press(stranger, { message: openMessage('ask-2', NAME, csv) });
+    await answer('Open');
+    assert.equal((await answerTo(stranger, 'ask-2', 'unditas:loaded')).name, NAME);
+    sameFile((await files(strangerTab))[0], expected, 'sent by another site, allowed');
+    await press(stranger, { message: openMessage('ask-3', NAME, csv) });
+    await answer('Always allow this site');
+    assert.equal((await answerTo(stranger, 'ask-3', 'unditas:loaded')).name, NAME, 'that a file of this name was open is not said');
+    assert.equal((await files(strangerTab))[1].name, 'Masa_resorte_k (2).csv');
+    // What an assistant reads of it: where it came from.
+    assert.equal(await strangerTab.evaluate(async () => (await import('/src/ai/state-summary.js')).buildStateSummary(window.app).files[0].received_from), 'stranger.example');
+    await press(stranger, { message: openMessage('ask-4', NAME, csv) });
+    await answerTo(stranger, 'ask-4', 'unditas:loaded');
+    assert.equal(await count(), 3, 'always: no question');
+    // Markup in a name and in the data is text, wherever it is shown.
+    const markup = '<img src=x onerror="window.__ran=1">';
+    await press(stranger, { message: openMessage('markup', `${markup}.csv`, `t,"${markup.replaceAll('"', '""')}"\n0,1\n1,2\n`) });
+    await answerTo(stranger, 'markup', 'unditas:loaded');
+    await strangerTab.waitForTimeout(300);
+    assert.equal(await strangerTab.evaluate(() => window.__ran), undefined);
+    // Taken off the list in the settings: asked again.
+    await strangerTab.evaluate(() => window.app.showDisplaySettings());
+    await strangerTab.locator('#plot-settings-file-tab').click();
+    assert.equal(await strangerTab.locator('.incoming-sites li span').innerText(), 'stranger.example');
+    await strangerTab.locator('.incoming-sites').scrollIntoViewIfNeeded();
+    await shot(strangerTab, 'open-from-app-settings');
+    await strangerTab.locator('.incoming-sites li button').click();
+    assert.equal(await strangerTab.locator('.incoming-sites li').innerText(), 'No site yet.');
+    await strangerTab.locator('.plot-settings-header-close').click();
+    await strangerTab.waitForFunction(() => !document.querySelector('.modal-overlay'));
+    await press(stranger, { message: openMessage('ask-5', NAME, csv) });
+    await answer('Refuse');
+    assert.equal((await answerTo(stranger, 'ask-5', 'unditas:error')).reason, 'denied');
+    assert.equal(await count(), 4);
     await strangerTab.close();
     await stranger.close();
+
+    // No https: refused, and said on both sides.
+    const plain = await context.newPage();
+    await plain.goto(`${PLAIN}/`);
+    const plainTab = await press(plain, { message: openMessage('plain', NAME, csv), expectTab: true });
+    watch(plainTab, errors);
+    assert.equal((await answerTo(plain, 'plain', 'unditas:error')).reason, 'origin');
+    await plainTab.waitForFunction(() => document.querySelector('.modal-overlay'));
+    assert.match((await dialogText(plainTab))[0], /plain\.example\) has no secure address/);
+    assert.equal(await plainTab.evaluate(() => window.app.files.size), 0);
+    await plainTab.close();
+    await plain.close();
+
+    // The developers' page: the file it offers, used as any app would.
+    const developers = await context.newPage();
+    watch(developers, errors);
+    await developers.goto(`${UNDITAS}/developers/index.html`);
+    const [sampleTab] = await Promise.all([context.waitForEvent('page'), developers.locator('#try').click()]);
+    watch(sampleTab, errors);
+    await sampleTab.locator('.modal-dialog-incoming').getByRole('button', { name: 'Open', exact: true }).click();
+    await developers.waitForFunction(() => document.getElementById('status').textContent === 'Open in Unditas: oscillation.csv', null, { timeout: 60000 });
+    assert.equal((await files(sampleTab))[0].variables.x.values.length, 201);
+    await shot(developers, 'developers-page');
+    // Again: the same tab, its page not loaded again; a no is told.
+    await developers.locator('#try').click();
+    await sampleTab.locator('.modal-dialog-incoming').getByRole('button', { name: 'Refuse', exact: true }).click();
+    await developers.waitForFunction(() => document.getElementById('status').textContent === 'Not opened: you said no in Unditas.');
+    assert.equal(await sampleTab.evaluate(() => window.app.files.size), 1);
+    await sampleTab.close();
+    await developers.close();
+
+    // Its example, copied into an app served from the user's computer.
+    const local = await context.newPage();
+    watch(local, errors);
+    const said = [];
+    local.on('console', message => said.push(message.text()));
+    await local.goto(`${LOCAL}/`);
+    const [localTab] = await Promise.all([context.waitForEvent('page'), local.locator('#open').click()]);
+    watch(localTab, errors);
+    const localQuestion = localTab.locator('.modal-dialog-incoming');
+    assert.match(await localQuestion.locator('.modal-message').innerText(), /^localhost:8050 wants to open a file here:\nrun\.csv/);
+    await localQuestion.getByRole('button', { name: 'Always allow this site', exact: true }).click();
+    await localTab.waitForFunction(() => window.app.files.size === 1 && !document.getElementById('file-loading-overlay'));
+    assert.deepEqual((await files(localTab))[0].variables.x.values, [1, 0.98, 0.92]);
+    assert.equal((await files(localTab))[0].variables.x.facts.description, '[m]');
+    // What the page says of the CSV: dates, a comma in a name, a group, an empty cell.
+    await local.evaluate(() => {
+        document.getElementById('open').addEventListener('click', () => {
+            window.openInUnditas('log.csv', 'time,"Water, inlet [degC]",run 1.x [m],run 2.x [m]\n2026-12-01T00:00:00,18.5,1,2\n2026-12-01T00:05:00,,1.5,2.5\n2026-12-01T00:10:00,19,2,\n');
+        });
+    });
+    await local.locator('#open').click();
+    await localTab.waitForFunction(() => window.app.files.size === 3 && !document.getElementById('file-loading-overlay'));
+    const log = (await files(localTab)).find(file => file.name === 'log.csv');
+    assert.deepEqual(log.objects.slice().sort(), ['run 1', 'run 2']);
+    assert.deepEqual(log.variables['Water, inlet'].values, [18.5, NaN, 19]);
+    assert.equal(log.variables['Water, inlet'].facts.description, '[degC]');
+    assert.deepEqual(log.variables['run 2.x'].values, [2, 2.5, NaN]);
+    assert.equal(log.variables.time.facts.kind, 'abscissa');
+    assert.equal(log.variables.time.facts.timeKind, 'datetime');
+    assert.equal(log.variables.time.values[1] - log.variables.time.values[0], 300000);
+    assert.ok(said.includes('open: run.csv'), 'the example says it is open');
+    // How to read it, said as the page shows; then a file that does not fit it.
+    const sendLocal = async (name, text, format) => {
+        await local.evaluate(([n, t, f]) => {
+            window.sent = null;
+            const button = document.createElement('button');
+            button.id = 'send';
+            document.getElementById('send')?.remove();
+            document.body.prepend(button);
+            button.addEventListener('click', () => {
+                window.openInUnditas(n, t, { format: f }).then(({ name: got }) => { window.sent = { name: got }; }, (e) => { window.sent = { reason: e.reason, detail: e.detail }; });
+            });
+        }, [name, text, format]);
+        await local.locator('#send').click();
+        await local.waitForFunction(() => window.sent, null, { timeout: 60000 });
+        return local.evaluate(() => window.sent);
+    };
+    const shown = developersFile('index.html').match(/<pre>\s*openInUnditas\('log\.csv', csv, ([\s\S]*?)\);\s*<\/pre>/)[1];
+    const { format: pageFormat } = new Function(`return ${shown}`)();
+    assert.deepEqual(await sendLocal('plant.csv', 'Code;Date;Power [kW]\n007;01/02/2026;1.234,5\n008;02/02/2026;2,5\n009;03/02/2026;3\n', pageFormat), { name: 'plant.csv' });
+    const plant = (await files(localTab)).find(file => file.name === 'plant.csv');
+    assert.deepEqual(plant.variables.Code.values, ['007', '008', '009'], 'codes stay as they are written');
+    assert.deepEqual(plant.variables.Power.values, [1234.5, 2.5, 3]);
+    assert.deepEqual(plant.variables.Date.values.map(ms => new Date(ms).toISOString().slice(0, 10)), ['2026-02-01', '2026-02-02', '2026-02-03']);
+    assert.deepEqual(await localTab.evaluate(async () => (await import('/src/ai/state-summary.js')).buildStateSummary(window.app).files.at(-1).format_declared_by_sender), ['delimiter', 'decimal', 'dates', 'time', 'types']);
+    const before = (await files(localTab)).length;
+    const misfit = await sendLocal('misfit.csv', 'date,x\n21/02/2026,1\n22/02/2026,2\n', { dates: 'MDY' });
+    assert.deepEqual(misfit, { reason: 'format', detail: '2 of the first 2 times cannot be read in the order MDY' });
+    assert.match((await dialogText(localTab))[0], /^The file localhost:8050 sent does not match what that site said about its format/);
+    await closeDialog(localTab);
+    assert.equal((await files(localTab)).length, before);
+    // The same file in memory and in memory-saving mode is read the same way.
+    let many = 'when;Code;Power [kW]\n';
+    for (let i = 0; i < 40000; i++) {
+        const [, y, m, d, clock] = new Date(Date.UTC(2026, 0, 1) + i * 20000).toISOString().match(/^(\d+)-(\d+)-(\d+)T([\d:]+)/);
+        many += `${m}/${d}/${y} ${clock};${String(i % 100).padStart(3, '0')};${String(i / 8).replace('.', ',')}\n`;
+    }
+    assert.ok(many.length > 1.2 * 1024 * 1024);
+    const manyFormat = { delimiter: ';', decimal: ',', dates: 'MDY', types: { Code: 'text' } };
+    const read = {};
+    for (const [mode, limit] of [['memory', 500], ['lazy', 1]]) {
+        await localTab.evaluate(mb => window.app._saveAdvancedSettings({ ...window.app.advancedSettings, csvFullLoadMb: mb }), limit);
+        assert.deepEqual(await sendLocal(`${mode}.csv`, many, manyFormat), { name: `${mode}.csv` });
+        const file = (await files(localTab)).find(({ name }) => name === `${mode}.csv`);
+        const { when, Power, Code } = file.variables;
+        // In memory-saving mode these are the points of an overview: each has to be a row of the file.
+        const start = Date.UTC(2026, 0, 1);
+        assert.ok(when.values.length > 1000 && when.values.every((ms, i) => Power.values[i] === (ms - start) / 20000 / 8), `${mode}: every point is a row of the file`);
+        assert.ok(when.values.at(-1) - when.values[0] > 39000 * 20000, `${mode}: from end to end`);
+        read[mode] = { code: typeof Code.values?.[0], names: Object.keys(file.variables), kind: when.facts.timeKind };
+        assert.equal(file.lazy, mode === 'lazy');
+    }
+    assert.deepEqual(read.memory, { code: 'string', names: ['when', 'Code', 'Power'], kind: 'datetime' });
+    assert.deepEqual(read.lazy, read.memory);
+    await localTab.close();
+    await local.close();
 
     // ── 6. Nothing comes, then it comes late ────────────────────────────────
     const late = await context.newPage();
@@ -362,6 +544,24 @@ try {
     await press(phoneSender, { message: openMessage('phone-2', NAME, csv) });
     assert.equal((await answerTo(phoneSender, 'phone-2', 'unditas:loaded')).name, 'Masa_resorte_k (2).csv');
     assert.equal((await files(phoneTab)).length, 2);
+    // The question, on a phone: whole on the screen, each button wide enough for a finger.
+    const phoneStranger = await phone.context.newPage();
+    watch(phoneStranger, errors);
+    await phoneStranger.goto(`${STRANGER}/`);
+    const askedOnPhone = await press(phoneStranger, { message: openMessage('phone-3', `${'long name '.repeat(18)}.csv`, csv), expectTab: true });
+    watch(askedOnPhone, errors);
+    const phoneQuestion = askedOnPhone.locator('.modal-dialog-incoming');
+    await phoneQuestion.waitFor();
+    await askedOnPhone.waitForTimeout(400);
+    const screen = askedOnPhone.viewportSize();
+    for (const button of await phoneQuestion.getByRole('button').all()) {
+        const box = await button.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= screen.width && box.y >= 0 && box.y + box.height <= screen.height, 'on the screen');
+        assert.ok(box.height >= 40, `${box.height} px high`);
+    }
+    await shot(askedOnPhone, 'open-from-app-question-phone');
+    await phoneQuestion.getByRole('button', { name: 'Open', exact: true }).click();
+    await answerTo(phoneStranger, 'phone-3', 'unditas:loaded');
     await phone.context.close();
 
     assert.deepEqual(errors, [], 'no page error');

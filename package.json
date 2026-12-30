@@ -57,6 +57,8 @@
     "test:capabilities": "node scripts/test-runtime-capabilities.mjs",
     "test:version-check": "node scripts/test-version-check.mjs",
     "test:incoming-data": "node scripts/test-incoming-data.mjs",
+    "test:csv-declared-format": "node scripts/test-csv-declared-format.mjs",
+    "test:unditas-open": "node scripts/test-unditas-open.mjs",
     "test:runtime-badge-tooltip": "node scripts/test-runtime-badge-tooltip.mjs",
     "test:live-update": "node scripts/test-live-update-logic.mjs",
     "test:live-view-y-expand": "node scripts/test-live-view-y-expand.mjs",
