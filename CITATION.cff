@@ -9,8 +9,8 @@ authors:
     affiliation: "GEPASUD Laboratory, University of French Polynesia, Tahiti, French Polynesia"
 # The DOI of every version, which leads to the latest: it does not change with a release.
 doi: 10.5281/zenodo.25616694
-version: 1.0.0
-date-released: 2026-12-24
+version: 1.1.0
+date-released: 2026-12-30
 repository-code: "https://github.com/ferrucci-franco/timeseries-explorer"
 url: "https://www.unditas.com/"
 license: MIT
