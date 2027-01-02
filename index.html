@@ -74,7 +74,7 @@
                     if (box.queue.length < 8) box.queue.push(event);
                 };
                 window.addEventListener('message', box.listener);
-                var ready = { type: 'unditas:ready', v: 1 };
+                var ready = { type: 'unditas:ready', v: 1, accepts: ['blob', 'columns'] };
                 // To whoever opened it: any site may send, and it carries nothing.
                 try { opener.postMessage(ready, '*'); } catch (e) { /* that page is gone */ }
             } catch (e) { /* the app says it once it starts */ }
