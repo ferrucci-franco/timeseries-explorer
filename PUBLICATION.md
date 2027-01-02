@@ -6,7 +6,7 @@ have a DOI or final bibliographic reference yet; the software has one.
 
 Until the publication is available, please cite the software itself:
 
-> Ferrucci, Franco. *Unditas*. Version 1.1.0. Zenodo.
+> Ferrucci, Franco. *Unditas*. Version 1.1.1. Zenodo.
 > https://doi.org/10.5281/zenodo.25616694
 
 That DOI is the one of every version and leads to the latest; each version has
