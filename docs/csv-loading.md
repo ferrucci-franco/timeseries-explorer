@@ -157,7 +157,11 @@ Settings can be saved to a `.parsing.json` file and loaded back.
    every column left on auto over **all** rows. A column is numeric or text
    by the count of its cells over the whole file
    (`isMostlyNumericColumn`, the same rule as the JS reader), not by the
-   first rows.
+   first rows. Whether a row has a time is worked out once, in a subquery,
+   and each count is a `CASE` inside its `COUNT`, never a `FILTER` clause:
+   DuckDB's memory for a query grows with the square of its filtered
+   aggregates, and a file of 126 columns took 1 GB more whatever its rows
+   (`npm run test:csv-wide-scan`).
 3. The projection (`_projectionSql`) casts each column. A column with cells
    DuckDB's cast refuses (`1,203.5`, `−3`, `1.5D+02`…) gets the per-cell
    number rules in SQL.
