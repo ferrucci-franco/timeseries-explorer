@@ -172,11 +172,14 @@ const files = page => page.evaluate(() => [...window.app.files].map(([id, entry]
         variables,
     };
 }));
+// DuckDB, which reads the file picked by hand, notes the column each signal
+// came from; only a file that stays in DuckDB is ever asked for it.
+const factsOf = ({ _duckdbCol, ...facts }) => facts;
 const sameFile = (actual, expected, label) => {
     assert.deepEqual(actual.objects, expected.objects, `${label}: the objects`);
     assert.deepEqual(Object.keys(actual.variables), Object.keys(expected.variables), `${label}: the signals`);
     for (const [name, variable] of Object.entries(expected.variables)) {
-        assert.deepEqual(actual.variables[name].facts, variable.facts, `${label}: ${name}, name and unit`);
+        assert.deepEqual(factsOf(actual.variables[name].facts), factsOf(variable.facts), `${label}: ${name}, name and unit`);
         const values = actual.variables[name].values;
         assert.equal(values.length, variable.values.length, `${label}: ${name}, length`);
         for (let i = 0; i < values.length; i++) if (!Object.is(values[i], variable.values[i])) assert.fail(`${label}: ${name}[${i}] is ${values[i]}, expected ${variable.values[i]}`);
@@ -204,6 +207,20 @@ async function press(sender, { message = null, silent = false, expectTab = false
     return tab;
 }
 const openMessage = (id, name, text, patch = {}) => ({ type: 'unditas:open', v: 1, id, name, text, ...patch });
+
+/** The button again, the file sent as a Blob, with its numbers already read (`change`, in the page, spoils them). */
+async function pressColumns(sender, id, name, text, change = '') {
+    await sender.evaluate(([id, name, text, change]) => {
+        const lines = text.split('\r\n');
+        let columns = lines[0].split('","').map(() => new Float64Array(lines.length - 1));
+        for (let i = 1; i < lines.length; i++) lines[i].split(',').forEach((cell, c) => { columns[c][i - 1] = cell === '' ? NaN : Number(cell); });
+        if (change === 'none') columns = undefined;
+        else if (change) new Function('columns', change)(columns);
+        window.next = { type: 'unditas:open', v: 1, id, name, blob: new Blob([text]), columns };
+        window.silent = false;
+    }, [id, name, text, change]);
+    await sender.locator('#go').click();
+}
 
 const NAME = 'Masa_resorte_k.csv';
 const csv = sweepCsv();
@@ -274,6 +291,77 @@ try {
     await press(sender, { message: openMessage('run-3', NAME, second) });
     await sender.waitForFunction(() => window.log.filter(message => message.id === 'run-3' && message.type === 'unditas:loaded').length === 2);
     assert.equal((await files(tab)).length, 3);
+
+    // ── 2b. The numbers already read, with the file (incoming-columns.js) ────
+    // The same file, to the last bit, and its text is not read whole; columns
+    // that are not the file's change nothing of what opens.
+    {
+        const warned = [];
+        const listen = message => { if (/columns sent with the file/.test(message.text())) warned.push(message.text()); };
+        tab.on('console', listen);
+        assert.deepEqual(await sender.evaluate(() => window.log[0].accepts), ['blob', 'columns'], '"ready" says what can be sent');
+        const sent = async (id, change) => {
+            await pressColumns(sender, id, `${id}.csv`, csv, change);
+            assert.equal((await answerTo(sender, id, 'unditas:loaded')).name, `${id}.csv`);
+            await tab.waitForFunction(() => !document.getElementById('file-loading-overlay'));
+            const file = (await files(tab)).find(entry => entry.name === `${id}.csv`);
+            sameFile(file, expected, id);
+            return file;
+        };
+        const tree = id => tab.evaluate((name) => {
+            const [fileId] = [...window.app.files].find(([, entry]) => window.app._fileDisplayName(entry) === name);
+            const data = window.app.plotManager.files.get(fileId).data;
+            return JSON.stringify([data.tree, data.metadata.csvGrouping], (key, value) => (key === 'data' || key === '_duckdbCol' ? undefined : value));
+        }, id);
+        await sent('columns');
+        assert.deepEqual(warned, [], 'the numbers sent are the ones used');
+        assert.equal(await tree('columns.csv'), await tree(NAME), 'the same tree');
+        await sent('wrong', 'columns[2][1] = 99;');
+        assert.equal(warned.length, 1, 'numbers that are not the file\'s are not used: the file is read');
+        await sent('swapped', '[columns[1], columns[2]] = [columns[2], columns[1]];');
+        assert.equal(warned.length, 2);
+        await sent('blob', 'none');
+        assert.equal(warned.length, 2);
+        assert.equal(await tree('blob.csv'), await tree(NAME), 'a Blob alone, read as the text is');
+        // The file behind it is whole: what reads it again (parsing options, a project) finds the CSV.
+        assert.equal(await tab.evaluate(async () => {
+            const entry = [...window.app.files.values()].find(item => window.app._fileDisplayName(item) === 'columns.csv');
+            return entry.file.text().then(text => text.length);
+        }), csv.length - 1);
+        // A file made of what is easy to get wrong: 0/1, constant, missing and
+        // huge values, names that repeat, numbers as names, other alphabets, a
+        // run that stopped early. The same file as text goes through DuckDB.
+        const heads = ['t [s]', 'PID Kp = 0.05.q', 'PID Kp = 0.05.vo [V]', 'PID Kp = 1.q', 'PID Kp = 1.vo [V]', 'PID.Int\u00e9grateur [1/s]', 'constant', 'holes', 'big', '2', 'R (1)', 'V_R1 [V]', 'x', 'x_2', '\u03b8 [\u00b0]'];
+        const hard = [heads.map(head => `"${head}"`).join(','), ...Array.from({ length: 1500 }, (_, i) => [
+            +(i * 1e-6).toPrecision(10), i % 2, Math.sin(i) * 10, i % 7 ? 0 : 1, i > 400 ? '' : i / 3, -i * 1e-9, 5, i % 3 ? i : '', i * 1e300, i, -i, i / 7, i, i + 0.5, i * 30,
+        ].join(','))].join('\r\n');
+        for (const [id, change] of [['hard-read', 'none'], ['hard-columns', '']]) {
+            await pressColumns(sender, id, `${id}.csv`, hard, change);
+            await answerTo(sender, id, 'unditas:loaded');
+        }
+        assert.equal(warned.length, 2, 'the numbers of the hard file are used');
+        const byName = async id => (await files(tab)).find(entry => entry.name === `${id}.csv`);
+        const read = await byName('hard-read');
+        assert.ok(read.variables['PID Kp = 0.05.q'].facts._duckdbCol, 'read by DuckDB, as a file picked by hand');
+        sameFile(await byName('hard-columns'), read, 'the hard file');
+        assert.equal(await tree('hard-columns.csv'), await tree('hard-read.csv'), 'the same tree, hard file');
+        // And its signals are drawn alike: a 0/1 one is a line in both.
+        const stairs = name => tab.evaluate((wanted) => {
+            const [fileId] = [...window.app.files].find(([, entry]) => window.app._fileDisplayName(entry) === wanted);
+            const { plotManager } = window.app;
+            return Object.values(plotManager.files.get(fileId).data.variables).map(variable => plotManager._variableDefaultsToStairs(variable));
+        }, name);
+        assert.deepEqual(await stairs('hard-columns.csv'), await stairs('hard-read.csv'));
+        // Closed again, and the file that was active before them is active again.
+        await tab.evaluate(async (before) => {
+            const { app } = window;
+            const idOf = name => [...app.files].find(([, entry]) => app._fileDisplayName(entry) === name)[0];
+            for (const name of ['columns.csv', 'wrong.csv', 'swapped.csv', 'blob.csv', 'hard-read.csv', 'hard-columns.csv']) await app.removeFile(idOf(name));
+            app.setActiveFile(idOf(before));
+        }, 'Masa_resorte_k (3).csv');
+        assert.equal((await files(tab)).length, 3);
+        tab.off('console', listen);
+    }
 
     // ── 3. A message this version cannot read ───────────────────────────────
     await press(sender, { message: openMessage('bad-1', 'curves.mat', 'not a table') });

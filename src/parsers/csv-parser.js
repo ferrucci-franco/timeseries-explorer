@@ -570,6 +570,80 @@ export default class CsvParser {
         return result;
     }
 
+    /** The rows of cells of a stretch of the file's text that starts on a row. */
+    rowsOf(text, profile) {
+        return this._parseRows(text, profile.delimiter || ',', this._quoteOptions(profile))
+            .map(row => row.map(cell => cell.trim()))
+            .filter(row => row.some(cell => cell !== ''));
+    }
+
+    /** Those rows as numbers, each cell read as the whole file's are. */
+    numericRows(rows, profile) {
+        const delimiter = profile.delimiter || ',';
+        const { decimalSeparator, thousandsSeparator } = csvNumberFormat(profile);
+        return rows.map(row => row.map(cell => parseCsvNumber(cell, delimiter, decimalSeparator, thousandsSeparator)));
+    }
+
+    /**
+     * The data of a file whose numbers are already at hand, one Float64Array
+     * for each of its columns, the time first (src/app/incoming-columns.js,
+     * which checks that they are the file's). Its names, units, types and tree
+     * are made by the code that makes those of a file read whole.
+     */
+    fromColumns(profile, columns) {
+        const { timeSource, rawHeaders } = profile;
+        const headers = this._normalizeProfileHeaders(profile.headers, rawHeaders, profile);
+        const variableHeaders = headers.map((header, index) => ({ header, index })).filter(({ index }) => index !== 0);
+        const variableColumns = variableHeaders.map(({ index }) => {
+            const numericValues = columns[index];
+            let finiteCount = 0;
+            let infiniteCount = 0;
+            for (let i = 0; i < numericValues.length; i++) {
+                if (Number.isFinite(numericValues[i])) finiteCount++;
+                else if (!Number.isNaN(numericValues[i])) infiniteCount++;
+            }
+            // NaN is a missing value, and counts as no cell (csv-column-types.js).
+            return { numericValues, stringValues: [], finiteCount, nonEmptyCount: finiteCount + infiniteCount };
+        });
+        if (!variableColumns.every(isMostlyNumericColumn)) return null;
+        const { result, timeVar, numericColumnIndexes } = this._buildTableResult(
+            timeSource, { timeKind: timeSource.kind, timeValues: columns[0], timeOriginMs: null }, variableHeaders, variableColumns, forcedColumnTypes(null));
+        // A number is a number: what DuckDB says, the reader of every CSV picked
+        // by hand. 'boolean' for a 0/1 signal would have it drawn as stairs here
+        // and as a line there.
+        for (const variable of Object.values(result.variables)) variable.dataType = 'real';
+        result.metadata = {
+            numVariables: Object.keys(result.variables).length,
+            numParams: 0,
+            numTimevarying: variableHeaders.length,
+            numTimesteps: timeVar.data.length,
+            timeStart: timeVar.data[0],
+            timeEnd: timeVar.data[timeVar.data.length - 1],
+            csv: true,
+            delimiter: profile.delimiter,
+            hasHeader: true,
+            skippedRows: 0,
+            skippedRowsAfterHeader: 0,
+            skippedInvalidTimeRows: 0,
+            skippedColumnCountRows: 0,
+            repairedColumnCountRows: 0,
+            reorderedRows: 0,
+            timeName: timeVar.name,
+            timeKind: timeSource.kind,
+            timeDisplayMode: timeVar.timeDisplayMode || 'numeric',
+            timeOriginMs: null,
+            timeSourceColumns: [rawHeaders[0]],
+            datetimeRepeats: null,
+            numericColumnIndexes,
+            unitRowIndex: null,
+            encoding: profile.encoding,
+            removedInvisibleChars: profile.removedInvisibleChars || 0,
+            detectedNumberFormat: profile.detectedNumberFormat,
+        };
+        this._attachTree(result, null);
+        return result;
+    }
+
     parseRowsWithProfile(text, profile, options = {}) {
         const delimiter = profile?.delimiter || ',';
         // The rows a live update appends are read exactly as the file was:

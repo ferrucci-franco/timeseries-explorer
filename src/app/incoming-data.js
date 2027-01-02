@@ -9,8 +9,10 @@
 // The messages (all plain objects, `type` always present):
 //
 //   this page → the app that opened it
-//     { type: 'unditas:ready', v: 1 }                 the page listens: said once when it
-//                                                     starts, and in answer to a ping
+//     { type: 'unditas:ready', v: 1, accepts }        the page listens: said once when it
+//                                                     starts, and in answer to a ping.
+//                                                     `accepts`: what it can read besides
+//                                                     `text` ('blob', 'columns')
 //     { type: 'unditas:received', id }                the file arrived and is being opened
 //     { type: 'unditas:loaded', id, name }            it is open, under `name`
 //     { type: 'unditas:error', id, reason }           it is not: 'invalid' (the message is
@@ -28,7 +30,11 @@
 //   the app → this page
 //     { type: 'unditas:ping', v: 1 }                  are you there? → 'unditas:ready'
 //     { type: 'unditas:open', v: 1, id, name, text }  open this file; with `format`, read as
-//                                                     it says (csv-declared-format.js)
+//                                                     it says (csv-declared-format.js).
+//                                                     `blob`, a Blob, may take the place of
+//                                                     `text`. With it, from the author's sites
+//                                                     only, `columns`: the numbers of the file,
+//                                                     already read (incoming-columns.js)
 //
 // The author's sites (INCOMING_ALLOWED_ORIGINS) open files with no question.
 // Any other site may send too, but the user is asked before anything of it is
@@ -45,6 +51,9 @@ import { TEXT_TABLE_EXTENSIONS } from './text-file-formats.js';
 import { readDeclaredFormat } from '../parsers/csv-declared-format.js';
 
 export const INCOMING_PROTOCOL_VERSION = 1;
+
+/** What an 'unditas:open' may hold besides `text`. Mirrored in index.html (`incoming-boot`). */
+export const INCOMING_ACCEPTS = Object.freeze(['blob', 'columns']);
 
 /** The sites whose pages may send data with no question asked. */
 export const INCOMING_ALLOWED_ORIGINS = Object.freeze([
@@ -186,7 +195,9 @@ function extensionOf(name) {
 /**
  * Read an 'unditas:open' message. The text is opened by the readers of text
  * tables, so the name has to be one of theirs (`.csv`, `.txt`…).
- * @returns {{ok: true, id: string, name: string, text: string, format: object|null}
+ * `content` is the text, or the Blob sent in its place; `size` its length.
+ * `columns` is handed on as it came: incoming-columns.js says whether it is used.
+ * @returns {{ok: true, id: string, name: string, content: string|Blob, size: number, columns: *, format: object|null}
  *   | {ok: false, id: string, reason: 'invalid'|'version'|'format', detail?: string}}
  */
 export function readOpenRequest(data) {
@@ -198,9 +209,13 @@ export function readOpenRequest(data) {
     if (!id) return refuse('invalid');
     const name = cleanIncomingName(data.name);
     if (!name || !TEXT_TABLE_EXTENSIONS.includes(extensionOf(name))) return refuse('invalid');
-    if (typeof data.text !== 'string' || !data.text.trim()) return refuse('invalid');
+    // A Blob is the file itself: the browser keeps its bytes out of the page's
+    // memory, and hands it over without copying them.
+    const isBlob = typeof Blob === 'function' && data.blob instanceof Blob;
+    const content = isBlob ? data.blob : data.text;
+    if (isBlob ? !content.size : typeof content !== 'string' || !content.trim()) return refuse('invalid');
     try {
-        return { ok: true, id, name, text: data.text, format: readDeclaredFormat(data.format) };
+        return { ok: true, id, name, content, size: isBlob ? content.size : content.length, columns: data.columns ?? null, format: readDeclaredFormat(data.format) };
     } catch (error) {
         return { ...refuse('format'), detail: error.detail };
     }
@@ -225,6 +240,11 @@ export function uniqueIncomingName(name, openNames = []) {
     }
 }
 
+/** "Ready": this page listens, and what it can read. */
+export function readyMessage() {
+    return { type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION, accepts: [...INCOMING_ACCEPTS] };
+}
+
 /**
  * Tell the page that opened this one that it listens. The message carries
  * nothing, and is said to whoever that is: any site may send, and the browser
@@ -232,6 +252,6 @@ export function uniqueIncomingName(name, openNames = []) {
  */
 export function announceReady(opener) {
     if (!opener || typeof opener.postMessage !== 'function') return;
-    const message = { type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION };
+    const message = readyMessage();
     try { opener.postMessage(message, '*'); } catch { /* that page is gone */ }
 }

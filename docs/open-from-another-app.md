@@ -30,7 +30,7 @@ Plain objects, sent with `postMessage`. `v` is the version of this exchange, 1.
 
 | From | Message | Meaning |
 | --- | --- | --- |
-| unditas | `{ type: 'unditas:ready', v: 1 }` | The page listens. Said once when it starts, and in answer to a ping. |
+| unditas | `{ type: 'unditas:ready', v: 1, accepts }` | The page listens. Said once when it starts, and in answer to a ping. `accepts`: what it reads besides `text`, `['blob', 'columns']` ("A file whose numbers are already read"). |
 | app | `{ type: 'unditas:ping', v: 1 }` | Are you there? Answered with `unditas:ready`. |
 | app | `{ type: 'unditas:open', v: 1, id, name, text }` | Open this file. `id`: any string of the sender's, at most 100 characters, different for each file sent. `name`: the file's name, with the extension of a text table (`.csv`, `.txt`, `.tsv`, `.dat`…). `text`: its content. `format`, optional: how to read it ("How the file is read"). |
 | unditas | `{ type: 'unditas:received', id }` | The file arrived and is being opened, or the user is being asked. |
@@ -66,6 +66,28 @@ know is left out.
 `src/parsers/csv-declared-format.js` makes a parsing profile of it, the one the
 parsing options make (`profileSource: 'user'`), so the file is read alike in
 memory and in memory-saving mode, and its parsing options open on what was said.
+
+## A file whose numbers are already read
+
+Bloquitos holds the curves as numbers. A sweep of 8 runs of 40 000 instants is
+85 MB of text, and reading it back into the same numbers took more than 2 GB
+for a moment: an iPhone closes the page. So, when "ready" says so in
+`accepts`, `unditas:open` may hold, in place of `text`:
+
+- `blob`: the file, as a Blob. Its bytes stay out of the memory of the pages,
+  and are handed over without being copied. Any site may send one; the limit of
+  size is the same.
+- `columns`, with it: one `Float64Array` for each column of the file, in its
+  order, the time first; NaN for an empty cell. Read from the author's sites
+  only (`standing` is `own`), left out of any other's message.
+
+With `columns`, the names, units, objects and types still come from the file:
+from its first MB, as for every CSV, and through the same code
+(`CsvParser.fromColumns`). Its first and last rows are read and compared with
+the columns. At the first difference, or for a file that is not a plain table
+with a numeric time first, the columns are dropped and the file is read as any
+other (`src/app/incoming-columns.js`). So what opens is what the file holds,
+and a file past the memory-saving limit opens in that mode, as by hand.
 
 ## Who may send
 
@@ -170,6 +192,9 @@ version 1 goes on being read beside it.
   `npm run test:incoming-data`.
 - `src/parsers/csv-declared-format.js` — `format`: checked, and made a parsing
   profile. `npm run test:csv-declared-format`.
+- `src/app/incoming-columns.js` — the numbers sent with a file: when they are
+  used, and when the file is read instead. `npm run test:incoming-columns`
+  (with a path: that CSV too).
 - `src/app/methods/incoming-data-methods.js` — the page's side: listening,
   waiting, asking, opening, answering, the list in the settings, and the
   refusal of Reload.

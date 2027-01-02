@@ -28,6 +28,7 @@ import {
 
 import WorkerPool, { canUseWorkers, spawnWorker } from '../../core/worker-pool.js';
 import { APP_VERSION, BUILD_DATE, BUILD_SHA, GRIB_EXTENSIONS } from '../constants.js';
+import { dataFromColumns } from '../incoming-columns.js';
 import { checkDecodedAudioLimit, checkFullLoadLimit, checkLoadedNetcdfLimit } from '../file-size-limits.js';
 import { describeLoadError, formatLoadErrorMessage, noRowsError } from '../load-error-messages.js';
 import {
@@ -321,6 +322,7 @@ proto.loadFile = async function(file, options = {}) {
                     : this._fileFingerprint(currentFile);
                 data = await this._parseResultBuffer(currentFile.name, buffer, currentFile, {
                     csvProfile: options.csvProfile || null,
+                    columns: options.columns || null,
                     excelSheetName: options.excelSheetName || null,
                     excelCsvBuffer: options.excelCsvBuffer || null,
                     excelSheetNames: options.excelSheetNames || null,
@@ -491,6 +493,8 @@ proto.loadFiles = async function(items = []) {
                 deferUi: true,
                 // How to read it, when who hands it over says so (incoming-data-methods.js).
                 csvProfile: item?.csvProfile || null,
+                // Its numbers, when the app that sent it had read them (incoming-columns.js).
+                columns: item?.columns || null,
                 excelSheetName: item?.excelSheetName || null,
                 excelCsvBuffer: item?.excelCsvBuffer || null,
                 excelSheetNames: item?.excelSheetNames || null,
@@ -4309,6 +4313,21 @@ proto._parseCsvResultBuffer = async function(filename, buffer, file = null, opti
             if (file || buffer) csvProfile = await this._inspectCsvSample(file, buffer);
         } catch (err) {
             console.warn('[csv] could not inspect sample for live-update profile:', err?.message || err);
+        }
+    }
+
+    // Another app sent the file with its numbers already read: the text is not
+    // read again, if they are the file's. Past the memory-saving limit the
+    // file opens in that mode, as it does when picked by hand.
+    if (options.columns && file && !options.csvProfile && csvProfile) {
+        const limit = this._csvFullLoadLimitBytes();
+        if (!(limit > 0 && fileSize >= limit)) {
+            const data = await dataFromColumns(this.csvParser, file, csvProfile, options.columns);
+            if (data) {
+                data.filename = filename;
+                return attachCsvProfile(data);
+            }
+            console.warn('[csv] the columns sent with the file are not used; reading the file.');
         }
     }
 

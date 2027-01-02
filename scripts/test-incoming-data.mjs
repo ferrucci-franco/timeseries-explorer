@@ -91,9 +91,22 @@ assert.equal(isIncomingMessage({ type: 'other:open' }), false);
 for (const data of [null, undefined, 'unditas:open', 7, {}, { type: 5 }]) assert.equal(isIncomingMessage(data), false);
 
 const open = (patch = {}) => ({ type: INCOMING.open, v: 1, id: 'a1', name: 'Masa_resorte_k.csv', text: 't [s],x [m]\r\n0,1\r\n', ...patch });
-assert.deepEqual(readOpenRequest(open()), { ok: true, id: 'a1', name: 'Masa_resorte_k.csv', text: 't [s],x [m]\r\n0,1\r\n', format: null });
+assert.deepEqual(readOpenRequest(open()), { ok: true, id: 'a1', name: 'Masa_resorte_k.csv', content: 't [s],x [m]\r\n0,1\r\n', size: 18, columns: null, format: null });
+// A Blob in place of the text; the columns that come with it are handed on as they are.
+{
+    const blob = new Blob(['t,x\n0,1\n']);
+    const columns = [Float64Array.of(0), Float64Array.of(1)];
+    const read = readOpenRequest(open({ text: undefined, blob, columns }));
+    assert.equal(read.ok, true);
+    assert.equal(read.content, blob);
+    assert.equal(read.size, 8);
+    assert.equal(read.columns, columns);
+    assert.equal(readOpenRequest(open({ text: undefined, blob: new Blob([]) })).reason, 'invalid', 'an empty one');
+    assert.equal(readOpenRequest(open({ text: undefined, blob: { size: 8 } })).reason, 'invalid', 'not a Blob');
+    assert.equal(readOpenRequest(open({ text: undefined, columns })).reason, 'invalid', 'columns without the file');
+}
 // The text is not touched: the byte order mark of a CSV made for Excel stays.
-assert.equal(readOpenRequest(open({ text: '\uFEFFt,x\n0,1\n' })).text, '\uFEFFt,x\n0,1\n');
+assert.equal(readOpenRequest(open({ text: '\uFEFFt,x\n0,1\n' })).content, '\uFEFFt,x\n0,1\n');
 for (const name of ['run.txt', 'run.TSV', 'a b (2).dat', 'k = 2.5.csv']) assert.equal(readOpenRequest(open({ name })).ok, true, name);
 
 const refused = (patch, reason = 'invalid') => {
@@ -156,7 +169,7 @@ const posted = (run) => {
     run({ postMessage: (message, target) => calls.push({ message, target }) });
     return calls;
 };
-const READY = { type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION };
+const READY = { type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION, accepts: ['blob', 'columns'] };
 {
     assert.deepEqual(posted(opener => announceReady(opener)), [{ message: READY, target: '*' }]);
     announceReady(null);

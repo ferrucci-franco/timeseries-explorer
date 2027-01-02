@@ -32,12 +32,12 @@ import {
     INCOMING_MAX_QUEUED,
     INCOMING_MAX_STRIKES,
     INCOMING_MAX_TEXT_LENGTH,
-    INCOMING_PROTOCOL_VERSION,
     announceReady,
     fillText,
     isIncomingMessage,
     parseAllowedSites,
     readOpenRequest,
+    readyMessage,
     senderLabel,
     senderStanding,
     shortName,
@@ -225,8 +225,8 @@ export function installIncomingDataMethods(TargetClass) {
     };
 
     /** Too many files from this site, or too long a text? The reason, or ''. */
-    proto._incomingOverLimit = function(origin, text) {
-        if (text.length > INCOMING_MAX_TEXT_LENGTH) return 'size';
+    proto._incomingOverLimit = function(origin, size) {
+        if (size > INCOMING_MAX_TEXT_LENGTH) return 'size';
         const { queued } = this._incomingSender(origin);
         const open = [...this.files.values()].filter(entry => entry.received?.origin === origin).length;
         return queued >= INCOMING_MAX_QUEUED || open + queued >= INCOMING_MAX_OPEN ? 'limit' : '';
@@ -238,7 +238,7 @@ export function installIncomingDataMethods(TargetClass) {
         const answer = await Modal.choice(fillText(i18n.t('incomingAskBody'), {
             source,
             name: shortName(request.name),
-            size: this._formatFileSize(request.text.length),
+            size: this._formatFileSize(request.size),
         }), {
             title: i18n.t('incomingAskTitle'),
             icon: '📨',
@@ -277,7 +277,7 @@ export function installIncomingDataMethods(TargetClass) {
             return;
         }
         if (data.type === INCOMING.ping) {
-            reply({ type: INCOMING.ready, v: INCOMING_PROTOCOL_VERSION });
+            reply(readyMessage());
             return;
         }
         // A message of a kind this version does not know: not for it.
@@ -300,7 +300,7 @@ export function installIncomingDataMethods(TargetClass) {
             reply({ type: INCOMING.error, id: request.id, reason: 'denied' });
             return;
         }
-        const reason = !request.ok ? request.reason : own ? '' : this._incomingOverLimit(origin, request.text);
+        const reason = !request.ok ? request.reason : own ? '' : this._incomingOverLimit(origin, request.size);
         this._incomingStopWaiting({ closeOverlay: !!reason || standing === 'ask' });
         if (reason) {
             reply({ type: INCOMING.error, id: request.id, reason, ...(request.detail ? { detail: request.detail } : {}) });
@@ -372,11 +372,14 @@ export function installIncomingDataMethods(TargetClass) {
     proto._openIncomingFile = async function(request, origin) {
         const openNames = [...this.files.values()].map(entry => this._fileDisplayName(entry));
         const name = uniqueIncomingName(request.name, openNames);
-        const file = new File([request.text], name, { type: 'text/plain' });
+        const file = new File([request.content], name, { type: 'text/plain' });
         const csvProfile = request.format
             ? declaredCsvProfile(this.csvParser, await this._readFileSampleBuffer(file), request.format)
             : null;
-        const loaded = await this.loadFiles([{ file, fileHandle: null, csvProfile }]);
+        // The numbers, already read: from the author's sites only, and only for a
+        // file read the usual way (incoming-columns.js).
+        const columns = !csvProfile && this._incomingStanding(origin) === 'own' ? request.columns : null;
+        const loaded = await this.loadFiles([{ file, fileHandle: null, csvProfile, columns }]);
         const result = loaded.find(item => this.files.has(item.fileId));
         if (!result) return null;
         const entry = this.files.get(result.fileId);
