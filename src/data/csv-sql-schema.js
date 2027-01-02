@@ -357,14 +357,18 @@ export function csvColumnTypeScan(profile, { columnNames = null, filter = '' } =
             && (!available || available.has(spec.name)))
         .map(({ spec, index }, slot) => ({ index, name: spec.name, slot }));
     if (!columns.length) return null;
-    // `filter`: the rows the counts are over, as a FILTER clause, when the
-    // same query also counts the rows outside it.
-    const where = filter ? ` FILTER (WHERE ${filter})` : '';
+    // `filter`: the rows the counts are over, when the same query also counts
+    // the rows outside it. A CASE inside the COUNT, not a FILTER clause: the
+    // two count the same cells, but DuckDB's memory for a query grows with the
+    // square of its filtered aggregates — 1 GB for the 378 of a file of 126
+    // columns, whatever its rows, which closed the page on a phone
+    // (scripts/test-csv-wide-scan.mjs).
+    const counted = sql => (filter ? `(CASE WHEN ${filter} THEN ${sql} END)` : sql);
     const selectList = columns.map(({ name, slot }) => {
         const ident = quoteIdent(name);
-        return `COUNT(${csvFilledCellSql(ident)})${where} AS filled_${slot}`
-            + `, COUNT(${csvNumericCastSql(ident, profile, { perCell: false })})${where} AS numeric_${slot}`
-            + `, COUNT(${csvSuspectCellSql(ident, profile)})${where} AS suspect_${slot}`;
+        return `COUNT(${counted(csvFilledCellSql(ident))}) AS filled_${slot}`
+            + `, COUNT(${counted(csvNumericCastSql(ident, profile, { perCell: false }))}) AS numeric_${slot}`
+            + `, COUNT(${counted(csvSuspectCellSql(ident, profile))}) AS suspect_${slot}`;
     }).join(', ');
     return { columns, selectList };
 }

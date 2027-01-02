@@ -202,6 +202,9 @@ export function opfsDatabaseAvailable() {
         && typeof navigator.storage?.getDirectory === 'function';
 }
 
+// The column of the load's scan that says whether a row has a time (_scanCsvLoad).
+const SCAN_TIMED_COLUMN = '"__omv_scan_timed"';
+
 export default class DuckDbSource {
     constructor(structureParser = null) {
         this.structureParser = structureParser || null;
@@ -5234,8 +5237,15 @@ export default class DuckDbSource {
         // Every aggregate over the rows with a time (FILTER), and in the same
         // pass the count of those without one: the rows the load leaves out,
         // said as the in-memory reader says them (skippedInvalidTimeRows).
-        const timed = validTimeWhere === 'TRUE' ? '' : validTimeWhere;
+        //
+        // Whether a row has a time is worked out once for the row, in the
+        // subquery, and the counts name that column: written out in each of
+        // them it was the whole of the time's SQL three times for every
+        // column, 630 000 characters for a file of 126 columns.
+        const timedSql = validTimeWhere === 'TRUE' ? '' : validTimeWhere;
+        const timed = timedSql ? SCAN_TIMED_COLUMN : '';
         const filter = timed ? ` FILTER (WHERE ${timed})` : '';
+        const scanFrom = timedSql ? `(SELECT *, (${timedSql}) AS ${SCAN_TIMED_COLUMN} FROM ${tableName})` : tableName;
         const scan = format === 'csv' && csvProfile ? csvColumnTypeScan(csvProfile, { columnNames, filter: timed }) : null;
         const aggregates = [`COUNT(*)${filter}::BIGINT AS n`];
         if (timed) aggregates.push(`COUNT(*) FILTER (WHERE NOT (${timed}))::BIGINT AS n_untimed`);
@@ -5245,7 +5255,7 @@ export default class DuckDbSource {
         if (scan) aggregates.push(scan.selectList);
         let result = null;
         try {
-            result = await query(`SELECT ${aggregates.join(', ')} FROM ${tableName}`);
+            result = await query(`SELECT ${aggregates.join(', ')} FROM ${scanFrom}`);
         } catch (err) {
             if (err?.name === 'AbortError') throw err;
             console.warn('[duckdb] could not scan the file for its row count and column types:', err?.message || err);
